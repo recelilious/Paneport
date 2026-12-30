@@ -5,6 +5,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
+using Paneport.Core.Controls;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
 using Paneport.Core.Hosting;
@@ -52,14 +53,16 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     /// <param name="controller">The launch flow.</param>
     /// <param name="monitor">The session's readings.</param>
     /// <param name="input">The input that goes to the game.</param>
-    /// <param name="keyboard">The phone's keyboard, or null where there is none.</param>
+    /// <param name="keyboard">The app's keyboard, or null where there is none.</param>
     /// <param name="kept">What keeps the menu's changes for the title, or null where nothing does.</param>
+    /// <param name="time">The clock of a recorded macro, or null for the system's.</param>
     public GameOverlayViewModel(
         GameSessionController controller,
         SessionMonitor monitor,
         IGameInput input,
         GameKeyboard? keyboard = null,
-        TitlePlaySettings? kept = null)
+        TitlePlaySettings? kept = null,
+        TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(monitor);
@@ -68,13 +71,15 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _monitor = monitor;
         _input = input;
         _keyboard = keyboard;
-        Controls = new(this, input, keyboard, kept);
+        Controls = new(this, input, keyboard, kept, time ?? TimeProvider.System);
         Menu = new(this, controller, monitor, input, keyboard, kept);
+        Keyboard = keyboard is null ? null : new(keyboard, kept);
         _controller.PropertyChanged += OnControllerChanged;
         _monitor.Updated += OnMonitorUpdated;
         _input.MenuRequested += OnMenuRequested;
         _input.OnScreenGamepadChanged += OnGamepadChanged;
         _input.TouchIgnored += OnTouchIgnored;
+        _input.ControllerAsked += OnControllerAsked;
         if (_keyboard is not null)
         {
             _keyboard.Changed += OnKeyboardChanged;
@@ -97,6 +102,9 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     /// <summary>Gets the on-screen controls of the title's control preset.</summary>
     public GameControlsViewModel Controls { get; }
+
+    /// <summary>Gets what the app's keyboard shows, or null where there is none.</summary>
+    public KeyboardViewModel? Keyboard { get; }
 
     /// <summary>Gets whether the menu is open.</summary>
     [ObservableProperty]
@@ -135,7 +143,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(IsTopPanelShown))]
     public partial string NoticeText { get; private set; } = string.Empty;
 
-    /// <summary>Gets why the phone's keyboard refused the last text, or an empty text.</summary>
+    /// <summary>Gets why the keyboard refused the last text, or an empty text.</summary>
     public string KeyboardNoticeText => _keyboard?.Notice ?? string.Empty;
 
     /// <summary>Gets whether the panel at the top has a notice or the HUD to show.</summary>
@@ -143,7 +151,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Gets whether the old on-screen gamepad is drawn: the developer's switch asks for it, the input says it is
-    /// visible, the game runs, and the phone's keyboard, which would cover its lower half, is closed.
+    /// visible, the game runs, and the app's keyboard, which would cover its lower half, is closed.
     /// </summary>
     [ObservableProperty]
     public partial bool IsGamepadShown { get; private set; }
@@ -167,10 +175,13 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _input.MenuRequested -= OnMenuRequested;
         _input.OnScreenGamepadChanged -= OnGamepadChanged;
         _input.TouchIgnored -= OnTouchIgnored;
+        _input.ControllerAsked -= OnControllerAsked;
+        Controls.Play(isGameOn: false);
         if (_keyboard is not null)
         {
             _keyboard.Changed -= OnKeyboardChanged;
             _keyboard.Close();
+            Keyboard!.Leave();
         }
 
         _isDisposed = true;
@@ -294,6 +305,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     private void OnTouchIgnored(object? sender, EventArgs e) => Controls.NoteIgnoredTouch();
 
+    private void OnControllerAsked(object? sender, AppControlEventArgs e) => Controls.Ask(e.Control);
+
     private void OnKeyboardChanged(object? sender, EventArgs e)
     {
         OnPropertyChanged(nameof(KeyboardNoticeText));
@@ -315,6 +328,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         var shown = IsRunning && _input.IsOnScreenGamepadVisible && _keyboard is not { IsOpen: true };
         IsGamepadShown = shown && IsOldGamepadUsed;
         Controls.Show(shown && !IsOldGamepadUsed, _input.IsOnScreenGamepadVisible && !IsOldGamepadUsed);
+        Keyboard?.Follow(IsRunning);
         Controls.ApplyTouchMode();
         Menu.Refresh();
     }
@@ -418,6 +432,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
             _saidLeft = 0;
             _isOldGamepadUsed = false;
             Menu.ForgetPresets();
+            Keyboard?.Take(config);
             Controls.Take(config);
             _input.ShowsOnScreenGamepad = TitlePlaySettings.ShowsOnScreenControls(config.Controls);
         }
@@ -427,6 +442,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     {
         ShowLayout();
         IsRunning = _controller.Phase == GameLaunchPhase.Running;
+        Controls.Play(_controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching
+            or GameLaunchPhase.Running or GameLaunchPhase.Stopping);
         if (!IsRunning)
         {
             Controls.EndAdjusting();

@@ -43,12 +43,17 @@ public sealed partial class GameControlsViewModel : ObservableObject
     private bool _isContinued;
     private bool _isChanging;
 
+    // The title's preset of the kind gamepad, which real controllers work by while the game is on.
+    private ControlPreset? _gamepad;
+    private bool _isGameOn;
+
     // Whether the switch "Disable the touch mouse" is on, for each kind. While the game runs this says so and not the
     // stored setting, which may be older.
     private readonly bool[] _isTouchMouseDisabled = new bool[2];
 
     internal GameControlsViewModel(
-        GameOverlayViewModel overlay, IGameInput input, GameKeyboard? keyboard, TitlePlaySettings? kept)
+        GameOverlayViewModel overlay, IGameInput input, GameKeyboard? keyboard, TitlePlaySettings? kept,
+        TimeProvider time)
     {
         _overlay = overlay;
         _input = input;
@@ -57,7 +62,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _continue = new(ContinueAdjusting, () => IsTrying);
         Continue = new(ControlPresetTexts.Continue, _continue);
         Preset = TitleControlPresets.Default.Gamepad.Preset;
-        Editor = new(this, Preset);
+        Editor = new(this, Preset, time);
     }
 
     /// <summary>Gets the preset as it is drawn now, also while it is being changed.</summary>
@@ -89,12 +94,19 @@ public sealed partial class GameControlsViewModel : ObservableObject
     /// <summary>Gets the button that opens the panel again after a try.</summary>
     public ShelfMenuItem Continue { get; }
 
-    // The switch "Disable the touch mouse" exists only where the preset sends the gamepad alone and the controls
-    // are not turned off.
-    internal bool HasTouchMouseSwitch =>
-        _config is not null && Preset.SendsGamepadAlone && _input.ShowsOnScreenGamepad;
+    // Whether a real controller is connected, which works by the title's gamepad preset, whatever the kind on the
+    // screen.
+    internal bool IsControllerUsed => _gamepad is not null && _overlay.IsRunning && !_input.HasOnScreenGamepad;
 
-    internal bool IsTouchMouseDisabled => _isTouchMouseDisabled[(int)Preset.Kind];
+    // The preset of the input that is used.
+    internal ControlPreset Played => IsControllerUsed ? _gamepad! : Preset;
+
+    // The switch "Disable the touch mouse" exists only where the preset in use sends the gamepad alone and the
+    // controls are not turned off.
+    internal bool HasTouchMouseSwitch =>
+        _config is not null && Played.SendsGamepadAlone && _input.ShowsOnScreenGamepad;
+
+    internal bool IsTouchMouseDisabled => _isTouchMouseDisabled[(int)Played.Kind];
 
     // Where the picture stood as the running game started, which its monitor was made for.
     internal PresetPicture? LaunchPicture => _config?.Graphics.Picture;
@@ -153,11 +165,13 @@ public sealed partial class GameControlsViewModel : ObservableObject
             _isTouchMouseDisabled[(int)kind] = !config.Presets.Of(kind).TouchMouse;
         }
 
+        _gamepad = config.Presets.Gamepad.Preset;
         Preset = used.Preset;
+        GiveControllers();
         Editor.Controls.Take(Preset);
     }
 
-    // The controls can be in use and yet not shown: the phone's keyboard needs their place for a while.
+    // The controls can be in use and yet not shown: the app's keyboard needs their place for a while.
     internal void Show(bool shown, bool areInUse)
     {
         AreShown = shown;
@@ -235,10 +249,11 @@ public sealed partial class GameControlsViewModel : ObservableObject
     // not fail, and a program that is no title has nothing to keep it in.
     internal Task<bool> DisableTouchMouse(bool disabled)
     {
-        _isTouchMouseDisabled[(int)Preset.Kind] = disabled;
+        var kind = Played.Kind;
+        _isTouchMouseDisabled[(int)kind] = disabled;
         ApplyTouchMode();
         return _kept is { } kept && _config is { } config
-            ? kept.KeepTouchMouseAsync(config.Id, Preset.Kind, !disabled)
+            ? kept.KeepTouchMouseAsync(config.Id, kind, !disabled)
             : Task.FromResult(true);
     }
 
@@ -255,7 +270,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
     {
         if (_config is not null)
         {
-            _input.TouchMouse = Preset.TouchMouseFor(
+            _input.TouchMouse = Played.TouchMouseFor(
                 HasTouchMouseSwitch,
                 IsTouchMouseDisabled,
                 isAlwaysMouse: _keyboard is { IsOpen: true } || !_input.ShowsOnScreenGamepad);
@@ -279,11 +294,34 @@ public sealed partial class GameControlsViewModel : ObservableObject
 
     partial void OnPresetChanged(ControlPreset value)
     {
+        if (value.Kind == ControlPresetKind.Gamepad)
+        {
+            _gamepad = value;
+            GiveControllers();
+        }
+
         PlaceThePicture();
         ApplyTouchMode();
     }
 
     private void PlaceThePicture() => Picture = _areInUse ? Preset.Picture : new();
+
+    // Real controllers work by the title's gamepad preset from the start of the game to its end.
+    internal void Play(bool isGameOn)
+    {
+        _isGameOn = isGameOn;
+        GiveControllers();
+    }
+
+    // A preset that only reads differently, as after it was stored, is not given again, which would let go.
+    private void GiveControllers()
+    {
+        var next = _isGameOn ? _gamepad : null;
+        if (next is null || _input.ControllerPreset is not { } now || !ControlsEditor.Same(now, next))
+        {
+            _input.ControllerPreset = next;
+        }
+    }
 
     private void ContinueAdjusting()
     {
@@ -313,26 +351,44 @@ public sealed partial class GameControlsViewModel : ObservableObject
         Editor.Controls.Take(next.Preset);
         Preset = next.Preset;
         ApplyTouchMode();
-        var written = KeepChoiceAsync(config, before, next);
-        _used = ThenAsync(written, next);
+        var written = KeepChoiceAsync(config, before, next, use: true);
+        _used = ThenAsync(written, Task.FromResult(next));
+        return written;
+    }
+
+    // What the row of the menu chooses. While a controller is used, a preset of the other kind than the one on the
+    // screen is for the controller alone, and the screen has its own again once the controller has gone.
+    internal Task<bool> Choose(UsedControlPreset next)
+    {
+        if (!IsControllerUsed || next.Preset.Kind == Preset.Kind || _config is not { } config || _used is not { } before)
+        {
+            return ChangeTo(next);
+        }
+
+        _gamepad = next.Preset;
+        GiveControllers();
+        ApplyTouchMode();
+        var written = KeepChoiceAsync(config, before, next, use: false);
+        _used = ThenAsync(written, before);
         return written;
     }
 
     // The preset in use, once all that was to be kept is kept.
     internal Task<UsedControlPreset>? Used => _used;
 
-    private static async Task<UsedControlPreset> ThenAsync(Task<bool> before, UsedControlPreset next)
+    private static async Task<UsedControlPreset> ThenAsync(Task<bool> written, Task<UsedControlPreset> used)
     {
-        await before;
-        return next;
+        await written;
+        return await used;
     }
 
     private async Task<bool> KeepChoiceAsync(
-        GameSessionConfig config, Task<UsedControlPreset> before, UsedControlPreset next)
+        GameSessionConfig config, Task<UsedControlPreset> before, UsedControlPreset next, bool use)
     {
         // After what was changed in the preset before, which would else name its copy last.
         await before;
-        return _kept?.Library is not { } library || await library.ChooseAndUseAsync(config.Id, next.Name);
+        return _kept?.Library is not { } library
+            || await (use ? library.ChooseAndUseAsync(config.Id, next.Name) : library.ChooseAsync(config.Id, next.Name));
     }
 
     // A control that asks for another preset changes to the title's default of the other kind.
@@ -340,6 +396,13 @@ public sealed partial class GameControlsViewModel : ObservableObject
     {
         if (_isChanging || _config is not { } config || _used is not { } used)
         {
+            return;
+        }
+
+        // It would change what the screen has once the controller has gone, and nothing that the player notices now.
+        if (IsControllerUsed)
+        {
+            _overlay.Say(OverlayTexts.ControllerKeepsItsKind);
             return;
         }
 

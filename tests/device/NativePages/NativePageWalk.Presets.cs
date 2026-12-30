@@ -244,6 +244,14 @@ internal sealed partial class NativePageWalk
         await LookForItsOwnAsync(
             entry => entry?.ControlPresets?.Kind == ControlPresetKind.KeyboardMouse,
             "The keys in the title's settings");
+
+        // Each of the others has signs that no preset before it has.
+        string[] seen = [ShippedPresets.BesidePicture, ShippedPresets.Shooter, ShippedPresets.FullScreen];
+        foreach (var other in ShippedPresets.Names.Except(seen))
+        {
+            await ChooseInTheMenuAsync(over, ShippedPresets.Find(other)!.Name, () => null);
+        }
+
         await ChooseInTheMenuAsync(over, ShippedPresets.Find(ShippedPresets.FullScreen)!.Name, () => null);
         await LookForItsOwnAsync(
             entry => entry is { ControlPresets: null or { Kind: null, Gamepad: null or { Preset: null } } },

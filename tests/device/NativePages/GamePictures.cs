@@ -35,9 +35,6 @@ internal static class GamePictures
 
     private const ulong Megabyte = 1024 * 1024;
 
-    // More than iOS keeps free at the bottom of a phone without a keyboard.
-    private const int LeastHeightOfAKeyboard = 100;
-
     // A word on a control differs from the shadow around it by more than this, also on the bright sky, and the sky of
     // the harbour differs less from place to place.
     private const double LeastContrastOfAControl = 1.8;
@@ -46,22 +43,34 @@ internal static class GamePictures
         or "game-beside" or "game-keys" or "game-adjust" or "game-adjust-one" or "game-adjust-crowd"
         or "game-adjust-stick" or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
         or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller"
-        or "game-menu-keyboard" or "game-question";
+        or "game-menu-keyboard" or "game-question" or "game-keyboard" or "game-keyboard-more" or "game-keyboard-top"
+        or "game-adjust-keys" or "game-adjust-sends" or "game-adjust-macro" or "game-adjust-record" or "game-point";
 
     public static async Task OpenAsync(string name, AppServices services, RootViewController root)
     {
         var (phone, games) = ((SamplePhone)services.Host, services.Games!);
         phone.Starting = name == "game-starting" ? new TaskCompletionSource() : null;
-        if (name is "game-keys" or "game-beside")
+        var preset = name switch
         {
-            await UseAsync(games.Compat, name == "game-keys" ? ShippedPresets.Shooter : ShippedPresets.BesidePicture);
+            "game-keys" or "game-adjust-keys" or "game-adjust-macro" or "game-adjust-record" => ShippedPresets.Shooter,
+            "game-beside" => ShippedPresets.BesidePicture,
+            "game-point" => ShippedPresets.Direct,
+            _ => null,
+        };
+        if (preset is not null)
+        {
+            await UseAsync(games.Compat, preset);
         }
 
         var over = await StartAsync(services, root, day: name is "game-bright" or "game-menu-bright");
         var menu = over.Model.Menu;
         switch (name)
         {
-            case "game" or "game-bright" or "game-keys" or "game-beside" or "game-starting":
+            case "game" or "game-bright" or "game-point" or "game-beside" or "game-starting":
+                return;
+            case "game-keys":
+                SwitchOf(menu, OverlayTexts.PerformanceNumbers).Change(true);
+                PlayOn(services);
                 return;
             case "game-held":
                 Hold(over.Controls.Touches);
@@ -106,7 +115,22 @@ internal static class GamePictures
                 over.Model.Controls.Editor.NoMouse.Change(false);
                 over.Model.Controls.Editor.Movement.Choose(1);
                 return;
-            case "game-adjust-add":
+            case "game-adjust-sends":
+                await OpenThePanelAsync(over);
+                Drag(over, ControlFace.RightTrigger, 0, 0);
+                over.Model.Controls.Editor.Sends.Command.Run();
+                return;
+            case "game-keyboard" or "game-keyboard-more" or "game-keyboard-top":
+                await OpenTheKeyboardAsync(over);
+                Type(over.Model.Keyboard!, name);
+                return;
+            case "game-adjust-macro" or "game-adjust-record":
+                await OpenThePanelAsync(over);
+                Drag(over, ControlFace.Blank, 0, 0);
+                over.Model.Controls.Editor.EditMacro.Command.Run();
+                await ShowTheMacroAsync(over, isRecording: name == "game-adjust-record");
+                return;
+            case "game-adjust-add" or "game-adjust-keys":
                 await OpenThePanelAsync(over);
                 over.Model.Controls.Editor.Add.Command.Run();
                 return;
@@ -194,11 +218,33 @@ internal static class GamePictures
     public static SwitchRowViewModel SwitchOf(GameMenuViewModel menu, string name) =>
         menu.Rows.OfType<SwitchRowViewModel>().Single(row => row.Name == name);
 
-    // The phone's keyboard, by its button in the menu.
+    // Shift waits for the next key, and a finger is on W.
+    private static void Type(KeyboardViewModel keyboard, string name)
+    {
+        if (name == "game-keyboard-more")
+        {
+            keyboard.Turn.Command.Run();
+            return;
+        }
+
+        if (name == "game-keyboard-top")
+        {
+            keyboard.Move.Command.Run();
+            keyboard.Opacity.Change(45);
+            return;
+        }
+
+        var keys = KeyboardLayout.KeysOf(KeyboardPage.Main);
+        keyboard.Keys.Began(1, keys.First(key => key.Word == "Shift"));
+        keyboard.Keys.Ended(1);
+        keyboard.Keys.Began(2, keys.First(key => key.Word == "W"));
+    }
+
+    // The app's own keyboard, by its button in the menu.
     public static async Task OpenTheKeyboardAsync(OverGameView over)
     {
         over.Model.Menu.Keys!.Command.Run();
-        await NativePageShow.UntilAsync(() => HasKeyboard(over), "The phone's keyboard");
+        await NativePageShow.UntilAsync(() => HasKeyboard(over), "The app's keyboard");
     }
 
     public static async Task OpenThePanelAsync(OverGameView over)
@@ -240,8 +286,7 @@ internal static class GamePictures
         }
     }
 
-    public static bool HasKeyboard(OverGameView over) =>
-        over.KeyboardLayoutGuide.LayoutFrame.Height > LeastHeightOfAKeyboard;
+    public static bool HasKeyboard(OverGameView over) => over.Keyboard is { Hidden: false, Window: not null };
 
     // Whether the on-screen controls are on the screen, by the highest one, which lies on the sky of the harbour.
     public static bool HasDrawnControls(OverGameView over)
@@ -288,6 +333,45 @@ internal static class GamePictures
 
             touches.Moved(finger, place.X + x, place.Y + y);
         }
+    }
+
+    // A key of the page that takes the steps of a macro, down and up.
+    public static void Record(OverGameView over, int usage, bool letsGo = true)
+    {
+        var editor = over.Model.Controls.Editor;
+        var macro = editor.Macro;
+        macro.Began(usage, editor.Choice.Keys.First(key => key.Usages[0] == usage));
+        if (letsGo)
+        {
+            macro.Ended(usage);
+        }
+    }
+
+    // The shipped macro with its pause chosen, or its keys pressed anew, with the last one still down.
+    private static async Task ShowTheMacroAsync(OverGameView over, bool isRecording)
+    {
+        var macro = over.Model.Controls.Editor.Macro;
+        if (!isRecording)
+        {
+            macro.Steps[1].Choose.Execute(null);
+            return;
+        }
+
+        const int KeyW = 0x1a, KeyShift = 0xe1, KeySpace = 0x2c;
+        macro.Record.Command.Run();
+
+        // The first key takes so long on a slow Mac that it counts as held. After an undo the recording begins anew.
+        Record(over, KeyW);
+        over.Model.Controls.Editor.Controls.Undo();
+        await Task.Delay(120);
+        foreach (var usage in (int[])[KeyW, KeyW, KeySpace])
+        {
+            Record(over, usage);
+            await Task.Delay(120);
+        }
+
+        Record(over, KeyShift, letsGo: false);
+        over.Panel.Shown.Draw();
     }
 
     // One of the shipped presets, as if the player had chosen it for this title.

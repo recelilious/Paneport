@@ -3,7 +3,7 @@
 
 namespace Paneport.Core.Input;
 
-/// <summary>A key of a US keyboard, and whether Shift is held with it.</summary>
+/// <summary>A key of a US keyboard, and what is held with it.</summary>
 /// <param name="Usage">The usage on the HID page 7.</param>
-/// <param name="Shift">Whether the character needs Shift.</param>
-public readonly record struct UsKey(int Usage, bool Shift);
+/// <param name="Modifiers">The keys held with it.</param>
+public readonly record struct UsKey(int Usage, KeyModifiers Modifiers = KeyModifiers.None);

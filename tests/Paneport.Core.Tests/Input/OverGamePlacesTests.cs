@@ -70,7 +70,7 @@ public sealed class OverGamePlacesTests
 
         Assert.True(safe.Encloses(button), $"The menu button {button} is not in {safe}");
         Assert.Equal((safe.Center.X, top + 8, 48.0, 44.0), (button.Center.X, button.Top, button.Width, button.Height));
-        Assert.Equal(60, OverGamePlaces.TopOfTextsOnPicture);
+        Assert.Equal(60, OverGamePlaces.TopOfTheTexts(8, MenuButtonPlace.Middle, width, height, left, top, right, []));
     }
 
     // What is drawn lies beside the button, and no finger on the button reaches a control.
@@ -235,7 +235,89 @@ public sealed class OverGamePlacesTests
         Assert.Equal(200, OverGamePlaces.MiddleOfThePanel(0, 400, 344, 200, 190, 230));
     }
 
+    // On all four target devices (C-0001 section 2), which have two sizes, with the widest text of one line.
+    [Theory]
+    [InlineData(874, 402)]
+    [InlineData(956, 440)]
+    public void TheTextsStandOnNoControlOfAShippedPresetAndNotOnTheButtonHoweverItIsTurned(double width, double height)
+    {
+        var widest = OverGamePlaces.WidestTexts(width, 62, 62);
+        SortedSet<string> tops = [];
+        foreach (var name in ShippedPresets.Names)
+        {
+            var editor = new ControlsEditor(ShippedPresets.Find(name)!);
+            foreach (var sides in new[] { "", " swapped" })
+            {
+                var places = new ControlPlaces(editor.Preset, width, height, 62, 0, 62, 21);
+                foreach (var isAbovePicture in new[] { false, true })
+                {
+                    var button = OverGamePlaces.PlaceOfTheMenuButton(isAbovePicture, places, width, 62, 0, 62);
+                    var top = OverGamePlaces.TopOfTheTexts(8, button, width, height, 62, 0, 62, places.All);
+
+                    var texts = new PadRect((width - widest) / 2, top, widest, 30);
+                    Assert.False(
+                        texts.Overlaps(OverGamePlaces.MenuButtonAt(button, width, 62, 0, 62)), $"{name}{sides}: {top}");
+                    Assert.DoesNotContain(places.All, place => texts.Overlaps(new PadRect(
+                        place.X - (place.Width / 2), place.Y - (place.Height / 2), place.Width, place.Height)));
+                    tops.Add($"{button} {(top == 8 ? "at the edge" : top == 60 ? "below the button" : "below the keys")}");
+                }
+
+                editor.Mirror();
+            }
+        }
+
+        Assert.Equal(
+            ["Left below the keys", "Middle below the button", "Right at the edge", "Right below the keys"], tops);
+    }
+
+    [Fact]
+    public void TheTextsStayWhereTheUpperHalfHasNoRoomForThem()
+    {
+        ControlPlace[] all = [.. Enumerable.Range(0, 5).Select(row => new ControlPlace(437, 25 + (row * 50), 44, 44, false))];
+
+        Assert.Equal(8, topWith(all));
+        Assert.Equal(60, topWith(all, MenuButtonPlace.Middle));
+        Assert.Equal(105, topWith(all[..2]));
+        Assert.Equal(8, topWith([]));
+
+        // A control at the side is in nobody's way, and with an inset at the top everything counts from below it.
+        Assert.Equal(8, topWith([new ControlPlace(150, 25, 44, 44, false)]));
+        Assert.Equal(35, topWith(all[..1], safeTop: 20));
+
+        static double topWith(
+            ControlPlace[] controls, MenuButtonPlace button = MenuButtonPlace.Right, double safeTop = 0) =>
+            OverGamePlaces.TopOfTheTexts(8, button, 874, 402, 62, safeTop, 62, controls);
+    }
+
     [Fact]
     public void TheTextsHaveNoWidthWithoutASafeArea() =>
         Assert.Equal(0, OverGamePlaces.WidestTexts(100, 60, 60));
+
+    [Theory]
+    [InlineData(874, 402, 62, 0, 62, 21)]
+    [InlineData(956, 440, 62, 0, 62, 21)]
+    [InlineData(667, 375, 0, 0, 0, 0)]
+    public void TheKeyboardStandsInTheSafeAreaAndLeavesRoomOnItsOtherSide(
+        double width, double height, double left, double top, double right, double bottom)
+    {
+        var safe = new PadRect(left, top, width - left - right, height - top - bottom);
+        foreach (var page in new[] { KeyboardPage.Main, KeyboardPage.More })
+        {
+            var low = OverGamePlaces.Keyboard(width, height, left, top, right, bottom, page, isAtTheTop: false);
+            var high = OverGamePlaces.Keyboard(width, height, left, top, right, bottom, page, isAtTheTop: true);
+
+            Assert.True(safe.Encloses(low.Whole) && safe.Encloses(high.Whole));
+            Assert.Equal((safe.Bottom - 4, safe.Top + 4), (low.Whole.Bottom, high.Whole.Top));
+            Assert.True(low.Whole.Top - safe.Top >= 60);
+            Assert.True(safe.Bottom - high.Whole.Bottom >= 60);
+            Assert.True(low.UnitHeight >= 34);
+            Assert.Equal(safe.Left + (safe.Width / 2), low.Whole.Center.X, 6);
+            Assert.True(low.Whole.Width <= (16 * 52) + 16);
+            Assert.Equal(low.Whole.Top + OverGamePlaces.HeightOfTheKeyboardBar, low.Board.Top);
+            Assert.Equal((low.Whole.Left + 8, low.Whole.Bottom - 8), (low.Board.Left, low.Board.Bottom));
+            Assert.Equal(low.Board.Width / 16, low.UnitWidth);
+            Assert.Equal(KeyboardLayout.RowsOf(page) * low.UnitHeight, low.Board.Height, 6);
+            Assert.Equal(high.Whole.Bottom + 8, OverGamePlaces.TopBelowTheKeyboard(high));
+        }
+    }
 }

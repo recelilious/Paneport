@@ -13,12 +13,16 @@ public enum InputHolders
     /// <summary>Nobody.</summary>
     None = 0,
 
-    /// <summary>A keyboard or a mouse that is connected, or the phone's keyboard.</summary>
+    /// <summary>A keyboard or a mouse that is connected.</summary>
     Device = 1,
 
     /// <summary>
-    /// What is on the phone's screen: the controls, and the fingers on the game's picture. How many of them hold
-    /// something is counted before it comes to the router.
+    /// What is on the phone's screen: the controls, the app's keyboard, and the fingers on the game's picture. What a
+    /// real controller sends by a preset counts here too. How many of them hold something is counted before it comes
+    /// to the router.
     /// </summary>
     Screen = 2,
+
+    /// <summary>What the app itself types: a pasted text, or a combination of the app's keyboard.</summary>
+    Typed = 4,
 }

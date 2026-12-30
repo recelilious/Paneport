@@ -205,7 +205,11 @@ public sealed partial class PresetsPageViewModel : RowsPageViewModel, IRefusalSo
         List<RowGroup> groups =
         [
             new("use", ControlPresetTexts.WhilePlaying, use),
-            new("gamepad", ControlPresetTexts.OfTheKind(ControlPresetKind.Gamepad), RowsOf(list.Gamepad)),
+            new(
+                "gamepad",
+                ControlPresetTexts.OfTheKind(ControlPresetKind.Gamepad),
+                RowsOf(list.Gamepad),
+                ControlPresetTexts.ControllerExplained),
             new(
                 "keys",
                 ControlPresetTexts.OfTheKind(ControlPresetKind.KeyboardMouse),

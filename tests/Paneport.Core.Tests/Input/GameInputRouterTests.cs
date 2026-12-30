@@ -36,7 +36,7 @@ public sealed class GameInputRouterTests
         _router.IsActive = true;
         _time.Advance(TimeSpan.FromSeconds(10));
 
-        // The overlay leaves the on-screen gamepad out while the phone's keyboard types.
+        // The overlay leaves the on-screen gamepad out while the app's keyboard is open.
         _router.IsTyping = true;
         _time.Advance(TimeSpan.FromSeconds(100));
         _router.IsTyping = false;
@@ -80,6 +80,76 @@ public sealed class GameInputRouterTests
         Assert.False(_router.IsOnScreenGamepadVisible);
     }
 
+    [Fact]
+    public void EachPressThatReachesTheGameTurnsCapsLockAndNumLock()
+    {
+        _router.IsActive = true;
+        _router.Key(0x39, true);
+        _router.Key(0x39, true);
+        _router.Key(0x39, false);
+        _router.Key(0x53, true);
+        Assert.Equal((true, true), (_router.IsCapsLockOn, _router.IsNumLockOn));
+
+        _router.IsBlocked = true;
+        _router.Key(0x39, true);
+        _router.IsBlocked = false;
+        _router.Key(0x39, true);
+        _router.Key(0x39, false);
+        Assert.False(_router.IsCapsLockOn);
+
+        _router.Key(0x39, true);
+        _router.IsActive = false;
+        _router.IsActive = true;
+        Assert.Equal((false, false), (_router.IsCapsLockOn, _router.IsNumLockOn));
+    }
+
+    [Theory]
+    [InlineData(0x59)]
+    [InlineData(0x62)]
+    [InlineData(0x63)]
+    public void TheFirstDigitOfTheNumberPadTurnsNumLockOnBeforeItInOneBatch(int usage)
+    {
+        _router.IsActive = true;
+        _sink.Take();
+        _sink.BatchSizes.Clear();
+
+        _router.Key(usage, true);
+
+        Assert.Equal(
+            [InputEvent.Key(0x53, true), InputEvent.Key(0x53, false), InputEvent.Key(usage, true)], _sink.Take());
+        Assert.Equal([3], _sink.BatchSizes);
+        Assert.True(_router.IsNumLockOn);
+
+        _router.Key(usage, false);
+        _router.Key(usage, true);
+        Assert.Equal([InputEvent.Key(usage, false), InputEvent.Key(usage, true)], _sink.Take());
+
+        // Another session is another Windows.
+        _router.IsActive = false;
+        _router.IsActive = true;
+        _sink.Take();
+        _router.Key(usage, true);
+        Assert.Equal(InputEvent.Key(0x53, true), _sink.Take()[0]);
+    }
+
+    [Fact]
+    public void ANumLockThatWasPressedAlreadyIsLeftAloneAndTheSignsNeedNone()
+    {
+        _router.IsActive = true;
+        _router.Key(0x57, true);
+        _router.Key(0x57, false);
+        _router.Key(0x53, true);
+        _router.Key(0x53, false);
+        _router.Key(0x53, true);
+        _router.Key(0x53, false);
+        _sink.Take();
+
+        _router.Key(0x59, true);
+
+        Assert.Equal([InputEvent.Key(0x59, true)], _sink.Take());
+        Assert.False(_router.IsNumLockOn);
+    }
+
     // session-flow.md section 3, Quit: Alt and F4, in one batch, with nothing left held.
     [Theory]
     [InlineData(false)]
@@ -92,7 +162,7 @@ public sealed class GameInputRouterTests
         _router.IsTyping = typing;
         if (typing)
         {
-            _router.TypeKey(new UsKey(5, false), true);
+            _router.TypeKey(new UsKey(5), true);
         }
         else
         {

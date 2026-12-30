@@ -272,14 +272,19 @@ public sealed class ControlsEditor
     /// where it lies on no other control.
     /// </summary>
     /// <param name="face">Its face, one of the preset's kind.</param>
-    public void Add(ControlFace face) => Tell(() =>
-    {
-        if (CanAdd && Enum.IsDefined(face) && face.BelongsTo(Preset.Kind))
+    public void Add(ControlFace face) => Add(face, face.OwnAction());
+
+    // The same with something else to send, and with a change of the preset that goes into the same step.
+    internal void Add(ControlFace face, ControlAction action, Func<ControlPreset, ControlPreset>? first = null) =>
+        Tell(() =>
         {
-            var control = FreePlaceFor(new(face, ControlAnchor.BottomMiddle, 0, 0, face.OwnAction()));
-            Commit(null, Preset with { Controls = [.. Preset.Controls, control] }, Preset.Controls.Count);
-        }
-    });
+            if (CanAdd && Enum.IsDefined(face) && face.BelongsTo(Preset.Kind))
+            {
+                var control = FreePlaceFor(new(face, ControlAnchor.BottomMiddle, 0, 0, action));
+                var next = first?.Invoke(Preset) ?? Preset;
+                Commit(null, next with { Controls = [.. next.Controls, control] }, next.Controls.Count);
+            }
+        });
 
     /// <summary>Copies the chosen control beside itself and chooses the copy, which lies above all others.</summary>
     public void Duplicate() => Tell(() =>
@@ -367,6 +372,7 @@ public sealed class ControlsEditor
     private void Commit(string? what, ControlPreset next, int chosen)
     {
         ArgumentNullException.ThrowIfNull(next);
+        next = WithAMouseThatFits(Preset, next);
         if (Same(Preset, next) || ControlPresetRules.BrokenBy(next) is not null)
         {
             return;
@@ -384,6 +390,13 @@ public sealed class ControlsEditor
         Place();
         DropEmptyStep();
     }
+
+    // A preset that sends a gamepad alone has a switch for the mouse instead of the mouse turned off. Where a change of
+    // what is sent leaves such a preset behind, the mouse goes to the finger again in the same step.
+    private static ControlPreset WithAMouseThatFits(ControlPreset before, ControlPreset next) =>
+        next.Mouse == before.Mouse && next.Mouse.Movement == MouseMovement.Off && next.SendsGamepadAlone
+            ? next with { Mouse = next.Mouse.With(MouseMovement.Direct) }
+            : next;
 
     private void Remember()
     {

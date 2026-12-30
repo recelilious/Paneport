@@ -328,10 +328,13 @@ public static class LaunchTexts
         $"The game ended with exit code {code}.",
         $"游戏结束了，退出代码 {code}。");
 
-    /// <summary>A character that cannot be typed.</summary>
+    /// <summary>A character of a pasted text that no key makes.</summary>
     public static string UnknownCharacter => UiLanguage.Pick(
-        "For now you can type only the letters, digits and signs of a US keyboard.",
-        "目前只能输入美式键盘上的字母、数字和符号。");
+        "Only letters, digits and signs of a US keyboard can be pasted.",
+        "只能粘贴英文字母、数字和键盘上的符号。");
+
+    /// <summary>There is no text to paste.</summary>
+    public static string NothingToPaste => UiLanguage.Pick("There is no text to paste.", "剪贴板里没有文字。");
 
     /// <summary>Too much text at once.</summary>
     public static string TooMuchText => UiLanguage.Pick(

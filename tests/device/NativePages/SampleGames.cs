@@ -91,9 +91,9 @@ internal static class SampleGames
         var input = games.Input;
         if (screen is not null)
         {
-            var router = new GameInputRouter(new Nowhere(), phone, DeviceGameInput.RunLater);
-            var keyboard = new GameKeyboard(
-                router, new GameKeyboardPanel(screen, running.Log), DeviceGameInput.RunLater);
+            phone.Input = new SampleInput();
+            var router = new GameInputRouter(phone.Input, phone, DeviceGameInput.RunLater);
+            var keyboard = new GameKeyboard(router, TimeProvider.System, DeviceGameInput.RunLater);
             var kept = new TitlePlaySettings(compat, running.Log, presets, settings);
             input = router;
 

@@ -24,13 +24,28 @@ public static class OverlayTexts
     /// <summary>What the end of the game brings.</summary>
     public static string EndExplained => UiLanguage.Pick("Progress that you have not saved is lost.", "没有存的进度会丢。");
 
-    /// <summary>The row of the phone's keyboard.</summary>
+    /// <summary>The row of the keyboard.</summary>
     public static string Keyboard => UiLanguage.Pick("Keyboard", "键盘");
 
-    /// <summary>The button that opens the phone's keyboard.</summary>
+    /// <summary>The button that opens the app's keyboard.</summary>
     public static string OpenKeyboard => UiLanguage.Pick("Open keyboard", "打开键盘");
 
-    /// <summary>The button that closes the phone's keyboard.</summary>
+    /// <summary>The button on the keyboard that closes it.</summary>
+    public static string HideTheKeys => UiLanguage.Pick("Hide", "收起");
+
+    /// <summary>The button that turns to the second page of the keys.</summary>
+    public static string NumberPadAndCombinations => UiLanguage.Pick("Number pad and combinations", "小键盘和组合键");
+
+    /// <summary>The button that turns back to the first page.</summary>
+    public static string MainKeys => UiLanguage.Pick("Main keyboard", "主键盘");
+
+    /// <summary>The button that moves the keyboard to the top of the screen.</summary>
+    public static string MoveUp => UiLanguage.Pick("Move up", "放上面");
+
+    /// <summary>The button that moves it to the bottom.</summary>
+    public static string MoveDown => UiLanguage.Pick("Move down", "放下面");
+
+    /// <summary>The button that closes the app's keyboard.</summary>
     public static string CloseKeyboard => UiLanguage.Pick("Hide keyboard", "收起键盘");
 
     /// <summary>The button that opens the panel of the on-screen controls' size and opacity.</summary>
@@ -49,6 +64,11 @@ public static class OverlayTexts
     public static string TouchMouseIsOff => UiLanguage.Pick(
         "Touching the picture is not the mouse now. To use it, turn off “Disable the touch mouse” in the menu.",
         "点画面不会触发鼠标。要用的话，在菜单里关掉“禁用触摸鼠标”。");
+
+    /// <summary>The notice where a button of a controller asks for the other kind of preset.</summary>
+    public static string ControllerKeepsItsKind => UiLanguage.Pick(
+        "A controller always works by a preset for the gamepad. You can choose another one in the menu.",
+        "接着手柄时，用的始终是“手柄按键”这一类预设。想换一份，请打开菜单。");
 
     /// <summary>Why the on-screen controls do not show and cannot be turned on.</summary>
     public static string ControllerConnected => UiLanguage.Pick(

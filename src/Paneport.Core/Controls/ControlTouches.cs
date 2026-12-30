@@ -20,7 +20,7 @@ namespace Paneport.Core.Controls;
 /// Everything is let go when <see cref="LetGo"/> or <see cref="Show"/> is called, and whenever the router lets go of
 /// what the title holds or the controls come or go: when the menu or the app's keyboard opens, a controller connects,
 /// the app is no longer active or the title ends (C-0008 section 7). A finger that is still down then counts again only
-/// after it was lifted.
+/// after it was lifted, and every macro ends.
 /// </para>
 /// <para>Used from the main thread.</para>
 /// </remarks>
@@ -35,26 +35,14 @@ public sealed class ControlTouches : IDisposable
     // From how far around its place a stick is taken up that has its middle where the finger lands.
     private const double ReachOfAFollower = 120;
 
-    // From which part of its way on a stick or a d-pad presses a direction, and how much further back it lets go of it.
-    private const double DirectionFrom = 0.25;
-    private const double DirectionKeeps = 0.05;
-
-    // Where a stick counts as pushed to its edge, and until where it still does, so that a finger that rests there
-    // does not press and let go again and again.
-    private const double EdgeFrom = 0.97;
-    private const double EdgeUntil = 0.9;
-
     private const double PointsOfANotch = 13;
-
-    // What a stick that is pushed all the way moves the mouse in a second, at the usual speed.
-    private const double CountsOfASecond = 900;
-    private const double UsualSpeed = 50;
 
     private static readonly TimeSpan s_doubleTap = TimeSpan.FromMilliseconds(320);
 
     private readonly GameInputRouter _router;
     private readonly TimeProvider _time;
     private readonly ControlOutput _output;
+    private readonly MacroPlayer _macros;
     private readonly List<Finger> _fingers = [];
     private readonly HashSet<int> _locked = [];
     private ControlShown[] _shown = [];
@@ -75,6 +63,7 @@ public sealed class ControlTouches : IDisposable
         _router = router;
         _time = time;
         _output = router.OutputFor(time, runLater);
+        _macros = new(time, runLater, _ => _output, changed: Announce);
         Places = places;
         Show(places);
         router.Released += OnReleased;
@@ -209,6 +198,9 @@ public sealed class ControlTouches : IDisposable
         _fingers.Clear();
         _locked.Clear();
         _lastTouch = null;
+
+        // The output lets go of all that the macros held.
+        _macros.Stop();
         _output.LetGo();
         Announce();
     }
@@ -300,6 +292,9 @@ public sealed class ControlTouches : IDisposable
             case ControlGesture.Turn:
                 finger.TurnedAt = finger.Y;
                 break;
+            case var _ when control.Action.Kind == ControlActionKind.Macro:
+                _macros.Press(at, Places.Preset.Macros[control.Action.Value]);
+                break;
             case var _ when !control.Action.CanBeHeld:
                 break;
             case var _ when control.Press != PressMode.Lock:
@@ -322,10 +317,14 @@ public sealed class ControlTouches : IDisposable
             return;
         }
 
-        var control = Places.Preset.Controls[finger.Control];
+        var at = finger.Control;
+        var control = Places.Preset.Controls[at];
         finger.Control = -1;
         switch (control.Face.Gesture())
         {
+            case ControlGesture.Press when control.Action.Kind == ControlActionKind.Macro && FingerOn(at) is null:
+                _macros.Lift(at);
+                break;
             case ControlGesture.Direction:
                 HoldDirections(finger, []);
                 Steer(control.Action);
@@ -388,33 +387,21 @@ public sealed class ControlTouches : IDisposable
     private void Push(Finger finger, PresetControl control)
     {
         var way = WayOfAStick * Places.All[finger.Control].Width;
-        var (x, y) = ((finger.X - finger.Middle.X) / way, (finger.Middle.Y - finger.Y) / way);
-        var length = Math.Sqrt((x * x) + (y * y));
-        if (length > 1)
-        {
-            (x, y, length) = (x / length, y / length, 1);
-        }
-
-        (finger.PushX, finger.PushY) = (x, y);
+        var push = StickPush.Within((finger.X - finger.Middle.X) / way, (finger.Middle.Y - finger.Y) / way);
+        (finger.PushX, finger.PushY) = (push.X, push.Y);
         var feel = control.Face.IsStick() ? FeelOf(control.Face) : null;
-
-        // The curve of a stick has no say in this, because a key is down or up.
-        var from = Math.Max(DirectionFrom, (feel?.DeadZone.Inner ?? 0) / 100.0);
-        finger.Way = length >= (finger.Way == ControlDirections.NoWay ? from : from - DirectionKeeps)
-            ? ControlDirections.WayOf(x, y, finger.Way)
-            : ControlDirections.NoWay;
+        finger.Way = StickPush.WayOf(push, feel, finger.Way);
         if (ControlDirections.Of(control.Action) is { } directions)
         {
-            finger.IsAtEdge = length >= (finger.IsAtEdge ? EdgeUntil : EdgeFrom);
-            var wanted = ControlDirections.At(directions, finger.Way);
-            HoldDirections(
-                finger, finger.IsAtEdge && control.EdgeAction != ControlAction.None ? [.. wanted, control.EdgeAction] : wanted);
+            var isAtEdge = finger.IsAtEdge;
+            var wanted = StickPush.Held(directions, control.EdgeAction, push.Length, finger.Way, ref isAtEdge);
+            finger.IsAtEdge = isAtEdge;
+            HoldDirections(finger, wanted);
             return;
         }
 
-        var answer = feel?.AnswerTo(length) ?? (finger.Way == ControlDirections.NoWay ? 0 : 1);
-        var share = length > 0 ? answer / length : 0;
-        (finger.SentX, finger.SentY) = (x * share, y * share);
+        var answer = StickPush.Answer(feel, push.Length, finger.Way);
+        (finger.SentX, finger.SentY) = StickPush.Sent(push.X, push.Y, push.Length, answer);
         Steer(control.Action);
     }
 
@@ -422,7 +409,7 @@ public sealed class ControlTouches : IDisposable
     private void HoldDirections(Finger finger, ControlAction[] wanted)
     {
         var before = finger.Directions;
-        finger.Directions = [.. wanted.Distinct()];
+        finger.Directions = wanted;
         foreach (var action in before.Except(finger.Directions))
         {
             _output.Release(action);
@@ -445,8 +432,8 @@ public sealed class ControlTouches : IDisposable
         var (x, y) = last is null ? (0, 0) : (last.SentX, last.SentY);
         if (action == ControlAction.Mouse(MousePart.Move))
         {
-            var speed = CountsOfASecond * Places.Preset.Mouse.Speed / UsualSpeed;
-            _output.Move(x * speed, -y * speed);
+            var (across, down) = StickPush.MouseSpeed(x, y, Places.Preset.Mouse);
+            _output.Move(across, down);
         }
         else if (ThumbOf(action) is not null)
         {
@@ -472,7 +459,7 @@ public sealed class ControlTouches : IDisposable
         {
             var finger = FingerOn(at);
             var shown = new ControlShown(
-                finger is not null,
+                finger is not null || _macros.IsRunning(at),
                 _locked.Contains(at),
                 finger is { Follows: true } ? finger.Middle : null,
                 finger?.PushX ?? 0,

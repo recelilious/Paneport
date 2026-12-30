@@ -47,6 +47,13 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
                 sendsItsOwn ? string.Empty : NameOf(action, preset));
         }
 
+        // An arrow key has the same sign, so this one says below it where it is.
+        if (action.Kind == ControlActionKind.Pad && ArrowOf((PadPart)action.Value) is { } arrow)
+        {
+            return new ControlLook(
+                ControlSign.None, label ?? arrow, label is null ? ControlPresetTexts.DPad : NameOf(action, preset));
+        }
+
         // Beside keys, a part of the gamepad says that it is one.
         var name = action.Kind == ControlActionKind.Pad
             ? ControlPresetTexts.OfTheGamepad(NameOf(action, preset))
@@ -85,6 +92,15 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
             ? ControlPresetTexts.OfTheGamepad(NameOf(action, preset))
             : NameOf(action, preset);
 
+    // What a step of a macro does, as it stands in a row of steps.
+    internal static string Say(MacroStep step, ControlPreset preset) => step.Kind switch
+    {
+        MacroStepKind.Down => ControlPresetTexts.HoldDown(Sends(step.Action, preset)),
+        MacroStepKind.Up => ControlPresetTexts.LetGo(Sends(step.Action, preset)),
+        MacroStepKind.Wait => ControlPresetTexts.Pause(step.Milliseconds),
+        _ => Sends(step.Action, preset),
+    };
+
     private static ControlSign SignOf(ControlAction action) => action.Kind switch
     {
         ControlActionKind.Macro => ControlSign.Macro,
@@ -107,7 +123,7 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
     private static string NameOf(ControlAction action, ControlPreset preset) => action.Kind switch
     {
         ControlActionKind.Pad => NameOf((PadPart)action.Value),
-        ControlActionKind.Key => NameOfKey(action.Value),
+        ControlActionKind.Key => WordOfKey(action.Value),
         ControlActionKind.Mouse => ControlPresetTexts.OfTheMouse((MousePart)action.Value),
         ControlActionKind.DirectionKeys => (DirectionKeys)action.Value switch
         {
@@ -118,6 +134,15 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
         ControlActionKind.App => ControlPresetTexts.OfTheApp((AppControl)action.Value),
         ControlActionKind.Macro when (uint)action.Value < (uint)preset.Macros.Count => preset.Macros[action.Value].Name,
         _ => ControlPresetTexts.Nothing,
+    };
+
+    private static string? ArrowOf(PadPart part) => part switch
+    {
+        PadPart.DPadUp => "↑",
+        PadPart.DPadDown => "↓",
+        PadPart.DPadLeft => "←",
+        PadPart.DPadRight => "→",
+        _ => null,
     };
 
     private static string NameOf(PadPart part) => part switch
@@ -131,17 +156,14 @@ public readonly record struct ControlLook(ControlSign Sign, string Word, string 
         PadPart.LeftStick => "LS",
         PadPart.RightStick => "RS",
         PadPart.DPad => ControlPresetTexts.DPad,
-        PadPart.DPadUp => ControlPresetTexts.DPad + " ↑",
-        PadPart.DPadDown => ControlPresetTexts.DPad + " ↓",
-        PadPart.DPadLeft => ControlPresetTexts.DPad + " ←",
-        PadPart.DPadRight => ControlPresetTexts.DPad + " →",
+        _ when ArrowOf(part) is { } arrow => $"{ControlPresetTexts.DPad} {arrow}",
 
         // A, B, X, Y, View and Menu.
         _ => part.ToString(),
     };
 
     // As short as on a keyboard, whose two Shift keys say the same.
-    private static string NameOfKey(int usage) => usage switch
+    internal static string WordOfKey(int usage) => usage switch
     {
         0x29 => "Esc",
         0x2a => "⌫",

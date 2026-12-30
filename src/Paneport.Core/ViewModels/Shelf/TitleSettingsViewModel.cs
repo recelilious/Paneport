@@ -23,9 +23,6 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// <remarks><see cref="GameGraphicsViewModel"/> keeps the rules on reading, saving and what is offered.</remarks>
 public sealed partial class TitleSettingsViewModel : ObservableObject
 {
-    // How many rows the page of the advanced settings has, which the note counts too.
-    private const int AdvancedRows = 3;
-
     private readonly GameGraphicsViewModel _graphics;
     private readonly TitleId _id;
     private readonly PresetPages? _presetPages;
@@ -258,7 +255,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             ? _graphics.Problem
             : UiLanguage.Sentences(
                 owned == 0 ? TitlePageTexts.AllFollow
-                    : owned == Rows.Count + AdvancedRows ? TitlePageTexts.AllAreOwn
+                    : owned == Rows.Count + TitleAdvancedViewModel.RowsOf(_id) ? TitlePageTexts.AllAreOwn
                     : TitlePageTexts.SomeAreOwn(owned),
                 adjusted ? TitlePageTexts.ControlsAdjustedToo : string.Empty,
                 Rows.Any(row => row.Mark == SettingMark.Recommended) ? TitlePageTexts.RecommendedExplained : string.Empty,

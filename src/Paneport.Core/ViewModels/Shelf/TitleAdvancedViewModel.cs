@@ -55,10 +55,14 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
     // The reading that the latest return to the page started, which nothing else awaits; tests do.
     internal Task Reload { get; private set; } = Task.CompletedTask;
 
+    // How many rows the page of a title has, which the note of the title's page counts too.
+    internal static int RowsOf(TitleId id) => OffersFiles(id) ? 3 : 2;
+
     // Whether the title's Windows files are ones that the player chose: the device layer also notes them at a
     // title's first start, which is no choice.
     internal static bool HasOwnFiles(CompatTitle title) =>
-        title.Device.Entry?.Prefix is { } noted && noted != FilesWithoutItsOwn(title);
+        OffersFiles(title.Effective.Id)
+            && title.Device.Entry?.Prefix is { } noted && noted != FilesWithoutItsOwn(title);
 
     // Whether the title says how its programs run.
     internal static bool HasOwnWayToRun(CompatTitle title) => FasterOf(title.Device.Entry?.Translator) is not null;
@@ -122,6 +126,9 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
 
     private void OnTitleChanged(object? sender, PropertyChangedEventArgs e) => Update();
 
+    // The check program always uses the shared Windows files (docs/design/session-flow.md section 2.4).
+    private static bool OffersFiles(TitleId id) => id != GameCheck.Id;
+
     private static PrefixMode FilesWithoutItsOwn(CompatTitle title) =>
         title.Bundled.Entry?.Prefix ?? title.Defaults.Prefix ?? PrefixMode.Shared;
 
@@ -147,7 +154,10 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
         {
             ShowPrograms(title);
             ShowMemory(title);
-            ShowFiles(title);
+            if (OffersFiles(_id))
+            {
+                ShowFiles(title);
+            }
         }
 
         var recommended = _programs.Mark == SettingMark.Recommended || _memory.Mark == SettingMark.Recommended
@@ -167,7 +177,9 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
             CommonTexts.Cancel,
             KeepFilesCommand,
             IsDestructive: false);
-        Show([new("compatibility", DefaultsTexts.Compatibility, [_programs, _memory, _files], footer)], question);
+        IReadOnlyList<SettingRowViewModel> rows =
+            OffersFiles(_id) ? [_programs, _memory, _files] : [_programs, _memory];
+        Show([new("compatibility", DefaultsTexts.Compatibility, rows, footer)], question);
     }
 
     private void ShowPrograms(CompatTitle title)

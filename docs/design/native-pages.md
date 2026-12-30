@@ -254,6 +254,7 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 | Windows files (系统环境) | `prefix` | "Shared" and "Its own" |
 
 - **Noted Windows files.** A title's first start notes `prefix` in the device layer (C-0008 section 5), so an entry there is not always a choice. The mark "Changed" shows only where it differs from what the reviewed value, the default or the app's own gives, and only then does the note count it.
+- The check program has no row for the Windows files, because it always uses the shared ones ([session-flow.md](session-flow.md) section 2.4).
 - While nothing is noted, the menu has the first entry and both choices, and a choice is saved at once.
 - Once something is noted, there is no first entry, and the other choice asks first, in an alert: the saves stay in the old Windows files, and the program does not see them until it is changed back. A no changes nothing.
 - The footer says to change these only when the program does not open or fails, and explains the mark "Recommended" where a row has it. The problem of a failed save stands there instead of both.

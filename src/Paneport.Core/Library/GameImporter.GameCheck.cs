@@ -53,14 +53,19 @@ public sealed partial class GameImporter
 
         var hash = await HashAsync(file, CancellationToken.None).ConfigureAwait(false);
         var old = await _compat.Device.LoadAsync(GameCheck.Id, CancellationToken.None).ConfigureAwait(false);
-        if (old.Entry is { Executable.Path: GameCheck.Program, Id.ExeSha256: [var known] } && known == hash)
+        if (old.Entry is
+            {
+                Executable.Path: GameCheck.Program, Id.ExeSha256: [var known], Prefix: PrefixMode.Shared,
+            } && known == hash)
         {
             return true;
         }
 
         var classified = FolderClassifier.Classify(folder, GameCheck.Program, CancellationToken.None);
 
-        // What the user set for the title stays. It has no name here, because the app has one in each language.
+        // What the user set for the title stays, but it always uses the shared Windows files: nothing in the app
+        // removes this title, so nothing would remove files of its own. This layer goes before the user's default
+        // (C-0008 section 1). It has no name here, because the app has one in each language.
         await _compat.Device.UpdateAsync(
             GameCheck.Id,
             entry =>
@@ -72,6 +77,7 @@ public sealed partial class GameImporter
                     Executable = new ExecutableSpec { Path = GameCheck.Program },
                     Architecture = ArchitectureOf(classified.Machine),
                     Drm = classified.Drm,
+                    Prefix = PrefixMode.Shared,
                 };
             },
             CancellationToken.None).ConfigureAwait(false);

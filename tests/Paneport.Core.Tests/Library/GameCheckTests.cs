@@ -4,6 +4,7 @@
 using Paneport.Core.Compat;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 using Paneport.Tests.Shared;
 using Xunit;
@@ -63,15 +64,38 @@ public sealed class GameCheckTests : IDisposable
     {
         _workspace.BringGameCheck();
         await _workspace.Importer.PlaceGameCheckAsync();
-        await _workspace.Device.UpdateAsync(GameCheck.Id, entry => entry! with { Prefix = PrefixMode.Isolated }, Token);
+        await _workspace.Device.UpdateAsync(GameCheck.Id, entry => entry! with { JitPoolMiB = 512 }, Token);
         var hash = _workspace.BringGameCheck(build: 2);
         _workspace.ReviewGameCheck(hash);
 
         Assert.True(await _workspace.Importer.PlaceGameCheckAsync());
 
         var entry = (await _workspace.Device.LoadAsync(GameCheck.Id, Token)).Entry!;
-        Assert.Equal((hash, PrefixMode.Isolated), (Assert.Single(entry.Id.ExeSha256!), entry.Prefix));
+        Assert.Equal((hash, 512), (Assert.Single(entry.Id.ExeSha256!), entry.JitPoolMiB));
         Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(GameCheck.Id));
+    }
+
+    // Nothing in the app removes this title, so nothing would remove Windows files of its own.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ItStartsInTheSharedWindowsFilesWhateverTheDefaultOrItsEntrySays(bool noted)
+    {
+        _workspace.ReviewGameCheck(_workspace.BringGameCheck());
+        _workspace.UserDefaults.Saved = new UserDefaults { Prefix = PrefixMode.Isolated };
+        await _workspace.Importer.PlaceGameCheckAsync();
+        if (noted)
+        {
+            await _workspace.Device.UpdateAsync(
+                GameCheck.Id, entry => entry! with { Prefix = PrefixMode.Isolated }, Token);
+            await _workspace.Importer.PlaceGameCheckAsync();
+        }
+
+        var title = await _workspace.Compat.LoadAsync(GameCheck.Id, Token);
+        var (config, _) = GameSessionConfig.Create(title.Effective, _workspace.GameCheckFolder, "en-US", "/caches", 120, default);
+
+        Assert.Equal(PrefixMode.Isolated, title.Defaults.Prefix);
+        Assert.Equal("shared", config!.PrefixName);
     }
 
     [Theory]

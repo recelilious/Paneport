@@ -256,7 +256,8 @@ internal static class NativePageShow
         await SayReadyAsync(fullName, root.TraitCollection);
     }
 
-    private static async Task TurnAsync(UIWindow window, bool onItsSide)
+    // For the walk as well.
+    internal static async Task TurnAsync(UIWindow window, bool onItsSide)
     {
         if (window.Bounds.Width > window.Bounds.Height == onItsSide)
         {
@@ -264,14 +265,27 @@ internal static class NativePageShow
         }
 
         var mask = onItsSide ? UIInterfaceOrientationMask.LandscapeRight : UIInterfaceOrientationMask.Portrait;
-        string? refused = null;
-        window.WindowScene!.RequestGeometryUpdate(
-            new UIWindowSceneGeometryPreferencesIOS(mask), error => refused = error.LocalizedDescription);
-        await UntilAsync(
-            () => refused is not null || window.Bounds.Width > window.Bounds.Height == onItsSide, "The turned window");
-        if (refused is not null)
+
+        // iOS refuses while a sheet comes or goes, so it is asked more than once.
+        for (var attempt = 1; ; attempt++)
         {
-            throw new InvalidOperationException($"iOS did not turn the window: {refused}");
+            string? refused = null;
+            window.WindowScene!.RequestGeometryUpdate(
+                new UIWindowSceneGeometryPreferencesIOS(mask), error => refused = error.LocalizedDescription);
+            await UntilAsync(
+                () => refused is not null || window.Bounds.Width > window.Bounds.Height == onItsSide,
+                "The turned window");
+            if (refused is null)
+            {
+                return;
+            }
+
+            if (attempt == 6)
+            {
+                throw new InvalidOperationException($"iOS did not turn the window: {refused}");
+            }
+
+            await Task.Delay(500);
         }
     }
 

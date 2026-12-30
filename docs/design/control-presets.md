@@ -81,7 +81,7 @@ The rules beyond the ranges:
 
 - `ShippedPresets` makes a preset when it is asked for, because its name and words follow the language of the app. When the user changes one, the words of that moment become a part of the user's own preset.
 - **A name that was released stays,** because compatibility files name it. `CompatDatabaseTests.EveryFileInCompatTitlesLoads` holds the repository's own entries to these names, each for its kind.
-- Every preset of keys opens the app's keyboard. The menu's button stands on the screen whatever a preset holds: in the upper right corner, or in the middle of the upper edge above a smaller picture (S8.5.10). The shipped presets leave both free.
+- Every preset of keys opens the app's keyboard. The menu's button stands on the screen whatever a preset holds: in the upper right corner, or in the middle of the upper edge above a smaller picture (S8.5.10). A shipped preset leaves the one free that belongs to its own picture. But the picture can be changed alone, the sides can be swapped and each control can be moved, and then one may lie there: the key 2 of `shooter` above a smaller picture, RT of `beside-picture` over the whole screen, or Esc once the sides of a preset of keys are swapped. The button then stands at the one of three places where it covers least, these two or the upper left corner (`OverGamePlaces.PlaceOfTheMenuButton`), and no control is moved for it.
 
 ## 4. The user's own presets
 
@@ -118,7 +118,7 @@ While a real controller is connected, the preset of that table is the one that t
 
 ## 6. When a title is removed
 
-`GameImporter.RemoveAsync` deletes the folder of the title's presets, also those that cannot be read, before it deletes the title's device entry. When something cannot be deleted, the title stays in the library and the removal can be repeated. The question before the removal says that they go, when there are any (`HasOwnControlPresets`).
+`GameImporter.RemoveAsync`, and `RemoveWithWindowsFilesAsync` as well, deletes the folder of the title's presets, also those that cannot be read, before it deletes the title's device entry. When something cannot be deleted, the title stays in the library and the removal can be repeated. The question before the removal says that they go, when there are any (`HasOwnControlPresets`), and they go with each of its answers but the no.
 
 A Steam title's removal is not the importer's. Its presets stay and apply again when it comes back, so its question does not name them. Shared presets stay in any case.
 
@@ -181,7 +181,7 @@ The numbers of an enumeration are the order of its members in the code.
 - **No control stands outside the screen,** also when the preset comes from a larger phone. It keeps 3 points from every edge, and its middle stays above the strip of the home bar. At the sides it may leave the safe area, because there is room beside the camera.
 - **Which control a finger means.** 5 points around what is drawn belong to a control as well, and at least 44 by 44 points. Where a finger is on several, the one whose middle is nearest counts, measured in the control's own size, and of two that are as near the upper one.
 
-On the screens of the four target devices, 874 by 402 and 956 by 440 points, every control of a shipped preset stands where the preset says, no two lie over each other, and the place of the menu's button is free. A test holds that.
+On the screens of the four target devices, 874 by 402 and 956 by 440 points, every control of a shipped preset stands where the preset says, no two lie over each other, and no touch on the menu's button means a control, whichever way the picture stands and also with the sides swapped. Tests hold that.
 
 ## 9. What a touch on a control sends
 
@@ -235,7 +235,7 @@ recelilious asked for controls that cover little of the picture. So a control is
 - **No code of ours runs while UIKit lays them out** ([game-view-and-overlay.md](game-view-and-overlay.md) section 3). So the screen of the game tells `GameControlsView` its size and safe area, and the layers have no delegate.
 - **Touches.** The view is there only where `ControlTouches` finds a control (`IsOnControl`), so every other touch goes on to the game's view. A click of a mouse that is connected is no touch on a control.
 - **The menu's button** has the same look, always at its full strength.
-- **The numbers and the notices** in the middle of the upper edge stand below the controls that are there, such as the keys 1 to 3 of `shooter` (`OverGamePlaces.TopOfTheTexts`). Where the upper half has no room, they stay at the edge.
+- **The numbers and the notices** in the middle of the upper edge stand below the menu's button where that is in the middle, and below the controls that are there, such as the keys 1 to 3 of `shooter` (`OverGamePlaces.TopOfTheTexts`). Where the upper half has no room, they stay at the edge.
 
 ## 11. Adjusting them in a game
 
@@ -244,7 +244,7 @@ A player adjusts the controls over the running game, where they lie (S8.5.15). `
 - **Choosing.** A finger on a control chooses it, by the rule of section 8. A finger beside all of them ends the choice.
 - **Moving.** From 4 points on, the control goes with the finger, and keeps the distance to it. Its middle takes the line of another control's middle, or the middle of the screen, once it is within 5 points, so that rows come out straight.
 - **Where a place counts from.** A moved control counts from the nearer side of the safe area, or from the middle where it stands within 100 points of it. In the upper 42 percent of the screen it counts from the top, and below from the bottom. So it stays under the same thumb on another phone. A preset holds whole points, and a control that comes back to where it was is written as it was.
-- **The size** of one control is 50 to 200 percent of that of all. A dot at the corner of its frame sets it, two fingers do, and a slider.
+- **The size** of one control is 50 to 200 percent of that of all. A dot at the corner of its frame sets it, two fingers do, and a slider. The dot can be taken from 22 points around it, but a finger that is nearer to the middle of a small control moves the control.
 - **Lying on another one** is allowed, and the frame says so in another color. Two controls count as that when what is drawn of them meets. The faint ring of a stick counts a little less.
 - **Steps.** Everything between the first finger down and the last one up is one step, and so are the changes of one slider that follow each other. A step that ends where it began is none. The last 100 can be undone and done again, until the panel closes for good.
 - **A change that would break a limit** (C-0008 section 7) is not made.
@@ -274,9 +274,10 @@ A preset says whether the game's picture fills the screen or stands beside the c
 - **The default of a kind** is a name in the place's settings. Where the place would have the same preset without a choice of its own, its choice goes away instead, so that it follows a default that changes one day. On the page, the kind that is played with is a choice of its own. In a game, another preset takes its kind along.
 - **A copy, a preset from a code and a new one** get an id of their own and a name that no preset of the place has, with a number behind it where needed. They belong to the title, and on the page of the defaults they are shared. What was copied can be pasted on every such page until the app ends, as it was when it was copied. It becomes no default by that; a new one does, and one from a code does when the player says so.
 - **Sharing** gives a title's own preset to all titles. It keeps its id, so the title's settings still name it. A copy on a title's page is again one of the title's own.
+- **Two presets of one list never have the same name,** because the menu in a game shows nothing but names. A shared one stands in the list of every title. So it gets a number as it is shared where a preset of any title has its name already, and it can be given no such name afterwards. Names that read the same are the same: what shows nothing by itself does not count, and every space counts as the usual one (`ControlPresetRules.SeenOf`). A new name of a shared one applies in every list and asks nothing (C-0008 section 7).
 - **Deleting** takes a preset of the user's own away, and its name out of the settings of the page on which it was deleted. Others that name it fall back as section 5 says. The question before it says who uses a shared one, and what this place has afterwards.
-- **A code** (section 7) goes out into the clipboard, to which the app only writes. It comes in as a text that is typed, or from iOS's own paste button, which hands over what was copied without a question from iOS. Before anything is kept, the player sees the preset as a picture, its kind and size, and each of its macros step by step. A text without a whole code says why.
-- **In a running game** another preset counts at once: its controls, its picture and its touch mouse. A control that asks for another preset changes to the title's default of the other kind.
+- **A code** (section 7) goes out into the clipboard, to which the app only writes. It comes in as a text that is typed, or from iOS's own paste button, which hands over what was copied without a question from iOS. Before anything is kept, the player sees the preset as a picture, its kind and size, and each of its macros step by step, with how often it runs. A text without a whole code says why.
+- **In a running game** another preset counts at once: its controls, its picture and its touch mouse. The switch "Disable the touch mouse" belongs to the kind, so it stays as the player left it. A control that asks for another preset changes to the title's default of the other kind, after a question that a try has held back.
 - **A shared preset that is changed in a game** is changed for all where nobody else uses it. Where another title or the defaults name it, the player is asked once the panel has closed: change it for all, or only for this title, which makes a copy as a shipped preset does (section 4). Until the answer the game gets no input. While the player tries the controls the question waits. A game that ends before the answer, or whose controls are gone, gets the copy.
 
 ## 14. The mouse by touch
@@ -285,7 +286,7 @@ A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.
 
 | Movement | What a finger does | Ways to click |
 |---|---|---|
-| Point (点哪到哪) | The pointer goes to the finger, or stands 36 points above it, so that the finger does not hide it | **Tap and hold**, by fingers, buttons only |
+| Point (点哪到哪) | The pointer goes to the finger, or stands 36 points above it, so that the finger does not hide it. In the lowest 72 points of the picture it comes closer to the finger, evenly, so that it gets to the lower edge | **Tap and hold**, by fingers, buttons only |
 | Trackpad (触控板) | The pointer goes as far as the finger does | Tap and hold, **by fingers**, by halves, buttons only |
 | Turn the view (转视角) | The mouse moves without going to a place, as a 3D game wants it | Tap and hold, **buttons only** |
 | Off (关) | Nothing, except where a finger has to be the mouse (section 5). Only for a preset that sends more than a gamepad, because the switch "Disable the touch mouse" does the same for the others | |
@@ -297,12 +298,12 @@ A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.
 | By halves (左右分区) | The left half of the picture is the left button, the right half the right one, both together the middle one. One finger rests and holds its button, and another one moves: that drags |
 | Buttons only (只用按钮) | Neither sliding nor tapping clicks |
 
-- **A tap** lasts 0.25 s at most and stays within 10 points; one of several fingers has 0.35 s. On the trackpad a tap and a touch within 0.3 s after it hold the left button while the touch lasts, as on a laptop.
+- **A tap** lasts 0.25 s at most and stays within 10 points; one of several fingers has 0.35 s. On the trackpad a tap and a touch within 0.3 s after it hold the left button while the touch lasts, as on a laptop. The button goes down once that finger has gone 2 points or has rested for 0.08 s: when a second one comes before, the two click or turn the wheel as they always do.
 - **The wheel**: two fingers that move up or down together, one notch for each 30 points, except with "Turn the view" and "Buttons only". It follows the fingers, or goes against them, for these and for a wheel on the screen.
 - **How far**: 1.5 counts for each point at a speed of 50, and as much more or less as the speed says. On the trackpad a fast finger goes further, up to 2.5 times as far, evenly between 300 and 1,800 points a second. It can be turned off.
 - **From a button on the screen**: with "Turn the view" a finger that holds a button turns the view too as it moves, so that a thumb can fire and aim. It then keeps its button and does not slide over to the next one (section 9).
 - **The shortest press** counts here too: a click stays down for at least 50 ms and up for as long before the next. A finger on the picture and a button on the screen that hold the same mouse button do not let go of each other's.
-- A cancelled touch never clicks. After a gesture of several fingers, those that are left do nothing new until all have lifted. A second finger does not end a drag.
+- A cancelled touch never clicks. After a gesture of several fingers, those that are left do nothing new until all have lifted. A second finger does not end a drag. Whatever lets everything go (section 9) ends the gesture too, and a finger that is still down counts again only after it was lifted.
 - **The page of the panel** (`MousePage`) has the switch of section 5 at the top where it counts. While that is on, there is nothing else. On the left stand the movement and the way to click, each with a line that says what it does, and on the right what fits the two.
 - **Where the numbers come from**: the slop, the tap, the drag and the wheel are those of the two ways before S8.5.17, and the rest are first guesses. The iPhone has to show whether the speed is right.
 
@@ -376,7 +377,7 @@ A macro is a row of steps that one press plays (S8.5.20). A preset holds up to 8
 | Some 400 random presets, the shipped ones, the largest and one with every action, there and back; two texts that never change; every character changed, left out, doubled and swapped; random digits; whole texts with a part outside the limits; a second text for one preset; words and line breaks around a text | `ControlPresetCodeTests` |
 | Own and shared presets, their order, damaged and newer files, a save that fails, sharing, deleting, the log | `ControlPresetStoreTests` |
 | The names of the layers, what counts as not set, and when a touch is the mouse | `TitleControlPresetsTests` |
-| Where the controls stand, how large each is, what a finger means, and the shipped presets on the screens of the target devices | `ControlPlacesTests` |
+| Where the controls stand, how large each is, what a finger means, the shipped presets on the screens of the target devices, and where the menu's button stands beside any of them | `ControlPlacesTests`, `OverGamePlacesTests` |
 | The curves through their points, never falling, and both ends of a dead zone | `StickFeelTests` |
 | Each part of a gamepad and a mouse, keys, the shortest press and pause, locking, repeating, sliding, what another source holds as well, both kinds of sticks, directions, the edge, the wheel, what the app does | `ControlTouchesTests` |
 | Each case in which everything is let go, with one of everything held, no timer left and old fingers without effect; a menu that opens in the middle of a move; 300 random presets under random fingers, after which nothing is down and no press or pause was shorter than 50 ms | `ControlLetGoTests` |

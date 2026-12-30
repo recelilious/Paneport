@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using Paneport.Core.Files;
 using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Steam;
@@ -59,6 +60,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     private readonly TimeProvider _time;
     private readonly ILog _log;
     private readonly Func<string> _newRunName;
+    private readonly FileWorkGate? _work;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Creates the exporter for an app container.</summary>
@@ -70,13 +72,15 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     /// <param name="newRunName">
     /// Makes the name of a run's staging folder, which must not exist yet, or null for a random one.
     /// </param>
+    /// <param name="work">What keeps a title's Windows files from being deleted under an export, or null where nothing deletes them.</param>
     public SaveExporter(
         string containerRoot,
         IPrefixFiles files,
         Func<string, long?> freeBytes,
         TimeProvider time,
         ILog log,
-        Func<string>? newRunName = null)
+        Func<string>? newRunName = null,
+        FileWorkGate? work = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentNullException.ThrowIfNull(files);
@@ -89,6 +93,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         _time = time;
         _log = log;
         _newRunName = newRunName ?? (() => Guid.NewGuid().ToString("N"));
+        _work = work;
     }
 
     /// <inheritdoc />
@@ -98,6 +103,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            using var reading = _work is null ? null : await _work.ReadAsync(cancellationToken).ConfigureAwait(false);
             return await Task.Run(() => Run(progress, cancellationToken), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not (OperationCanceledException or SaveExportException))

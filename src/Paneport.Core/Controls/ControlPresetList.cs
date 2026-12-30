@@ -11,6 +11,10 @@ namespace Paneport.Core.Controls;
 public sealed record ControlPresetList(
     ControlPresetKind Kind, ControlPresetGroup Gamepad, ControlPresetGroup KeyboardMouse, bool AreControlsShown)
 {
+    // The names of what belongs to other titles, as ControlPresetRules.SeenOf gives them, where there is a shared
+    // preset. A shared one stands in their lists too, so it can have none of these.
+    internal IReadOnlySet<string> NamesOfOthers { get; init; } = new HashSet<string>();
+
     /// <summary>Gets the presets of a kind.</summary>
     /// <param name="kind">The kind.</param>
     /// <returns>The presets.</returns>

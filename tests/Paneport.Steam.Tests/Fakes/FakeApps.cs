@@ -93,8 +93,15 @@ internal sealed class FakeApps : ISteamApps
         return Task.FromResult(tokens);
     }
 
+    public Exception? AppInfoFailure { get; set; }
+
     public Task<KeyValueNode?> GetAppInfoAsync(uint appId, ulong accessToken, CancellationToken cancellationToken)
     {
+        if (AppInfoFailure is { } failure)
+        {
+            throw failure;
+        }
+
         AccessTokenAsked = accessToken;
         return Task.FromResult(Infos.TryGetValue(appId, out var info) ? info : null);
     }

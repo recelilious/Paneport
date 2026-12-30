@@ -176,21 +176,67 @@ public sealed class PresetsPageTests : IDisposable
                         MacroStep.Wait(200),
                         MacroStep.Up(ControlAction.Key(0xe1)),
                     ]),
+                new ControlMacro("Dig", MacroPlay.WhileHeld, [MacroStep.Tap(ControlAction.Key(0x1a)), MacroStep.Wait(100)]),
+                new ControlMacro("Walk", MacroPlay.UntilNextTouch, [MacroStep.Tap(ControlAction.Key(0x1a))]),
             ],
         };
 
         sheet.Text = $"Try this: {ControlPresetCode.Write(preset)}";
 
         Assert.Equal(("Heron", string.Empty), (sheet.Name, sheet.Problem));
-        Assert.Equal(["Run: hold Shift → W → wait 200 ms → let go of Shift"], sheet.Macros);
+
+        // Each name stands between the two characters that keep one from right to left from turning its line around.
+        const char From = (char)0x2068, To = (char)0x2069;
+        Assert.Equal(
+            [
+                $"{From}Run{To} (once): hold Shift → W → wait 200 ms → let go of Shift",
+                $"{From}Dig{To} (again and again while held): W → wait 100 ms",
+                $"{From}Walk{To} (again and again until the next touch): W",
+            ],
+            sheet.Macros);
         Assert.StartsWith("Keyboard and mouse controls · ", sheet.About, StringComparison.Ordinal);
-        Assert.Contains("1 macro", sheet.About, StringComparison.Ordinal);
+        Assert.Contains("3 macros", sheet.About, StringComparison.Ordinal);
         Assert.Equal("Use for “Orchard”", sheet.Use!.Text);
         sheet.Use.Command.Execute(null);
         await page.Changed;
         Assert.Null(page.Import);
         var row = Rows(page, "keys")[0];
         Assert.Equal(("Heron", true), (row.Name, row.IsChosen));
+    }
+
+    [Fact]
+    public async Task AGoodCodeCanBeKeptWithoutAUse()
+    {
+        var page = await OpenAsync(_id);
+        Tap(page.Add, "Import a code");
+        page.Import!.Text = ControlPresetCode.Write(Gamepad("Heron"));
+
+        page.Import.Keep!.Command.Execute(null);
+        await page.Changed;
+
+        Assert.Null(page.Import);
+        var rows = Rows(page, "gamepad");
+        Assert.Equal(("Heron", false), (rows[0].Name, rows[0].IsChosen));
+        Assert.Equal("Full screen", Assert.Single(rows, row => row.IsChosen).Name);
+        Assert.Null((await _workspace.Device.LoadAsync(_id, Token)).Entry?.ControlPresets);
+    }
+
+    // The sheet is on the screen for a moment longer, and a finger can tap twice.
+    [Fact]
+    public async Task ASheetAddsItsPresetOnce()
+    {
+        var page = await OpenAsync(_id);
+        Tap(page.Add, "Import a code");
+        var sheet = page.Import!;
+        sheet.Text = ControlPresetCode.Write(Gamepad("Heron"));
+
+        sheet.Use!.Command.Execute(null);
+        sheet.Use.Command.Execute(null);
+        sheet.Keep!.Command.Execute(null);
+        await page.Changed;
+
+        var rows = Rows(page, "gamepad").Where(row => row.Name.StartsWith("Heron", StringComparison.Ordinal));
+        Assert.Equal(["Heron"], rows.Select(row => row.Name));
     }
 
     [Theory]

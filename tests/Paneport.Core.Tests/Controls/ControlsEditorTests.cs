@@ -201,6 +201,27 @@ public sealed class ControlsEditorTests
         Assert.Equal(200, editor.Preset.Controls[0].Size);
     }
 
+    // View is 36 points across, and 18 at half its size. Its handle is 25 and 16 points from its middle across and
+    // down, so that the reach of the handle goes over a part of it or all of it.
+    [Theory]
+    [InlineData(100, 10, true)]
+    [InlineData(100, 13, false)]
+    [InlineData(50, 0, true)]
+    [InlineData(50, 2, true)]
+    [InlineData(50, 7, true)]
+    [InlineData(50, 9, false)]
+    [InlineData(50, 16, false)]
+    public void ASmallControlIsDraggedAtItsMiddleAndSizedAtItsHandle(int size, double from, bool drags)
+    {
+        var editor = Editor(s_a with { Face = ControlFace.View, Size = size });
+        editor.Choose(0);
+
+        Drag(editor, 162 + from, 281 + from, 122 + from, 251 + from);
+
+        Assert.Equal(drags ? (122.0, 251.0) : (162.0, 281.0), Middle(editor, 0));
+        Assert.Equal(drags, editor.Preset.Controls[0].Size == size);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

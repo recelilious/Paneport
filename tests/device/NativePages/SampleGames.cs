@@ -126,6 +126,14 @@ internal static class SampleGames
         };
     }
 
+    // The folder that a start of a title in Windows files of its own leaves.
+    public static void AddOwnWindowsFiles(GameImporter importer, TitleId id)
+    {
+        var container = Path.GetDirectoryName(Path.GetDirectoryName(importer.ImportFolder))!;
+        Directory.CreateDirectory(
+            Path.Combine(StorageLayout.PathOf(container, StorageLayout.Prefixes), id.ToString(), "drive_c"));
+    }
+
     // The record of a game that iOS ended, most likely because the memory ran out: it stops while the app was in
     // front, and nothing in it says how the game ended.
     public static void LeaveACutRecord(string folder, DateTimeOffset now)

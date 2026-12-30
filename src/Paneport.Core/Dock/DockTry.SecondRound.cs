@@ -68,22 +68,47 @@ public sealed partial class DockTry
         }
     }
 
-    private void NoteThePass(DockTryClient client)
+    // The step "licenses" of the third round leaves no note.
+    private DockRoundPass? PassOf(DockTryRound round) => round switch
     {
+        DockTryRound.First => _firstPass,
+        DockTryRound.Second => _secondPass,
+        DockTryRound.SignIn => _signInPass,
+        _ => null,
+    };
+
+    private void NoteThePass(DockTryRecord record, DockTryClient client)
+    {
+        var round = record.Round;
+        if (PassOf(round) is not { } pass)
+        {
+            return;
+        }
+
         try
         {
-            _pass.Write(Candidate!.Build, client);
+            pass.Write(Candidate!.Build, client);
+            if (record.Output?.Read() is DockSecondRoundReport report)
+            {
+                pass.WriteEmptyFolderAnswer(report.Fact("answer-u20"));
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // Without the note the first round has to run again, and the page says so.
-            _parts.Log.Write(LogLevel.Warning, LogSource, $"Noting that the first round passed failed with {exception.GetType().Name}.");
+            // Without the note the round has to run again before the one that asks for it.
+            var which = round switch
+            {
+                DockTryRound.First => "first",
+                DockTryRound.Second => "second",
+                _ => "third",
+            };
+            _parts.Log.Write(LogLevel.Warning, LogSource, $"Noting that the {which} round passed failed with {exception.GetType().Name}.");
         }
     }
 
     private void ShowSecondRound()
     {
-        var pass = _pass.Read(Candidate!.Build);
+        var pass = _firstPass.Read(Candidate!.Build);
         IsSecondRoundOffered = pass == DockRoundPassState.Passed;
         SecondRoundNote = pass switch
         {

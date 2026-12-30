@@ -35,7 +35,8 @@
 
 // Every scenario. Those of the first group are played by the test build, the others by the stub.
 // In the third group the session ends, and the test build has an event for it (session_end.h). The
-// last group is played in the session of the mode --second-round (stub_session.c).
+// fourth group is played in the session of the mode --second-round (stub_session.c), and in that of
+// --third-round before the sign-in.
 #define PP_STUB_SCENARIOS                                                                          \
     "success", "no_token", "token_failed", "client_missing", "client_changed", "client_longer",    \
         "client_incomplete", "part_missing", "session_token", "payload_damaged", "port_partial",   \
@@ -69,7 +70,28 @@
         "u4_large", "u15_yes", "u16_one", "u20_none", "u20_empty", "u20_same", "u20_beside",       \
         "u20_above", "u22_other", "u22_longer", "u22_silent", "u22_blocks", "u22_faults",          \
         "a2_zero", "a2_many", "a3_other", "a3_unended", "a3_zero_counted", "a3_length_other",      \
-        "c13_no", "c13_blocks"
+        "c13_no", "c13_blocks", PP_STUB_ACCOUNT_SCENARIOS
+
+// The last group is for the session with an account in the mode --third-round (stub_account.c).
+// Without a scenario the whole round goes through. Each name begins with the ID of the function or
+// event that is another one than the round needs, and those with "end_" let the session end. Those
+// with "token_" are played by the test build, which gives a token that holds no ID of a player.
+#define PP_STUB_ACCOUNT_SCENARIOS                                                                  \
+    "token_plain", "token_no_id", "token_other_kind", "token_long_id", "x2_endless_before_u1",     \
+        "e3_before_u1", "u1_blocks", "u1_faults", "u1_keeps_address", "u2_refused", "u2_large",    \
+        "u2_pending", "u2_slow", "u2_blocks", "u2_faults", "e2_refused", "e2_retries", "e2_short", \
+        "e3_refused", "e3_long", "e5_none", "e5_servers_only", "e5_other_user", "e5_part",         \
+        "e5_short", "e5_long", "e6_other_size", "e3_later", "e3_later_signed_in",                  \
+        "e3_long_signed_in", "b1_overrun_after_u2", "u3_stays_no", "u4_stays_3", "a13_no",         \
+        "i2_empty", "i2_late", "i2_other", "u10_known_no", "u10_other_yes", "u10_list_no",         \
+        "u10_slow", "u10_blocks", "u11_zero", "u11_changes", "u11_many", "u11_without_known",      \
+        "a1_unlicensed", "a1_place_16", "a1_neither", "u19_slow", "u19_blocks", "u19_faults",      \
+        "u10_faults", "e3_long_after_u19", "u3_off_stays", "u4_off_connected", "u4_off_late",      \
+        "u4_off_stays", "end_before_u1", "end_in_u1", "end_in_u2", "end_in_wait",                  \
+        "end_in_wait_late", "end_in_wait_silent", "end_by_harness_wait", "end_signed_in",          \
+        "end_in_licenses", "end_in_u19", "end_in_u19_blocks", "e3_late", "e3_in_queue",            \
+        "end_in_u2_refused", "end_none", "u4_without_u3", "e3_long_before_u1",                     \
+        "b1_unreadable_before_u1", "b1_overrun_before_u1"
 
 struct pp_stub_scenario {
     char name[PP_STUB_SCENARIO_MAX];
@@ -91,6 +113,12 @@ static inline struct pp_stub_scenario pp_stub_scenario_read(void) {
 
 static inline bool pp_stub_scenario_is(const struct pp_stub_scenario *scenario, const char *name) {
     return strcmp(scenario->name, name) == 0;
+}
+
+// Whether the run is that of the mode --third-round, in which the stub plays an account and the
+// test build gives a token with its ID. Both see the arguments of the same process.
+static inline bool pp_stub_plays_account(void) {
+    return strstr(GetCommandLineA(), " --third-round ") != NULL;
 }
 
 // Whether the test build has an event of the session's end.

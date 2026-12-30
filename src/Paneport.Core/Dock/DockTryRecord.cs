@@ -5,6 +5,8 @@ using System.Globalization;
 using System.Text;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Memory;
+using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
 
 namespace Paneport.Core.Dock;
 
@@ -19,6 +21,9 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
     public DockTryClient? Client { get; set; }
 
     public long? ExitCode { get; set; }
+
+    // Whether the program was started.
+    public bool Launched { get; set; }
 
     // Null when no session began.
     public DockReportReader? Output { get; set; }
@@ -54,16 +59,68 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
 
     public string? PrefixProblem { get; set; }
 
-    public string Stopped => round == DockTryRound.First ? DockTryTexts.Stopped : DockSecondRoundTexts.Stopped;
+    public string Stopped => round switch
+    {
+        DockTryRound.First => DockTryTexts.Stopped,
+        DockTryRound.Second => DockSecondRoundTexts.Stopped,
+        _ => DockThirdRoundTexts.Stopped,
+    };
 
-    public bool HasPassedTheFirstRound => Output?.Read() is DockTryReport report && report.SaysThatTheRoundPassed(ExitCode);
+    public bool IsThird => round is DockTryRound.SignIn or DockTryRound.Licenses;
 
-    public string DescribeExit(long code) =>
-        round == DockTryRound.First ? DockTryTexts.DescribeExit(code) : DockSecondRoundTexts.DescribeExit(code);
+    // What follows is of the third round alone.
 
-    // What the round came to. The exit code alone says it for the first one, the report for the second.
-    public string Conclude(string end) =>
-        Output?.Read() is DockSecondRoundReport report ? DockSecondRoundTexts.Conclude(report, ExitCode, end) : end;
+    // Whether T7 overwrites the token after the answer, not right after U1.
+    public bool WipesAfterAnswer { get; set; }
+
+    // What Paneport's own service says of the known app, for "licenses".
+    public DockKnownApp? KnownApp { get; set; }
+
+    // Whether the service signed on again afterwards, in a sentence, or null when it never signed
+    // off.
+    public string? SignedOn { get; set; }
+
+    // The third round's texts pass the redactor, and no line keeps the account's name.
+    public PersonalDataRedactor? Redactor { get; set; }
+
+    public string? AccountName { get; set; }
+
+    // A text that can hold something of this iPhone or of the account, as it may be shown.
+    public string Clean(string text)
+    {
+        if (!IsThird || Redactor is null)
+        {
+            return text;
+        }
+
+        return (AccountName is { } name ? Redactor.With(name) : Redactor).Redact(text);
+    }
+
+    // Whether this round passed, so that its note is written.
+    public bool HasPassed => Output?.Read() switch
+    {
+        DockTryReport report => report.SaysThatTheRoundPassed(ExitCode),
+        DockSecondRoundReport report => DockSecondRoundTexts.SaysThatTheRoundPassed(report, ExitCode),
+        DockThirdRoundReport report => report.HasPassed && ExitCode == DockTryTexts.Done
+            && report.Mode == (round == DockTryRound.SignIn ? "sign-in" : "licenses"),
+        _ => false,
+    };
+
+    public string DescribeExit(long code) => round switch
+    {
+        DockTryRound.First => DockTryTexts.DescribeExit(code),
+        DockTryRound.Second => DockSecondRoundTexts.DescribeExit(code),
+        _ => DockThirdRoundTexts.DescribeExit(code),
+    };
+
+    // What the round came to. The exit code alone says it for the first one, the report for the
+    // others.
+    public string Conclude(string end) => Output?.Read() switch
+    {
+        DockSecondRoundReport report => DockSecondRoundTexts.Conclude(report, ExitCode, end),
+        DockThirdRoundReport report => DockThirdRoundTexts.Conclude(report, ExitCode, end),
+        _ => end,
+    };
 
     public string Write(string result)
     {
@@ -74,13 +131,22 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
         {
             line("Round 2: a session without an account");
         }
+        else if (IsThird)
+        {
+            line("Round 3: signing in with your account (" + round switch
+            {
+                DockTryRound.SignIn => "sign in and off",
+                _ when WipesAfterAnswer => "licenses, the token overwritten after the answer",
+                _ => "licenses, the token overwritten right after U1",
+            } + ")");
+        }
 
         line($"Candidate: {build.Id}");
         for (var index = 0; index < build.Packages.Count; index++)
         {
             var said = index >= Packages.Count ? "not checked"
                 : Packages[index].IsAccepted ? "matches"
-                : Packages[index].Reason;
+                : Clean(Packages[index].Reason);
             line($"Package {build.Packages[index].File}: {said}");
         }
 
@@ -91,11 +157,25 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
             line($"SHA-256 of the list of unpacked files: {client.ListSha256}");
         }
 
-        line($"Result: {result.ReplaceLineEndings(" ")}");
+        line($"Result: {Clean(result).ReplaceLineEndings(" ")}");
         var second = Output?.Read() as DockSecondRoundReport;
-        foreach (var said in second is null ? [] : DockSecondRoundTexts.DescribeRound(second))
+        var third = Output?.Read() as DockThirdRoundReport;
+        foreach (var said in second is not null ? DockSecondRoundTexts.DescribeRound(second)
+            : third is not null ? DockThirdRoundTexts.DescribeRound(third, ExitCode)
+            : [])
         {
             line(said);
+        }
+
+        if (round == DockTryRound.Licenses && third is not null)
+        {
+            line($"The app that every account is expected to hold, its license: {Compare(KnownApp?.IsOwned, third.KnownAppIsOwned)}");
+            line($"The same app, its name: {Compare(KnownApp?.HasExpectedName, third.KnownAppHasName)}");
+        }
+
+        if (SignedOn is { } signedOn)
+        {
+            line($"Paneport's own sign-in afterwards: {Clean(signedOn)}");
         }
 
         line($"Exit code: {(ExitCode is { } code ? DockTexts.CodeOf(code) : "none")}");
@@ -115,7 +195,13 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
 
         foreach (var said in report?.Describe(ExitCode) ?? [])
         {
-            line(said);
+            // Every other line of a report is one of a closed set of words and small numbers.
+            line(said.StartsWith("- module: ", StringComparison.Ordinal) ? Clean(said) : said);
+        }
+
+        if (third is not null)
+        {
+            line("Nothing of the account is in this record: no name, no number or title of its apps, no count, no ID and no token.");
         }
 
         if (second is not null)
@@ -129,7 +215,7 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
             line($"Files in the client folder that were not unpacked, before the cleanup: {(leftovers.Count == 0 ? "none" : string.Empty)}".TrimEnd());
             foreach (var name in leftovers)
             {
-                line("- " + name);
+                line("- " + Clean(name));
             }
         }
 
@@ -137,12 +223,24 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
         {
             line("Windows files of the round: " + (
                 !deleted ? "not listed and not deleted, because the session did not stop. The next launch of Paneport deletes them."
-                : PrefixProblem is { } problem ? $"not all deleted ({problem}). The next launch of Paneport tries again."
+                : PrefixProblem is { } problem ? $"not all deleted ({Clean(problem)}). The next launch of Paneport tries again."
                 : "deleted."));
         }
 
-        return text.ToString();
+        // Whatever way it came in, the account's name does not leave with the record.
+        var written = text.ToString();
+        return IsThird && AccountName is { Length: >= 3 } account
+            ? written.Replace(account, "<redacted>", StringComparison.OrdinalIgnoreCase)
+            : written;
     }
+
+    // "differs" is only said where Paneport's own service confirmed it and the program did not.
+    private static string Compare(bool? own, bool? program) => (own, program) switch
+    {
+        (true, true) => "fits",
+        (true, false) => "differs",
+        _ => "not compared",
+    };
 
     private static string Seconds(TimeSpan? time) =>
         time is { } value ? string.Create(CultureInfo.InvariantCulture, $"{value.TotalSeconds:0.0} s") : "not reached";

@@ -84,6 +84,8 @@ internal sealed class FileWorkspace : IDisposable
 
     public TitleId? BeingRemoved { get; set; }
 
+    public TitleId? DriveBeingDeleted { get; set; }
+
     internal FileManager Manager(IFileOps? files = null) => new(Options(), files ?? new PhysicalFileOps());
 
     public FileManagerOptions Options() => new()
@@ -93,6 +95,7 @@ internal sealed class FileWorkspace : IDisposable
         AddedTitles = new FakeLibraryService(AddedTitles),
         AddedFolderOf = id => Path.Combine(PathOf(StorageLayout.Library), id.ToString()),
         IsBeingRemoved = id => id == BeingRemoved,
+        IsDriveBeingDeleted = id => id == DriveBeingDeleted,
         SteamLibrary = Steam,
         GameRuns = () => GameRuns,
         Gate = Gate,

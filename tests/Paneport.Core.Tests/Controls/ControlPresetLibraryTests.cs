@@ -127,6 +127,48 @@ public sealed class ControlPresetLibraryTests : IDisposable
         Assert.Equal("Pear", (await ListAsync(_id)).Find(second!)!.Preset.Name);
     }
 
+    // It stands in the list of every title, where two rows with one name could not be told apart.
+    [Fact]
+    public async Task ASharedPresetHasANameThatNoPresetOfAnyTitleHas()
+    {
+        var first = await _library.AddAsync(_id, Gamepad("Plum"), choose: true);
+        var second = await _library.AddAsync(_other, Gamepad("Plum"), choose: false);
+        await _library.AddAsync(_other, Gamepad("Kite"), choose: false);
+
+        Assert.True(await _library.ShareAsync(_id, first!));
+        Assert.True(await _library.ShareAsync(_other, second!));
+        var third = await _library.AddAsync(null, Gamepad("Kite"), choose: false);
+
+        var list = await ListAsync(null);
+        Assert.Equal(["Plum 2", "Plum", "Kite 2"], new[] { first, second, third }.Select(id => list.Find(id!)!.Preset.Name));
+        Assert.Equal(first, (await OwnAsync(_id))!.Gamepad!.Preset);
+        Assert.False(await _library.RenameAsync(_id, first!, "Kite"));
+        Assert.False(await _library.RenameAsync(null, first!, "Kite"));
+        Assert.True(await _library.RenameAsync(_id, first!, "Pear"));
+
+        // A title's own preset is listed with that title alone.
+        var own = await _library.AddAsync(_id, Gamepad("Lark"), choose: false);
+        Assert.True(await _library.RenameAsync(_id, own!, "Kite"));
+    }
+
+    // What shows nothing by itself, or a space of another kind, makes no other name.
+    [Fact]
+    public async Task ANameThatReadsLikeAnotherIsTaken()
+    {
+        await _library.AddAsync(_id, Gamepad("My plum"), choose: false);
+        var kite = await _library.AddAsync(_id, Gamepad("Kite"), choose: false);
+        string[] alike = ["My plum" + (char)0xFE0F, "My p" + (char)0x200D + "lum", "My" + (char)0x00A0 + "plum"];
+
+        foreach (var name in alike)
+        {
+            Assert.True(ControlPresetLibrary.CanBeCalled(Gamepad("Kite"), name));
+            Assert.False(await _library.RenameAsync(_id, kite!, name));
+        }
+
+        var added = await _library.AddAsync(_id, Gamepad(alike[0]), choose: false);
+        Assert.Equal(alike[0] + " 2", (await ListAsync(_id)).Find(added!)!.Preset.Name);
+    }
+
     [Fact]
     public async Task ADeletedPresetIsForgottenByItsPlaceAndTheNextOneApplies()
     {

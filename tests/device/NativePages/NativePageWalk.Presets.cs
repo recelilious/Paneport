@@ -97,6 +97,34 @@ internal sealed partial class NativePageWalk
     private async Task TakeInACodeAsync()
     {
         var code = ControlPresetCode.Write(PresetPictures.Friends);
+        var window = controller.View!.Window!;
+
+        // On a phone that lies on its side the page below the sheet stays, and with it what the sheet shows.
+        await NativePageShow.TurnAsync(window, onItsSide: true);
+        var turned = await PresetPictures.OpenTheImportAsync(Presets);
+        await UntilAsync(
+            () => Sheet() is not { } sheet ? "no sheet shows"
+                : sheet.GetTransitionCoordinator() is not null ? "the sheet still comes"
+                : null,
+            "The sheet for a code on a turned phone");
+        await Task.Delay(1000);
+        await UntilAsync(
+            () => ReferenceEquals(Presets.Import, turned) ? null : "the page has forgotten its sheet",
+            "The page below the sheet on a turned phone");
+
+        // The player turns the phone back while the sheet is open.
+        Find<UITextView>(Sheet()!.View!).InsertText("PP1");
+        await NativePageShow.TurnAsync(window, onItsSide: false);
+        await UntilAsync(
+            () => !ReferenceEquals(Presets.Import, turned) ? "the page has forgotten its sheet"
+                : SheetDiffers<PresetImportController>([])
+                    ?? (Find<UITextView>(Sheet()!.View!).Text == "PP1" ? null : "the text has gone"),
+            "The open sheet on a phone that was turned back");
+        await SwipeTheSheetAwayAsync();
+        await UntilAsync(
+            () => SheetIsLeft() ?? (Presets.Import is null ? null : "the page still takes a code in"),
+            "The page after the sheet on a turned phone");
+
         var import = await PresetPictures.OpenTheImportAsync(Presets);
         await UntilAsync(() => SheetDiffers<PresetImportController>([]), "The sheet for a code");
         Find<UITextView>(Sheet()!.View!).InsertText(code[..^3]);
@@ -163,18 +191,24 @@ internal sealed partial class NativePageWalk
             "The copy in another title");
     }
 
-    // A shared one is on the page of every title. It goes only after a yes.
+    // A shared one is on the page of every title. The first title has one of the same name, so the shared one gets a
+    // number. It goes only after a yes.
     private async Task ShareAndDeleteAsync()
     {
-        var shared = OwnRow(PresetPictures.OwnName)!;
-        PresetPictures.Item(shared, ControlPresetTexts.ShareWithAll).Command.Run();
+        var numbered = $"{PresetPictures.OwnName} 2";
+        PresetPictures.Item(OwnRow(PresetPictures.OwnName)!, ControlPresetTexts.ShareWithAll).Command.Run();
         await UntilAsync(
-            () => IsShared(OwnRow(PresetPictures.OwnName)) ? RowsDiffer(pages: 3) : "it is not shared",
+            () => !IsShared(OwnRow(numbered)) ? "it is not shared"
+                : OwnRow(PresetPictures.OwnName) is not null ? "one with the old name is there too"
+                : RowsDiffer(pages: 3),
             "The shared preset");
         await GoToTheShelfAsync();
         await OpenThePresetsOfAsync(0);
         await UntilAsync(
-            () => PresetPictures.Rows(Presets).Any(IsShared) ? RowsDiffer(pages: 3) : "it is not on this page",
+            () => !IsShared(OwnRow(numbered)) ? "it is not on this page"
+                : IsShared(OwnRow(PresetPictures.OwnName)) ? "the title's own one is shared too"
+                : OwnRow(PresetPictures.OwnName) is null ? "the title's own one has gone"
+                : RowsDiffer(pages: 3),
             "The shared preset at another title");
         foreach (var yes in (bool[])[false, true])
         {

@@ -38,9 +38,10 @@ static void begin_end(struct dock_watch *watch) {
         return;
     }
     watch->ending = true;
+    watch->ended = GetTickCount64();
     dock_token_wipe(watch->token);
     if (!watch->leaving) {
-        watch->deadline = GetTickCount64() + watch->end_limit;
+        watch->deadline = watch->ended + watch->end_limit;
         watch->code = DOCK_EXIT_OK;
         watch->armed = true;
     }
@@ -158,6 +159,13 @@ bool dock_watch_pause(struct dock_watch *watch, DWORD milliseconds) {
         (void)SetEvent(watch->wake);
     }
     return ending;
+}
+
+DWORD dock_watch_since_end(struct dock_watch *watch) {
+    AcquireSRWLockExclusive(&watch->lock);
+    const ULONGLONG passed = watch->ending ? GetTickCount64() - watch->ended : 0U;
+    ReleaseSRWLockExclusive(&watch->lock);
+    return (DWORD)passed;
 }
 
 enum dock_exit dock_watch_leave(struct dock_watch *watch, DWORD milliseconds, enum dock_exit code) {

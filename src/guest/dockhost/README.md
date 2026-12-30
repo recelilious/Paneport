@@ -14,13 +14,17 @@ The Dock host (C-0007 section 6): the headless host that lets Valve's own client
 | `exit_codes.h` | The exit codes, the only report of the program that ships |
 | `steps.c`, `steps.h` | The steps in their order and the time limits of the program that ships |
 | `payload.c`, `payload.h` | Takes the token's payload apart: the account's name and the refresh token, where they lie |
-| `try.c`, `try.h` | The modes `--try` and `--second-round` of the device test build, without a token: their arguments, the load, the first round of [dock-host.md](../../../docs/design/dock-host.md) section 7.5, and the end. The program that ships holds neither them nor the next six |
+| `try.c`, `try.h` | The modes `--try`, `--second-round` and `--third-round` of the device test build: their arguments, the load, the first round of [dock-host.md](../../../docs/design/dock-host.md) section 7.5, and the end. Only the third takes a token. The program that ships holds none of the modes, and nothing of the files down to `report.c` |
+| `round.c`, `round.h` | What the second and the third round share: the one way to a function of an object, the messages, the verdicts, every step up to the last answer that needs no account, and the shutdown |
 | `second_round.c`, `second_round.h` | The second round, a session without an account (section 7.6) |
-| `round_entries.h` | The positions that the second round calls and the events that it knows, by the IDs of the [interface record](../../../docs/design/dock-interfaces.md). A test compares them with it |
+| `third_round.c`, `third_round.h` | The third round, the sign-in with the player's account (section 7.7). The end of the file holds its whole order |
+| `token_id.c`, `token_id.h` | Reads the account's ID from the token |
+| `round_entries.h` | The positions that both rounds call and the events that they know, by the IDs of the [interface record](../../../docs/design/dock-interfaces.md). A test compares them with it |
+| `account_entries.h` | The positions that the third round calls beyond those, with the same test |
 | `object_check.c`, `object_check.h` | The guard before a call through an object of the library: it compares addresses and calls nothing |
 | `candidate.c`, `candidate.h` | The candidate port of the first round: find three exports, get the client object, check its table, shut it down |
-| `candidate_names.c` | The names that both rounds ask for, from the interface record. The device test build alone links it; the test program has names of our own |
-| `report.c`, `report.h` | The lines that a round writes, whose two forms sections 7.5 and 7.6 define |
+| `candidate_names.c` | The names that the rounds ask for, from the interface record. The device test build alone links it; the test program has names of our own |
+| `report.c`, `report.h` | The lines that a round writes, whose three forms sections 7.5 to 7.7 define |
 | `watch.c`, `watch.h` | The end of the program through `TerminateProcess`: by a thread of its own when a step takes too long, and by the main thread after the last step. The thread also overwrites the token when the session ends, and limits what follows |
 | `session_end.c`, `session_end.h` | The event that tells the program that the session ends: a call to the Wine fork's ntdll. ([dock-host.md](../../../docs/design/dock-host.md) section 7.4) |
 | `guard.c`, `guard.h` | The program's one token buffer, and the callbacks that overwrite it when the library ends the process by a fault or through `ExitProcess` |

@@ -33,7 +33,7 @@ internal sealed class AddedTitleSide : TitleSide
 
     public override PageViewModel Model => _model;
 
-    private bool CanChange => !_model.IsLaunchLive && !_model.IsChangingProgram;
+    private bool CanChange => !_model.IsLaunchLive && !_model.IsChangingProgram && !_model.IsRemovingWindowsFiles;
 
     private bool IsInstalled => _model.Title.Title.InstallState.Status != InstallStatus.NotInstalled;
 
@@ -115,6 +115,11 @@ internal sealed class AddedTitleSide : TitleSide
     // The first row that fits counts.
     private TitleState Button()
     {
+        if (_model.IsRemovingWindowsFiles)
+        {
+            return Start(canAct: false, TitleTexts.Removing) with { IsBusy = true };
+        }
+
         if (!_model.IsLocalGame)
         {
             return Start(canAct: false, TitleTexts.StartsNoGames);
@@ -200,6 +205,7 @@ internal sealed class AddedTitleSide : TitleSide
                 _model.HasOwnWindowsFiles,
                 _model.HasOwnControlPresets,
                 _model.RemoveCommand,
+                _model.RemoveWithWindowsFilesCommand,
                 _model.KeepTitleCommand);
         }
 

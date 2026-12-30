@@ -59,9 +59,9 @@ Back to the [development plan](../development-plan.md).
 | S8.5.15 | Adjusting the controls in a game | Small | In progress: only the run on the iPhone is left | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-29 |
 | S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | In progress: only the run on the iPhone is left | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-29 |
 | S8.5.17 | The mouse by touch | Small | In progress: only the run on the iPhone is left | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-29 |
-| S8.5.18 | Keys on the screen, and a keyboard of our own | Small | In progress: only the run on the iPhone is left | `feat/m8-5-own-keyboard` | 2026-12-29 |
-| S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | In progress: only the run on the iPhone is left | `feat/m8-5-real-controller` | 2026-12-29 |
-| S8.5.20 | Macros | Small | In progress: only the run on the iPhone is left | `feat/m8-5-macros` | 2026-12-29 |
+| S8.5.18 | Keys on the screen, and a keyboard of our own | Small | In progress: only the run on the iPhone is left | [#295](https://github.com/recelilious/Paneport/pull/295) | 2026-12-29 |
+| S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | In progress: only the run on the iPhone is left | [#295](https://github.com/recelilious/Paneport/pull/295) | 2026-12-29 |
+| S8.5.20 | Macros | Small | In progress: only the run on the iPhone is left | [#295](https://github.com/recelilious/Paneport/pull/295) | 2026-12-29 |
 | S8.5.21 | Covers from Steam | Small | In progress: only the run on the iPhone is left | [#290](https://github.com/recelilious/Paneport/pull/290) | 2026-12-28 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
@@ -1323,3 +1323,5 @@ Back to the [development plan](../development-plan.md).
   - **Medium:** keys that are added in the middle of a macro did not show, the button "Preset" of a controller changed the hidden controls on the screen without a sign, and a recording that began with a part of the gamepad could empty the macro and call it full.
   - **Rules that changed with it:** a paste begins with every key up ([input.md](../input.md) section 7.1), "Preset" on a controller changes nothing and says why ([control-presets.md](../control-presets.md) section 16), and a hold that is longer than a macro can be ends as late as fits (section 17).
   - **Verification.** On Windows: 7877 Core tests (8 skipped), 395 Steam tests (1 skipped) and 572 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings. Among them is a new one that drives fingers, the app's keyboard, a hardware keyboard, two controllers, macros and pasted texts at once, 6000 times at random, after which nothing is down or goes on.
+  - **With it (S8.5.2):** the walk of the pages counts for its limit of 60 seconds only the time in which the UI thread ran ([ios-app-head.md](../ios-app-head.md) section 10). A Mac with a load of 346 had let it stand still for 107 seconds, and a page that was only late was called missing (run 52535278482, attempt 1).
+  - **Not yet verified on device.** Nothing of the three stages has run on an iPhone, and no real controller has been tried with them.

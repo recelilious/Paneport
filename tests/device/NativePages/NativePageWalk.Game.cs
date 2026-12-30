@@ -459,14 +459,18 @@ internal sealed partial class NativePageWalk
             "The panel after the trial");
     }
 
-    // Every text of the page can be read and reached.
+    // Every text of the page can be read and reached. A wide page needs nothing on the screen, so it stands in the
+    // middle.
     private static string? PageDiffers(OverGameView over)
     {
         var (panel, page) = (over.Panel, over.Panel.Shown);
+        var middle = over.SafeAreaLayoutGuide.LayoutFrame.GetMidX();
         return panel.Hidden || page.Window is null ? "the page does not show"
             : panel.Frame.Bottom > over.Bounds.Height || panel.Frame.Y < 0 ? $"the panel is at {panel.Frame}"
             : Math.Abs((double)panel.Frame.Width - page.Width) > 1
                 ? $"the panel is {panel.Frame.Width} wide and not {page.Width}"
+            : !panel.LeavesTheChosenInSight && Math.Abs((double)(panel.Center.X - middle)) > 1
+                ? $"the middle of the panel is at {panel.Center.X} and not at {middle}"
             : ButtonsDiffer(panel) ?? OutOfReach(over, LabelsBesideChoices(panel));
     }
 

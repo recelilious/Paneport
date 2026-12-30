@@ -67,6 +67,18 @@ static void release_object(void *object) {
 
 // ---- What the picture is drawn into ---------------------------------------------------------
 
+// DXGI would otherwise take Alt+Enter and change the swap chain to full screen, and a player of
+// this program tries every key. Where the call fails, the program runs as before, so its result
+// does not matter.
+static void keep_alt_enter(struct drawing *drawing, HWND window) {
+    IDXGIFactory *factory = NULL;
+    if (SUCCEEDED(
+            IDXGISwapChain_GetParent(drawing->swap_chain, &IID_IDXGIFactory, (void **)&factory))) {
+        (void)IDXGIFactory_MakeWindowAssociation(factory, window, DXGI_MWA_NO_ALT_ENTER);
+        (void)IDXGIFactory_Release(factory);
+    }
+}
+
 // The device and a flip swap chain over the whole window.
 static struct draw_result open_window(struct drawing *drawing, HWND window) {
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0};
@@ -92,6 +104,7 @@ static struct draw_result open_window(struct drawing *drawing, HWND window) {
     if (is_failure(opened)) {
         return opened;
     }
+    keep_alt_enter(drawing, window);
     return result_of("IDXGISwapChain::GetBuffer",
                      IDXGISwapChain_GetBuffer(drawing->swap_chain, 0U, &IID_ID3D11Texture2D,
                                               (void **)&drawing->picture));

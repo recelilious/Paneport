@@ -10,11 +10,15 @@
 #include <string.h>
 
 #include "draw.h"
+#include "self_test.h"
+#include "unseen.h"
 
 __attribute__((used)) static const char test_mark[] = PP_GAMECHECK_TEST_MARK;
 
 #define EXIT_USAGE 2
 #define LARGEST_SIDE 16384UL
+// The longest that --unseen runs, in milliseconds.
+#define LONGEST_RUN 600000UL
 
 // ---- The scenes -----------------------------------------------------------------------------
 
@@ -171,7 +175,7 @@ static const char *const part_names[PART_COUNT - KEY_COUNT] = {
     "left speaker", "right speaker", "circle",     "line",
 };
 
-static void print_name(unsigned part) {
+void gamecheck_test_print_part(unsigned part) {
     if (part < KEY_COUNT) {
         (void)printf("key %03X", layout_key(part)->scan_code);
     } else {
@@ -184,7 +188,7 @@ static int print_parts(unsigned width, unsigned height) {
     layout_make(&layout, width, height);
     for (unsigned part = 0U; part < PART_COUNT; part++) {
         const struct box *box = &layout.parts[part];
-        print_name(part);
+        gamecheck_test_print_part(part);
         (void)printf(": %.0f %.0f %.0f %.0f\n", (double)box->left, (double)box->top,
                      (double)box->width, (double)box->height);
     }
@@ -230,7 +234,7 @@ static bool is_on_a_tick(const struct layout *layout, const struct box *box) {
 
 static unsigned complain(const char *problem, unsigned part) {
     (void)printf("layout: ");
-    print_name(part);
+    gamecheck_test_print_part(part);
     (void)printf(" %s\n", problem);
     return 1U;
 }
@@ -338,6 +342,18 @@ static unsigned side_of(const char *text) {
     return end == text || *end != '\0' || value > LARGEST_SIDE ? 0U : (unsigned)value;
 }
 
+// The mode --unseen with the way to end it and the length of the run, or 2 for wrong arguments.
+static int run_unseen(const char *way, const char *length) {
+    char *end = NULL;
+    const unsigned long milliseconds = strtoul(length, &end, 10);
+    const bool as_quit = strcmp(way, "quit") == 0;
+    if ((!as_quit && strcmp(way, "close") != 0) || end == length || *end != '\0' ||
+        milliseconds > LONGEST_RUN) {
+        return EXIT_USAGE;
+    }
+    return unseen_run(as_quit, (unsigned)milliseconds);
+}
+
 bool gamecheck_test_wants_window(int argc, char *const *argv) {
     if (argc != 2) {
         return false;
@@ -346,6 +362,15 @@ bool gamecheck_test_wants_window(int argc, char *const *argv) {
 }
 
 int gamecheck_test_run(int argc, char *const *argv) {
+    if (argc == 2 && strcmp(argv[1], "--self-test") == 0) {
+        return self_test_run();
+    }
+    if (argc == 4 && strcmp(argv[1], "--unseen") == 0) {
+        const int code = run_unseen(argv[2], argv[3]);
+        if (code != EXIT_USAGE) {
+            return code;
+        }
+    }
     if (argc == 2 && strcmp(argv[1], "--layout") == 0) {
         return check_layout();
     }
@@ -365,6 +390,7 @@ int gamecheck_test_run(int argc, char *const *argv) {
         }
     }
     (void)fprintf(stderr, "usage: gamecheck_test --picture <rest|lit> <width> <height> <file> | "
-                          "--layout | --parts <width> <height> | --window\n");
+                          "--layout | --parts <width> <height> | --self-test | "
+                          "--unseen <close|quit> <milliseconds> | --window\n");
     return EXIT_USAGE;
 }

@@ -7,17 +7,45 @@ SPDX-License-Identifier: MIT
 
 The check program: a small Windows program that shows a player what arrives inside Windows. It draws a gamepad, a keyboard and a mouse whose parts light up, the pointer, a frame and a circle for the picture, a running ball with the frames of the last second, and two speakers. There are no words in it, only the letters on keys and buttons and the digits.
 
-So far it holds the layout and the drawing. Input, sound and the lines that it prints come next, so in the program that ships only the ball and the digits move.
+It reads the gamepads, the keys, the mouse and the pointer, plays a short soft beep on the left and then on the right every two seconds, and prints a few lines about what arrived. It writes no file and takes no argument. `WM_CLOSE` ends it with the exit code 0.
 
 | File | What it holds |
 |---|---|
-| `main.c` | The window over the whole monitor, the loop, and the clock of the ball and the digits. It ends with `WM_CLOSE`. Built twice: for `gamecheck.exe`, and for the test program with the modes of [tests/win32/gamecheck](../../../tests/win32/gamecheck) |
+| `main.c`, `show.h` | The window over the whole monitor, the loop, the lines that are printed, and the clock of the ball and the digits. Built twice: for `gamecheck.exe`, and for the test program with the modes of [tests/win32/gamecheck](../../../tests/win32/gamecheck) |
+| `tracker.c`, `tracker.h` | Decides from what arrives what is lit, what counts and which line to print. It makes no call of a window or a device, so that the test program plays every input through it |
+| `devices.c`, `devices.h` | XInput, loaded by name, and the raw motion of the mouse |
+| `sound.c`, `sound.h` | The beeps through WASAPI on a thread of its own, and how far the stream has played |
+| `beep.c`, `beep.h` | When which side sounds, and the samples |
 | `layout.c`, `layout.h` | The number of every part, and its place, made from the size of the picture alone. The table of the keys with their scan codes |
 | `scene.h` | What the picture shows: one plain struct with what is held, moved, or used before |
 | `picture.c`, `picture.h` | Turns a scene into shapes. The colors and the thickness of the lines |
 | `strokes.c`, `strokes.h` | Our own letters, digits and signs, as lines with round corners |
 | `shapes.c`, `shapes.h` | The one shape that everything is made of, a rectangle with round corners, and lines and bends made of it |
 | `draw.c`, `draw.h` | Direct3D 11: a flip swap chain with vsync, or a texture without a window, one vertex buffer and one pixel shader |
+
+## What arrives
+
+| From | What lights |
+|---|---|
+| XInput, slots 0 to 3, asked before every frame | A lamp for each connected slot. The gamepad shows the slot that was used last |
+| `WM_KEYDOWN`, `WM_SYSKEYDOWN` and their releases | The key by its scan code, with the extended bit. A key without a place lights the lamp of the other keys |
+| The mouse messages | Five buttons, four ways of the two wheels, and the pointer |
+| Raw input of the mouse | The ball in the mouse, by relative motion |
+| The position of the sound's stream | The speaker of the side that was played. It stays dark while the position stands, so also while nothing sounds |
+
+A notch of a wheel and a motion stay lit for a quarter of a second. When the window loses its activation, everything is let go. Alt or F10 alone do not stop the program in a menu, and Alt+Enter does not change the window.
+
+**What lights but does not count.** The app's Quit sends Alt and F4 as real keys, so Alt and F4 light up and never count for the line of a key or for the sums. Windows sends a move to a new window under the pointer, so a move counts only once the pointer has been elsewhere than where it was at the first picture.
+
+## The lines
+
+Every line begins with `gamecheck: ` and is written at once. Each of these comes once, at the first time: `picture`, `sound played` (a whole beep was played), `sound failed` (a call of the stream failed), `sound does not move on` (the stream's position stood for five seconds), `pad connected`, `pad pressed` (a button, a trigger, or a stick far from its middle), `key`, `mouse pointer`, `mouse motion`, `mouse button` and `mouse wheel`. Every 30 seconds and at the end comes one line with the sums, which are numbers alone:
+
+```text
+gamecheck: sums: pads 1, pad buttons 3, keys 5, mouse buttons 1, wheel ways 2, frames per second 60, 1 percent low 48
+```
+
+The two rates are the frame time in the middle of all frames and the one below which 99 of 100 frames stayed, each as frames per second. No line names a key, a text or a gamepad (C-0008 section 7).
 
 ## How a part looks
 
@@ -52,12 +80,19 @@ A key is 23 points wide over the whole screen, 19 beside the controls, and 15 th
 
 `eng/mac/build-gamecheck.sh` needs `LLVM_MINGW`, the folder of the pinned llvm-mingw. It builds `gamecheck.exe` and `gamecheck_test.exe` into `build/gamecheck/x86_64/` and checks the program that ships; with `--product` it builds and checks that one alone. It runs on macOS, and on Windows in Git Bash, and starts neither program.
 
-The test program opens no window unless it gets `--window`, so on Windows it runs beside other work:
+The test program opens a window that can be seen only with `--window`, so on Windows its other modes run beside other work:
 
 ```bash
 eng/mac/build-gamecheck.sh
+build/gamecheck/x86_64/gamecheck_test.exe --self-test
 build/gamecheck/x86_64/gamecheck_test.exe --layout
+build/gamecheck/x86_64/gamecheck_test.exe --unseen close 2500
 build/gamecheck/x86_64/gamecheck_test.exe --picture lit 2622 1206 picture.raw
 ```
 
-`--layout` checks that every part lies inside the frame, none on another, at each size that a picture has on the supported phones and at some usual sizes of a monitor.
+| Mode | What it does |
+|---|---|
+| `--self-test` | Plays every key place, button, end of an axis, trigger, slot and part of the mouse through `tracker.c`, and the rules above, and after each step compares the whole list of lit parts, of used parts and of lines |
+| `--layout` | Checks that every part lies inside the frame, none on another, at each size that a picture has on the supported phones and at some usual sizes of a monitor |
+| `--unseen close` | Runs the whole program in a window that is never shown, with silent beeps, sends messages to that window alone, and ends it with `WM_CLOSE`. It fails when the program does not end with 0 within half a second |
+| `--unseen quit` | The same with Alt and F4 alone, after which no line for a key may come |

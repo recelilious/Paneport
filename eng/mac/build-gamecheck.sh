@@ -67,11 +67,11 @@ test_dir="$repo/tests/win32/gamecheck"
 
 # What only the test program holds: the mark of tests/win32/gamecheck/gamecheck_test.h and the
 # switches of its modes.
-test_texts=(paneport-gamecheck-test-implementation --picture --layout --parts --window)
+test_texts=(paneport-gamecheck-test-implementation --picture --layout --parts --self-test --unseen --window)
 # The program is the title of its session, so it loads where a game does: at lld's default.
 image_base=0x140000000
 # The libraries that it may import beside the C runtime.
-imported=(kernel32.dll user32.dll d3d11.dll d3dcompiler_47.dll)
+imported=(kernel32.dll user32.dll d3d11.dll d3dcompiler_47.dll ole32.dll)
 
 # The flags of eng/mac/build-win32-tests.sh, which says why each is there.
 cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
@@ -79,7 +79,7 @@ cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
     -I "$source_dir")
 ldflags=(-Wl,--section-alignment,16384 -Wl,--strip-debug -Wl,--no-insert-timestamp
     -Wl,--dynamicbase "-Wl,--image-base=$image_base")
-libraries=(-ld3d11 -ld3dcompiler_47 -ldxguid -luser32)
+libraries=(-ld3d11 -ld3dcompiler_47 -ldxguid -luser32 -lole32)
 expected_link_warning="ld.lld: warning: /align specified without /driver; image may not run"
 
 # Checks a program that ships and prints what is wrong with it; false when something is:
@@ -244,9 +244,14 @@ fi
 cp "$out/product/gamecheck.exe" "$out/x86_64/gamecheck.exe"
 
 compile main_test.o "$source_dir/main.c" -I "$test_dir" -DPANEPORT_GAMECHECK_TEST
-compile gamecheck_test.o "$test_dir/gamecheck_test.c" -I "$test_dir"
+tests=()
+for source in "$test_dir"/*.c; do
+    name=$(basename "$source" .c)
+    compile "$name.o" "$source" -I "$test_dir"
+    tests+=("$out/objects/$name.o")
+done
 printf '\n]\n' >> "$database"
-link "$out/x86_64/gamecheck_test.exe" "$out/objects/main_test.o" "$out/objects/gamecheck_test.o" "${shared[@]}"
+link "$out/x86_64/gamecheck_test.exe" "$out/objects/main_test.o" "${tests[@]}" "${shared[@]}"
 
 # The checks of what ships have to find what they look for: each has to fail on a program that has
 # it.

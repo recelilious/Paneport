@@ -14,8 +14,8 @@
 #   eng/mac/check-native-style.sh tidy <build folder> ...
 #       clang-tidy on every source file of src/native, src/guest, tests/native, tests/runtime
 #       and tests/win32 in the compile database of each build folder, which CMake writes when it
-#       configures a preset, and eng/mac/build-win32-tests.sh and eng/mac/build-dockhost.sh write
-#       for the Win32 programs.
+#       configures a preset, and eng/mac/build-win32-tests.sh, eng/mac/build-dockhost.sh and
+#       eng/mac/build-gamecheck.sh write for the Win32 programs.
 #
 # Exit codes: 0 nothing to report, 1 a finding, 2 a usage error, a failing git, or an empty list of
 # files to check; the tidy mode likewise exits with 2 when a database lists no file of ours.

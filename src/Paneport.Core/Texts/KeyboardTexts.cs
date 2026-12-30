@@ -69,12 +69,22 @@ public static class KeyboardTexts
     /// <summary>The key that opens a menu of the program.</summary>
     public static string MenuKey => UiLanguage.Pick("Menu key", "菜单键");
 
+    /// <summary>The key that ends a line.</summary>
+    public static string Enter => UiLanguage.Pick("Enter", "回车");
+
+    /// <summary>The key that makes the number pad type digits.</summary>
+    public static string NumLock => UiLanguage.Pick("Num Lock", "数字锁定");
+
+    /// <summary>What VoiceOver says of a key that stays down until it is tapped again.</summary>
+    public static string Locked => UiLanguage.Pick("locked", "已锁定");
+
     /// <summary>A key of the number pad, by the sign on it.</summary>
     public static string NumberPad(string sign) => UiLanguage.Pick($"Number pad {sign}", $"小键盘 {sign}");
 
     // The word where it says enough.
     internal static string NameOfKey(int usage, string word) => usage switch
     {
+        0x28 => Enter,
         0x29 => Escape,
         0x2a => Backspace,
         0x39 => CapsLock,
@@ -88,7 +98,9 @@ public static class KeyboardTexts
         0x50 => Left,
         0x51 => Down,
         0x52 => Up,
-        >= 0x53 and <= 0x63 => NumberPad(word),
+        0x53 => NumLock,
+        0x58 => NumberPad(Enter),
+        >= 0x54 and <= 0x63 => NumberPad(word),
         0x65 => MenuKey,
         0xe0 => LeftControl,
         0xe1 => LeftShift,

@@ -65,6 +65,11 @@ public static class OverlayTexts
         "Touching the picture is not the mouse now. To use it, turn off “Disable the touch mouse” in the menu.",
         "点画面不会触发鼠标。要用的话，在菜单里关掉“禁用触摸鼠标”。");
 
+    /// <summary>The notice where a button of a controller asks for the other kind of preset.</summary>
+    public static string ControllerKeepsItsKind => UiLanguage.Pick(
+        "A controller always works by a preset for the gamepad. You can choose another one in the menu.",
+        "接着手柄时，用的始终是“手柄按键”这一类预设。想换一份，请打开菜单。");
+
     /// <summary>Why the on-screen controls do not show and cannot be turned on.</summary>
     public static string ControllerConnected => UiLanguage.Pick(
         "Away while a controller is connected", "接着手柄，先收起来了");

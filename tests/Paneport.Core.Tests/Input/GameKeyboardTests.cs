@@ -22,6 +22,7 @@ public sealed class GameKeyboardTests
 
     private readonly FakeTimeProvider _time = new();
     private readonly RecordingInputSink _sink = new();
+    private readonly object _controller = new();
     private readonly ManualScheduler _scheduler;
     private readonly GameInputRouter _router;
     private readonly GameKeyboard _keyboard;
@@ -431,12 +432,14 @@ public sealed class GameKeyboardTests
         Assert.Equal([Down(A), Up(A)], _sink.Take());
     }
 
-    public static TheoryData<string> Losses() => ["close", "menu", "foreground", "screen"];
+    public static TheoryData<string> Losses() =>
+        ["close", "menu", "foreground", "screen", "a controller comes", "a controller goes"];
 
     [Theory]
     [MemberData(nameof(Losses))]
     public void WhatWaitsIsDroppedAndTheKeysAreReleased(string loss)
     {
+        _router.Connected(_controller);
         Open();
         _keyboard.Paste("Abc");
         _sink.Take();
@@ -448,8 +451,8 @@ public sealed class GameKeyboardTests
         Assert.Equal([(uint)A, (uint)Shift], keys.Select(key => key.Code).Order());
         Assert.Equal(0, _scheduler.Pending);
 
-        // The keyboard stays open for a trip out of the app and for the menu, whose row closes it.
-        Assert.Equal(loss is "menu" or "foreground", _keyboard.IsOpen);
+        // The keyboard stays open for a trip out of the app, for a controller and for the menu, whose row closes it.
+        Assert.Equal(loss is not ("close" or "screen"), _keyboard.IsOpen);
 
         // The game that gets the input back gets none of the old text, also not before the next one.
         _router.IsActive = true;
@@ -467,6 +470,7 @@ public sealed class GameKeyboardTests
     [MemberData(nameof(Losses))]
     public void WhatIsHeldOrStaysDownGoesUpOnce(string loss)
     {
+        _router.Connected(_controller);
         Open();
         Tap(Alt);
         Tap(Alt);
@@ -474,8 +478,11 @@ public sealed class GameKeyboardTests
         _keyboard.Began(1, Key(Control));
         _keyboard.Began(2, Key(A));
         _sink.Take();
+        var isTold = false;
+        _keyboard.KeysChanged += (_, _) => isTold = true;
 
         Lose(loss);
+        Assert.True(isTold);
         _keyboard.Ended(1);
         _keyboard.Ended(2);
         _scheduler.Advance(TimeSpan.FromSeconds(1));
@@ -496,9 +503,13 @@ public sealed class GameKeyboardTests
         _router.OutputFor(_time, _scheduler.Schedule).LetGo();
         Assert.Equal(BoardKeyState.Up, _keyboard.StateOf(Key(Shift)));
         _sink.Take();
+        List<BoardKeyState> told = [];
+        _keyboard.KeysChanged += (_, _) => told.Add(_keyboard.StateOf(Key(A)));
 
         TapAndWait(A);
 
+        // Told before the key goes down as well, for the light of what is up by then.
+        Assert.Equal([BoardKeyState.Up, BoardKeyState.Down, BoardKeyState.Up], told);
         Assert.Equal([Down(A), Up(A)], _sink.Take());
     }
 
@@ -666,6 +677,12 @@ public sealed class GameKeyboardTests
             case "foreground":
                 // What the iOS head calls when the scene deactivates.
                 _router.ReleaseAll();
+                break;
+            case "a controller comes":
+                _router.Connected(new object());
+                break;
+            case "a controller goes":
+                _router.Disconnected(_controller);
                 break;
             default:
                 _router.IsActive = false;

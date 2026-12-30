@@ -79,7 +79,7 @@ public static class ControlPresetTexts
     public static string KeysGroup => UiLanguage.Pick("Keyboard", "键盘");
 
     /// <summary>The group of the keys of the second page.</summary>
-    public static string MoreKeysGroup => UiLanguage.Pick("More keys", "小键盘");
+    public static string MoreKeysGroup => UiLanguage.Pick("More keys", "更多按键");
 
     /// <summary>The last group of what a control sends.</summary>
     public static string MouseAndApp => UiLanguage.Pick("Mouse and app", "鼠标和应用");
@@ -637,6 +637,10 @@ public static class ControlPresetTexts
 
     /// <summary>A macro takes no more.</summary>
     public static string MacroIsFull => UiLanguage.Pick("The macro is full.", "宏已经满了。");
+
+    /// <summary>The length of a macro that did not take a change, because its time is used up.</summary>
+    public static string LengthOfAFullMacro(string length) =>
+        UiLanguage.Pick($"{length}. {MacroIsFull}", $"{length}。{MacroIsFull}");
 
     /// <summary>A time in milliseconds.</summary>
     public static string Milliseconds(int milliseconds) => UiLanguage.Pick(

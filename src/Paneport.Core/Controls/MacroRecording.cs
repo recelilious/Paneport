@@ -11,7 +11,9 @@ internal sealed class MacroRecording(TimeProvider time, bool pauses)
 {
     private const int LongestTap = 250;
     private const int LeastPause = 30;
-    private const int LongestPause = 5000;
+
+    // A step of waiting takes no longer, so a longer pause becomes several.
+    private const int LongestWait = 5000;
 
     private readonly long _start = time.GetTimestamp();
     private readonly List<Press> _presses = [];
@@ -44,14 +46,15 @@ internal sealed class MacroRecording(TimeProvider time, bool pauses)
         press.UpOrder = _order++;
     }
 
-    // Lets a key go without a pause before it, for where the pause no longer fits into the macro.
-    public void Hurry(Press press)
+    // Lets these keys go that long after what came before them, for where now is too late for the macro.
+    public void Hurry(IReadOnlyList<Press> presses, int milliseconds)
     {
-        var up = press.Up ?? Now;
-        press.Up = _presses
-            .SelectMany(other => new[] { (double?)other.At, other == press ? null : other.Up })
-            .Where(at => at >= press.At && at <= up)
-            .Max() ?? press.At;
+        var last = _presses.Aggregate(
+            0.0, (last, press) => Math.Max(last, presses.Contains(press) ? press.At : press.Up ?? press.At));
+        foreach (var press in presses)
+        {
+            press.Up = last + milliseconds;
+        }
     }
 
     // Takes the latest press back, which did not fit.
@@ -103,7 +106,10 @@ internal sealed class MacroRecording(TimeProvider time, bool pauses)
             if (pauses && done is { } before && at - before >= LeastPause)
             {
                 var rounded = (int)Math.Round((at - before) / 10, MidpointRounding.AwayFromZero) * 10;
-                steps.Add(MacroStep.Wait(Math.Min(rounded, LongestPause)));
+                for (var left = rounded; left > 0; left -= LongestWait)
+                {
+                    steps.Add(MacroStep.Wait(Math.Min(left, LongestWait)));
+                }
             }
 
             steps.Add(step);

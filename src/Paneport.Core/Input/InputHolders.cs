@@ -13,7 +13,7 @@ public enum InputHolders
     /// <summary>Nobody.</summary>
     None = 0,
 
-    /// <summary>A keyboard or a mouse that is connected, or what the app itself types, such as a pasted text.</summary>
+    /// <summary>A keyboard or a mouse that is connected.</summary>
     Device = 1,
 
     /// <summary>
@@ -22,4 +22,7 @@ public enum InputHolders
     /// to the router.
     /// </summary>
     Screen = 2,
+
+    /// <summary>What the app itself types: a pasted text, or a combination of the app's keyboard.</summary>
+    Typed = 4,
 }

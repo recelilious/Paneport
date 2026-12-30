@@ -126,7 +126,7 @@ public sealed partial class MacroEditorViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsRecording { get; private set; }
 
-    /// <summary>Gets what the page of the keys shows of the steps: the last ones.</summary>
+    /// <summary>Gets what the page of the keys shows of the steps: the last ones up to where it writes.</summary>
     [ObservableProperty]
     public partial string Recorded { get; private set; } = string.Empty;
 
@@ -197,7 +197,7 @@ public sealed partial class MacroEditorViewModel : ObservableObject
         }
 
         var before = _owner.Controls.Preset;
-        CloseAll(visit);
+        LetGo(visit, visit.Recording.Held);
         Write(visit);
         return !ReferenceEquals(before, _owner.Controls.Preset);
     }
@@ -231,9 +231,7 @@ public sealed partial class MacroEditorViewModel : ObservableObject
         Wait.Number = HasWait ? chosen!.Value.Milliseconds / WaitUnit : AddedWait / WaitUnit;
         Wait.CanChange = _owner.IsOpen && HasWait;
         ShowRows(steps);
-        Length = steps.Count == 0
-            ? ControlPresetTexts.NoSteps
-            : ControlPresetTexts.MacroLength(steps.Count, DurationOf(steps));
+        Length = LengthOf(steps);
         IsRecording = isOnKeys && !_isAdding;
         ShowRecorded(isOnKeys, steps);
         foreach (var command in _commands.Concat(_rows.SelectMany(row => new[] { row.Choose, row.Remove })))
@@ -241,6 +239,10 @@ public sealed partial class MacroEditorViewModel : ObservableObject
             command.NotifyCanExecuteChanged();
         }
     }
+
+    private static string LengthOf(IReadOnlyList<MacroStep> steps) => steps.Count == 0
+        ? ControlPresetTexts.NoSteps
+        : ControlPresetTexts.MacroLength(steps.Count, DurationOf(steps));
 
     // How long the steps take where nothing else holds their keys.
     private static int DurationOf(IReadOnlyList<MacroStep> steps)
@@ -305,7 +307,7 @@ public sealed partial class MacroEditorViewModel : ObservableObject
         {
             visit.Recording.Drop(press);
             visit.IsFull = true;
-            CloseAll(visit);
+            LetGo(visit, visit.Recording.Held);
             press = null;
         }
 
@@ -320,31 +322,38 @@ public sealed partial class MacroEditorViewModel : ObservableObject
             return;
         }
 
+        var held = visit.Recording.Held;
         visit.Recording.Up(press);
         if (!FitsAll(visit))
         {
             visit.IsFull = true;
-            visit.Recording.Hurry(press);
-            if (!FitsAll(visit))
-            {
-                visit.Recording.Drop(press);
-            }
-
-            CloseAll(visit);
+            LetGo(visit, held);
         }
 
         Write(visit);
     }
 
-    private void CloseAll(Visit visit)
+    // Lets these keys go: now, or as late as the macro has room for. Without a pause it has, because it had as the last
+    // key came or went.
+    private void LetGo(Visit visit, IReadOnlyList<MacroRecording.Press> held)
     {
-        foreach (var press in visit.Recording.Held)
+        var recording = visit.Recording;
+        foreach (var press in held.Where(press => press.Up is null))
         {
-            visit.Recording.Up(press);
-            if (!FitsAll(visit))
+            recording.Up(press);
+        }
+
+        if (!FitsAll(visit))
+        {
+            var (fits, late) = (0, ControlPresetRules.MaxRunMilliseconds);
+            while (late - fits > WaitUnit)
             {
-                visit.Recording.Hurry(press);
+                var middle = (fits + late) / 2;
+                recording.Hurry(held, middle);
+                (fits, late) = FitsAll(visit) ? (middle, late) : (fits, middle);
             }
+
+            recording.Hurry(held, fits);
         }
     }
 
@@ -353,16 +362,22 @@ public sealed partial class MacroEditorViewModel : ObservableObject
 
     private void Write(Visit visit)
     {
-        var taken = visit.Recording.Steps(closed: false);
-        var steps = visit.Compose(taken);
-        visit.Written = steps;
-        if (visit.MovesChoice && taken.Count > 0)
-        {
-            _step = visit.At + taken.Count - 1;
-        }
-
         var before = _owner.Controls.Preset;
-        _owner.Controls.Change(Change, preset => With(preset, _macro, preset.Macros[_macro] with { Steps = steps }));
+        visit.Taken = visit.Recording.Steps(closed: false);
+
+        // The steps whose place a recording takes stay until it has one of its own.
+        if (visit.Taken.Count > 0)
+        {
+            var steps = visit.Compose(visit.Taken);
+            visit.Written = steps;
+            if (visit.MovesChoice)
+            {
+                _step = visit.At + visit.Taken.Count - 1;
+            }
+
+            _owner.Controls.Change(
+                Change, preset => With(preset, _macro, preset.Macros[_macro] with { Steps = steps }));
+        }
 
         // Where nothing changed, nobody else says to show it.
         if (ReferenceEquals(before, _owner.Controls.Preset))
@@ -371,9 +386,9 @@ public sealed partial class MacroEditorViewModel : ObservableObject
         }
     }
 
+    // Asks for the macro alone. What else is in the preset, such as the mouse, is made to fit as the change is taken.
     private bool FitsSteps(IReadOnlyList<MacroStep> steps) =>
-        Macro is { } macro && ControlPresetRules.BrokenBy(
-            With(_owner.Controls.Preset, _macro, macro with { Steps = steps })) is null;
+        Macro is { } macro && ControlPresetRules.BrokenBy(macro with { Steps = steps }) is null;
 
     private bool Fits(MacroStep step) => Macro is { } macro && FitsSteps([.. macro.Steps, step]);
 
@@ -406,12 +421,22 @@ public sealed partial class MacroEditorViewModel : ObservableObject
     private void ChangeStepTogether(Func<MacroStep, MacroStep> change)
     {
         var chosen = _step;
-        if (chosen >= 0)
+        if (chosen < 0 || !_owner.IsOpen || Macro is not { } before)
         {
-            ChangeMacro($"macro step {_macro} {chosen}", macro => macro with
-            {
-                Steps = [.. macro.Steps.Select((step, at) => at == chosen ? change(step) : step)],
-            });
+            return;
+        }
+
+        ChangeMacro($"macro step {_macro} {chosen}", macro => macro with
+        {
+            Steps = [.. macro.Steps.Select((step, at) => at == chosen ? change(step) : step)],
+        });
+
+        // Where the macro has no time for it, the view must say so and show again what counts.
+        if (ReferenceEquals(before, Macro) && change(before.Steps[chosen]) != before.Steps[chosen])
+        {
+            Length = ControlPresetTexts.LengthOfAFullMacro(LengthOf(before.Steps));
+            OnPropertyChanged(nameof(Kind));
+            OnPropertyChanged(nameof(Wait));
         }
     }
 
@@ -521,24 +546,31 @@ public sealed partial class MacroEditorViewModel : ObservableObject
 
     private void ShowRecorded(bool isOnKeys, IReadOnlyList<MacroStep> steps)
     {
-        // A recording shows nothing of the steps whose place it takes.
-        if (!isOnKeys || (!_isAdding && Current is null))
+        if (!isOnKeys)
         {
             Recorded = string.Empty;
             return;
         }
 
+        // A recording shows nothing of the steps whose place it takes. What is added ends the line, wherever it goes.
+        var end = _step < 0 ? steps.Count : _step + 1;
+        List<MacroStep> shown = _isAdding ? [.. steps.Take(end)] : Current?.Taken ?? [];
         var text = string.Join(
-            " → ", steps.TakeLast(ShownSteps).Select(step => ControlLook.Say(step, _owner.Controls.Preset)));
-        if (steps.Count > ShownSteps)
+            " → ", shown.TakeLast(ShownSteps).Select(step => ControlLook.Say(step, _owner.Controls.Preset)));
+        if (shown.Count > ShownSteps)
         {
             text = $"… → {text}";
+        }
+
+        if (_isAdding && end < steps.Count)
+        {
+            text = $"{text} → …";
         }
 
         Recorded = Current is { IsFull: true } ? $"{text} {ControlPresetTexts.MacroIsFull}".TrimStart() : text;
     }
 
-    // One visit of the page of the keys: the steps around what it takes, and what it wrote last.
+    // One visit of the page of the keys: the steps around what it takes, what it took, and what it wrote last.
     private sealed class Visit(
         MacroRecording recording, IReadOnlyList<MacroStep> around, int at, bool movesChoice,
         IReadOnlyList<MacroStep> written)
@@ -550,6 +582,8 @@ public sealed partial class MacroEditorViewModel : ObservableObject
         public bool MovesChoice { get; } = movesChoice;
 
         public IReadOnlyList<MacroStep> Written { get; set; } = written;
+
+        public List<MacroStep> Taken { get; set; } = [];
 
         public bool IsFull { get; set; }
 

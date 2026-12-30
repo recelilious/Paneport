@@ -89,7 +89,7 @@ public sealed class KeyboardLayoutTests
         Assert.Equal(
             ["Num", "/", "*", "-", "7", "8", "9", "+", "4", "5", "6", "1", "2", "3", "↵", "0", "."],
             pad.Select(key => key.Word));
-        Assert.Equal("Number pad 7", pad[4].Name);
+        Assert.Equal(["Num Lock", "Number pad 7", "Number pad Enter"], [pad[0].Name, pad[4].Name, pad[14].Name]);
         Assert.Equal((2, 2, 3), (pad[7].Height, pad[14].Height, pad[15].Width));
         Assert.Equal(["↑", "←", "↓", "→"], keys.Where(key => key.X < 5 && key.Y >= 3 && key.Usages[0] is >= 0x4f and <= 0x52).Select(key => key.Word));
         Assert.Equal(

@@ -35,6 +35,9 @@ internal static class ControlPresetRules
     // The first limit that the preset breaks, in words that hold none of its own, or null.
     public static string? BrokenBy(ControlPreset preset) => Limits(preset).FirstOrDefault(limit => !limit.Holds).What;
 
+    // The same for a macro alone, whatever preset it is in.
+    public static string? BrokenBy(ControlMacro macro) => LimitsOf(macro).FirstOrDefault(limit => !limit.Holds).What;
+
     private static IEnumerable<(bool Holds, string What)> Limits(ControlPreset preset)
     {
         yield return (Enum.IsDefined(preset.Kind), "the kind");
@@ -82,14 +85,19 @@ internal static class ControlPresetRules
         }
 
         yield return (preset.Macros.Count <= MaxMacros, "the number of macros");
-        foreach (var macro in preset.Macros)
+        foreach (var limit in preset.Macros.SelectMany(LimitsOf))
         {
-            yield return (AreWords(macro.Name, MaxMacroNameLength), "the name of a macro");
-            yield return (Enum.IsDefined(macro.Play), "how often a macro runs");
-            yield return (macro.Steps.Count <= MaxSteps, "the number of steps of a macro");
-            yield return (macro.Steps.All(IsStep), "a step of a macro");
-            yield return (macro.Steps.Sum(LongestTimeOf) <= MaxRunMilliseconds, "the time of a macro");
+            yield return limit;
         }
+    }
+
+    private static IEnumerable<(bool Holds, string What)> LimitsOf(ControlMacro macro)
+    {
+        yield return (AreWords(macro.Name, MaxMacroNameLength), "the name of a macro");
+        yield return (Enum.IsDefined(macro.Play), "how often a macro runs");
+        yield return (macro.Steps.Count <= MaxSteps, "the number of steps of a macro");
+        yield return (macro.Steps.All(IsStep), "a step of a macro");
+        yield return (macro.Steps.Sum(LongestTimeOf) <= MaxRunMilliseconds, "the time of a macro");
     }
 
     private static bool Fits(PresetControl control, ControlPreset preset) =>

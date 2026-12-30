@@ -37,7 +37,11 @@ internal sealed class SliderLine : UIStackView
         Slider.MaxValue = PlaceOf(row.Maximum);
         Slider.MinimumTrackTintColor = UIColor.White;
         Slider.AccessibilityLabel = row.Name;
-        Slider.ValueChanged += (sender, _) => row.Change(NumberAt(((UISlider)sender!).Value));
+        // The slider keeps its handlers, which must not hold this view.
+        Slider.ValueChanged += (sender, _) => row.Change(NumberAt(((UISlider)sender!).Value, byShare));
+        Slider.TouchUpInside += OnLifted;
+        Slider.TouchUpOutside += OnLifted;
+        Slider.TouchCancel += OnLifted;
         AddArrangedSubview(Name);
         AddArrangedSubview(Slider);
         AddArrangedSubview(Number);
@@ -65,14 +69,24 @@ internal sealed class SliderLine : UIStackView
         }
     }
 
-    // What a finger on the slider does, for the walk, which has none.
+    // What a finger does that moves the slider and leaves it, for the walk, which has none.
     public void MoveTo(int number)
     {
         Slider.SetValue(PlaceOf(number), false);
         Slider.SendActionForControlEvents(UIControlEvent.ValueChanged);
+        Slider.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+    }
+
+    // The number under the finger may be one that was not taken.
+    private static void OnLifted(object? sender, EventArgs e)
+    {
+        if (sender is UISlider { Superview: SliderLine line })
+        {
+            line.Slider.SetValue(line.PlaceOf(line._row.Number), false);
+        }
     }
 
     private float PlaceOf(int number) => _byShare ? MathF.Log(number) : number;
 
-    private int NumberAt(float place) => (int)Math.Round(_byShare ? Math.Exp(place) : place);
+    private static int NumberAt(float place, bool byShare) => (int)Math.Round(byShare ? Math.Exp(place) : place);
 }

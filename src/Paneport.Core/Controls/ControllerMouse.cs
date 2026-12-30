@@ -47,10 +47,13 @@ internal sealed class ControllerMouse
         }
     }
 
-    // What let everything go has stopped the mouse.
-    public void Forget()
+    // Stops the mouse, unless what let everything go has done so.
+    public void Forget(ControlOutput? output)
     {
         _movers.Clear();
-        _isMoving = false;
+        if (output is not null)
+        {
+            Apply(output);
+        }
     }
 }

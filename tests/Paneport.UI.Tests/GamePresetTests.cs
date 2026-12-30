@@ -125,6 +125,26 @@ public sealed class GamePresetTests
         await UntilAsync(async () => await OwnAsync(game, id) is null);
     }
 
+    // The kind on the screen would change without a sign, and show only once the controller has gone.
+    [Fact]
+    public async Task AButtonOfAControllerDoesNotChangeTheKindAndSaysWhy()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        game.Input.HasOnScreenGamepad = false;
+        var (screen, controller) = (overlay.Controls.Preset, game.Input.ControllerPreset);
+
+        game.Input.AskFromController(AppControl.ChangePreset);
+        await Task.Delay(50, Token);
+
+        Assert.Same(screen, overlay.Controls.Preset);
+        Assert.Same(controller, game.Input.ControllerPreset);
+        Assert.Null(await OwnAsync(game, id));
+        Assert.StartsWith("A controller always works by", overlay.NoticeText, StringComparison.Ordinal);
+    }
+
     // The other kind is asked for anew each time, because the player may have chosen another one of it in the menu.
     [Fact]
     public async Task AControlChangesToWhatTheTitleUsesNowOfTheOtherKind()

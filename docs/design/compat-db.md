@@ -136,7 +136,7 @@ Both layers use the fields and types of the schema. Each has rules of its own, w
 | Rule | Bundled entry | Device entry |
 |---|---|---|
 | Follows the schema | Yes, as a reviewed file | Its fields, types and value rules, but not what the schema requires of a reviewed file, such as `name`; the schema itself is for `compat/titles/` |
-| `name` | Required | Optional; Steam's app information or the import names the title |
+| `name` | Required | Optional; Steam's app information or the import names the title, and the app's texts the check program ([session-flow.md](session-flow.md) section 2.4) |
 | `executable` for a local title | Required, because `exeSha256` hashes the program it names | Optional; the bundled entry may name the program |
 | `launch` | Allowed where the device cannot change the path (section 5) | Never: the launch path follows from `drm` |
 | `rating`, `reports` | Allowed | Never: only reviewed entries hold them |

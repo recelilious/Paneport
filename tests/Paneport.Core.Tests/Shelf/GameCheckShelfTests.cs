@@ -1,0 +1,124 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Library;
+using Paneport.Core.Settings;
+using Paneport.Core.Tests.SteamLibraryPages;
+using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Shelf;
+
+// S8.5.23: the check program on the shelf (docs/design/native-pages.md section 4) and in the input check.
+public sealed class GameCheckShelfTests : IDisposable
+{
+    private readonly SteamGameFixture _games = new();
+    private readonly ShelfFixture _fixture = new();
+
+    public GameCheckShelfTests()
+    {
+        _fixture.Fakes.Games = _games.Games;
+        _fixture.Fakes.InputCheck = new FakeInputCheckSource();
+        _fixture.Added.Add(ShelfFixture.Check);
+    }
+
+    public void Dispose() => _games.Dispose();
+
+    [Fact]
+    public async Task ItStandsAfterTheProgramsOfThePlayerAlsoWhenItWasUsedLast()
+    {
+        _fixture.Added.AddRange([ShelfFixture.Program("orchard", "Orchard"), ShelfFixture.Program("zebra", "Zebra")]);
+        await _fixture.Store.PlayedAsync(GameCheck.Id);
+
+        await _fixture.ShowAsync();
+
+        Assert.Equal(["Orchard", "Zebra", "Game check"], _fixture.OnDevice);
+        Assert.Equal("Comes with Paneport", _fixture.Row("Game check").Line);
+        Assert.Null(_fixture.Shelf.Empty);
+    }
+
+    [Theory]
+    [InlineData(ShelfSource.All, "Orchard,Game check")]
+    [InlineData(ShelfSource.Steam, "")]
+    [InlineData(ShelfSource.Files, "Orchard")]
+    public async Task ItShowsOnlyWithEverySourceChosen(ShelfSource source, string names)
+    {
+        _fixture.Added.Add(ShelfFixture.Program("orchard", "Orchard"));
+        await _fixture.ShowAsync();
+
+        _fixture.Shelf.Menu[1][(int)source].Command.Execute(null);
+
+        Assert.Equal(names.Split(',', StringSplitOptions.RemoveEmptyEntries), _fixture.OnDevice);
+    }
+
+    [Fact]
+    public async Task AloneItStandsAboveThePageOfTheEmptyShelf()
+    {
+        await _fixture.ShowAsync();
+
+        Assert.Equal(["Game check"], _fixture.OnDevice);
+        Assert.Equal("Nothing here yet", _fixture.Shelf.Empty!.Title);
+        Assert.Equal(["Sign in to Steam", "Add a program from a file"], _fixture.Shelf.Empty.Buttons.Select(button => button.Text));
+
+        await _fixture.SelectAsync(FrameTabKind.Downloads);
+        _fixture.Added.Add(ShelfFixture.Program("orchard", "Orchard"));
+        await _fixture.SelectAsync(FrameTabKind.Library);
+
+        Assert.Equal(["Orchard", "Game check"], _fixture.OnDevice);
+        Assert.Null(_fixture.Shelf.Empty);
+    }
+
+    // Trouble with Steam is said by the empty shelf's page, and not a second time below the row.
+    [Fact]
+    public async Task AloneItAddsNoSecondLineOnTrouble()
+    {
+        _fixture.SignedIn();
+        await _fixture.ShowAsync();
+
+        _fixture.Library.Publish(_fixture.Library.State with { SyncProblem = "Made-up problem." });
+        _fixture.Run();
+
+        Assert.Equal(["Game check"], _fixture.OnDevice);
+        Assert.StartsWith("Made-up problem.", _fixture.Shelf.Empty!.Detail, StringComparison.Ordinal);
+        Assert.Empty(_fixture.Shelf.TroubleText);
+    }
+
+    [Fact]
+    public async Task TheInputCheckOpensItsPageAndStartsNothing()
+    {
+        _games.Workspace.BringGameCheck();
+        await _games.Workspace.Importer.PlaceGameCheckAsync();
+        await _fixture.ShowAsync();
+        await _fixture.SelectAsync(FrameTabKind.Settings);
+        var pages = _fixture.Frame.SelectedPages;
+        await OpenInputCheckAsync(pages);
+
+        var row = Assert.IsType<InputCheckViewModel>(pages.Top).GameCheckRow!;
+        Assert.Equal(("Game check", RowKind.Page), (row.Name, row.Kind));
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)row.Command!).ExecuteAsync(null);
+
+        Assert.Equal(GameCheck.Id, Assert.IsType<TitlePageViewModel>(pages.Top).Id);
+        Assert.Null(_games.Controller.Title);
+    }
+
+    [Fact]
+    public async Task WithoutTheProgramTheInputCheckHasNoRowForIt()
+    {
+        _fixture.Added.Clear();
+        await _fixture.ShowAsync();
+        await _fixture.SelectAsync(FrameTabKind.Settings);
+        var pages = _fixture.Frame.SelectedPages;
+
+        await OpenInputCheckAsync(pages);
+
+        Assert.Null(Assert.IsType<InputCheckViewModel>(pages.Top).GameCheckRow);
+    }
+
+    private static Task OpenInputCheckAsync(PageStack pages)
+    {
+        var row = SettingsPageTests.Plain(Assert.IsType<SettingsPageViewModel>(pages.Top), "Check controller and touch");
+        return ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)row.Command!).ExecuteAsync(null);
+    }
+}

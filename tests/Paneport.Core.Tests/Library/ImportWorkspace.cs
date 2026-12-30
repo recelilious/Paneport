@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Library;
@@ -31,7 +33,8 @@ internal sealed class ImportWorkspace : IDisposable
         Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device, UserDefaults);
         Presets = new ControlPresetStore(Storage.PathOf(StorageLayout.Controls), new PhysicalFileSystem(), Log);
         Importer = new GameImporter(
-            Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log, Hold, presets: Presets);
+            Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log, Hold, presets: Presets,
+            gameCheckFolder: GameCheckFolder);
         Library = new ImportedLibrary(Compat, Importer, Log);
     }
 
@@ -58,6 +61,9 @@ internal sealed class ImportWorkspace : IDisposable
 
     // The user's own control presets.
     public ControlPresetStore Presets { get; }
+
+    // The folder of the app that holds the check program, once BringGameCheck wrote it.
+    public string GameCheckFolder => Path.Combine(_folder.Path, "bundle", GameCheck.FolderName);
 
     public GameImporter Importer { get; }
 
@@ -135,6 +141,35 @@ internal sealed class ImportWorkspace : IDisposable
 
     public void Review(string id, string json) =>
         File.WriteAllText(Path.Combine(_bundledFolder, id + ".json"), json);
+
+    // Writes a build of the check program, as the app ships it, and returns its hash. Each build number gives another file.
+    public string BringGameCheck(int build = 1)
+    {
+        var image = new SyntheticImage();
+        for (var section = 1; section < build; section++)
+        {
+            image.ExtraSections.Add($".build{section}");
+        }
+
+        var bytes = image.Build();
+        Directory.CreateDirectory(GameCheckFolder);
+        File.WriteAllBytes(Path.Combine(GameCheckFolder, GameCheck.Program), bytes);
+        return Convert.ToHexStringLower(SHA256.HashData(bytes));
+    }
+
+    // The reviewed entry of the check program with that hash, without which the program does not start.
+    public void ReviewGameCheck(string hash)
+    {
+        var entry = new TitleEntry
+        {
+            Id = new TitleEntryId { Slug = GameCheck.Id.Slug!, ExeSha256 = [hash] },
+            Name = "Game check",
+            Executable = new ExecutableSpec { Path = GameCheck.Program },
+            Drm = new DrmClassification { Ceg = CegStatus.No },
+            Rating = CompatRating.Untested,
+        };
+        Review(GameCheck.Id.ToString(), Encoding.UTF8.GetString(TitleEntryJson.Write(entry, CompatLayer.Bundled)));
+    }
 
     public string[] Staging() => Folders(".staging-*");
 

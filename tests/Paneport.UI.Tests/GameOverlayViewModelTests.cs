@@ -4,6 +4,7 @@
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
+using Paneport.Core.Library;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
@@ -101,6 +102,24 @@ public sealed class GameOverlayViewModelTests
         game.Monitor.NotePresence(AppPresence.Inactive);
         game.Monitor.NotePresence(AppPresence.Active);
         Assert.Contains("Interrupted once: the time out of Paneport does not count", overlay.HudText, StringComparison.Ordinal);
+    }
+
+    // S8.5.23: the player reads what the check program is for while it opens. Another title starts with no notice.
+    [Fact]
+    public async Task TheCheckProgramStartsWithOneNotice()
+    {
+        using var game = new GameFixture();
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        game.Workspace.ReviewGameCheck(game.Workspace.BringGameCheck());
+        await game.Workspace.Importer.PlaceGameCheckAsync();
+
+        await game.Controller.LaunchAsync(GameCheck.Id, CancellationToken.None);
+
+        Assert.Equal("What arrives in Windows lights up. End it from the menu.", overlay.NoticeText);
+        Read(game, 10);
+        Assert.NotEmpty(overlay.NoticeText);
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
     }
 
     // S8.4.4: when the host limits the frame rate because the device is hot, the player is told once

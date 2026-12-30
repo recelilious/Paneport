@@ -50,7 +50,7 @@ One operation runs at a time. The messages of file system exceptions can hold lo
 
 ### 2.1 The library
 
-`ImportedLibrary` lists one title for each local entry of the device layer: installed when its folder exists, `Direct` when the compatibility database says so, and marked as refused otherwise. The title's page makes the same reading each time it loads, and after a declaration, a change of the program or a launch that did not start the game: an import opens the page before the title is in the list, and a launch reads the files again. Steam titles come in M7.1.
+`ImportedLibrary` lists one title for each local entry of the device layer, the check program among them (section 2.4): installed when its folder exists, `Direct` when the compatibility database says so, and marked as refused otherwise. The title's page makes the same reading each time it loads, and after a declaration, a change of the program or a launch that did not start the game: an import opens the page before the title is in the list, and a launch reads the files again. Steam titles come in M7.1.
 
 ### 2.2 A copy on a phone that locks itself
 
@@ -70,6 +70,18 @@ A folder can hold several programs, and the user can choose the wrong one at the
 - The declaration of `ceg` goes, because it covers one main program (section 3.1), and the page offers it again.
 - The page locks the change while a launch of the title is live, as it does the removal and the declaration. All three are also locked while a change runs, because the page still shows the old program. The page may have been closed and opened again meanwhile, so the importer also refuses a declaration that was given for another program than the title now has. A launch that is asked for during a change waits for it and then checks the new program.
 - The title keeps its identity. One that was imported under a name of its own therefore does not take over a reviewed entry that lists the new program; a new import does.
+
+### 2.4 The check program
+
+One title comes with the app: the check program, which shows what arrives inside Windows (S8.5.22, S8.5.23). It is an ordinary local title with the id `local-paneport-check` (`GameCheck`), and no rule of the launch knows it.
+
+- **Its files stay in the app**, in the bundle's folder `gamecheck/`, which holds the one program. `GameImporter.InstallFolderOf` gives that folder for this id.
+- **Its reviewed entry** names the program's SHA-256 and says that it has no CEG. So it starts as every reviewed title does, and a program of another hash is refused. The check of the bundle compares the entry with the file that ships ([runtime-ios.md](runtime-ios.md) section 9).
+- **Its device entry** is made by `GameImporter.PlaceGameCheckAsync`, which `AppStart` calls once at each start, before the library is listed. It writes the entry when there is none, or when the app holds another build of the program, and keeps what the player set. The entry holds no name: the library takes it from the app's texts, in the language of the phone.
+- **A failure leaves out this one title.** It is logged with the exception's type, and the library lists the others. A build without the program, as for the simulator, has no such title.
+- **It cannot be removed**, its program cannot be changed, and nobody declares anything about it: `GameImporter` refuses all three. An import never gets its id.
+- **It counts as no title of the player's.** A phone that has nothing else is still a new one for the first start ([native-pages.md](native-pages.md) section 18), and its folder is no place of the file manager ([file-manager.md](file-manager.md) section 1).
+- Like a game, it uses up the one Windows session of the app's process (section 3).
 
 ## 3. The launch flow
 

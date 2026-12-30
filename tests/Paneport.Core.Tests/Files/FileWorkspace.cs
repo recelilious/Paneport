@@ -93,7 +93,9 @@ internal sealed class FileWorkspace : IDisposable
         ContainerRoot = Container,
         Storage = new StorageBootstrap(Container, new PhysicalFileSystem(), Marks, Log),
         AddedTitles = new FakeLibraryService(AddedTitles),
-        AddedFolderOf = id => Path.Combine(PathOf(StorageLayout.Library), id.ToString()),
+        AddedFolderOf = id => id == GameCheck.Id
+            ? Path.Combine(Outside, GameCheck.FolderName)
+            : Path.Combine(PathOf(StorageLayout.Library), id.ToString()),
         IsBeingRemoved = id => id == BeingRemoved,
         IsDriveBeingDeleted = id => id == DriveBeingDeleted,
         SteamLibrary = Steam,
@@ -181,6 +183,13 @@ internal sealed class FileWorkspace : IDisposable
         var folder = Path.Combine(PathOf(StorageLayout.Library), id.ToString());
         Write(folder, "lantern.exe");
         return folder;
+    }
+
+    // A title that the app brings, with its files in the app.
+    public void AddGameCheck()
+    {
+        AddedTitles.Add(new Title(GameCheck.Id, "Game check", InstallState.Installed, LaunchPath.Direct) { IsBuiltIn = true });
+        Write(Path.Combine(Outside, GameCheck.FolderName), GameCheck.Program);
     }
 
     // Drive C of a prefix with Windows' folders, the user's, and Valve's client with its data folders.

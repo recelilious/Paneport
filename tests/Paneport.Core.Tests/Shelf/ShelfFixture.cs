@@ -47,6 +47,10 @@ internal sealed class ShelfFixture
 
     public IEnumerable<string> NotDownloaded => Names(ShelfTexts.GroupNotDownloaded);
 
+    // The check program, which a phone has from the start.
+    public static Title Check { get; } =
+        new(GameCheck.Id, "Game check", InstallState.Installed, LaunchPath.Direct) { IsBuiltIn = true };
+
     public static Title Program(string slug, string name, bool gone = false) => new(
         TitleId.Local(slug), name, gone ? InstallState.NotInstalled : InstallState.Installed, LaunchPath.Direct);
 

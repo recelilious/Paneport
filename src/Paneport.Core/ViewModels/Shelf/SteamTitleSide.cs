@@ -94,6 +94,11 @@ internal sealed class SteamTitleSide : TitleSide
     // The first row that fits counts.
     private TitleState Button()
     {
+        if (_model.IsRemovingWindowsFiles)
+        {
+            return Start(canAct: false, TitleTexts.Removing) with { IsBusy = true };
+        }
+
         if (!_model.IsKnown)
         {
             return new(TitleAction.None, string.Empty, CanAct: false) { Line = _model.MissingText };
@@ -240,6 +245,11 @@ internal sealed class SteamTitleSide : TitleSide
 
     private List<IReadOnlyList<ShelfMenuItem>> Menu()
     {
+        if (_model.IsRemovingWindowsFiles)
+        {
+            return [];
+        }
+
         List<ShelfMenuItem> downloads = [];
         if (_model.CanPause)
         {
@@ -287,11 +297,16 @@ internal sealed class SteamTitleSide : TitleSide
     {
         if (_model.ConfirmsRemoval)
         {
-            var keepsOwnFiles = _steam.Games?.Importer.HasOwnWindowsFiles(TitleId.Steam(_model.AppId)) == true;
+            var hasOwnFiles = _steam.Games?.Importer.HasOwnWindowsFiles(TitleId.Steam(_model.AppId)) == true;
 
             // Its control presets stay, and apply again when it comes back (C-0008 section 7).
             return RemovalQuestion(
-                Name, keepsOwnFiles, losesPresets: false, _model.RemoveCommand, _model.KeepTitleCommand);
+                Name,
+                hasOwnFiles,
+                losesPresets: false,
+                _model.RemoveCommand,
+                _model.RemoveWithWindowsFilesCommand,
+                _model.KeepTitleCommand);
         }
 
         if (!_model.ConfirmsCancel || _model.HeldDownload is not { } download)

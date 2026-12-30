@@ -8,9 +8,10 @@ using Xunit;
 
 namespace Paneport.Core.Tests.Dock;
 
-// Ties the table of the second round (src/guest/dockhost/round_entries.h) to the interface record
-// (docs/design/dock-interfaces.md), so that the two cannot drift apart: a position of the table that is
-// none of the record's, or one that must never be called, fails here before a device sees it.
+// Ties the two tables of the Dock host, that of the second round (src/guest/dockhost/round_entries.h) and
+// what the third one adds with the account (account_entries.h), to the interface record
+// (docs/design/dock-interfaces.md), so that they cannot drift apart: a position of a table that is none of
+// the record's, or one that must never be called, fails here before a device sees it.
 public sealed partial class DockRoundEntriesTests
 {
     private static readonly Dictionary<char, string> s_interfaces = new()
@@ -19,13 +20,14 @@ public sealed partial class DockRoundEntriesTests
         ['H'] = "UTILITIES",
         ['U'] = "USER",
         ['A'] = "APP_MANAGER",
+        ['I'] = "APP_INFO",
     };
 
     [Fact]
     public void EveryPositionIsThatOfItsEntryInTheRecord()
     {
         var record = RecordPositions();
-        var table = Table();
+        List<(string Id, string Interface, int Position)> table = [.. Table(), .. AccountTable()];
 
         Assert.All(table, entry => Assert.Equal((entry.Id, record.GetValueOrDefault(entry.Id, -1)), (entry.Id, entry.Position)));
         Assert.All(table, entry => Assert.Equal((entry.Id, s_interfaces[entry.Id[0]]), (entry.Id, entry.Interface)));
@@ -38,12 +40,39 @@ public sealed partial class DockRoundEntriesTests
     [Fact]
     public void TheTableHoldsTheFunctionsOfStepT4AndNoOther()
     {
-        var step = Assert.Single(Rows(Section("### 14.3 ")), row => row[0] == "T4")[1];
+        var step = Step("### 14.3 ", "T4");
         Assert.Contains("the loop", step, StringComparison.Ordinal);
 
-        var named = Mentions().Matches(step).SelectMany(Expand).Append("C9").ToHashSet(StringComparer.Ordinal);
+        var named = Named(step).Append("C9").ToHashSet(StringComparer.Ordinal);
 
         Assert.Equal(named.Order(StringComparer.Ordinal), Table().Select(entry => entry.Id).Order(StringComparer.Ordinal));
+    }
+
+    // Both steps begin with T4, whose functions stand in the other table. T7 begins with T6.
+    [Fact]
+    public void TheTableOfTheAccountHoldsTheFunctionsOfStepsT6AndT7AndNoOther()
+    {
+        var first = Step("### 14.4 ", "T6");
+        var second = Step("### 14.4 ", "T7");
+        Assert.StartsWith("T4, ", first, StringComparison.Ordinal);
+        Assert.StartsWith("T6 up to the sign-in, ", second, StringComparison.Ordinal);
+
+        var known = Table().Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal);
+        var named = Named(first).Concat(Named(second)).Where(id => !known.Contains(id)).ToHashSet(StringComparer.Ordinal);
+
+        Assert.Equal(named.Order(StringComparer.Ordinal), AccountTable().Select(entry => entry.Id).Order(StringComparer.Ordinal));
+    }
+
+    // The tables bind the program only while nothing else calls through an object: round.c looks a position
+    // up in them, candidate.c has the one of round 1, and object_check.c reads addresses and calls none.
+    [Fact]
+    public void NoOtherFileTakesAFunctionOutOfAnObject()
+    {
+        var uses = Directory.EnumerateFiles(CompatTestFiles.Repository("src", "guest", "dockhost"), "*.c")
+            .SelectMany(file => TableUse().Matches(File.ReadAllText(file)).Select(match => $"{Path.GetFileName(file)} {match.Value}"))
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(["candidate.c table[C1_POSITION]", "object_check.c table[entry]", "round.c table[entries[entry].position]"], uses);
     }
 
     [Fact]
@@ -56,6 +85,7 @@ public sealed partial class DockRoundEntriesTests
         Assert.Equal([0, 1, 27, 29, 68, 80, 86], positions("APP_MANAGER"));
         Assert.Equal(12, forbidden.Count);
         Assert.DoesNotContain(Table(), entry => forbidden.Contains((entry.Interface, entry.Position)));
+        Assert.DoesNotContain(AccountTable(), entry => forbidden.Contains((entry.Interface, entry.Position)));
 
         IEnumerable<int> positions(string name) =>
             forbidden.Where(position => position.Interface == name).Select(position => position.Position).Order();
@@ -82,9 +112,13 @@ public sealed partial class DockRoundEntriesTests
         }
     }
 
-    private static List<(string Id, string Interface, int Position)> Table()
+    private static List<(string Id, string Interface, int Position)> Table() => Entries(Header());
+
+    private static List<(string Id, string Interface, int Position)> AccountTable() =>
+        Entries(Read("src", "guest", "dockhost", "account_entries.h"));
+
+    private static List<(string Id, string Interface, int Position)> Entries(string header)
     {
-        var header = Header();
         var table = EntryLine().Matches(header).Select(match => (match.Groups[1].Value, match.Groups[2].Value, Number(match, 3))).ToList();
 
         // Every line that begins like an entry was read.
@@ -99,7 +133,7 @@ public sealed partial class DockRoundEntriesTests
         var positions = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var row in Rows(Record()).Where(row => row.Length == 10 && FunctionId().IsMatch(row[0])))
         {
-            // One function outside of T4 has two positions, so it is none that the table could hold.
+            // One function outside of both rounds has two positions, so it is none that a table could hold.
             if (int.TryParse(row[2], NumberStyles.None, CultureInfo.InvariantCulture, out var position))
             {
                 positions.Add(row[0], position);
@@ -122,6 +156,11 @@ public sealed partial class DockRoundEntriesTests
             .Skip(1)
             .SelectMany(row => row[1].Split(", ").Select(position => (names[row[0]], int.Parse(position, CultureInfo.InvariantCulture))))];
     }
+
+    // What the test build does in a step.
+    private static string Step(string heading, string id) => Assert.Single(Rows(Section(heading)), row => row[0] == id)[1];
+
+    private static IEnumerable<string> Named(string step) => Mentions().Matches(step).SelectMany(Expand);
 
     private static IEnumerable<string> Expand(Match mention)
     {
@@ -162,11 +201,14 @@ public sealed partial class DockRoundEntriesTests
     [GeneratedRegex(@"^    EVENT\((E[0-9]+), ([0-9]+), ([0-9]+), ([0-9]+)\)(?: \\)?$", RegexOptions.Multiline)]
     private static partial Regex EventLine();
 
-    [GeneratedRegex(@"\b([CHUA])([0-9]+)(?: to \1([0-9]+))?\b")]
+    [GeneratedRegex(@"\b([CHUAI])([0-9]+)(?: to \1([0-9]+))?\b")]
     private static partial Regex Mentions();
 
-    [GeneratedRegex("^[CHUA][0-9]+$")]
+    [GeneratedRegex("^[CHUAI][0-9]+$")]
     private static partial Regex FunctionId();
+
+    [GeneratedRegex(@"\btable\s*\[(?:[^\[\]]|\[[^\[\]]*\])*\]")]
+    private static partial Regex TableUse();
 
     [GeneratedRegex("^E[0-9]+$")]
     private static partial Regex EventId();

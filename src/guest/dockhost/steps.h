@@ -32,8 +32,16 @@ struct dock_limits {
     DWORD try_round;
     // The questions to Windows at the end of a round of try.h.
     DWORD try_end;
-    // The whole second round from its first session on, whose calls have try_round each.
+    // The second round from its first session on, and the same part of the third. Its calls have
+    // try_round each.
     DWORD second_round;
+    // The third round: how long U3 and U4 may take to follow a complete sign-in, and once more
+    // before the sign-off while they are undecided; how long the client may take to learn about the
+    // account's licenses; and how long the sign-off may take while the session goes on, so that the
+    // round can tell how long it really takes.
+    DWORD settle;
+    DWORD licenses;
+    DWORD sign_off_try;
     // How long the first round waits after the shutdown, to see whether the process lives on.
     DWORD try_wait;
 };
@@ -44,7 +52,8 @@ extern const struct dock_limits dock_product_limits;
 // What the steps stand on. The program that ships and the test build differ only in this.
 struct dock_host {
     dock_token_take take_token;
-    // Asked once, before the token. The modes of try.h never ask.
+    // Asked once, before the token. Of the modes of try.h only --third-round asks, since the others
+    // have neither a token nor an account to sign off.
     dock_session_end_take take_session_end;
     const struct dock_record_table *records;
     const struct dock_limits *limits;

@@ -102,6 +102,8 @@ internal sealed class FakeTimeProvider : TimeProvider
         // An infinite due time switches the timer off, as for a real one.
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
+            // The longest time that a real one takes.
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(dueTime, TimeSpan.FromMilliseconds(uint.MaxValue - 1));
             lock (owner._lock)
             {
                 if (_disposed)

@@ -11,9 +11,14 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// <summary>The sheet that takes a control preset from a text that the player pasted.</summary>
 public sealed partial class PresetImportViewModel : ObservableObject
 {
+    // Around a name, so that one that is read from right to left does not turn the rest of its line around.
+    private const char FirstStrongIsolate = (char)0x2068;
+    private const char PopDirectionalIsolate = (char)0x2069;
+
     private readonly ShelfMenuItem _use;
     private readonly ShelfMenuItem _keep;
     private string _text = string.Empty;
+    private bool _isTaken;
 
     internal PresetImportViewModel(string useText, Action<ControlPreset, bool> take, Action close)
     {
@@ -24,8 +29,10 @@ public sealed partial class PresetImportViewModel : ObservableObject
 
         void takeIt(bool choose)
         {
-            if (Preset is { } preset)
+            // The sheet is on the screen for a moment longer, where a second tap adds nothing more.
+            if (Preset is { } preset && !_isTaken)
             {
+                _isTaken = true;
                 take(preset, choose);
             }
         }
@@ -63,7 +70,7 @@ public sealed partial class PresetImportViewModel : ObservableObject
     [ObservableProperty]
     public partial string About { get; private set; } = string.Empty;
 
-    /// <summary>Gets a line for each macro: its name and what it presses, with the pauses.</summary>
+    /// <summary>Gets a line for each macro: its name, how often it runs and what it presses, with the pauses.</summary>
     [ObservableProperty]
     public partial IReadOnlyList<string> Macros { get; private set; } = [];
 
@@ -98,7 +105,8 @@ public sealed partial class PresetImportViewModel : ObservableObject
         });
 
     private static string LineOf(ControlMacro macro, ControlPreset preset) =>
-        $"{macro.Name}: " + string.Join(" → ", macro.Steps.Select(step => ControlLook.Say(step, preset)));
+        $"{FirstStrongIsolate}{macro.Name}{PopDirectionalIsolate} ({ControlPresetTexts.OfThePlay(macro.Play)}): "
+        + string.Join(" → ", macro.Steps.Select(step => ControlLook.Say(step, preset)));
 
     private void Show(ControlPresetCodeResult result)
     {

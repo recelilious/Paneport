@@ -3,7 +3,8 @@
 
 // dockhost_unit.exe: the parts of the Dock host that decide something without a client: its
 // SHA-256, its arguments, its limits, its watch, the guard of an object, the empty table of the
-// program that ships, and the port to the token.
+// program that ships, and the port to the token. With the argument "third" it runs the checks of
+// third_unit.c instead.
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@
 #include "sha256.h"
 #include "steps.h"
 #include "test_output.h"
+#include "third_unit.h"
 #include "token.h"
 #include "try.h"
 #include "watch.h"
@@ -355,7 +357,8 @@ static void check_second_round_arguments(struct pp_test_run *run) {
         (void)pp_test_check(run, dock_try_read(argc, argv, &arguments) == cases[index].accepted,
                             cases[index].what);
         if (cases[index].accepted) {
-            (void)pp_test_check(run, arguments.second_round, "the mode is the second round");
+            (void)pp_test_check(run, arguments.mode == DOCK_TRY_SECOND,
+                                "the mode is the second round");
         }
     }
     for (size_t index = 0; index < sizeof builds / sizeof builds[0]; index++) {
@@ -393,6 +396,8 @@ static void check_limits(struct pp_test_run *run) {
 #define WATCH_LONGER 900000U
 // How often the checks of the watch look for what its thread does, a millisecond or more apart.
 #define WATCH_ROUNDS 5000U
+// A nap that the clock of GetTickCount64 notices, in milliseconds.
+#define WATCH_NAP 50U
 
 // The limit and the code of a session's end stand, whatever the steps ask for after it.
 // A code that was decided before the session ended stands, and so does its limit.
@@ -481,6 +486,7 @@ static void check_watch(struct pp_test_run *run) {
     dock_watch_follow(&watch, event, WATCH_LONG);
     dock_watch_arm(&watch, WATCH_LONGER, DOCK_EXIT_LICENSE_TIMEOUT);
     (void)pp_test_check(run, is_false(dock_watch_pause(&watch, 1U)), "the session goes on");
+    (void)pp_test_check(run, dock_watch_since_end(&watch) == 0U, "no time since an end");
     token.bytes[0] = 'x';
     (void)SetEvent(event);
     (void)pp_test_check(run, dock_watch_pause(&watch, WATCH_LONG), "the session ends");
@@ -496,6 +502,14 @@ static void check_watch(struct pp_test_run *run) {
         "the code of the end");
     (void)pp_test_check(run, watch.armed, "the limit is not taken away");
     (void)pp_test_check(run, watch.deadline == deadline, "the limit is not moved");
+    // The end is one limit before the deadline, and the time since then goes on.
+    Sleep(WATCH_NAP);
+    const ULONGLONG passed = GetTickCount64() + WATCH_LONG - deadline;
+    const DWORD since_end = dock_watch_since_end(&watch);
+    (void)pp_test_check(run, passed != 0U, "some time after the end");
+    (void)pp_test_check(run, since_end >= passed, "the time since the end");
+    (void)pp_test_check(run, since_end <= GetTickCount64() + WATCH_LONG - deadline,
+                        "no more time than that since the end");
     check_decided_code(run);
     check_end_at_a_limit(run);
     check_unusable_event(run);
@@ -753,8 +767,12 @@ static void check_guard(struct pp_test_run *run) {
 // all the same: the expected output holds every line. Nothing can be reported after it.
 static void check_report_without_begin(void) { dock_report_end(DOCK_EXIT_INTERNAL); }
 
-int main(void) {
+int main(int argc, char **argv) {
     struct pp_test_run run = {"dockhost_unit", 0U, false};
+    if (argc == 2 && strcmp(argv[1], "third") == 0) {
+        pp_third_unit_check(&run);
+        return pp_test_finish(&run, 0);
+    }
     check_sha256(&run);
     check_arguments(&run);
     check_try_arguments(&run);

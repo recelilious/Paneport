@@ -85,6 +85,8 @@ internal sealed partial class NativePageWalk
                 $"The switch after the answer {(yes ? "yes" : "no")}");
         }
 
+        // The yes then deletes its Windows files too, and the question has a third button.
+        SampleGames.AddOwnWindowsFiles(services.Games!.Importer, TitlePage().Id);
         await AskToRemoveAsync(yes: true);
         await UntilAsync(
             () => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers()

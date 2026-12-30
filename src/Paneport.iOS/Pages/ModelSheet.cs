@@ -43,6 +43,10 @@ internal sealed class ModelSheet(
         _model = model;
         _root = root;
         _sheet = new Sheet(pageOf(model), this) { ModalPresentationStyle = UIModalPresentationStyle.PageSheet };
+
+        // On a phone that lies on its side the sheet would else take the page below it off the screen, and with it what
+        // it shows.
+        _sheet.SheetPresentationController!.PrefersEdgeAttachedInCompactHeight = true;
         _sheet.PresentationController!.Delegate = this;
         Presenting.Topmost(root).PresentViewController(_sheet, true, null);
     }

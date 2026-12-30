@@ -379,11 +379,14 @@ internal sealed partial class NativePageWalk
             return "another page shows";
         }
 
+        // Every page with rows has some. Before its first reading it has none, and the view shows none either.
         var groups = Rows().Groups;
-        return PlacesDiffer(view, [.. groups.Select(group => group.Rows.Select(NameOn).ToList())])
-            ?? TextsDiffer(view, groups.SelectMany(TextsOf))
-            ?? ButtonsDiffer(view)
-            ?? ControlsDiffer(ListOf(view)!);
+        return groups.Count == 0
+            ? "the page has no rows yet"
+            : PlacesDiffer(view, [.. groups.Select(group => group.Rows.Select(NameOn).ToList())])
+                ?? TextsDiffer(view, groups.SelectMany(TextsOf))
+                ?? ButtonsDiffer(view)
+                ?? ControlsDiffer(ListOf(view)!);
     }
 
     // A switch and a stepper stand in their row, beside its texts.

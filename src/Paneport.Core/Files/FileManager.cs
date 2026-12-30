@@ -20,6 +20,9 @@ public sealed partial class FileManager : IDisposable
     private const string LogSource = nameof(FileManager);
     private const string DriveFolder = "drive_c";
 
+    // In front of the identity of a drive C's place, which is followed by the prefix's name.
+    private const string DriveId = "drive/";
+
     private readonly FileManagerOptions _options;
     private readonly string _container;
     private readonly LibraryFolders _library;
@@ -254,7 +257,7 @@ public sealed partial class FileManager : IDisposable
                     var name = entry.Name == PrefixNames.Shared
                         ? FileTexts.DriveC
                         : FileTexts.DriveCOf(titleNames.GetValueOrDefault(entry.Name, entry.Name));
-                    places.Add(new FilePlace(FilePlaceKind.DriveC, "drive/" + entry.Name, name, root, []));
+                    places.Add(new FilePlace(FilePlaceKind.DriveC, DriveId + entry.Name, name, root, []));
                 }
             }
         }
@@ -275,11 +278,14 @@ public sealed partial class FileManager : IDisposable
         return places;
     }
 
-    // Whether the title of the place is being installed, updated, checked or removed. A Steam title has a
-    // download then, also a paused or a failed one and one that the library has not read yet at the app's
-    // start, or the mark of a removal that runs or did not finish.
+    // Whether the title of the place is being installed, updated, checked or removed. A Steam title
+    // has a download then, also a paused or a failed one and one that the library has not read yet
+    // at the app's start, or the mark of a removal that runs or did not finish. The drive C of a
+    // title's own Windows files is at work while they are deleted with the title.
     private bool IsBusy(FilePlace place) =>
         (place.Title is { } title && _options.IsBeingRemoved?.Invoke(title) == true)
+        || (place.Kind == FilePlaceKind.DriveC && TitleId.TryParse(place.Id[DriveId.Length..], out var owner)
+            && _options.IsDriveBeingDeleted?.Invoke(owner) == true)
         || place.AppIds.Any(appId =>
             _options.SteamLibrary?.State.Downloads.Any(download => download.AppId == appId) == true
             || File.Exists(Path.Combine(_library.DownloadOf(appId), DownloadFolder.RecordName))

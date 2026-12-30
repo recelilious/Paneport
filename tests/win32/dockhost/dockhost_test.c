@@ -22,6 +22,7 @@
 // same two of the incomplete stub, from the tools of the build machine and not from our SHA-256.
 #include "stub_records.h"
 #include "stub_scenario.h"
+#include "stub_token.h"
 #include "test_marker.h"
 #include "test_output.h"
 #include "try.h"
@@ -38,6 +39,11 @@ PP_TEST_IMPLEMENTATION_MARKER;
 
 // What the Wine fork gives the Dock host after the event of the session's end, in milliseconds.
 #define SESSION_END_TIME 5000U
+
+// A wait of the third round that a scenario lets run out, in milliseconds, and one in which a
+// message of the second turn has to arrive first. Nothing blocks in them, so they can be short.
+#define SHORT_WAIT_LIMIT 1000U
+#define TURNS_WAIT_LIMIT 2000U
 
 // The wait of the mode --try after its last call.
 #define SHORT_WAIT 200U
@@ -171,15 +177,42 @@ __attribute__((section(".CRT$XLE"),
 __attribute__((section(".CRT$XLG"),
                used)) static void(NTAPI *const after_entry)(void *, DWORD, void *) = after_guard;
 
-// The payload of the test's name and token, as the app builds it.
-static void put_payload(struct dock_token *token) {
+// The payload of the test's name and a token, as the app builds it. Neither is longer than 255.
+static void put_payload(struct dock_token *token, const char *text) {
     const size_t name = strlen(PP_STUB_NAME);
-    const size_t secret = strlen(PP_STUB_TOKEN);
+    const size_t secret = strlen(text);
     token->bytes[0] = (char)name;
     token->bytes[sizeof(uint32_t)] = (char)secret;
     memcpy(token->bytes + DOCK_PAYLOAD_HEADER, PP_STUB_NAME, name + 1U);
-    memcpy(token->bytes + DOCK_PAYLOAD_HEADER + name + 1U, PP_STUB_TOKEN, secret + 1U);
+    memcpy(token->bytes + DOCK_PAYLOAD_HEADER + name + 1U, text, secret + 1U);
     token->length = DOCK_PAYLOAD_OVERHEAD + name + secret;
+}
+
+// Writes the third round's token: one with the ID of the made-up account, or, in the scenarios
+// token_..., a text in which the program must not find the ID of a player.
+static void put_account_token(struct dock_token *token, const struct pp_stub_scenario *scenario) {
+    char text[PP_STUB_ACCOUNT_TOKEN_MAX];
+    char middle[48];
+    pp_stub_account_token(text);
+    if (pp_stub_scenario_is(scenario, "token_plain")) {
+        // No token of this form at all.
+        (void)snprintf(text, sizeof text, "%s", PP_STUB_TOKEN);
+    } else if (pp_stub_scenario_is(scenario, "token_no_id")) {
+        pp_stub_token_of(text, "{\"iss\":\"steam\"}");
+    } else if (pp_stub_scenario_is(scenario, "token_other_kind")) {
+        // The same number as an account of another kind than a player's.
+        (void)snprintf(middle, sizeof middle, "{\"sub\":\"%llu\"}",
+                       pp_stub_account_id() + (6ULL << 52U));
+        pp_stub_token_of(text, middle);
+    } else if (pp_stub_scenario_is(scenario, "token_long_id")) {
+        // The right ID with zeros before it, a digit more than a 64-bit number has.
+        (void)snprintf(middle, sizeof middle, "{\"sub\":\"%021llu\"}",
+                       (unsigned long long)pp_stub_account_id());
+        pp_stub_token_of(text, middle);
+    }
+    put_payload(token, text);
+    SecureZeroMemory(text, sizeof text);
+    SecureZeroMemory(middle, sizeof middle);
 }
 
 static enum dock_token_result take_test_token(struct dock_token *token) {
@@ -200,7 +233,12 @@ static enum dock_token_result take_test_token(struct dock_token *token) {
         (void)SetEvent(session_end);
         Sleep(SHORT_WAIT);
     }
-    put_payload(token);
+    if (pp_stub_plays_account()) {
+        // The third round reads the account's ID from the token, so it gets one of that form.
+        put_account_token(token, &scenario);
+    } else {
+        put_payload(token, PP_STUB_TOKEN);
+    }
     if (pp_stub_scenario_is(&scenario, "payload_damaged")) {
         token->length--;
     }
@@ -219,17 +257,21 @@ static DWORD WINAPI note_session_end(void *parameter) {
 }
 
 // An event of the test's own in place of the Wine fork's, which the stub can set at a chosen
-// moment. In one scenario the harness ends the session, and the event is the fork's, taken as the
-// program that ships takes it.
+// moment. In the scenarios end_by_harness... the harness ends the session, and the event is the
+// fork's, taken as the program that ships takes it.
 static HANDLE take_test_session_end(void) {
     const struct pp_stub_scenario scenario = pp_stub_scenario_read();
     if (!pp_stub_scenario_ends(&scenario)) {
-        // As when the call fails: the scenarios without an end run as they did.
-        return NULL;
+        // As when the call fails: the scenarios without an end run as they did. The third round
+        // signs nobody in without the event, so it gets one that nobody sets.
+        return pp_stub_plays_account() ? CreateEventW(NULL, TRUE, FALSE, NULL) : NULL;
     }
     struct pp_test_run run = {"test", 0U, false};
     pp_test_line(&run, "test: the event of the session's end is asked for");
-    if (pp_stub_scenario_is(&scenario, "end_by_harness")) {
+    if (pp_stub_scenario_is(&scenario, "end_none")) {
+        return NULL;
+    }
+    if (strncmp(scenario.name, "end_by_harness", sizeof "end_by_harness" - 1U) == 0) {
         session_end = dock_session_end_from_ntdll();
     } else {
         char name[PP_STUB_END_NAME_MAX];
@@ -272,20 +314,81 @@ static struct dock_limits limits_for(const struct pp_stub_scenario *scenario) {
         const char *scenario;
         DWORD *limit;
     } shortened[] = {
-        {"load_blocks", &limits.library},           {"open_blocks", &limits.library},
-        {"open_blocks", &limits.try_round},         {"close_blocks", &limits.sign_off},
-        {"close_blocks", &limits.try_round},        {"output_filled", &limits.try_round},
-        {"output_filled_aside", &limits.try_round}, {"sign_in_silent", &limits.sign_in},
-        {"sign_in_blocks", &limits.sign_in},        {"license_silent", &limits.license},
-        {"prepare_silent", &limits.prepare},        {"launch_silent", &limits.launch},
-        {"sign_off_blocks", &limits.sign_off},      {"c2_blocks", &limits.try_round},
-        {"x2_blocks", &limits.try_round},           {"x3_blocks", &limits.try_round},
-        {"u22_blocks", &limits.try_round},          {"c13_blocks", &limits.try_round},
-        {"u3_yes_c13_blocks", &limits.try_round},   {"c10_blocks_total", &limits.second_round},
+        {"load_blocks", &limits.library},
+        {"open_blocks", &limits.library},
+        {"open_blocks", &limits.try_round},
+        {"close_blocks", &limits.sign_off},
+        {"close_blocks", &limits.try_round},
+        {"output_filled", &limits.try_round},
+        {"output_filled_aside", &limits.try_round},
+        {"sign_in_silent", &limits.sign_in},
+        {"sign_in_blocks", &limits.sign_in},
+        {"license_silent", &limits.license},
+        {"prepare_silent", &limits.prepare},
+        {"launch_silent", &limits.launch},
+        {"sign_off_blocks", &limits.sign_off},
+        {"c2_blocks", &limits.try_round},
+        {"x2_blocks", &limits.try_round},
+        {"x3_blocks", &limits.try_round},
+        {"u22_blocks", &limits.try_round},
+        {"c13_blocks", &limits.try_round},
+        {"u3_yes_c13_blocks", &limits.try_round},
+        {"c10_blocks_total", &limits.second_round},
+        {"u1_blocks", &limits.try_round},
+        {"u2_slow", &limits.try_round},
+        {"u2_blocks", &limits.try_round},
+        {"u10_slow", &limits.try_round},
+        {"u10_slow", &limits.licenses},
+        {"u10_blocks", &limits.try_round},
+        {"u19_slow", &limits.try_round},
+        {"u19_blocks", &limits.try_round},
+        // Here the session's end decides the time, so the call's own limit only must not come
+        // first.
+        {"end_in_u19_blocks", &limits.try_round},
     };
     for (size_t index = 0; index < sizeof shortened / sizeof shortened[0]; index++) {
         if (pp_stub_scenario_is(scenario, shortened[index].scenario)) {
             *shortened[index].limit = SHORT_LIMIT;
+        }
+    }
+    const struct {
+        const char *scenario;
+        DWORD *limit;
+        DWORD wait;
+    } waits[] = {
+        {"e3_late", &limits.sign_in, SHORT_WAIT_LIMIT},
+        {"e5_none", &limits.sign_in, SHORT_WAIT_LIMIT},
+        {"e5_none", &limits.settle, SHORT_WAIT_LIMIT},
+        {"e5_servers_only", &limits.sign_in, TURNS_WAIT_LIMIT},
+        {"e5_other_user", &limits.sign_in, TURNS_WAIT_LIMIT},
+        {"e5_other_user", &limits.settle, SHORT_WAIT_LIMIT},
+        {"e5_part", &limits.sign_in, TURNS_WAIT_LIMIT},
+        {"e5_part", &limits.settle, SHORT_WAIT_LIMIT},
+        {"u3_stays_no", &limits.settle, SHORT_WAIT_LIMIT},
+        {"u4_stays_3", &limits.settle, SHORT_WAIT_LIMIT},
+        {"u4_without_u3", &limits.settle, SHORT_WAIT_LIMIT},
+        {"u3_off_stays", &limits.sign_off_try, SHORT_WAIT_LIMIT},
+        {"u4_off_stays", &limits.sign_off_try, SHORT_WAIT_LIMIT},
+        // The answers about licenses do not depend on how long the client rested.
+        {"i2_empty", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"i2_other", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"u10_known_no", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"u10_other_yes", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"u10_list_no", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"u10_blocks", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"u11_zero", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"u11_changes", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"u11_many", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"u11_without_known", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"a1_unlicensed", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"a1_place_16", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"a1_neither", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"end_in_licenses", &limits.licenses, SHORT_WAIT_LIMIT},
+        {"u10_faults", &limits.licenses, SHORT_WAIT_LIMIT},
+    };
+    for (size_t index = 0; index < sizeof waits / sizeof waits[0]; index++) {
+        if (pp_stub_scenario_is(scenario, waits[index].scenario)) {
+            *waits[index].limit = waits[index].wait;
         }
     }
     // The unit program shows the wait of the program that a phone runs.

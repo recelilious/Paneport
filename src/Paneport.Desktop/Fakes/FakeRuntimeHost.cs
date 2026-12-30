@@ -28,7 +28,7 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
     }
 
     // No program runs here, so none writes a line.
-    public void TakeProgramLines(Action<HostLogEntry> receiver)
+    public void TakeProgramLines(Action<HostLogEntry> receiver, bool withRuntime = false)
     {
     }
 

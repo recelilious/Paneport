@@ -63,6 +63,7 @@ public sealed class ControlPresetLibrary
                     .Where(file => file.Id is not null)
                     .Select(file => NamesOf(file.Result.Entry?.ControlPresets))
                     .ToList();
+            var others = shared.Count == 0 ? [] : await _presets.ListOfOthersAsync(place, cancellationToken);
             var inDefaults = NamesOf(user.ControlPresets);
             List<ListedControlPreset> all =
             [
@@ -82,7 +83,10 @@ public sealed class ControlPresetLibrary
                 groupOf(ControlPresetKind.Gamepad),
                 groupOf(ControlPresetKind.KeyboardMouse),
                 TitlePlaySettings.ShowsOnScreenControls(
-                    title is null ? user.Play?.Controls : title.Effective.Play.Controls));
+                    title is null ? user.Play?.Controls : title.Effective.Play.Controls))
+            {
+                NamesOfOthers = others.Select(preset => ControlPresetRules.SeenOf(preset.Preset.Name)).ToHashSet(),
+            };
 
             ControlPresetGroup groupOf(ControlPresetKind kind)
             {
@@ -178,7 +182,7 @@ public sealed class ControlPresetLibrary
     /// <summary>Gives a preset of the user's own another name. A shipped one keeps its name.</summary>
     /// <param name="place">The title, or null for the user's defaults.</param>
     /// <param name="id">The preset's id.</param>
-    /// <param name="name">The new name, which no other preset of the place has.</param>
+    /// <param name="name">The new name, which no other preset of the place has, and for a shared one none of any title.</param>
     /// <returns>Whether it was kept.</returns>
     public async Task<bool> RenameAsync(TitleId? place, string id, string name)
     {
@@ -195,12 +199,27 @@ public sealed class ControlPresetLibrary
             new OwnPreset(id, OwnerOf(found, place), found.Preset with { Name = name }), CancellationToken.None));
     }
 
-    /// <summary>Makes a preset of a title one that all titles share.</summary>
+    /// <summary>
+    /// Makes a preset of a title one that all titles share, and so list. Where another preset of any title has its
+    /// name, it gets a number first.
+    /// </summary>
     /// <param name="title">The title.</param>
     /// <param name="id">The preset's id.</param>
     /// <returns>Whether it was kept.</returns>
-    public Task<bool> ShareAsync(TitleId title, string id) =>
-        WriteAsync("Sharing", () => _presets.ShareAsync(id, title, CancellationToken.None));
+    public Task<bool> ShareAsync(TitleId title, string id) => WriteAsync("Sharing", async () =>
+    {
+        if (await _presets.FindAsync(id, title, CancellationToken.None) is { Title: not null } own)
+        {
+            var name = await _presets.FreeNameAsync(
+                null, own.Preset.Name, numbered: false, CancellationToken.None, id);
+            if (name != own.Preset.Name)
+            {
+                await _presets.SaveAsync(own with { Preset = own.Preset with { Name = name } }, CancellationToken.None);
+            }
+        }
+
+        await _presets.ShareAsync(id, title, CancellationToken.None);
+    });
 
     /// <summary>
     /// Deletes a preset of the user's own. Whatever used it falls back as C-0008 section 7 says, and the place's own
@@ -249,10 +268,15 @@ public sealed class ControlPresetLibrary
     internal static bool CanBeCalled(ControlPreset preset, string name) =>
         ControlPresetRules.BrokenBy(preset with { Name = name }) is null;
 
-    // Whether another preset that the place could use has the name.
-    internal static bool IsTaken(ControlPresetList list, string id, string name) =>
-        list.Gamepad.Presets.Concat(list.KeyboardMouse.Presets)
-            .Any(preset => preset.Name != id && preset.Preset.Name == name);
+    // Whether another preset has the name that stands in a list with this one: with a title's own in that of the title,
+    // and with a shared one in that of any title.
+    internal static bool IsTaken(ControlPresetList list, string id, string name)
+    {
+        var seen = ControlPresetRules.SeenOf(name);
+        return list.Gamepad.Presets.Concat(list.KeyboardMouse.Presets)
+                .Any(preset => preset.Name != id && ControlPresetRules.SeenOf(preset.Preset.Name) == seen)
+            || (list.Find(id) is { Origin: ControlPresetOrigin.Shared } && list.NamesOfOthers.Contains(seen));
+    }
 
     // How many places beside a title use a preset that all titles share. Null where the preset is not shared, or
     // where nothing may be written for the title.

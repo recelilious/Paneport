@@ -125,6 +125,53 @@ public sealed class GamePresetTests
         await UntilAsync(async () => await OwnAsync(game, id) is null);
     }
 
+    // The other kind is asked for anew each time, because the player may have chosen another one of it in the menu.
+    [Fact]
+    public async Task AControlChangesToWhatTheTitleUsesNowOfTheOtherKind()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        var controls = overlay.Controls;
+        await ChooseAsync(overlay, "Trackpad");
+        await ChooseAsync(overlay, "Full screen");
+        await UntilAsync(async () => await OwnAsync(game, id) is { Kind: null, KeyboardMouse.Preset: "trackpad" });
+        overlay.Menu.Resume.Command.Execute(null);
+
+        controls.Ask(AppControl.ChangePreset);
+
+        await UntilAsync(() => controls.Preset.Kind == ControlPresetKind.KeyboardMouse);
+        Assert.Equal("Trackpad", controls.Preset.Name);
+    }
+
+    // The menu holds the presets as they were when it opened, and the switch in it may have been turned since.
+    [Theory]
+    [InlineData("Beside the picture")]
+    [InlineData("Trackpad", "Full screen")]
+    public async Task AnotherPresetLeavesTheSwitchOfTheTouchMouseAsItIs(params string[] names)
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        overlay.OpenMenuCommand.Execute(null);
+        var row = Assert.IsType<SettingRowViewModel>(overlay.Menu.Rows[0]);
+        await UntilAsync(() => row.CanChange);
+        var menu = row.Menu;
+
+        overlay.Menu.NoMouse().Change(false);
+        foreach (var name in names)
+        {
+            menu.SelectMany(section => section).Single(item => item.Text == name).Command.Execute(null);
+        }
+
+        Assert.Equal(names[^1], overlay.Controls.Preset.Name);
+        Assert.False(overlay.Menu.NoMouse().IsOn);
+        Assert.Equal(MouseMovement.Direct, game.Input.TouchMouse.Movement);
+        await UntilAsync(async () => await OwnAsync(game, id) is { Gamepad.TouchMouse: true });
+    }
+
     [Fact]
     public async Task ASharedPresetThatNoOtherPlaceUsesIsChangedInPlace()
     {
@@ -138,6 +185,98 @@ public sealed class GamePresetTests
         await UntilAsync(async () => (await SharedAsync(game)).Size == 120);
         Assert.Null(overlay.Menu.Question);
         Assert.Empty(await game.Workspace.Presets.ListAsync(id, Token));
+    }
+
+    // The defaults count for every title without a choice of its own, so they are asked about without a title too.
+    [Fact]
+    public async Task ASharedPresetThatOnlyTheDefaultsUseAsWellAsks()
+    {
+        using var game = new GameFixture();
+        var (id, _) = await ShareAsync(game, otherUses: false);
+        await game.Workspace.UserDefaults.UpdateAsync(
+            defaults => defaults with { ControlPresets = new() { Gamepad = new() { Preset = Shared } } }, Token);
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+
+        Change(overlay);
+
+        await UntilAsync(() => overlay.Menu.Question is not null);
+        Assert.Equal(
+            "“Plum” is shared. Besides this title, the defaults use it.", overlay.Menu.Question!.Text);
+        Assert.Equal(100, (await SharedAsync(game)).Size);
+    }
+
+    [Theory]
+    [InlineData("the menu")]
+    [InlineData("a control that changes the preset")]
+    public async Task TheQuestionWaitsForTheEndOfATry(string end)
+    {
+        using var game = new GameFixture();
+        var (id, _) = await ShareAsync(game, otherUses: true);
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        var controls = overlay.Controls;
+        Change(overlay, tries: true);
+        await Task.Delay(200, Token);
+        Assert.Equal((true, null, false), (controls.IsTrying, overlay.Menu.Question, game.Input.IsBlocked));
+        Assert.Equal(100, (await SharedAsync(game)).Size);
+
+        if (end == "the menu")
+        {
+            overlay.OpenMenuCommand.Execute(null);
+        }
+        else
+        {
+            controls.Ask(AppControl.ChangePreset);
+        }
+
+        await UntilAsync(() => overlay.Menu.Question is not null);
+        Assert.False(controls.IsTrying);
+        Assert.Equal(ControlPresetKind.Gamepad, controls.Preset.Kind);
+        overlay.Menu.Question!.Yes.Execute(null);
+        await UntilAsync(async () => (await SharedAsync(game)).Size == 120);
+
+        // What the control asked for comes after the answer.
+        var kind = end == "the menu" ? ControlPresetKind.Gamepad : ControlPresetKind.KeyboardMouse;
+        await UntilAsync(() => controls.Preset.Kind == kind);
+    }
+
+    // The panel that comes back takes over what the try has not kept yet.
+    [Fact]
+    public async Task AChangeFromBeforeATryAsksAlsoWhereNothingFollows()
+    {
+        using var game = new GameFixture();
+        var (id, _) = await ShareAsync(game, otherUses: true);
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        Change(overlay, tries: true);
+        overlay.Controls.Continue.Command.Execute(null);
+
+        overlay.Controls.Editor.Done.Command.Execute(null);
+
+        await UntilAsync(() => overlay.Menu.Question is not null);
+        overlay.Menu.Question!.Yes.Execute(null);
+        await UntilAsync(async () => (await SharedAsync(game)).Size == 120);
+    }
+
+    // Nobody could answer beside a controller that has just been taken up.
+    [Fact]
+    public async Task AControllerThatConnectsGivesTheCopyWithoutAQuestion()
+    {
+        using var game = new GameFixture();
+        var (id, _) = await ShareAsync(game, otherUses: true);
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        overlay.OpenMenuCommand.Execute(null);
+        overlay.Menu.Adjust.Command.Execute(null);
+        overlay.Controls.Editor.Size.Change(120);
+
+        game.Input.HasOnScreenGamepad = false;
+
+        await UntilAsync(async () => (await OwnAsync(game, id))?.Gamepad?.Preset is { } name && name != Shared);
+        Assert.Null(overlay.Menu.Question);
+        Assert.Equal(120, Assert.Single(await game.Workspace.Presets.ListAsync(id, Token)).Preset.Size);
+        Assert.Equal(100, (await SharedAsync(game)).Size);
     }
 
     [Theory]
@@ -239,13 +378,28 @@ public sealed class GamePresetTests
         return (id, other);
     }
 
-    private static void Change(GameOverlayViewModel overlay)
+    // Makes the controls larger and closes the panel, for good or for a try.
+    private static void Change(GameOverlayViewModel overlay, bool tries = false)
     {
         overlay.OpenMenuCommand.Execute(null);
         overlay.Menu.Adjust.Command.Execute(null);
         var editor = overlay.Controls.Editor;
         editor.Size.Change(120);
-        editor.Done.Command.Execute(null);
+        (tries ? editor.Try : editor.Done).Command.Execute(null);
+    }
+
+    // Chooses a preset in the menu, which holds the new ones once it has been read again.
+    private static async Task ChooseAsync(GameOverlayViewModel overlay, string name)
+    {
+        if (!overlay.IsMenuOpen)
+        {
+            overlay.OpenMenuCommand.Execute(null);
+        }
+
+        var row = Assert.IsType<SettingRowViewModel>(overlay.Menu.Rows[0]);
+        await UntilAsync(() => row.CanChange);
+        row.Menu.SelectMany(section => section).Single(item => item.Text == name).Command.Execute(null);
+        await UntilAsync(() => row.Menu.SelectMany(section => section).Single(item => item.IsChecked).Text == name);
     }
 
     private static async Task<ControlPreset> SharedAsync(GameFixture game) =>

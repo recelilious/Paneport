@@ -35,8 +35,10 @@ struct dock_watch {
     // The event of session_end.h, or NULL, and how long the process may take after it.
     HANDLE session_end;
     DWORD end_limit;
-    // The session ends. From then on the deadline and the code stand.
+    // The session ends, and when it did, by GetTickCount64. From then on the deadline and the code
+    // stand.
     bool ending;
+    ULONGLONG ended;
     // The code was decided by dock_watch_leave, and the last calls have their limit.
     bool leaving;
 };
@@ -64,6 +66,10 @@ void dock_watch_follow(struct dock_watch *watch, HANDLE session_end, DWORD milli
 // Pauses for milliseconds, or until the session ends. True when it ends, and then the token was
 // overwritten.
 bool dock_watch_pause(struct dock_watch *watch, DWORD milliseconds);
+
+// How long ago the session ended, in milliseconds, and 0 while it goes on. The main thread can be
+// inside a call at that moment, so what it still wants to do has to fit into what is left.
+DWORD dock_watch_since_end(struct dock_watch *watch);
 
 // Decides the code of the process, before its last calls into the library, which get milliseconds
 // together. Returns the code that stands: DOCK_EXIT_OK when the session ends already, whose limit

@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.6 |
-| Date | 2026-12-28 |
+| Version | 1.7 |
+| Date | 2026-12-29 |
 | Owner | recelilious |
 
 This contract defines where per-title settings and test results live, their format, and the rules for changing them.
@@ -117,7 +117,7 @@ A control preset says what stands on the screen while a title runs, what each co
 
 - **Two kinds.** A preset is of the kind `gamepad` or `keyboardMouse`, by the buttons that the user operates. What they send does not change the kind: a button of a gamepad may send a key, and a key may send a button of a gamepad. Each title has one preset of each kind, and uses one of the two kinds. A real controller always works by the title's preset of the kind `gamepad`.
 - **Shipped and own presets.** A preset that the app ships never changes on the device: a change of it is stored as a preset of the user's own. The user's own presets lie in `Library/Application Support/Paneport/controls/` (C-0004 section 4), one file each. Each of them belongs to one title or is shared by all titles.
-- **When a change applies.** A change of a preset applies at once, also while the title runs. The size in which the title draws may wait for its next start. A change of a shared preset applies to every title that uses it. When there are several, the app first asks whether the change is for all of them or for a copy for this title alone.
+- **When a change applies.** A change of a preset applies at once, also while the title runs. The size in which the title draws may wait for its next start. A change of a shared preset applies to every title that uses it. When there are several, the app first asks whether the change is for all of them or for a copy for this title alone. A new name is no such change: it applies to all of them without a question.
 - **When a title is removed,** the presets that belong to it go the way of its other settings. Those of a Steam title stay on the device and apply again when it comes back. Those of a `local-` title are deleted with its device entry, and the app says so when it asks before the removal. Shared presets stay.
 - **A preset that is missing or damaged** counts as not set. The next layer's applies then, at last one that the app ships, and the launch goes on.
 - **What a preset can do.** It sends gamepad input, keys and mouse input to the running title. It can also open the app's keyboard or the menu, and change to another preset. It does nothing else. Its name and its labels are words that the user chose. Beside them it holds no program, file, path or address, and nothing about the user or the device.
@@ -143,3 +143,4 @@ A control preset says what stands on the screen while a title runs, what each co
 | 1.4 | 2026-12-26 | Accepted by recelilious. Comes from recelilious's decisions of 2026-12-22 to 2026-12-24 on the interface. Section 1: the user's defaults, one set of settings for all titles, become a layer of their own. For compatibility fields the bundled entry wins over them, for preferences they win over the bundled entry. Section 2: the fields `touchLayout`, which the schema has already, and `play`; `heatPreset` may also stand in the user's defaults. Section 5: when a change applies, and that a title that has been started keeps its prefix. |
 | 1.5 | 2026-12-27 | Accepted by recelilious. Comes from the review of the pull request that brought the three changes of 2026-12-26 (#280): this sentence no longer agreed with them. Section 1: a title with no bundled entry runs without that layer, so the user's defaults and its device entry count for it too. The row of 1.4 names the days of its decisions rightly. |
 | 1.6 | 2026-12-28 | Accepted by recelilious, together with C-0004 1.12. Comes from recelilious's request of 2026-12-28 for one system of control presets in a game. Section 7, new: the two kinds, shipped, own and shared presets, what becomes of those of a removed title, what a preset can do, that nothing stays pressed, the limits and the shortest press, the mouse by touch, and presets as text, where a pasted one is untrusted. Section 2: the field `controlPresets`; `touchLayout` and two members of `play` belong to the time before. Section 1: `controlPresets` is a preference. Section 5: a shared preset is the exception to what the in-game menu changes. |
+| 1.7 | 2026-12-29 | Accepted by recelilious. Comes from the review of the presets of a program (S8.5.16). Section 7: a new name for a shared preset applies to every title that uses it, and the app asks nothing. |

@@ -91,6 +91,10 @@ internal sealed class SampleRuntime(SamplePhone? phone = null)
 
     public string PathOf(string prefixName) => prefixName;
 
+    public Task<bool> DeleteOwnAsync(
+        Paneport.Core.Library.TitleId id, Func<bool> isSessionThere, CancellationToken cancellationToken) =>
+        Task.FromResult(true);
+
     public void SetExcluded(string path)
     {
     }

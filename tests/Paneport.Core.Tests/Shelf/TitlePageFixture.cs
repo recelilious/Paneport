@@ -44,6 +44,9 @@ public sealed partial class SteamTitlePageTests
         _fixture.Library.Publish(SteamSamples.State([Installed]));
     }
 
+    private static Task RunAsync(System.Windows.Input.ICommand command) =>
+        ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)command).ExecuteAsync(null);
+
     // Completes when the download of Steam's software ends. The page's command does not wait for it.
     private Task SoftwareDownloadEnds()
     {

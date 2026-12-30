@@ -9,6 +9,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels;
@@ -16,17 +17,20 @@ using Paneport.Core.ViewModels;
 namespace Paneport.Core.Dock;
 
 /// <summary>
-/// The first try of Valve's client library on the iPhone (<c>docs/design/dock-host.md</c> section 10): it
-/// downloads a candidate build, unpacks it into a prefix of its own and runs the test build of the Dock
-/// host once, which loads the library, gets a client object and makes the one call that should end the
-/// client. After that round has passed, and in another launch of the app, it can run the second one: a
-/// session of Valve's client without an account. Only the device test flavor makes one, for the life of the
-/// app.
+/// The first try of Valve's client library on the iPhone (<c>docs/design/dock-host.md</c> section
+/// 10): it downloads a candidate build, unpacks it into a prefix of its own and runs the test build
+/// of the Dock host once, which loads the library, gets a client object and makes the one call that
+/// should end the client. After that round has passed, and in another launch of the app, it can run
+/// the second one: a session of Valve's client without an account. After that one, a package that
+/// was built for it can run the third, in which the person's own account signs in. Only the device
+/// test flavor makes one, for the life of the app.
 /// </summary>
 /// <remarks>
-/// No token is in the process (C-0007 section 6): nothing starts in a run of the app that ever had one, and
-/// no sign-in can begin until the try has ended. The token's channel is only cleared, and the prefix gets no
-/// library drive. Everything runs on the UI thread, where the host's events arrive.
+/// In the first two rounds no token is in the process (C-0007 section 6): neither starts in a run
+/// of the app that ever had one, and no sign-in can begin until the try has ended. Their token
+/// channel is only cleared. In the third the token goes to the program as in a launch of the Dock
+/// path, after Paneport has signed off. No prefix gets a library drive. Everything runs on the UI
+/// thread, where the host's events arrive.
 /// </remarks>
 public sealed partial class DockTry : ObservableObject
 {
@@ -40,7 +44,8 @@ public sealed partial class DockTry : ObservableObject
     private readonly DockTryParts _parts;
     private readonly ClientPackageDownloader? _packages;
     private readonly DockClientDownload? _download;
-    private readonly DockRoundPass _pass;
+    private readonly DockRoundPass _firstPass;
+    private readonly DockRoundPass _secondPass;
     private DockTryRound _round;
     private CancellationTokenSource? _stop;
     private bool _sessionLeft;
@@ -53,7 +58,9 @@ public sealed partial class DockTry : ObservableObject
         ArgumentNullException.ThrowIfNull(parts);
         Candidate = candidate;
         _parts = parts;
-        _pass = new DockRoundPass(parts.ContainerRoot);
+        _firstPass = new DockRoundPass(parts.ContainerRoot, DockTryRound.First);
+        _secondPass = new DockRoundPass(parts.ContainerRoot, DockTryRound.Second);
+        FollowTheThirdRound();
         if (candidate is null)
         {
             Status = DockTryTexts.NoCandidate;
@@ -70,6 +77,7 @@ public sealed partial class DockTry : ObservableObject
         parts.LaunchSession.Changed += (_, _) => ShowWhetherTheSessionIsFree();
         ShowWhetherTheSessionIsFree();
         ShowSecondRound();
+        ShowThirdRound();
     }
 
     /// <summary>Gets the candidate's packages with their sizes and the total; an empty text without a candidate.</summary>
@@ -94,12 +102,14 @@ public sealed partial class DockTry : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanStart))]
     [NotifyPropertyChangedFor(nameof(CanStartSecondRound))]
+    [NotifyPropertyChangedFor(nameof(CanStartThirdRound))]
     public partial bool IsRunning { get; private set; }
 
     /// <summary>Gets whether this launch's one session is used, so that another try needs a relaunch.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanStart))]
     [NotifyPropertyChangedFor(nameof(CanStartSecondRound))]
+    [NotifyPropertyChangedFor(nameof(CanStartThirdRound))]
     public partial bool SessionUsed { get; private set; }
 
     /// <summary>Gets whether a try may start.</summary>
@@ -125,6 +135,14 @@ public sealed partial class DockTry : ObservableObject
         _stop = stop;
         string result;
         _parts.SignIns.HoldSignInsBack();
+        ITimer? progress = null;
+        if (record.IsThird)
+        {
+            var began = _parts.Time.GetTimestamp();
+            progress = _parts.Time.CreateTimer(
+                _ => _parts.Dispatcher.Post(() => ShowProgress(began, record)), null, s_progressInterval, s_progressInterval);
+        }
+
         try
         {
             result = await RunAsync(candidate.Build, record, stop.Token);
@@ -141,6 +159,8 @@ public sealed partial class DockTry : ObservableObject
         finally
         {
             _stop = null;
+            progress?.Dispose();
+            Progress = string.Empty;
         }
 
         // A session that did not stop may still run Valve's library, so sign-ins stay held back.
@@ -149,15 +169,23 @@ public sealed partial class DockTry : ObservableObject
             _parts.SignIns.AllowSignIns();
         }
 
-        // What the second round came to is said out of its report, and nothing of a report enters the log.
+        // What the later rounds came to is said out of their reports, and nothing of a report
+        // enters the log.
         _parts.Log.Write(LogLevel.Information, LogSource, round == DockTryRound.First
             ? $"The try of {candidate.Build.Id} ended: {result.ReplaceLineEndings(" ")}"
-            : $"Round 2 of {candidate.Build.Id} ended (exit code {(record.ExitCode is { } code ? DockTexts.CodeOf(code) : "none")}).");
+            : $"Round {(record.IsThird ? 3 : 2)} of {candidate.Build.Id} ended (exit code {(record.ExitCode is { } code ? DockTexts.CodeOf(code) : "none")}).");
         Record = record.Write(result);
+        result = record.Clean(result);
         Status = SessionUsed ? result + Environment.NewLine + DockTryTexts.Relaunch : result;
         StartLabel = Label();
         ShowSecondRound();
+        if (record.IsThird)
+        {
+            IsThirdRoundAgreed = false;
+        }
+
         IsRunning = false;
+        ShowThirdRound();
 
         // Nothing happens here once the session was used.
         _parts.LaunchSession.Release(SessionUser.FirstTry);
@@ -172,12 +200,30 @@ public sealed partial class DockTry : ObservableObject
 
     private async Task<string> RunAsync(ClientBuildPin build, DockTryRecord record, CancellationToken cancellationToken)
     {
+        if (record.IsThird)
+        {
+            return await RunThirdRoundAsync(build, record, cancellationToken);
+        }
+
         // Before the download, so that the tap does not end in a request for something that was missing all along.
         if (await BlockedAsync(record, cancellationToken) is { } blocked)
         {
             return blocked;
         }
 
+        if (await DownloadAsync(build, record, cancellationToken) is { } failed)
+        {
+            return failed;
+        }
+
+        return record.Round == DockTryRound.First
+            ? await RunInPrefixAsync(PrefixName, build, record, cancellationToken)
+            : await RunInNewPrefixAsync(build, record, cancellationToken);
+    }
+
+    // Null when every package of the candidate is there and matches.
+    private async Task<string?> DownloadAsync(ClientBuildPin build, DockTryRecord record, CancellationToken cancellationToken)
+    {
         var began = _parts.Time.GetTimestamp();
         await _download!.StartAsync();
         record.Download = _parts.Time.GetElapsedTime(began);
@@ -188,13 +234,11 @@ public sealed partial class DockTry : ObservableObject
             return record.Packages is [.., { IsAccepted: false } refused] ? refused.Reason : _download.EnglishNote;
         }
 
-        return record.Round == DockTryRound.First
-            ? await RunInPrefixAsync(PrefixName, build, record, cancellationToken)
-            : await RunInNewPrefixAsync(build, record, cancellationToken);
+        return null;
     }
 
-    // Unpacks the client into the prefix and runs the session there.
-    private async Task<string> RunInPrefixAsync(
+    // Installs the prefix and unpacks the client into it. A null client comes with what went wrong.
+    private async Task<(DockTryClient? Client, string PrefixFolder, string Problem)> UnpackAsync(
         string prefixName, ClientBuildPin build, DockTryRecord record, CancellationToken cancellationToken)
     {
         Status = "Unpacking and checking the files.";
@@ -202,7 +246,7 @@ public sealed partial class DockTry : ObservableObject
         var prefix = await _parts.Prefixes.InstallAsync(prefixName, cancellationToken);
         if (!prefix.PrefixExists)
         {
-            return $"The Windows files of the try could not be prepared ({prefix.Outcome}).";
+            return (null, string.Empty, $"The Windows files of the try could not be prepared ({prefix.Outcome}).");
         }
 
         var prefixFolder = _parts.Prefixes.PathOf(prefixName);
@@ -210,14 +254,30 @@ public sealed partial class DockTry : ObservableObject
         record.Unpacking = _parts.Time.GetElapsedTime(began);
         if (unpacking.Client is not { } client)
         {
-            return unpacking.Problem;
+            return (null, prefixFolder, unpacking.Problem);
         }
 
         record.Client = client;
         cancellationToken.ThrowIfCancellationRequested();
-        if (record.Round == DockTryRound.Second && !_pass.IsFor(build, client))
+        return (client, prefixFolder, string.Empty);
+    }
+
+    // Unpacks the client into the prefix and runs the session of round 1 or 2 there.
+    private async Task<string> RunInPrefixAsync(
+        string prefixName, ClientBuildPin build, DockTryRecord record, CancellationToken cancellationToken)
+    {
+        var (client, prefixFolder, problem) = await UnpackAsync(prefixName, build, record, cancellationToken);
+        if (client is null)
         {
-            _pass.Forget();
+            return problem;
+        }
+
+        if (record.Round == DockTryRound.Second && !_firstPass.IsFor(build, client))
+        {
+            // A pass of a later round says as little about these files.
+            _firstPass.Forget();
+            _secondPass.Forget();
+            _signInPass.Forget();
             return DockTryTexts.FilesDiffer;
         }
 
@@ -258,11 +318,14 @@ public sealed partial class DockTry : ObservableObject
     private async Task<string> RunSessionAsync(
         DockTryClient client, string prefixFolder, DockTryRecord record, CancellationToken cancellationToken)
     {
-        var config = Configure(client, record.Round);
+        var config = Configure(client, record);
         Directory.CreateDirectory(config.ShaderCacheFolder);
 
-        // Whatever a launch may have left there, this session gets no token.
-        _parts.Tokens.Clear();
+        // Whatever a launch may have left there, a session without an account gets no token.
+        if (!record.IsThird)
+        {
+            _parts.Tokens.Clear();
+        }
 
         var tracker = new DockSessionTracker(static _ => false);
         var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -306,19 +369,27 @@ public sealed partial class DockTry : ObservableObject
             {
                 UseSession();
 
-                if (record.Round == DockTryRound.First)
-                {
-                    // A first round that runs again has to pass again.
-                    _pass.Forget();
-                }
+                // A round that runs again has to pass again. The other rounds' notes stay.
+                PassOf(record.Round)?.Forget();
 
-                // Before the program starts, and for the rest of this launch of the app: a program that could
-                // not be stopped can still write.
-                DockReportReader output = record.Round == DockTryRound.First ? new DockTryReportReader() : new DockSecondRoundReportReader();
-                _parts.Host.TakeProgramLines(output.Add);
+                // Before the program starts, and for the rest of this launch of the app: a program
+                // that could not be stopped can still write. With an account signed in, the
+                // runtime's lines go there too.
+                DockReportReader output = record.Round switch
+                {
+                    DockTryRound.First => new DockTryReportReader(),
+                    DockTryRound.Second => new DockSecondRoundReportReader(),
+                    _ => new DockThirdRoundReportReader(),
+                };
+                _parts.Host.TakeProgramLines(output.Add, withRuntime: record.IsThird);
                 record.Output = output;
                 record.SessionStart = _parts.Time.GetElapsedTime(began);
-                Status = record.Round == DockTryRound.First ? "Trying the library." : "Running round 2, a session without an account.";
+                Status = record.Round switch
+                {
+                    DockTryRound.First => "Trying the library.",
+                    DockTryRound.Second => "Running round 2, a session without an account.",
+                    _ => "Running round 3 with your account. Stay in Paneport and do not lock the iPhone.",
+                };
                 began = _parts.Time.GetTimestamp();
                 await using (_parts.Time.CreateTimer(_ => ReadMemory(peak), null, s_memoryInterval, s_memoryInterval))
                 {
@@ -368,6 +439,7 @@ public sealed partial class DockTry : ObservableObject
         {
             // The program's end can be reported before the call returns its handle.
             tracker.HostProcess = await _parts.Session.LaunchAsync(config);
+            record.Launched = true;
         }
         catch (Exception exception)
         {
@@ -378,8 +450,25 @@ public sealed partial class DockTry : ObservableObject
 
         if (!IsOver(tracker))
         {
-            using var stop = cancellationToken.Register(() => over.TrySetResult());
-            await over.Task;
+            ITimer? bound = null;
+            using (cancellationToken.Register(() =>
+            {
+                if (!record.IsThird || !TryBeginStop())
+                {
+                    over.TrySetResult();
+                    return;
+                }
+
+                // The program hears of the end, signs off and ends by itself. It is not waited for
+                // for ever.
+                bound = _parts.Time.CreateTimer(
+                    _ => over.TrySetResult(), null, GameSessionController.QuitBound, Timeout.InfiniteTimeSpan);
+            }))
+            {
+                await over.Task;
+            }
+
+            bound?.Dispose();
         }
 
         var ending = tracker.Ending(playerStopped: false);
@@ -387,6 +476,20 @@ public sealed partial class DockTry : ObservableObject
         return ending.HostExitCode is { } code ? record.DescribeExit(code)
             : tracker.SessionEnded ? DockTryTexts.DescribeSessionEnd(ending.SessionStatus)
             : record.Stopped;
+    }
+
+    private bool TryBeginStop()
+    {
+        try
+        {
+            _parts.Session.BeginStop();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _parts.Log.Write(LogLevel.Warning, LogSource, $"Telling the session to stop failed with {exception.GetType().Name}.");
+            return false;
+        }
     }
 
     private static bool IsOver(DockSessionTracker tracker) =>
@@ -427,17 +530,22 @@ public sealed partial class DockTry : ObservableObject
     // The names first, because the cleanup deletes some of the files that they name.
     private async Task LookAndCleanAsync(DockTryClient client, string prefixFolder, DockTryRecord record)
     {
-        if (record.Round == DockTryRound.Second)
+        if (record.Round != DockTryRound.First)
         {
-            await ShowQuietlyAsync("Listing and deleting the files of round 2.");
+            await ShowQuietlyAsync($"Listing and deleting the files of round {(record.IsThird ? 3 : 2)}.");
             record.SteamPidAfter = await Task.Run(() => DockRegistryLook.HoldsSteamPid(prefixFolder));
         }
 
         try
         {
-            var known = new PrefixKnownNames(await _parts.SignIns.ReadAccountNameAsync(CancellationToken.None), _parts.DeviceNames);
+            // The third round read the name before it began, since its sign-in can be gone by now.
+            var account = record.AccountName is { } name
+                ? SavedAccountName.Of(name)
+                : await _parts.SignIns.ReadAccountNameAsync(CancellationToken.None);
+            var known = new PrefixKnownNames(account, _parts.DeviceNames);
             record.Leftovers = await Task.Run(() => DockTryLeftovers.Find(
-                Path.Combine(prefixFolder, ClientInstaller.DefaultClientFolder), client.Files, _parts.Redactor, known));
+                Path.Combine(prefixFolder, ClientInstaller.DefaultClientFolder), client.Files, _parts.Redactor, known,
+                hidesNewFolders: record.IsThird));
         }
         catch (Exception exception)
         {
@@ -454,15 +562,20 @@ public sealed partial class DockTry : ObservableObject
             _parts.Log.Write(LogLevel.Warning, LogSource, $"Cleaning Valve's cached login state failed with {exception.GetType().Name}.");
         }
 
-        if (record.HasPassedTheFirstRound)
+        if (record.HasPassed)
         {
-            NoteThePass(client);
+            NoteThePass(record, client);
         }
     }
 
-    private GameSessionConfig Configure(DockTryClient client, DockTryRound round)
+    private GameSessionConfig Configure(DockTryClient client, DockTryRecord record)
     {
-        var name = round == DockTryRound.First ? PrefixName : DockRoundPrefix.Name;
+        var name = record.Round switch
+        {
+            DockTryRound.First => PrefixName,
+            DockTryRound.Second => DockRoundPrefix.Name,
+            _ => DockRoundPrefix.ThirdName,
+        };
         var locale = GameSessionConfig.UnixLocaleOf(AppSettings.Default.Locale);
         return new GameSessionConfig(
             TitleId.Local(name),
@@ -472,7 +585,14 @@ public sealed partial class DockTry : ObservableObject
             Path.Combine(_parts.ShaderCacheRoot, name),
             _parts.HostFolder,
             DockLaunchRequest.Program,
-            round == DockTryRound.First ? _parts.Arguments(client) : _parts.SecondRoundArguments(Candidate!.Build, client),
+            record.Round switch
+            {
+                DockTryRound.First => _parts.Arguments(client),
+                DockTryRound.Second => _parts.SecondRoundArguments(Candidate!.Build, client),
+                DockTryRound.SignIn => _parts.ThirdRoundArguments("sign-in", null, Candidate!.Build, client),
+                _ => _parts.ThirdRoundArguments(
+                    "licenses", record.WipesAfterAnswer ? "after-answer" : "after-u1", Candidate!.Build, client),
+            },
             JitPoolMiB: null,
             MemoryEstimateMiB: null,
             BlockedExecutables: [],
@@ -522,13 +642,14 @@ public sealed partial class DockTry : ObservableObject
 
         OnPropertyChanged(nameof(CanStart));
         OnPropertyChanged(nameof(CanStartSecondRound));
+        OnPropertyChanged(nameof(CanStartThirdRound));
     }
 
     private void ShowDownload()
     {
         if (_download is { IsRunning: true } download)
         {
-            Status = _round == DockTryRound.Second && download.TotalBytes == 0
+            Status = _round != DockTryRound.First && download.TotalBytes == 0
                 ? "Checking the downloaded packages."
                 : $"Downloading {LibraryText.Size(download.ReceivedBytes)} of {LibraryText.Size(download.TotalBytes)}.";
         }

@@ -105,12 +105,6 @@ public static class OverGamePlaces
         new(width - RightOf(safeRight) - ButtonWidth, safeTop + Edge, ButtonWidth, ButtonHeight);
 
     /// <summary>
-    /// How far below the top of the safe area the texts begin over a smaller picture: below the upper row of
-    /// controls and the menu button in it.
-    /// </summary>
-    public const double TopOfTextsOnPicture = Edge + ButtonHeight + Edge;
-
-    /// <summary>
     /// Gives the place of the menu button above a smaller picture: in the middle of the upper edge, where the
     /// controls beside the picture leave it free.
     /// </summary>
@@ -122,8 +116,63 @@ public static class OverGamePlaces
     public static PadRect MenuButtonAbovePicture(double width, double safeLeft, double safeTop, double safeRight) =>
         new(safeLeft + ((width - safeLeft - safeRight - ButtonWidth) / 2), safeTop + Edge, ButtonWidth, ButtonHeight);
 
-    /// <summary>Gives how far the button stands from the right edge of the screen.</summary>
+    /// <summary>Gives the menu button at one of its places.</summary>
+    /// <param name="place">The place.</param>
+    /// <param name="width">The width of the screen.</param>
+    /// <param name="safeLeft">The safe area's inset at the left.</param>
+    /// <param name="safeTop">The safe area's inset at the top.</param>
     /// <param name="safeRight">The safe area's inset at the right.</param>
+    /// <returns>Its rectangle. At the left it keeps from the edge what it keeps from the right one.</returns>
+    public static PadRect MenuButtonAt(
+        MenuButtonPlace place, double width, double safeLeft, double safeTop, double safeRight) =>
+        place switch
+        {
+            MenuButtonPlace.Right => MenuButton(width, safeTop, safeRight),
+            MenuButtonPlace.Middle => MenuButtonAbovePicture(width, safeLeft, safeTop, safeRight),
+            _ => new(RightOf(safeLeft), safeTop + Edge, ButtonWidth, ButtonHeight),
+        };
+
+    /// <summary>
+    /// Finds the menu button its place. The size of the picture says which one is usual. But the controls need not be
+    /// those that leave it free, because the picture can be changed alone, the sides can be swapped and each control
+    /// can be moved. So the button stands where it covers least of them, and at the usual place if it can.
+    /// </summary>
+    /// <param name="isAbovePicture">Whether the picture is a smaller one, with the controls beside it.</param>
+    /// <param name="controls">Where the on-screen controls stand.</param>
+    /// <param name="width">The width of the screen.</param>
+    /// <param name="safeLeft">The safe area's inset at the left.</param>
+    /// <param name="safeTop">The safe area's inset at the top.</param>
+    /// <param name="safeRight">The safe area's inset at the right.</param>
+    /// <returns>The place.</returns>
+    public static MenuButtonPlace PlaceOfTheMenuButton(
+        bool isAbovePicture,
+        ControlPlaces controls,
+        double width,
+        double safeLeft,
+        double safeTop,
+        double safeRight)
+    {
+        ArgumentNullException.ThrowIfNull(controls);
+        MenuButtonPlace[] places = isAbovePicture
+            ? [MenuButtonPlace.Middle, MenuButtonPlace.Right, MenuButtonPlace.Left]
+            : [MenuButtonPlace.Right, MenuButtonPlace.Middle, MenuButtonPlace.Left];
+        return places.MinBy(covered);
+
+        // How much of what is drawn of the controls would lie under the button.
+        double covered(MenuButtonPlace place)
+        {
+            var button = MenuButtonAt(place, width, safeLeft, safeTop, safeRight);
+            return controls.All.Sum(control =>
+                shared(button.Left, button.Right, control.X, control.Width)
+                * shared(button.Top, button.Bottom, control.Y, control.Height));
+        }
+
+        static double shared(double from, double to, double middle, double size) =>
+            Math.Max(0, Math.Min(to, middle + (size / 2)) - Math.Max(from, middle - (size / 2)));
+    }
+
+    /// <summary>Gives how far the button stands from the right edge of the screen, or from the left one.</summary>
+    /// <param name="safeRight">The safe area's inset at that side.</param>
     /// <returns>The distance.</returns>
     public static double RightOf(double safeRight) => Math.Max(LeastRight, safeRight + Edge);
 
@@ -162,24 +211,32 @@ public static class OverGamePlaces
     }
 
     /// <summary>
-    /// Gives how far below the top of the safe area the texts begin: below the controls that stand there, so that they
-    /// cover none of them.
+    /// Gives how far below the top of the safe area the texts begin: below a menu button in the middle and below the
+    /// controls that stand there, so that they cover none of them.
     /// </summary>
-    /// <param name="top">Where they begin without a control in the way.</param>
+    /// <param name="top">Where the menu button begins, and the texts too with nothing in their way.</param>
+    /// <param name="button">Where the menu button stands.</param>
     /// <param name="width">The width of the screen.</param>
     /// <param name="height">The height of the screen.</param>
     /// <param name="safeLeft">The safe area's inset at the left.</param>
     /// <param name="safeTop">The safe area's inset at the top.</param>
     /// <param name="safeRight">The safe area's inset at the right.</param>
     /// <param name="controls">The controls that show.</param>
-    /// <returns>The distance, or <paramref name="top"/> where the upper half has no room for a line.</returns>
+    /// <returns>The distance. Where the upper half has no room below the controls, they do not count.</returns>
     public static double TopOfTheTexts(
-        double top, double width, double height, double safeLeft, double safeTop, double safeRight,
+        double top,
+        MenuButtonPlace button,
+        double width,
+        double height,
+        double safeLeft,
+        double safeTop,
+        double safeRight,
         IEnumerable<ControlPlace> controls)
     {
+        var first = button == MenuButtonPlace.Middle ? top + ButtonHeight + Edge : top;
         var middle = (safeLeft + width - safeRight) / 2;
         var half = WidestTexts(width, safeLeft, safeRight) / 2;
-        var place = safeTop + top;
+        var place = safeTop + first;
         foreach (var control in controls
             .Where(control => Math.Abs(control.X - middle) < half + (control.Width / 2))
             .OrderBy(control => control.Y - (control.Height / 2)))
@@ -191,7 +248,7 @@ public static class OverGamePlaces
             }
         }
 
-        return place + LineOfTheTexts <= height / 2 ? place - safeTop : top;
+        return place + LineOfTheTexts <= height / 2 ? place - safeTop : first;
     }
 
     /// <summary>Gives the widest that the texts may be.</summary>

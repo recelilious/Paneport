@@ -151,6 +151,22 @@ internal static class ControlPresetRules
         return word.Length == 0 ? null : word.ToString();
     }
 
+    // A name as a reader sees it, by which two of them are told apart: without what shows nothing by itself, and with
+    // every space as the usual one.
+    public static string SeenOf(string name)
+    {
+        var seen = new StringBuilder();
+        foreach (var rune in name.EnumerateRunes())
+        {
+            if (rune.Value != EmojiJoiner && !ChoosesAForm(rune))
+            {
+                seen.Append(Rune.IsWhiteSpace(rune) ? " " : rune.ToString());
+            }
+        }
+
+        return seen.ToString();
+    }
+
     // Words that the user chose. A pasted preset shows its own as well, so nothing that a reader cannot see may stand
     // in them or turn the line around. Two things may that show nothing by themselves: what joins the parts of an
     // emoji, between two characters, and what chooses the form of a character, behind one.
@@ -181,9 +197,12 @@ internal static class ControlPresetRules
     private static bool Stands(Rune rune, int before) => rune.Value switch
     {
         EmojiJoiner => before is not (0 or EmojiJoiner),
-        (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF) => before != 0,
+        _ when ChoosesAForm(rune) => before != 0,
         _ => !IsUnseen(rune),
     };
+
+    private static bool ChoosesAForm(Rune rune) =>
+        rune.Value is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF);
 
     // What shows nothing, and the letters and marks that are blank although their category does not say so: the
     // joiner of graphemes, the fillers of Hangul, two vowels of Khmer, the selectors of Mongolian and the empty

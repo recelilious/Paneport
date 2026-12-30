@@ -203,18 +203,36 @@ public sealed class ControlPresetStore : IDisposable
         }
     }
 
-    // The name itself where no preset that the place could use has it, unless a number is wanted in any case, else
-    // with the first number from 2 on that none has. The place is a title, or null for the user's defaults.
-    internal async Task<string> FreeNameAsync(
-        TitleId? title, string name, bool numbered, CancellationToken cancellationToken)
+    // The presets that belong to a title, of all titles but one, or of all of them for null.
+    internal async Task<IReadOnlyList<OwnPreset>> ListOfOthersAsync(TitleId? title, CancellationToken cancellationToken)
     {
-        var own = title is null ? [] : await ListAsync(title, cancellationToken).ConfigureAwait(false);
+        var presets = new List<OwnPreset>();
+        foreach (var folder in Directory.Exists(_folder) ? Directory.EnumerateDirectories(_folder) : [])
+        {
+            if (TitleId.TryParse(Path.GetFileName(folder), out var other) && other != title)
+            {
+                presets.AddRange(await ListAsync(other, cancellationToken).ConfigureAwait(false));
+            }
+        }
+
+        return presets;
+    }
+
+    // The name itself where no preset has it that stands in a list with this one, unless a number is wanted in any
+    // case, else with the first number from 2 on that none has. A title's preset stands in the list of that title. A
+    // shared one, for which the title is null, stands in those of all titles. The preset with the id does not count.
+    internal async Task<string> FreeNameAsync(
+        TitleId? title, string name, bool numbered, CancellationToken cancellationToken, string? id = null)
+    {
+        var own = await (title is null ? ListOfOthersAsync(null, cancellationToken) : ListAsync(title, cancellationToken))
+            .ConfigureAwait(false);
         var shared = await ListAsync(null, cancellationToken).ConfigureAwait(false);
         var taken = ShippedPresets.Names.Select(shipped => ShippedPresets.Find(shipped)!.Name)
-            .Concat(own.Concat(shared).Select(preset => preset.Preset.Name))
+            .Concat(own.Concat(shared).Where(preset => preset.Id != id).Select(preset => preset.Preset.Name))
+            .Select(ControlPresetRules.SeenOf)
             .ToHashSet(StringComparer.Ordinal);
         var free = name;
-        for (var number = 2; (numbered && free == name) || taken.Contains(free); number++)
+        for (var number = 2; (numbered && free == name) || taken.Contains(ControlPresetRules.SeenOf(free)); number++)
         {
             var suffix = string.Create(CultureInfo.InvariantCulture, $" {number}");
             var length = Math.Min(name.Length, ControlPresetRules.MaxNameLength - suffix.Length);

@@ -375,6 +375,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     internal partial bool IsLaunchLive { get; private set; }
 
+    // Whether the title is being removed with its Windows files, which takes a while, by this page or
+    // by an earlier one of the title.
+    [ObservableProperty]
+    internal partial bool IsRemovingWindowsFiles { get; private set; }
+
     // Whether the page shows how its own launch went.
     [ObservableProperty]
     internal partial bool HasOutcome { get; private set; }
@@ -609,7 +614,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
         if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Message)
-            or nameof(GameSessionController.CanLaunch))
+            or nameof(GameSessionController.CanLaunch) or nameof(GameSessionController.RemovalsWithFiles))
         {
             if (change.PropertyName == nameof(GameSessionController.Phase) && _steam.Games?.Controller.IsBusy == false)
             {
@@ -822,7 +827,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             && _launchVerdict is { } verdict && verdict == Decision?.Verdict;
         IsLaunchLive = live;
         HasOutcome = outcome;
-        Lock(busy: live);
+        IsRemovingWindowsFiles = controller.IsRemovingWindowsFiles(TitleId.Steam(_appId));
+        Lock(busy: live || IsRemovingWindowsFiles);
         CanLaunch = ShowsPlay && !scanning && controller.CanLaunch;
         NeedsJit = outcome && controller.Phase == GameLaunchPhase.NeedsJit && _navigator is not null && _jitSetup is not null;
         if (live)
@@ -861,7 +867,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
     }
 
-    // While a launch of this title runs, its files must stay: no removal and no update.
+    // While a launch of this title runs, its files must stay: no removal and no update. While they go,
+    // neither begins again.
     private void Lock(bool busy)
     {
         CanRemove = _removable && !busy;
@@ -939,14 +946,69 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private void KeepTitle() => ConfirmsRemoval = false;
 
     [RelayCommand]
-    private async Task RemoveAsync()
+    private Task RemoveAsync() => TakeAwayAsync(withWindowsFiles: false);
+
+    [RelayCommand]
+    private Task RemoveWithWindowsFilesAsync() => TakeAwayAsync(withWindowsFiles: true);
+
+    private async Task TakeAwayAsync(bool withWindowsFiles)
     {
-        if (!ConfirmsRemoval || !CanRemove)
+        if (!ConfirmsRemoval || !CanRemove || (withWindowsFiles && _steam.Games is null))
         {
             return;
         }
 
         ConfirmsRemoval = false;
+        if (!withWindowsFiles)
+        {
+            await RemoveTitleAsync(windowsFilesGone: false);
+            return;
+        }
+
+        var (controller, id) = (_steam.Games!.Controller, TitleId.Steam(_appId));
+        _answerFromCheck = false;
+        if (controller.AreFilesRead)
+        {
+            AnswerText = TitleTexts.FilesAreRead;
+            return;
+        }
+
+        // From here until the title has gone or stays, every page of it is busy.
+        using var removal = controller.BeginRemovalWithFiles(id);
+        if (removal is null)
+        {
+            return;
+        }
+
+        AnswerText = string.Empty;
+
+        // The Windows files come first: where they cannot go, the title stays as it is.
+        if (await DeleteWindowsFilesAsync(controller, id))
+        {
+            await RemoveTitleAsync(windowsFilesGone: true);
+        }
+        else
+        {
+            AnswerText = TitleTexts.RemovalFailed;
+        }
+    }
+
+    // A failure must not leave the command, because that would end the app.
+    private async Task<bool> DeleteWindowsFilesAsync(GameSessionController controller, TitleId id)
+    {
+        try
+        {
+            return await controller.DeleteWindowsFilesAsync(id, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Deleting a title's Windows files failed with {exception.GetType().Name}.");
+            return false;
+        }
+    }
+
+    private async Task RemoveTitleAsync(bool windowsFilesGone)
+    {
         try
         {
             await _steam.Library.RemoveAsync(_appId, CancellationToken.None);
@@ -959,14 +1021,15 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             // could not begin and the title is untouched; the library's state says which.
             Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Removing a title failed with {exception.GetType().Name}.");
             var untouched = _steam.Library.State.Titles.Any(title => title.AppId == _appId && title.IsInstalled);
-            AnswerText = untouched
-                ? TitleTexts.RemovalFailed
-                : TitleTexts.RemovedPartly;
+            AnswerText = !untouched ? TitleTexts.RemovedPartly
+                : windowsFilesGone ? TitleTexts.OnlyWindowsFilesRemoved
+                : TitleTexts.RemovalFailed;
             _answerFromCheck = false;
         }
         catch (Exception exception)
         {
             Failed("Removing", exception);
+            AnswerText = windowsFilesGone ? TitleTexts.OnlyWindowsFilesRemoved : AnswerText;
         }
     }
 

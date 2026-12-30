@@ -63,6 +63,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | Planned | | |
 | S8.5.20 | Macros | Small | Planned | | |
 | S8.5.21 | Covers from Steam | Small | In progress: only the run on the iPhone is left | [#290](https://github.com/recelilious/Paneport/pull/290) | 2026-12-28 |
+| S8.5.22 | The check program | Small | In progress | `feat/s8-5-22-game-check` | 2026-12-30 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -951,7 +952,7 @@ Back to the [development plan](../development-plan.md).
 | Size | XL |
 | Branch | One for each Small stage, `feat/m8-5-<summary>` |
 | Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. Those for S8.5.6 (C-0008 1.4) and S8.5.9 (C-0004 1.10) were accepted on 2026-12-26, and seven sentences that had to agree with them (C-0004 1.11, C-0005 1.8, C-0007 1.7 and C-0008 1.5) on 2026-12-27. Those for the control presets (S8.5.10 to S8.5.20), C-0004 1.12 and C-0008 1.6, were accepted on 2026-12-28. |
-| Design documents | [native-pages.md](../native-pages.md) for the pages, and [app-shell.md](../app-shell.md) section 5.1 for the texts. [control-presets.md](../control-presets.md) for the control presets. |
+| Design documents | [native-pages.md](../native-pages.md) for the pages, and [app-shell.md](../app-shell.md) section 5.1 for the texts. [control-presets.md](../control-presets.md) for the control presets. [game-check.md](../game-check.md) for the check program. |
 
 **Goal.** Give the player an interface made of Apple's own controls, in English and Simplified Chinese: a quiet shelf of games and programs, one page for each of them that is the same for all, downloads, settings and a file manager. Nothing that exists today is lost. The tools for testing move into a developer mode, which stays hidden until the player opens it.
 
@@ -999,12 +1000,13 @@ Back to the [development plan](../development-plan.md).
 | S8.5.19 | Gamepad buttons that send keys and keys that send a gamepad, on the screen and from a real controller | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.17, S8.5.18 | Unit tests. On the iPhone: a real controller |
 | S8.5.20 | Macros | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.18 | Unit tests with a clock of their own. On the iPhone: one macro in a game |
 | S8.5.21 | The titles' own covers from Steam, on the shelf, on a title's page, in the downloads and after a game | `src/Paneport.Core`, `src/Paneport.Steam`, `src/Paneport.iOS` | S8.5.4; C-0007 1.6 | Unit tests of the loader, the folder and the sign-out. Pictures and a walk with covers that the test app draws. On the iPhone: whether Steam's app information names the covers as described |
+| S8.5.22 | The check program: a Windows program of our own that shows what arrives inside Windows, from a gamepad, keys, the mouse and touches, with the picture, the frame rate and the sound | `src/guest/gamecheck`, `tests/win32/gamecheck`, `tests/runtime` | The contract changes for it, before it merges | Its cases on the macOS harness, with a planted one, and its modes without a window on Windows. On the iPhone, with S8.5.23, which puts it into the library ([game-check.md](../game-check.md) section 7) |
 
-**Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.14. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9. The control presets come after the menu: S8.5.11 to S8.5.13 need no phone, S8.5.12 and S8.5.13 can run at the same time, and from S8.5.14 on each stage brings something that the player can try. S8.5.10 follows S8.5.15, because it needs no other stage. S8.5.21 needs none of them, and came before the presets for that reason.
+**Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.14. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9. The control presets come after the menu: S8.5.11 to S8.5.13 need no phone, S8.5.12 and S8.5.13 can run at the same time, and from S8.5.14 on each stage brings something that the player can try. S8.5.10 follows S8.5.15, because it needs no other stage. S8.5.21 needs none of them, and came before the presets for that reason. S8.5.22 needs none of them either.
 
 **Verification.** The `dotnet` job runs the unit tests and the headless tests. From S8.5.2 on, the `ios` job walks the native pages in the simulator and keeps their pictures, which hold sample data only. What only a phone shows is marked "not yet verified on device" (C-0012 section 1 item 9) until recelilious has run it there.
 
-**Done when.** The twenty-one Small stages are merged, the main app opens with the native pages, the developer mode holds every tool that today's app has, and the change meets the definition of done in C-0012 section 1.
+**Done when.** The twenty-two Small stages are merged, the main app opens with the native pages, the developer mode holds every tool that today's app has, and the change meets the definition of done in C-0012 section 1.
 
 **Risks and fallbacks.**
 
@@ -1302,3 +1304,11 @@ Back to the [development plan](../development-plan.md).
   - **Decided by recelilious:** a new name for a shared preset applies to every program that uses it and asks nothing (C-0008 1.7).
   - **Verification.** On Windows: Core, UI and Steam tests without a failure, 322 of 322 cases of the Dock host (6 need the native host), 3,000 random plays with nothing left down, and 120,000 random or damaged codes that gave a preset within the limits or a refusal. In CI's simulator the walks through the pages, the presets and a game.
   - **Not yet verified on device.** Nothing of it has run on an iPhone, and the third round has never met Steam. The page offers it only in a package that names a step, and that needs recelilious's yes.
+
+- **2026-12-30 (UTC), branch `feat/s8-5-22-game-check`, based on `main` at `b348abab`: S8.5.22, the check program.** Claude Opus 5.6 made the layout and the drawing. Claude Sonnet 5.6 wrote the input, the sound, the lines, the harness's cases, the CI steps and the documents.
+  - **Done.** A Windows program of our own that lights what arrives inside Windows and prints a few lines about it ([game-check.md](../game-check.md)). Its test build reads what is lit from the pixels of its own picture. Six cases of the harness and a planted one run it, and both CI jobs build it. Nothing of it ships.
+  - **Two stages, not three.** A page after the end that compares what the app sent with what the program saw was planned and is not built: it would blame the wrong part too often. S8.5.23 puts the program into the library.
+  - **The harness got** three values of `input` for the program, and `"audio": "unchecked"` for a case whose output says that sound played and whose sound no one judges ([tests/runtime/README.md](../../../tests/runtime/README.md)).
+  - **Verification.** On Windows 11: both builds, `--self-test`, `--layout`, `--shapes` and `--unseen` passed, format and llvm-mingw's clang-tidy found nothing, and the personal-data scan 0 findings. On Linux the harness's unit tests of the case files, the input scripts and the expected outputs passed. The new cases have not run yet: they need the Macs of CI.
+  - **Waiting.** The contract changes for a program that the app brings wait for recelilious, and nothing of it is merged before.
+  - **Not yet verified on device.** Nothing of it has run on an iPhone ([game-check.md](../game-check.md) section 7).

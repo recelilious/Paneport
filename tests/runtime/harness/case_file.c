@@ -955,9 +955,11 @@ static void read_audio(reader_t *reader, pp_case_t *result) {
         result->audio = PP_CASE_AUDIO_LEFT;
     } else if (strcmp(value, "children") == 0) {
         result->audio = PP_CASE_AUDIO_CHILDREN;
+    } else if (strcmp(value, "unchecked") == 0) {
+        result->audio = PP_CASE_AUDIO_UNCHECKED;
     } else {
         fail_at(reader, "\"audio\" must be \"pattern\", \"tone\", \"interrupted\", \"late\", "
-                        "\"left\" or \"children\"");
+                        "\"left\", \"children\" or \"unchecked\"");
     }
     free(value);
 }
@@ -990,10 +992,17 @@ static void read_input(reader_t *reader, pp_case_t *result) {
         result->input = PP_CASE_INPUT_WINDOW;
     } else if (strcmp(value, "close") == 0) {
         result->input = PP_CASE_INPUT_CLOSE;
+    } else if (strcmp(value, "gamecheck") == 0) {
+        result->input = PP_CASE_INPUT_GAMECHECK;
+    } else if (strcmp(value, "gamecheck_product") == 0) {
+        result->input = PP_CASE_INPUT_GAMECHECK_PRODUCT;
+    } else if (strcmp(value, "gamecheck_quit") == 0) {
+        result->input = PP_CASE_INPUT_GAMECHECK_QUIT;
     } else {
         fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\", \"gaming_input\", "
                         "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\", "
-                        "\"window\" or \"close\"");
+                        "\"window\", \"close\", \"gamecheck\", \"gamecheck_product\" or "
+                        "\"gamecheck_quit\"");
     }
     free(value);
 }
@@ -1504,12 +1513,53 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
     free(name);
 }
 
+// The smoke script needs the display and an image, and no resize.
+static bool check_input_of_smoke(reader_t *reader, const seen_t *seen) {
+    if (!seen->display) {
+        fail_at(reader, "\"input\" as \"smoke\" needs \"display\"");
+        return false;
+    }
+    if (seen->resize) {
+        fail_at(reader, "\"input\" as \"smoke\" does not go with \"resize\"");
+        return false;
+    }
+    if (!seen->image) {
+        fail_at(reader, "\"input\" as \"smoke\" needs \"image\"");
+        return false;
+    }
+    return true;
+}
+
+// The scripts of the check program need the display. The two for the program as it ships wait for
+// its line about the sound too, so its sound has to play, into the capture back end.
+static bool check_input_of_check_program(reader_t *reader, const pp_case_t *result,
+                                         const seen_t *seen) {
+    if (!seen->display) {
+        fail_at(reader, "\"input\" for the check program needs \"display\"");
+        return false;
+    }
+    if (result->input == PP_CASE_INPUT_GAMECHECK) {
+        if (seen->resize || seen->image || seen->audio) {
+            fail_at(reader, "\"input\" does not go with \"resize\", \"image\" or \"audio\"");
+            return false;
+        }
+        return true;
+    }
+    if (seen->resize || seen->image || result->audio != PP_CASE_AUDIO_UNCHECKED) {
+        fail_at(reader, "\"input\" as \"gamecheck_product\" or \"gamecheck_quit\" needs "
+                        "\"audio\" as \"unchecked\", and does not go with \"resize\" or "
+                        "\"image\"");
+        return false;
+    }
+    return true;
+}
+
 // Whether the members beside "input" go with it. The whole script and the text need the monitor of
 // a display; the script's gamepad states alone are for a program without a window, which loads no
 // display driver. The smoke script needs the display and an image, because smoke.exe with --hold
-// waits for the file that the image check makes, and goes with audio and a memory stub too, because
-// smoke.exe makes all of them in one run; the others take none of them. The touches of a small
-// window need the display, and say themselves what the layer shows.
+// waits for the file that the image check makes, and goes with audio and a memory stub too,
+// because smoke.exe makes all of them in one run; the others take none of them. The touches of a
+// small window need the display, and say themselves what the layer shows.
 static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (!seen->input) {
         return true;
@@ -1528,20 +1578,13 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
         fail_at(reader, "\"input\" as \"window\" or \"close\" needs \"display\"");
         return false;
     }
+    if (result->input == PP_CASE_INPUT_GAMECHECK ||
+        result->input == PP_CASE_INPUT_GAMECHECK_PRODUCT ||
+        result->input == PP_CASE_INPUT_GAMECHECK_QUIT) {
+        return check_input_of_check_program(reader, result, seen);
+    }
     if (result->input == PP_CASE_INPUT_SMOKE) {
-        if (!seen->display) {
-            fail_at(reader, "\"input\" as \"smoke\" needs \"display\"");
-            return false;
-        }
-        if (seen->resize) {
-            fail_at(reader, "\"input\" as \"smoke\" does not go with \"resize\"");
-            return false;
-        }
-        if (!seen->image) {
-            fail_at(reader, "\"input\" as \"smoke\" needs \"image\"");
-            return false;
-        }
-        return true;
+        return check_input_of_smoke(reader, seen);
     }
     if (result->input == PP_CASE_INPUT_PADS && seen->display) {
         fail_at(reader, "\"input\" as \"pads\" does not go with \"display\"");
@@ -1807,8 +1850,8 @@ static bool check_launch(reader_t *reader, const pp_case_t *result, const seen_t
     return true;
 }
 
-// What a case with "left_behind", "stop_at" and "dock_host" needs: a program that runs, and for the
-// second a line and nothing else that the harness does while the program runs.
+// What a case with "left_behind", "stop_at" and "dock_host" needs: a program that runs, and for
+// the second a line and nothing else that the harness does while the program runs.
 static bool check_end(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if ((seen->left_behind || seen->stop_at || result->dock_host) && pp_case_never_runs(result)) {
         fail_at(

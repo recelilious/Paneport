@@ -776,6 +776,8 @@ static void audio_member(void) {
             PP_CASE_AUDIO_CHILDREN,
         },
         {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_NONE},
+        {"{\"program\": \"a.exe\", \"audio\": \"unchecked\", " PP_TAIL_PROGRAM,
+         PP_CASE_AUDIO_UNCHECKED},
     };
     pp_case_t result;
     char error[256] = "";
@@ -952,8 +954,38 @@ static void input_member(void) {
                    display);
     refused(text, "does not go with \"resize\"");
     refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\", \"window\" or "
-            "\"close\"");
+            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\", \"window\", "
+            "\"close\", \"gamecheck\", \"gamecheck_product\" or \"gamecheck_quit\"");
+    // The scripts of the check program need the display. Those for the program as it ships wait
+    // for its line about the sound, so they need the capture back end and check nothing of it.
+    static const struct {
+        const char *name;
+        pp_case_input_t input;
+        const char *audio;
+    } check[] = {
+        {"gamecheck", PP_CASE_INPUT_GAMECHECK, ""},
+        {"gamecheck_product", PP_CASE_INPUT_GAMECHECK_PRODUCT, "\"audio\": \"unchecked\", "},
+        {"gamecheck_quit", PP_CASE_INPUT_GAMECHECK_QUIT, "\"audio\": \"unchecked\", "},
+    };
+    for (size_t index = 0U; index < sizeof check / sizeof check[0]; index++) {
+        (void)snprintf(text, sizeof text,
+                       "{\"program\": \"a.exe\", \"input\": \"%s\", %s%s" PP_TAIL_PROGRAM,
+                       check[index].name, check[index].audio, display);
+        PP_CHECK(parse(text, &result, error, sizeof error));
+        PP_CHECK(result.input == check[index].input);
+        PP_CHECK(pp_case_needs_session(&result));
+        pp_case_free(&result);
+        (void)snprintf(text, sizeof text,
+                       "{\"program\": \"a.exe\", \"input\": \"%s\", %s" PP_TAIL_PROGRAM,
+                       check[index].name, check[index].audio);
+        refused(text, "needs \"display\"");
+        (void)snprintf(text, sizeof text,
+                       "{\"program\": \"a.exe\", \"input\": \"%s\", \"audio\": \"tone\", "
+                       "%s" PP_TAIL_PROGRAM,
+                       check[index].name, display);
+        refused(text, check[index].audio[0] == '\0' ? "does not go with"
+                                                    : "needs \"audio\" as \"unchecked\"");
+    }
     (void)snprintf(text, sizeof text,
                    "{\"program\": \"a.exe\", \"input\": \"window\", %s\"drawable\": "
                    "{\"width\": 1024, \"height\": 512}, " PP_TAIL_PROGRAM,

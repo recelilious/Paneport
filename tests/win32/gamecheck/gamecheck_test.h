@@ -18,6 +18,13 @@
 //   --unseen <close|quit> <milliseconds>
 //       runs the whole program with a window that is never shown and silent beeps, and ends it
 //       with WM_CLOSE, or after Alt and F4 alone (unseen.h)
+//   --shapes
+//       draws every look of every part into textures of four sizes, without a window, and reads
+//       back that each part is lit when and only when it is there, that none lies on another and
+//       that the frame is on the outermost pixels (readback.h)
+//   --lit, --idle, --tone
+//       run the program with its window and read every picture back, for the macOS harness
+//       (watched.h)
 //   --window
 //       does what gamecheck.exe does, with a window over the whole monitor
 
@@ -27,6 +34,7 @@
 #define PP_GAMECHECK_TEST_MARK "paneport-gamecheck-test-implementation"
 
 #include <stdbool.h>
+#include <stddef.h>
 
 // Whether the arguments ask for the window, which main.c opens.
 bool gamecheck_test_wants_window(int argc, char *const *argv);
@@ -35,7 +43,15 @@ bool gamecheck_test_wants_window(int argc, char *const *argv);
 // a check or a call failed, 2 for wrong arguments.
 int gamecheck_test_run(int argc, char *const *argv);
 
-// Prints the name of a part, without a line feed.
+// Room for the name of a part.
+#define GAMECHECK_TEST_NAME_BYTES 32U
+
+// Writes the name of a part into the caller's text, or prints it without a line feed.
+void gamecheck_test_part_name(unsigned part, char *name, size_t size);
 void gamecheck_test_print_part(unsigned part);
+
+// Checks the places of all parts in a picture of that size, prints what is wrong and one line for
+// the size, and gives the number of problems.
+unsigned gamecheck_test_check_size(unsigned width, unsigned height);
 
 #endif

@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 
 # Prints a line of `<sha256>  <path>` for each program and library that
-# eng/mac/build-win32-tests.sh, for both targets, and eng/mac/build-dockhost.sh with no arguments
-# made:
+# eng/mac/build-win32-tests.sh, for both targets, and eng/mac/build-dockhost.sh and
+# eng/mac/build-gamecheck.sh with no arguments made:
 #
 #   eng/mac/hash-programs.sh
 #
@@ -44,7 +44,8 @@ hash_of() {
     fi
 }
 
-for folder in dockhost/product dockhost/try dockhost/x86_64 win32/i686 win32/x86_64; do
+for folder in dockhost/product dockhost/try dockhost/x86_64 gamecheck/product gamecheck/x86_64 \
+    win32/i686 win32/x86_64; do
     found=false
     for file in "$folder"/*.dll "$folder"/*.exe; do
         # A pattern that matches nothing stays as it is written.
@@ -53,5 +54,5 @@ for folder in dockhost/product dockhost/try dockhost/x86_64 win32/i686 win32/x86
         printf '%s  %s\n' "$hash" "$file"
         found=true
     done
-    [ "$found" = true ] || fail "$folder holds no program; run both build scripts first."
+    [ "$found" = true ] || fail "$folder holds no program; run the build scripts first."
 done

@@ -29,6 +29,7 @@ struct sound {
     HANDLE thread;
     HANDLE stop;
     float volume;
+    sound_sample sample;
     // Written by the thread and read by the caller, each as one whole value.
     volatile LONG state;
     volatile LONG64 played_ms;
@@ -141,9 +142,10 @@ static void close_stream(struct stream *stream) {
 
 // ---- Playing --------------------------------------------------------------------------------
 
-// Writes the beeps of count frames: the left one into the first channel, the right one into the
-// second, when the format has one.
-static void fill(const struct stream *stream, BYTE *buffer, UINT32 count, float volume) {
+// Writes the samples of count frames, the beeps as a rule: the left one into the first channel, the
+// right one into the second, when the format has one.
+static void fill(const struct sound *sound, const struct stream *stream, BYTE *buffer,
+                 UINT32 count) {
     const unsigned channels = stream->format->nChannels;
     const uint32_t rate = stream->format->nSamplesPerSec;
     for (UINT32 frame = 0U; frame < count; frame++) {
@@ -152,7 +154,7 @@ static void fill(const struct stream *stream, BYTE *buffer, UINT32 count, float 
             if (channel < 2U) {
                 side = channel == 0U ? BEEP_LEFT : BEEP_RIGHT;
             }
-            const float sample = volume * beep_sample(stream->written + frame, rate, side);
+            const float sample = sound->volume * sound->sample(stream->written + frame, rate, side);
             const size_t at = ((size_t)frame * channels) + channel;
             if (stream->kind == SAMPLE_FLOAT32) {
                 ((float *)buffer)[at] = sample;
@@ -164,7 +166,7 @@ static void fill(const struct stream *stream, BYTE *buffer, UINT32 count, float 
 }
 
 // Writes as many frames as the buffer takes now.
-static bool feed(struct stream *stream, float volume) {
+static bool feed(const struct sound *sound, struct stream *stream) {
     UINT32 padding = 0U;
     BYTE *buffer = NULL;
     if (FAILED(IAudioClient_GetCurrentPadding(stream->client, &padding))) {
@@ -177,7 +179,7 @@ static bool feed(struct stream *stream, float volume) {
     if (FAILED(IAudioRenderClient_GetBuffer(stream->renderer, count, &buffer))) {
         return false;
     }
-    fill(stream, buffer, count, volume);
+    fill(sound, stream, buffer, count);
     stream->written += count;
     return SUCCEEDED(IAudioRenderClient_ReleaseBuffer(stream->renderer, count, 0U));
 }
@@ -198,7 +200,7 @@ static bool play_until_stopped(struct sound *sound, struct stream *stream) {
         if (WaitForMultipleObjects(2U, waits, FALSE, WAIT_MILLISECONDS) == WAIT_OBJECT_0) {
             return true;
         }
-        if (!feed(stream, sound->volume) || !note_position(sound, stream)) {
+        if (!feed(sound, stream) || !note_position(sound, stream)) {
             return false;
         }
     }
@@ -207,7 +209,7 @@ static bool play_until_stopped(struct sound *sound, struct stream *stream) {
 // The buffer is full before the stream starts, so that it starts without a gap.
 static bool play(struct sound *sound, struct stream *stream) {
     if (!activate_client(stream) || !initialize_client(stream) || !get_services(stream) ||
-        !feed(stream, sound->volume) || FAILED(IAudioClient_Start(stream->client))) {
+        !feed(sound, stream) || FAILED(IAudioClient_Start(stream->client))) {
         return false;
     }
     (void)InterlockedExchange(&sound->state, SOUND_PLAYING);
@@ -232,12 +234,13 @@ static DWORD WINAPI sound_thread(LPVOID parameter) {
 
 // ---- The caller's side ----------------------------------------------------------------------
 
-struct sound *sound_start(float volume) {
+struct sound *sound_start(float volume, sound_sample sample) {
     struct sound *sound = calloc(1U, sizeof *sound);
     if (sound == NULL) {
         return NULL;
     }
     sound->volume = volume;
+    sound->sample = sample != NULL ? sample : beep_sample;
     sound->state = SOUND_OPENING;
     sound->stop = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (sound->stop != NULL) {

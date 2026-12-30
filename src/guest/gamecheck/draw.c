@@ -362,6 +362,9 @@ struct draw_result draw_scene(struct drawing *drawing, const struct scene *scene
     ID3D11DeviceContext_VSSetShader(context, drawing->vertex_shader, NULL, 0U);
     ID3D11DeviceContext_PSSetShader(context, drawing->pixel_shader, NULL, 0U);
     ID3D11DeviceContext_Draw(context, drawing->shapes.count * SHAPE_VERTICES, 0U);
+    if (drawing->drawn != NULL) {
+        drawing->drawn(drawing->drawn_context, drawing, scene);
+    }
     if (drawing->swap_chain == NULL) {
         return SUCCESS;
     }

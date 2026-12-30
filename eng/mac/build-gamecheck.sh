@@ -67,7 +67,8 @@ test_dir="$repo/tests/win32/gamecheck"
 
 # What only the test program holds: the mark of tests/win32/gamecheck/gamecheck_test.h and the
 # switches of its modes.
-test_texts=(paneport-gamecheck-test-implementation --picture --layout --parts --self-test --unseen --window)
+test_texts=(paneport-gamecheck-test-implementation --picture --layout --parts --self-test --unseen --window
+    --shapes --lit --idle --tone)
 # The program is the title of its session, so it loads where a game does: at lld's default.
 image_base=0x140000000
 # The libraries that it may import beside the C runtime.

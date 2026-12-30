@@ -11,13 +11,27 @@
 #include <stdint.h>
 #include <windows.h>
 
+#include "sound.h"
+
+struct drawing;
+struct scene;
+
 struct show_options {
     // The window is never shown, and nothing comes to it but what is sent to it.
     bool hidden;
     // How loud the beeps are, from 0 to 1.
     float volume;
+    // No sound is started, and nothing is said of it.
+    bool silent;
+    // The line with the sums comes at the end alone, not every 30 seconds too.
+    bool sums_at_end_only;
+    // What the sound plays in place of the beeps, when it is not NULL.
+    sound_sample sample;
     // Called before each frame, on the thread of the window, when it is not NULL.
     void (*each_frame)(void *context, HWND window, uint64_t now_ms);
+    // Called for each picture before it is shown (draw.h), when it is not NULL.
+    void (*drawn)(void *context, const struct drawing *drawing, const struct scene *scene);
+    // What both are called with.
     void *context;
 };
 

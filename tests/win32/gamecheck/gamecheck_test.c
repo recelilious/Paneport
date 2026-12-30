@@ -10,8 +10,10 @@
 #include <string.h>
 
 #include "draw.h"
+#include "readback.h"
 #include "self_test.h"
 #include "unseen.h"
+#include "watched.h"
 
 __attribute__((used)) static const char test_mark[] = PP_GAMECHECK_TEST_MARK;
 
@@ -175,12 +177,18 @@ static const char *const part_names[PART_COUNT - KEY_COUNT] = {
     "left speaker", "right speaker", "circle",     "line",
 };
 
-void gamecheck_test_print_part(unsigned part) {
+void gamecheck_test_part_name(unsigned part, char *name, size_t size) {
     if (part < KEY_COUNT) {
-        (void)printf("key %03X", layout_key(part)->scan_code);
+        (void)snprintf(name, size, "key %03X", layout_key(part)->scan_code);
     } else {
-        (void)printf("%s", part_names[part - KEY_COUNT]);
+        (void)snprintf(name, size, "%s", part_names[part - KEY_COUNT]);
     }
+}
+
+void gamecheck_test_print_part(unsigned part) {
+    char name[GAMECHECK_TEST_NAME_BYTES];
+    gamecheck_test_part_name(part, name, sizeof name);
+    (void)printf("%s", name);
 }
 
 static int print_parts(unsigned width, unsigned height) {
@@ -285,7 +293,7 @@ static unsigned check_part(const struct layout *layout, unsigned part) {
     return problems;
 }
 
-static unsigned check_size(unsigned width, unsigned height) {
+unsigned gamecheck_test_check_size(unsigned width, unsigned height) {
     struct layout layout;
     layout_make(&layout, width, height);
     unsigned problems = 0U;
@@ -313,10 +321,11 @@ static int check_layout(void) {
         {2346U, 1320U}, {2112U, 1320U}, {1760U, 1320U}, {1902U, 1070U}, {1712U, 1070U},
         {1426U, 1070U}, {1522U, 856U},  {2282U, 1284U}, {1920U, 1080U}, {1280U, 720U},
         {1280U, 800U},  {1024U, 768U},  {1280U, 1024U}, {800U, 600U},   {640U, 480U},
+        {1024U, 512U},
     };
     unsigned problems = 0U;
     for (size_t at = 0U; at < COUNT(sizes); at++) {
-        problems += check_size(sizes[at][0], sizes[at][1]);
+        problems += gamecheck_test_check_size(sizes[at][0], sizes[at][1]);
     }
     // The check has to find a part that lies wrong.
     struct layout layout;
@@ -361,18 +370,41 @@ bool gamecheck_test_wants_window(int argc, char *const *argv) {
     return strcmp(argv[1], "--window") == 0;
 }
 
-int gamecheck_test_run(int argc, char *const *argv) {
-    if (argc == 2 && strcmp(argv[1], "--self-test") == 0) {
+// Runs a mode that takes nothing more, or gives EXIT_USAGE for a word that is none.
+static int run_plain(const char *mode) {
+    if (strcmp(mode, "--self-test") == 0) {
         return self_test_run();
+    }
+    if (strcmp(mode, "--layout") == 0) {
+        return check_layout();
+    }
+    if (strcmp(mode, "--shapes") == 0) {
+        return readback_check_shapes();
+    }
+    if (strcmp(mode, "--lit") == 0) {
+        return watched_run(WATCHED_INPUT);
+    }
+    if (strcmp(mode, "--idle") == 0) {
+        return watched_run(WATCHED_IDLE);
+    }
+    if (strcmp(mode, "--tone") == 0) {
+        return watched_run(WATCHED_TONE);
+    }
+    return EXIT_USAGE;
+}
+
+int gamecheck_test_run(int argc, char *const *argv) {
+    if (argc == 2) {
+        const int code = run_plain(argv[1]);
+        if (code != EXIT_USAGE) {
+            return code;
+        }
     }
     if (argc == 4 && strcmp(argv[1], "--unseen") == 0) {
         const int code = run_unseen(argv[2], argv[3]);
         if (code != EXIT_USAGE) {
             return code;
         }
-    }
-    if (argc == 2 && strcmp(argv[1], "--layout") == 0) {
-        return check_layout();
     }
     if (argc == 4 && strcmp(argv[1], "--parts") == 0) {
         const unsigned width = side_of(argv[2]);
@@ -391,6 +423,7 @@ int gamecheck_test_run(int argc, char *const *argv) {
     }
     (void)fprintf(stderr, "usage: gamecheck_test --picture <rest|lit> <width> <height> <file> | "
                           "--layout | --parts <width> <height> | --self-test | "
-                          "--unseen <close|quit> <milliseconds> | --window\n");
+                          "--unseen <close|quit> <milliseconds> | --shapes | --lit | --idle | "
+                          "--tone | --window\n");
     return EXIT_USAGE;
 }

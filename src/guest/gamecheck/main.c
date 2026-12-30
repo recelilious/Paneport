@@ -226,14 +226,16 @@ static void become_ready(struct program *program) {
     const bool has_place =
         (GetCursorPos(&place) != FALSE && ScreenToClient(program->window, &place) != FALSE) != 0;
     tracker_ready(&program->tracker, has_place, place.x, place.y);
-    program->sound = sound_start(program->options->volume);
+    if (!program->options->silent) {
+        program->sound = sound_start(program->options->volume, program->options->sample);
+    }
     program->ready = true;
 }
 
 // Hands the tracker what no message brings.
 static void look_around(struct program *program, uint64_t now_ms) {
     pads_poll(&program->pads, &program->tracker);
-    if (program->ready) {
+    if (program->ready && !program->options->silent) {
         enum sound_state state = SOUND_FAILED;
         uint64_t played_ms = 0U;
         if (program->sound != NULL) {
@@ -293,6 +295,8 @@ static int show(struct program *program) {
     program->pads = pads_load();
     const struct draw_result opened =
         draw_open(&program->drawing, program->window, (unsigned)area.right, (unsigned)area.bottom);
+    program->drawing.drawn = program->options->drawn;
+    program->drawing.drawn_context = program->options->context;
     program->clock = start_clock();
     const struct draw_result result = run_frames(program, opened);
     sound_stop(program->sound);
@@ -309,6 +313,9 @@ int show_run(const struct show_options *options) {
     }
     program->options = options;
     tracker_start(&program->tracker, show_now_ms(), print_line, NULL);
+    if (options->sums_at_end_only) {
+        program->tracker.next_sums_at = UINT64_MAX;
+    }
     // Windows would otherwise give the program fewer pixels than the monitor has.
     (void)SetProcessDPIAware();
     int code = EXIT_FAILURE;

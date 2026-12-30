@@ -186,7 +186,9 @@
 //                      "late" for the same tone through an output that cannot start at first,
 //                      "left" for the stream that tone.exe --leave leaves playing, "children", with
 //                      the member of that name, for the same tone beside a silent stream of each
-//                      child: no child's stream may play on once the child was ended
+//                      child: no child's stream may play on once the child was ended. "unchecked"
+//                      gives the capture back end a file and checks nothing of it, for a program
+//                      whose own line says whether it played
 //   "input"            optional, for a program: "sequence", with "display", makes the harness play
 //                      the scripted input of input_script.h through pp_input_submit once the
 //                      program says "input: ready", one step after another as the program prints
@@ -207,7 +209,12 @@
 //                      after each; with "drawable" every picture has that size, in the place of
 //                      the sizes of the script. "close", with "display", presses Alt+F4 for
 //                      closing.exe, which then ends by itself; it goes with none of "resize",
-//                      "image" and "audio"
+//                      "image" and "audio". "gamecheck", with "display", plays the script of the
+//                      check program into gamecheck_test.exe --lit and ends it as "sequence" does.
+//                      "gamecheck_product" and "gamecheck_quit", with "display" and "audio" as
+//                      "unchecked", play into gamecheck.exe as it ships, whose lines beginning
+//                      with "gamecheck: " the steps wait for: a key, a button, a move and Alt+F4,
+//                      or Alt+F4 alone
 //   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and
 //                      "runs" of 2 or more, and without "environment": "captured" or "dev_null"
 //                      makes every run start the program as the app on a device does, so far as the
@@ -412,6 +419,8 @@ typedef enum pp_case_audio_t {
     // is ended before the tone is. The capture must hold a stream for each child, and each must
     // have stopped with its process (pp_audio_check_children).
     PP_CASE_AUDIO_CHILDREN,
+    // "unchecked": the capture back end plays the sound, and nothing of it is checked.
+    PP_CASE_AUDIO_UNCHECKED,
 } pp_case_audio_t;
 
 // What a case does with input.
@@ -443,6 +452,12 @@ typedef enum pp_case_input_t {
     PP_CASE_INPUT_WINDOW,
     // "close": the Alt+F4 of input_script.h into closing.exe, which ends by itself after it.
     PP_CASE_INPUT_CLOSE,
+    // "gamecheck": the script of the check program, for gamecheck_test.exe --lit.
+    PP_CASE_INPUT_GAMECHECK,
+    // "gamecheck_product" and "gamecheck_quit": a few inputs, or none, and then Alt+F4, for
+    // gamecheck.exe, which ends by itself after it.
+    PP_CASE_INPUT_GAMECHECK_PRODUCT,
+    PP_CASE_INPUT_GAMECHECK_QUIT,
 } pp_case_input_t;
 
 // How a program case copies the app's way of starting a program (docs/design/runtime-ios.md

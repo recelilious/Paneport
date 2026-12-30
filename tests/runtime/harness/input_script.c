@@ -1668,6 +1668,238 @@ size_t pp_input_step_line_count(const pp_input_step_t *step) {
     return count;
 }
 
+// --- The scripts of the check program ------------------------------------------------------
+//
+// gamecheck_test.exe --lit reads each picture back and prints the names of all that is lit whenever
+// that changes (tests/win32/gamecheck/watched.h), so each step changes one thing, and its line is
+// the whole list. A notch of the wheel and a motion stay lit for a quarter of a second
+// (TRACKER_MOMENT_MS of src/guest/gamecheck/tracker.h), so their steps have a second line. The
+// names are those of tests/win32/gamecheck/gamecheck_test.c, and a key's number is its scan code,
+// with 0x100 for the second set. The pointer stands at pixels of the monitor, where no part lies.
+
+#define CHECK_STEP(step_name, event, ...)                                                          \
+    {.name = (step_name),                                                                          \
+     .kind = PP_INPUT_STEP_DEVICE,                                                                 \
+     .events = {event},                                                                            \
+     .lines = LINES(__VA_ARGS__)}
+
+// A key goes down and lights alone, and goes up and is dark again.
+#define CHECK_KEY(usage, scan)                                                                     \
+    CHECK_STEP("key " scan " down", KEY_DOWN(usage), "input: lit key " scan),                      \
+        CHECK_STEP("key " scan " up", KEY_UP(usage), "input: lit nothing")
+
+// A state of the gamepad in slot 0, and the names that are lit then.
+#define CHECK_PAD(step_name, buttons, left, right, lx, ly, rx, ry, names)                          \
+    PAD_STEP(step_name, 0, buttons, left, right, lx, ly, rx, ry, "input: lit " names)
+
+// A button of the gamepad, which is drawn alone beside the lamp of its slot.
+#define CHECK_PAD_BUTTON(button_name, bit)                                                         \
+    CHECK_PAD(button_name, bit, 0, 0, 0, 0, 0, 0, button_name ", slot 1")
+
+// A button of the mouse at the pointer, which is at 864 384.
+#define CHECK_BUTTON(button, button_name)                                                          \
+    CHECK_STEP(button_name " down", BUTTON_DOWN(button),                                           \
+               "input: lit slot 1, " button_name ", pointer held 864,384"),                        \
+        CHECK_STEP(button_name " up", BUTTON_UP(button), "input: lit slot 1, pointer 864,384")
+
+// A notch of a wheel, which lights for a moment.
+#define CHECK_WHEEL(horizontal, vertical, way)                                                     \
+    CHECK_STEP("wheel " way, WHEEL(horizontal, vertical),                                          \
+               "input: lit slot 1, wheel " way ", pointer 864,384",                                \
+               "input: lit slot 1, pointer 864,384")
+
+// A relative motion, which moves the pointer too and lights for a moment.
+#define CHECK_MOTION(dx, dy, way, place)                                                           \
+    CHECK_STEP("motion " way, MOVE(dx, dy), "input: lit slot 1, motion " way ", pointer " place,   \
+               "input: lit slot 1, pointer " place)
+
+// Every key in the order of the picture, the lamp of the other keys through 1 of the keypad; then
+// the gamepad, the four slots, and the mouse.
+static const pp_input_step_t k_gamecheck[] = {
+    // Esc, the function keys, Insert, Delete and another key.
+    CHECK_KEY(0x29U, "001"),
+    CHECK_KEY(0x3aU, "03B"),
+    CHECK_KEY(0x3bU, "03C"),
+    CHECK_KEY(0x3cU, "03D"),
+    CHECK_KEY(0x3dU, "03E"),
+    CHECK_KEY(0x3eU, "03F"),
+    CHECK_KEY(0x3fU, "040"),
+    CHECK_KEY(0x40U, "041"),
+    CHECK_KEY(0x41U, "042"),
+    CHECK_KEY(0x42U, "043"),
+    CHECK_KEY(0x43U, "044"),
+    CHECK_KEY(0x44U, "057"),
+    CHECK_KEY(0x45U, "058"),
+    CHECK_KEY(0x49U, "152"),
+    CHECK_KEY(0x4cU, "153"),
+    CHECK_KEY(0x59U, "000"),
+    // The row of the digits and Home.
+    CHECK_KEY(0x35U, "029"),
+    CHECK_KEY(0x1eU, "002"),
+    CHECK_KEY(0x1fU, "003"),
+    CHECK_KEY(0x20U, "004"),
+    CHECK_KEY(0x21U, "005"),
+    CHECK_KEY(0x22U, "006"),
+    CHECK_KEY(0x23U, "007"),
+    CHECK_KEY(0x24U, "008"),
+    CHECK_KEY(0x25U, "009"),
+    CHECK_KEY(0x26U, "00A"),
+    CHECK_KEY(0x27U, "00B"),
+    CHECK_KEY(0x2dU, "00C"),
+    CHECK_KEY(0x2eU, "00D"),
+    CHECK_KEY(0x2aU, "00E"),
+    CHECK_KEY(0x4aU, "147"),
+    // Tab to the backslash, and Page Up.
+    CHECK_KEY(0x2bU, "00F"),
+    CHECK_KEY(0x14U, "010"),
+    CHECK_KEY(0x1aU, "011"),
+    CHECK_KEY(0x08U, "012"),
+    CHECK_KEY(0x15U, "013"),
+    CHECK_KEY(0x17U, "014"),
+    CHECK_KEY(0x1cU, "015"),
+    CHECK_KEY(0x18U, "016"),
+    CHECK_KEY(0x0cU, "017"),
+    CHECK_KEY(0x12U, "018"),
+    CHECK_KEY(0x13U, "019"),
+    CHECK_KEY(0x2fU, "01A"),
+    CHECK_KEY(0x30U, "01B"),
+    CHECK_KEY(0x31U, "02B"),
+    CHECK_KEY(0x4bU, "149"),
+    // Caps Lock to Enter, and Page Down.
+    CHECK_KEY(0x39U, "03A"),
+    CHECK_KEY(0x04U, "01E"),
+    CHECK_KEY(0x16U, "01F"),
+    CHECK_KEY(0x07U, "020"),
+    CHECK_KEY(0x09U, "021"),
+    CHECK_KEY(0x0aU, "022"),
+    CHECK_KEY(0x0bU, "023"),
+    CHECK_KEY(0x0dU, "024"),
+    CHECK_KEY(0x0eU, "025"),
+    CHECK_KEY(0x0fU, "026"),
+    CHECK_KEY(0x33U, "027"),
+    CHECK_KEY(0x34U, "028"),
+    CHECK_KEY(0x28U, "01C"),
+    CHECK_KEY(0x4eU, "151"),
+    // Shift to Shift, Up and End.
+    CHECK_KEY(0xe1U, "02A"),
+    CHECK_KEY(0x1dU, "02C"),
+    CHECK_KEY(0x1bU, "02D"),
+    CHECK_KEY(0x06U, "02E"),
+    CHECK_KEY(0x19U, "02F"),
+    CHECK_KEY(0x05U, "030"),
+    CHECK_KEY(0x11U, "031"),
+    CHECK_KEY(0x10U, "032"),
+    CHECK_KEY(0x36U, "033"),
+    CHECK_KEY(0x37U, "034"),
+    CHECK_KEY(0x38U, "035"),
+    CHECK_KEY(0xe5U, "036"),
+    CHECK_KEY(0x52U, "148"),
+    CHECK_KEY(0x4dU, "14F"),
+    // Control to Right.
+    CHECK_KEY(0xe0U, "01D"),
+    CHECK_KEY(0xe3U, "15B"),
+    CHECK_KEY(0xe2U, "038"),
+    CHECK_KEY(0x2cU, "039"),
+    CHECK_KEY(0xe6U, "138"),
+    CHECK_KEY(0x65U, "15D"),
+    CHECK_KEY(0xe4U, "11D"),
+    CHECK_KEY(0x50U, "14B"),
+    CHECK_KEY(0x51U, "150"),
+    CHECK_KEY(0x4fU, "14D"),
+    CHECK_PAD("pad connects", 0x0000, 0, 0, 0, 0, 0, 0, "slot 1"),
+    CHECK_PAD_BUTTON("pad up", 0x0001),
+    CHECK_PAD_BUTTON("pad down", 0x0002),
+    CHECK_PAD_BUTTON("pad left", 0x0004),
+    CHECK_PAD_BUTTON("pad right", 0x0008),
+    CHECK_PAD_BUTTON("pad menu", 0x0010),
+    CHECK_PAD_BUTTON("pad view", 0x0020),
+    CHECK_PAD_BUTTON("left stick", 0x0040),
+    CHECK_PAD_BUTTON("right stick", 0x0080),
+    CHECK_PAD_BUTTON("pad LB", 0x0100),
+    CHECK_PAD_BUTTON("pad RB", 0x0200),
+    CHECK_PAD_BUTTON("pad A", 0x1000),
+    CHECK_PAD_BUTTON("pad B", 0x2000),
+    CHECK_PAD_BUTTON("pad X", 0x4000),
+    CHECK_PAD_BUTTON("pad Y", 0x8000),
+    CHECK_PAD("buttons released", 0x0000, 0, 0, 0, 0, 0, 0, "slot 1"),
+    CHECK_PAD("left stick right", 0, 0, 0, 32767, 0, 0, 0, "left stick right, slot 1"),
+    CHECK_PAD("left stick left", 0, 0, 0, -32768, 0, 0, 0, "left stick left, slot 1"),
+    CHECK_PAD("left stick up", 0, 0, 0, 0, 32767, 0, 0, "left stick up, slot 1"),
+    CHECK_PAD("left stick down", 0, 0, 0, 0, -32768, 0, 0, "left stick down, slot 1"),
+    CHECK_PAD("right stick right", 0, 0, 0, 0, 0, 32767, 0, "right stick right, slot 1"),
+    CHECK_PAD("right stick left", 0, 0, 0, 0, 0, -32768, 0, "right stick left, slot 1"),
+    CHECK_PAD("right stick up", 0, 0, 0, 0, 0, 0, 32767, "right stick up, slot 1"),
+    CHECK_PAD("right stick down", 0, 0, 0, 0, 0, 0, -32768, "right stick down, slot 1"),
+    CHECK_PAD("sticks released", 0, 0, 0, 0, 0, 0, 0, "slot 1"),
+    CHECK_PAD("left trigger all the way", 0, 255, 0, 0, 0, 0, 0, "pad LT full, slot 1"),
+    CHECK_PAD("right trigger half way", 0, 0, 128, 0, 0, 0, 0, "pad RT, slot 1"),
+    CHECK_PAD("triggers released", 0, 0, 0, 0, 0, 0, 0, "slot 1"),
+    PAD_STEP("slot 2 connects", 1, 0, 0, 0, 0, 0, 0, 0, "input: lit slot 1, slot 2"),
+    PAD_STEP("slot 3 connects", 2, 0, 0, 0, 0, 0, 0, 0, "input: lit slot 1, slot 2, slot 3"),
+    PAD_STEP("slot 4 connects", 3, 0, 0, 0, 0, 0, 0, 0,
+             "input: lit slot 1, slot 2, slot 3, slot 4"),
+    // The gamepad shows the slot that was used last.
+    PAD_STEP("slot 4 presses A", 3, 0x1000, 0, 0, 0, 0, 0, 0,
+             "input: lit pad A, slot 1, slot 2, slot 3, slot 4"),
+    PAD_GONE_STEP("slot 4 goes", 3, "input: lit slot 1, slot 2, slot 3"),
+    PAD_GONE_STEP("slot 3 goes", 2, "input: lit slot 1, slot 2"),
+    PAD_GONE_STEP("slot 2 goes", 1, "input: lit slot 1"),
+    // An absolute position has no counts, so it moves the pointer and not the ball.
+    CHECK_STEP("pointer", AT(864, 384), "input: lit slot 1, pointer 864,384"),
+    CHECK_BUTTON(PP_MOUSE_LEFT, "mouse left"),
+    CHECK_BUTTON(PP_MOUSE_RIGHT, "mouse right"),
+    CHECK_BUTTON(PP_MOUSE_MIDDLE, "mouse middle"),
+    CHECK_BUTTON(PP_MOUSE_EXTRA_1, "mouse back"),
+    CHECK_BUTTON(PP_MOUSE_EXTRA_2, "mouse forward"),
+    CHECK_WHEEL(0, 120, "up"),
+    CHECK_WHEEL(0, -120, "down"),
+    CHECK_WHEEL(-120, 0, "left"),
+    CHECK_WHEEL(120, 0, "right"),
+    CHECK_MOTION(40, 0, "right", "904,384"),
+    CHECK_MOTION(-40, 0, "left", "864,384"),
+    CHECK_MOTION(0, 40, "down", "864,424"),
+    CHECK_MOTION(0, -40, "up", "864,384"),
+};
+
+// gamecheck.exe as it ships: its first picture, and a whole beep played.
+const char *const pp_input_check_ready[PP_INPUT_CHECK_READY_LINES] = {
+    "gamecheck: picture",
+    "gamecheck: sound played",
+};
+
+// A key, a button and a move of the mouse, each with its line, and then Alt+F4, which ends the
+// program: its keys light and count for nothing, so no line follows.
+static const pp_input_step_t k_product[] = {
+    CHECK_STEP("key a", KEY_TAP(USAGE_A), "gamecheck: key"),
+    {.name = "left button",
+     .kind = PP_INPUT_STEP_DEVICE,
+     .events = {BUTTON_DOWN(PP_MOUSE_LEFT), BUTTON_UP(PP_MOUSE_LEFT)},
+     .lines = {"gamecheck: mouse button"}},
+    CHECK_STEP("motion", MOVE(40, 0), "gamecheck: mouse motion", "gamecheck: mouse pointer"),
+    {.name = "alt and f4",
+     .kind = PP_INPUT_STEP_DEVICE,
+     .events = {KEY_DOWN(USAGE_LEFT_ALT), KEY_DOWN(USAGE_F4), KEY_UP(USAGE_F4),
+                KEY_UP(USAGE_LEFT_ALT)}},
+};
+
+// Alt+F4 alone, as the app's Quit sends it: no line says that a key came.
+static const pp_input_step_t k_quit[] = {
+    {.name = "alt and f4",
+     .kind = PP_INPUT_STEP_DEVICE,
+     .events = {KEY_DOWN(USAGE_LEFT_ALT), KEY_DOWN(USAGE_F4), KEY_UP(USAGE_F4),
+                KEY_UP(USAGE_LEFT_ALT)}},
+};
+
+#define CHECK_SCRIPT(name, table)                                                                  \
+    size_t pp_input_##name##_count(void) { return sizeof(table) / sizeof(table)[0]; }              \
+    const pp_input_step_t *pp_input_##name##_step(size_t index) {                                  \
+        return index < sizeof(table) / sizeof(table)[0] ? &(table)[index] : NULL;                  \
+    }
+
+CHECK_SCRIPT(gamecheck, k_gamecheck)
+CHECK_SCRIPT(product, k_product)
+CHECK_SCRIPT(quit, k_quit)
+
 // --- The loss ------------------------------------------------------------------------------
 
 // The events that fill the queue are taps of a usage that HID page 7 reserves: the host takes any

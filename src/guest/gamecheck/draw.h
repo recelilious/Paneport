@@ -36,6 +36,11 @@ struct drawing {
     ID3D11Buffer *vertices;
     ID3D11BlendState *blend;
     ID3D11RasterizerState *rasterizer;
+    // Called for each picture once it is drawn and before it is shown, when it is not NULL, with
+    // the scene that it shows. A flip swap chain takes a picture away as it shows it, so this is
+    // where the test program reads it. The program that ships leaves it NULL.
+    void (*drawn)(void *context, const struct drawing *drawing, const struct scene *scene);
+    void *drawn_context;
 };
 
 // What came of a call: its name and its result, for the caller's report. The name is static and

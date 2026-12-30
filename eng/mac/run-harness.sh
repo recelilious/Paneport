@@ -184,6 +184,7 @@ dxmt_install="$build_dir/dxmt/install"
 programs="$build_dir/win32/x86_64"
 programs_x86="$build_dir/win32/i686"
 dockhost_programs="$build_dir/dockhost/x86_64"
+gamecheck_programs="$build_dir/gamecheck/x86_64"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
 logs="$runtime/logs"
@@ -1345,6 +1346,7 @@ if [ "$build" = true ]; then
     eng/mac/build-win32-tests.sh x86_64
     eng/mac/build-win32-tests.sh i686
     eng/mac/build-dockhost.sh
+    eng/mac/build-gamecheck.sh
     # The preset builds into build/native/macos-harness; -B moves that under PANEPORT_BUILD_DIR.
     (cd src/native && cmake --preset macos-harness -B "$build_dir/native/macos-harness" > /dev/null &&
         cmake --build "$build_dir/native/macos-harness" --parallel > /dev/null) ||
@@ -1360,6 +1362,7 @@ done
 [ -f "$programs/console.exe" ] || fail "the test programs are not built; run eng/mac/build-win32-tests.sh x86_64."
 [ -f "$programs_x86/loader_report.exe" ] || fail "the 32-bit test programs are not built; run eng/mac/build-win32-tests.sh i686."
 [ -f "$dockhost_programs/dockhost_test.exe" ] || fail "the Dock host is not built; run eng/mac/build-dockhost.sh."
+[ -f "$gamecheck_programs/gamecheck_test.exe" ] || fail "the check program is not built; run eng/mac/build-gamecheck.sh."
 [ -x "$harness" ] || fail "the harness is not built; run this script without --no-build, which builds it in $build_dir/native/macos-harness."
 
 rm -rf "$logs" "$slots"
@@ -1498,6 +1501,8 @@ if [ "$planted" = true ]; then
     sed '1s/x86-64/i686/' "$repo/tests/runtime/expected/console.txt" > "$expected/console_wrong_line.txt"
     # input_wrong_line.txt has the wrong button mask in the first state line of pad 0 (line 3).
     sed '3s/buttons=0001/buttons=0002/' "$repo/tests/runtime/expected/input.txt" > "$expected/input_wrong_line.txt"
+    # gamecheck_wrong_line.txt expects another key to light than the first that goes down (line 4).
+    sed '4s/key 001/key 002/' "$repo/tests/runtime/expected/gamecheck_input.txt" > "$expected/gamecheck_wrong_line.txt"
 else
     case_folder="$repo/tests/runtime/cases"
     expected="$repo/tests/runtime/expected"
@@ -1562,7 +1567,8 @@ fi
 # d3d11_scenes.exe, d3d11_compute.exe and swap_chains.exe, which draw and present as the engine of a
 # 3D game does, and d3d11_triangle_old_swap_chain, for the reason of the Direct3D cases above. The
 # cases of saves.exe ask shell32 for the folders and the C library for the region that a game gets
-# in the app, and dotnet_entry starts mscoree, which brings modules of its own.
+# in the app, and dotnet_entry starts mscoree, which brings modules of its own. The cases of the
+# check program run from it too, since it draws with Direct3D 11 and is a game's program.
 #
 # Every case that counts children runs from it (S8.1.4). The images of all its processes share the
 # one image region of pool mode, and with their debug sections those of a single x86-64 console
@@ -1600,7 +1606,8 @@ runs_from_app() {
             x86_d3d11_scenes | x86_d3d11_scenes_linear | x86_d3d11_scenes_msaa | \
             x86_d3d11_compute | x86_d3d11_compute_refused | \
             x86_swap_chains | x86_swap_chains_borderless | x86_swap_chains_fullscreen | \
-            x86_smoke | x86_small_window | x86_text_directwrite | x86_text_gdi) return 0 ;;
+            x86_smoke | x86_small_window | x86_text_directwrite | x86_text_gdi | \
+            gamecheck_*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -1699,11 +1706,12 @@ run_case() {
     name=$1
     status=0
     case_file="$case_folder/$name.json"
-    # The programs of the Dock host come from a build of their own (S8.2.3), which the device test
-    # flavor does not bundle.
+    # The programs of the Dock host (S8.2.3) and of the check program (S8.5.22) come from builds of
+    # their own, which the device test flavor does not bundle.
     case_programs=$programs
     case $name in
         dockhost_*) case_programs=$dockhost_programs ;;
+        gamecheck_*) case_programs=$gamecheck_programs ;;
     esac
     if [ "$name" = session_bundle_layout ] && [ "$in_process" = false ]; then
         printf 'SKIP %s: the layout of the app is for the modes that run a session\n' "$name"

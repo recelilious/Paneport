@@ -9,13 +9,19 @@
 
 #include <stdint.h>
 
+#include "beep.h"
 #include "tracker.h"
 
 struct sound;
 
-// Starts the thread. The volume scales the beeps, from 0 for none to 1. Gives NULL when the thread
-// cannot be made. The caller ends it with sound_stop.
-struct sound *sound_start(float volume);
+// The sample of one frame of the stream for one channel, as beep_sample gives it. It is called on
+// the thread of the sound.
+typedef float (*sound_sample)(uint64_t frame, uint32_t rate, enum beep_side side);
+
+// Starts the thread. The volume scales the samples, from 0 for none to 1. With no sample it plays
+// the beeps of beep.h. Gives NULL when the thread cannot be made. The caller ends it with
+// sound_stop.
+struct sound *sound_start(float volume, sound_sample sample);
 
 // What the stream does now, and how much of it the device has played, in milliseconds.
 void sound_read(struct sound *sound, enum sound_state *state, uint64_t *played_ms);

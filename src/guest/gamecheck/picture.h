@@ -12,6 +12,8 @@
 
 // What the picture is cleared to: a black that is a little lighter than the borders beside it.
 #define COLOR_GROUND 0x0a0a0cU
+// The color of the line on the outermost pixels, and of the circle.
+#define COLOR_FRAME 0xb0b0b6U
 
 // Replaces the shapes with those of the scene. One thread at a time for each list.
 void picture_make(struct shapes *shapes, const struct layout *layout, const struct scene *scene);

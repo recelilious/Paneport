@@ -96,3 +96,6 @@ build/gamecheck/x86_64/gamecheck_test.exe --picture lit 2622 1206 picture.raw
 | `--layout` | Checks that every part lies inside the frame, none on another, at each size that a picture has on the supported phones and at some usual sizes of a monitor |
 | `--unseen close` | Runs the whole program in a window that is never shown, with silent beeps, sends messages to that window alone, and ends it with `WM_CLOSE`. It fails when the program does not end with 0 within half a second |
 | `--unseen quit` | The same with Alt and F4 alone, after which no line for a key may come |
+| `--shapes` | Draws into a texture at four shapes of a picture, 4:3 among them, at rest, with everything used and everything held, and reads every part back |
+
+The modes `--lit`, `--idle` and `--tone` open the window as the program that ships does, and read every picture back to say what is lit in it. The macOS harness runs them ([tests/runtime](../../../tests/runtime/README.md), the cases `gamecheck_*`). [docs/design/game-check.md](../../../docs/design/game-check.md) says what the program shows, what it does not say, and how it is tested.

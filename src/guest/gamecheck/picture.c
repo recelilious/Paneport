@@ -17,7 +17,6 @@
 #define COLOR_DIM_TEXT 0xacacb4U
 #define COLOR_BRIGHT 0xffffffU
 #define COLOR_ON_BRIGHT 0x0a0a0cU
-#define COLOR_FRAME 0xb0b0b6U
 #define COLOR_ACCENT 0x64d2ffU
 
 // The thickness of the lines, in points of the design.

@@ -399,6 +399,13 @@ public sealed partial class GameControlsViewModel : ObservableObject
             return;
         }
 
+        // It would change what the screen has once the controller has gone, and nothing that the player notices now.
+        if (IsControllerUsed)
+        {
+            _overlay.Say(OverlayTexts.ControllerKeepsItsKind);
+            return;
+        }
+
         _isChanging = true;
         try
         {

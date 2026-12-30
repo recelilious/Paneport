@@ -329,7 +329,7 @@ Since S8.5.19 a real controller works by the title's preset of the kind `gamepad
 - **A title sees no gamepad** while the preset sends none, as with the controls on the screen. A part without a control then does nothing.
 - **View and Menu together** open the menu whatever they send, because the router looks for them before the preset does.
 - **Everything is let go** in each case of section 9, as another controller comes or one goes, and with the controls on the screen. What was down then counts only after it was up.
-- **What only the app does** happens as the button goes up.
+- **What only the app does** happens as the button goes up. "Preset" (换预设) on a part of a controller changes nothing: a controller always works by a preset of the kind `gamepad`, so only the kind on the screen would change, and nobody would see it before the controller has gone. A notice says so, and that the menu has the other presets.
 - **In the menu of a game** the row of the preset stays while a controller is connected. It names the default of the kind `gamepad` and offers that kind alone. Another one counts for the controller at once and is kept for the title, and the kind on the screen stays for when the controller has gone.
 
 ## 17. Macros

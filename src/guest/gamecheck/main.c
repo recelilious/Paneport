@@ -66,7 +66,10 @@ struct program {
 
 // Writes one line with WriteFile, so that it does not wait in a buffer of the C library.
 static void print_line(void *context, const char *line) {
-    (void)context;
+    const struct program *program = context;
+    if (program->options->said != NULL) {
+        program->options->said(program->options->context, line);
+    }
     char text[LINE_MAX_BYTES];
     const int length = snprintf(text, sizeof text, LINE_BEGINNING "%s\n", line);
     if (length > 0 && (size_t)length < sizeof text) {
@@ -312,7 +315,7 @@ int show_run(const struct show_options *options) {
         return report("calloc", E_OUTOFMEMORY);
     }
     program->options = options;
-    tracker_start(&program->tracker, show_now_ms(), print_line, NULL);
+    tracker_start(&program->tracker, show_now_ms(), print_line, program);
     if (options->sums_at_end_only) {
         program->tracker.next_sums_at = UINT64_MAX;
     }

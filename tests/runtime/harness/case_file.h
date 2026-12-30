@@ -184,6 +184,8 @@
 //                      --pattern, "tone" for its two seconds of 440 Hz, "interrupted" for the same
 //                      tone with the harness reporting audio inactive for a second during it,
 //                      "late" for the same tone through an output that cannot start at first,
+//                      "never" for an output that cannot start at all, with nothing to check but
+//                      that the driver said so,
 //                      "left" for the stream that tone.exe --leave leaves playing, "children", with
 //                      the member of that name, for the same tone beside a silent stream of each
 //                      child: no child's stream may play on once the child was ended. "unchecked"
@@ -412,6 +414,9 @@ typedef enum pp_case_audio_t {
     // "late": as "tone", with a capture file whose folder the harness makes only once the driver
     // said that its output did not start.
     PP_CASE_AUDIO_LATE,
+    // "never": as "late", but the folder is never made, so that the output never starts. The driver
+    // must have said so, and there is no capture to check.
+    PP_CASE_AUDIO_NEVER,
     // "left": the program ends without releasing its stream, whose output must have ended with the
     // process once the session has ended.
     PP_CASE_AUDIO_LEFT,

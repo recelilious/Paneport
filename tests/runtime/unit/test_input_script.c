@@ -1825,15 +1825,44 @@ static void gamecheck_is_well_formed(void) {
     PP_CHECK(pp_input_product_step(count) == NULL);
 }
 
+// The four steps from this one on: Alt goes down, Enter goes down and up while it is held, and Alt
+// goes up.
+static void check_alt_and_enter(size_t first) {
+    static const uint32_t k_usages[4] = {0xe2U, 0x28U, 0x28U, 0xe2U};
+    static const uint32_t k_states[4] = {1U, 1U, 0U, 0U};
+    static const char *const k_lines[4] = {
+        CHECK_LIT_PREFIX "key 038",
+        CHECK_LIT_PREFIX "key 01C, key 038",
+        CHECK_LIT_PREFIX "key 038",
+        CHECK_LIT_PREFIX "nothing",
+    };
+    for (size_t at = 0U; at < 4U; at++) {
+        const pp_input_step_t *step = pp_input_gamecheck_step(first + at);
+        PP_CHECK(step != NULL);
+        if (step == NULL) {
+            return;
+        }
+        check_key(&step->events[0], k_usages[at], k_states[at]);
+        PP_CHECK_TEXT(step->lines[0], k_lines[at]);
+    }
+}
+
 // Each place of a key in the picture goes down once, alone, and up again, and its number is its
-// own.
+// own. After the last of them comes Enter with Alt held.
 static void gamecheck_presses_every_key(void) {
     uint32_t usages[KEY_COUNT];
     const char *numbers[KEY_COUNT];
     size_t keys = 0U;
+    size_t combined = 0U;
     const pp_input_step_t *step = NULL;
     for (size_t index = 0U; (step = pp_input_gamecheck_step(index)) != NULL; index++) {
         if (step->events[0].kind != PP_INPUT_KEY) {
+            continue;
+        }
+        if (keys == KEY_COUNT) {
+            check_alt_and_enter(index);
+            combined++;
+            index += 3U;
             continue;
         }
         const pp_input_step_t *up = pp_input_gamecheck_step(++index);
@@ -1855,6 +1884,7 @@ static void gamecheck_presses_every_key(void) {
         keys++;
     }
     PP_CHECK_EQUAL(keys, KEY_COUNT);
+    PP_CHECK_EQUAL(combined, 1U);
 }
 
 // The expected output of the lit case holds, among the lines of the program itself, the "input: "

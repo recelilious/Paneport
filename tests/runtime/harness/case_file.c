@@ -951,6 +951,8 @@ static void read_audio(reader_t *reader, pp_case_t *result) {
         result->audio = PP_CASE_AUDIO_INTERRUPTED;
     } else if (strcmp(value, "late") == 0) {
         result->audio = PP_CASE_AUDIO_LATE;
+    } else if (strcmp(value, "never") == 0) {
+        result->audio = PP_CASE_AUDIO_NEVER;
     } else if (strcmp(value, "left") == 0) {
         result->audio = PP_CASE_AUDIO_LEFT;
     } else if (strcmp(value, "children") == 0) {
@@ -959,7 +961,7 @@ static void read_audio(reader_t *reader, pp_case_t *result) {
         result->audio = PP_CASE_AUDIO_UNCHECKED;
     } else {
         fail_at(reader, "\"audio\" must be \"pattern\", \"tone\", \"interrupted\", \"late\", "
-                        "\"left\", \"children\" or \"unchecked\"");
+                        "\"never\", \"left\", \"children\" or \"unchecked\"");
     }
     free(value);
 }

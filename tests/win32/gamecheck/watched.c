@@ -36,6 +36,8 @@ struct watch {
     unsigned pictures;
     bool is_ready;
     bool failed;
+    // Whether the program said that its sound does not move on.
+    bool stood;
     uint64_t started;
     // What was lit in any picture, and the names that were printed last.
     struct lit ever;
@@ -92,6 +94,12 @@ static void drawn(void *context, const struct drawing *drawing, const struct sce
     }
 }
 
+// Takes each line that the program prints.
+static void said(void *context, const char *line) {
+    struct watch *watch = context;
+    watch->stood = (watch->stood || strcmp(line, "sound does not move on") == 0) != 0;
+}
+
 // Says that the program takes input, once it has shown a picture and has the focus, and ends it
 // when the harness is done.
 static void watch_input(struct watch *watch, HWND window, uint64_t run_ms) {
@@ -121,8 +129,10 @@ static void each_frame(void *context, HWND window, uint64_t now_ms) {
     if (watch->mode == WATCHED_INPUT) {
         watch_input(watch, window, run_ms);
     } else if (watch->mode == WATCHED_IDLE) {
-        is_done = (is_done || (watch->ever.parts[PART_LEFT_SPEAKER] &&
-                               watch->ever.parts[PART_RIGHT_SPEAKER])) != 0;
+        // Both beeps were seen, or the program said that nothing is played.
+        is_done =
+            (is_done || watch->stood ||
+             (watch->ever.parts[PART_LEFT_SPEAKER] && watch->ever.parts[PART_RIGHT_SPEAKER])) != 0;
     } else {
         is_done = (is_done || InterlockedCompareExchange(&tone_written_ms, 0, 0) >=
                                   (LONG)TONE_WRITTEN_MS) != 0;
@@ -148,6 +158,7 @@ int watched_run(enum watched_mode mode) {
         .sample = mode == WATCHED_TONE ? tone_sample : NULL,
         .each_frame = each_frame,
         .drawn = drawn,
+        .said = said,
         .context = watch,
     };
     int code = show_run(&options);

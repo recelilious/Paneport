@@ -1,0 +1,5 @@
+= gamecheck: picture
+= gamecheck: sound does not move on
+~ gamecheck: sums: pads 0, pad buttons 0, keys 0, mouse buttons 0, wheel ways 0, frames per second [1-9][0-9]*, 1 percent low [1-9][0-9]*
+= lit over the run: nothing
+= result: pass

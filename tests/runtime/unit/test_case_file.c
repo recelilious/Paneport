@@ -766,6 +766,7 @@ static void audio_member(void) {
             PP_CASE_AUDIO_INTERRUPTED,
         },
         {"{\"program\": \"a.exe\", \"audio\": \"late\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_LATE},
+        {"{\"program\": \"a.exe\", \"audio\": \"never\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_NEVER},
         {
             "{\"program\": \"a.exe\", \"audio\": \"left\", " PP_TAIL_PROGRAM,
             PP_CASE_AUDIO_LEFT,

@@ -2631,7 +2631,9 @@ static bool prepare_capture(run_t *run) {
     if (run->test->audio == PP_CASE_AUDIO_NONE) {
         return true;
     }
-    const bool late = run->test->audio == PP_CASE_AUDIO_LATE;
+    // The capture file of the late and the never case lies in a folder that is not there.
+    const bool late =
+        (run->test->audio == PP_CASE_AUDIO_LATE || run->test->audio == PP_CASE_AUDIO_NEVER) != 0;
     const int length = snprintf(run->capture, sizeof run->capture, "%s/%s%s", run->paths->logs,
                                 late ? PP_AUDIO_LATE_FOLDER "/" : "", PP_AUDIO_CAPTURE_FILE);
     if (length <= 0 || (size_t)length >= sizeof run->capture ||
@@ -2761,6 +2763,17 @@ static void check_left(run_t *run) {
     }
 }
 
+// The never case, once the session has ended: there is no capture, and the driver must have said
+// that its output did not start, or the program had a working output and the case proved nothing.
+static void check_never(run_t *run) {
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool seen = run->child->output_failed_seen;
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    if (!seen) {
+        fail(run, "the driver never said that its output did not start");
+    }
+}
+
 // What a case with audio checks of the capture once the session has ended. A capture that passes
 // is deleted; one that fails stays with the case's logs.
 static void check_audio(run_t *run) {
@@ -2770,6 +2783,10 @@ static void check_audio(run_t *run) {
     }
     if (audio == PP_CASE_AUDIO_LEFT) {
         check_left(run);
+        return;
+    }
+    if (audio == PP_CASE_AUDIO_NEVER) {
+        check_never(run);
         return;
     }
     if (audio == PP_CASE_AUDIO_UNCHECKED) {

@@ -87,7 +87,7 @@ The places follow from what the controls of the shipped presets leave free, so t
 
 **The logic apart from Windows.** `tracker.c` decides what is lit, what counts and which line is printed, without a call of a window or a device. `--self-test` plays every input through it and compares the whole list of lit parts after each step.
 
-**Without a window,** on any Windows: `--layout` checks the places at every size, `--shapes` draws into a texture at four sizes, 4:3 among them, and reads every part back, `--picture` writes a picture to a file, and `--unseen` runs the whole program in a window that is never shown.
+**Without a window,** on any Windows: `--layout` checks the places at every size, `--shapes` draws into a texture at four sizes, 4:3 among them, and reads back every part, its outline, the circle, the digits and the running ball, `--picture` writes a picture to a file, and `--unseen` runs the whole program in a window that is never shown.
 
 **On the macOS harness** ([runtime-macos-harness.md](runtime-macos-harness.md), [tests/runtime](../../tests/runtime/README.md)), under Wine with a display:
 
@@ -97,6 +97,7 @@ The places follow from what the controls of the shipped presets leave free, so t
 | `gamecheck_idle` | No input: nothing lights but the speakers, and no line of arrival comes but those of the picture and the sound |
 | `gamecheck_shapes` | `--shapes` in the runtime |
 | `gamecheck_sound` | The test build plays two seconds of the harness's tone in place of the beeps, and the harness checks what the stream held |
+| `gamecheck_no_sound` | The output never starts, although the program gets its stream: after five seconds the line `sound does not move on` comes, never `sound played`, and no speaker lights |
 | `gamecheck_product` | The program that ships: a key, a button, a move of the mouse, then Alt and F4. Its lines, its sums and the exit code 0 |
 | `gamecheck_quit_only` | Alt and F4 alone: no line `key`, and no key in the sums |
 | `gamecheck_wrong_line`, planted | Must fail |
@@ -104,6 +105,8 @@ The places follow from what the controls of the shipped presets leave free, so t
 The cases read pixels and not the program's own state, so a part that is set but not drawn fails too.
 
 **What the harness cannot show.** Wine returns from `SC_KEYMENU` at once for a window with neither a menu nor a system menu, as this one is, so no case shows that the program's own return is needed. The case `gamecheck_input` runs without sound, so that the order of its lines is fixed.
+
+**Not shown: that Alt+Enter leaves the window as it is.** The program asks DXGI for that. The script of `gamecheck_input` presses Enter with Alt held and expects the next pictures as usual, but the window covers the whole monitor already, so a change to full screen could look the same, and the program draws on either way.
 
 ## 7. What only the phone can show
 

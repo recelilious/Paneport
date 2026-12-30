@@ -10,6 +10,7 @@
 
 #include "beep.h"
 #include "gamecheck_test.h"
+#include "sound.h"
 #include "tracker.h"
 
 #define SAID_BYTES 1024U
@@ -547,6 +548,70 @@ static void check_beeps(struct test *test) {
     check(test, "the beeps", (loud[0] > rate / 8U && loud[1] > rate / 8U) != 0, "a beep is silent");
 }
 
+// The rate and the frames of two seconds of a stream, and the most channels that are tried.
+#define FILL_RATE 48000U
+#define FILL_FRAMES (2U * FILL_RATE)
+#define MOST_CHANNELS 6U
+
+// Whether a sample of a channel may sound at a frame: the first channel during the left beep, the
+// second during the right one, and no other ever.
+static bool may_sound(unsigned channel, uint32_t frame) {
+    const enum beep_side side = beep_side_at((uint64_t)frame * 1000U / FILL_RATE);
+    return ((channel == 0U && side == BEEP_LEFT) || (channel == 1U && side == BEEP_RIGHT)) != 0;
+}
+
+// Counts the samples of a filled buffer that sound, by channel, and gives how many of them sound
+// where they may not.
+static unsigned read_buffer(const struct sound_format *format, const void *buffer, unsigned *loud) {
+    unsigned wrong = 0U;
+    for (uint32_t frame = 0U; frame < FILL_FRAMES; frame++) {
+        for (unsigned channel = 0U; channel < format->channels; channel++) {
+            const size_t at = ((size_t)frame * format->channels) + channel;
+            const bool sounds = (format->is_float ? ((const float *)buffer)[at] != 0.0F
+                                                  : ((const int16_t *)buffer)[at] != 0) != 0;
+            loud[channel] += sounds ? 1U : 0U;
+            wrong += sounds && !may_sound(channel, frame) ? 1U : 0U;
+        }
+    }
+    return wrong;
+}
+
+// The buffer of the stream holds each beep in the channel of its side, filled in two parts as the
+// stream is filled piece by piece.
+static void check_fill(struct test *test, unsigned channels, bool is_float) {
+    const struct sound_format format = {
+        .channels = channels,
+        .rate = FILL_RATE,
+        .is_float = is_float,
+    };
+    const size_t width = is_float ? sizeof(float) : sizeof(int16_t);
+    const uint32_t first_part = FILL_RATE / 10U;
+    uint8_t *buffer = calloc((size_t)FILL_FRAMES * channels, width);
+    test->steps++;
+    if (buffer == NULL) {
+        complain(test, "the buffer of the beeps", "there is no memory");
+        return;
+    }
+    sound_fill(&format, 1.0F, beep_sample, 0U, buffer, first_part);
+    sound_fill(&format, 1.0F, beep_sample, first_part,
+               buffer + ((size_t)first_part * channels * width), FILL_FRAMES - first_part);
+    unsigned loud[MOST_CHANNELS] = {0U};
+    check(test, "the buffer of the beeps", read_buffer(&format, buffer, loud) == 0U,
+          "a beep is in the wrong channel or at the wrong time");
+    check(test, "the buffer of the beeps",
+          (loud[0] > FILL_RATE / 8U && (channels < 2U || loud[1] > FILL_RATE / 8U)) != 0,
+          "a side is silent");
+    free(buffer);
+}
+
+static void check_fills(struct test *test) {
+    static const unsigned channels[] = {1U, 2U, MOST_CHANNELS};
+    for (size_t at = 0U; at < sizeof channels / sizeof channels[0]; at++) {
+        check_fill(test, channels[at], true);
+        check_fill(test, channels[at], false);
+    }
+}
+
 // The comparison has to find a list that is wrong.
 static void check_the_check(struct test *test) {
     const unsigned before = test->problems;
@@ -607,6 +672,7 @@ int self_test_run(void) {
     begin(test);
     play_frames(test);
     check_beeps(test);
+    check_fills(test);
     (void)printf("self-test: %u steps, %u problems\n", test->steps, test->problems);
     const int code = test->problems == 0U ? EXIT_SUCCESS : EXIT_FAILURE;
     free(test);

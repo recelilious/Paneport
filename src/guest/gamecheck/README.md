@@ -33,7 +33,7 @@ It reads the gamepads, the keys, the mouse and the pointer, plays a short soft b
 | Raw input of the mouse | The ball in the mouse, by relative motion |
 | The position of the sound's stream | The speaker of the side that was played. It stays dark while the position stands, so also while nothing sounds |
 
-A notch of a wheel and a motion stay lit for a quarter of a second. When the window loses its activation, everything is let go. Alt or F10 alone do not stop the program in a menu, and Alt+Enter does not change the window.
+A notch of a wheel and a motion stay lit for a quarter of a second. When the window loses its activation, everything is let go. Alt or F10 alone do not stop the program in a menu. For Alt+Enter the program asks DXGI to leave the window as it is; no test shows that this holds.
 
 **What lights but does not count.** The app's Quit sends Alt and F4 as real keys, so Alt and F4 light up and never count for the line of a key or for the sums. Windows sends a move to a new window under the pointer, so a move counts only once the pointer has been elsewhere than where it was at the first picture, or, when Windows does not give that place, than where the first move puts it.
 
@@ -94,8 +94,8 @@ build/gamecheck/x86_64/gamecheck_test.exe --picture lit 2622 1206 picture.raw
 |---|---|
 | `--self-test` | Plays every key place, button, end of an axis, trigger, slot and part of the mouse through `tracker.c`, and the rules above, and after each step compares the whole list of lit parts, of used parts and of lines |
 | `--layout` | Checks that every part lies inside the frame, none on another, at each size that a picture has on the supported phones and at some usual sizes of a monitor |
-| `--unseen close` | Runs the whole program in a window that is never shown, with silent beeps, sends messages to that window alone, and ends it with `WM_CLOSE`. It fails when the program does not end with 0 within half a second |
-| `--unseen quit` | The same with Alt and F4 alone, after which no line for a key may come |
-| `--shapes` | Draws into a texture at four shapes of a picture, 4:3 among them, at rest, with everything used and everything held, and reads every part back |
+| `--unseen close` | Runs the whole program in a window that is never shown, with silent beeps, sends messages to that window alone, and ends it with `WM_CLOSE`. It fails when the program does not end with 0 within half a second, or when its lines lack the key, the pointer, the mouse button, the wheel or the sums of what was sent |
+| `--unseen quit` | The same with Alt and F4 alone, after which no line for a key may come and the sums count none |
+| `--shapes` | Draws into a texture at four shapes of a picture, 4:3 among them, at rest, with everything used and everything held, and reads every part back: whether it is filled, and at rest and after use also the color of its outline. In each picture it reads the circle, the digits and the running ball too |
 
 The modes `--lit`, `--idle` and `--tone` open the window as the program that ships does, and read every picture back to say what is lit in it. The macOS harness runs them ([tests/runtime](../../../tests/runtime/README.md), the cases `gamecheck_*`). [docs/design/game-check.md](../../../docs/design/game-check.md) says what the program shows, what it does not say, and how it is tested.

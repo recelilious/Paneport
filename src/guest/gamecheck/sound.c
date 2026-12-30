@@ -142,24 +142,21 @@ static void close_stream(struct stream *stream) {
 
 // ---- Playing --------------------------------------------------------------------------------
 
-// Writes the samples of count frames, the beeps as a rule: the left one into the first channel, the
-// right one into the second, when the format has one.
-static void fill(const struct sound *sound, const struct stream *stream, BYTE *buffer,
-                 UINT32 count) {
-    const unsigned channels = stream->format->nChannels;
-    const uint32_t rate = stream->format->nSamplesPerSec;
-    for (UINT32 frame = 0U; frame < count; frame++) {
+void sound_fill(const struct sound_format *format, float volume, sound_sample sample,
+                uint64_t first, void *buffer, uint32_t count) {
+    const unsigned channels = format->channels;
+    for (uint32_t frame = 0U; frame < count; frame++) {
         for (unsigned channel = 0U; channel < channels; channel++) {
             enum beep_side side = BEEP_NONE;
             if (channel < 2U) {
                 side = channel == 0U ? BEEP_LEFT : BEEP_RIGHT;
             }
-            const float sample = sound->volume * sound->sample(stream->written + frame, rate, side);
+            const float value = volume * sample(first + frame, format->rate, side);
             const size_t at = ((size_t)frame * channels) + channel;
-            if (stream->kind == SAMPLE_FLOAT32) {
-                ((float *)buffer)[at] = sample;
+            if (format->is_float) {
+                ((float *)buffer)[at] = value;
             } else {
-                ((int16_t *)buffer)[at] = (int16_t)(sample * 32767.0F);
+                ((int16_t *)buffer)[at] = (int16_t)(value * 32767.0F);
             }
         }
     }
@@ -179,7 +176,12 @@ static bool feed(const struct sound *sound, struct stream *stream) {
     if (FAILED(IAudioRenderClient_GetBuffer(stream->renderer, count, &buffer))) {
         return false;
     }
-    fill(sound, stream, buffer, count);
+    const struct sound_format format = {
+        .channels = stream->format->nChannels,
+        .rate = stream->format->nSamplesPerSec,
+        .is_float = stream->kind == SAMPLE_FLOAT32,
+    };
+    sound_fill(&format, sound->volume, sound->sample, stream->written, buffer, count);
     stream->written += count;
     return SUCCEEDED(IAudioRenderClient_ReleaseBuffer(stream->renderer, count, 0U));
 }

@@ -31,7 +31,10 @@ struct show_options {
     void (*each_frame)(void *context, HWND window, uint64_t now_ms);
     // Called for each picture before it is shown (draw.h), when it is not NULL.
     void (*drawn)(void *context, const struct drawing *drawing, const struct scene *scene);
-    // What both are called with.
+    // Called for each line that is printed, without its beginning, on the thread of the window,
+    // when it is not NULL.
+    void (*said)(void *context, const char *line);
+    // What all three are called with.
     void *context;
 };
 

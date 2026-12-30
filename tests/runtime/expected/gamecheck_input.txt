@@ -169,6 +169,10 @@
 = input: lit nothing
 = input: lit key 14D
 = input: lit nothing
+= input: lit key 038
+= input: lit key 01C, key 038
+= input: lit key 038
+= input: lit nothing
 = gamecheck: pad connected
 = input: lit slot 1
 = gamecheck: pad pressed
@@ -237,5 +241,5 @@
 = input: lit slot 1, pointer 864,424
 = input: lit slot 1, motion up, pointer 864,384
 = input: lit slot 1, pointer 864,384
-~ gamecheck: sums: pads 4, pad buttons 16, keys 81, mouse buttons 5, wheel ways 4, frames per second [0-9]+, 1 percent low [0-9]+
+~ gamecheck: sums: pads 4, pad buttons 16, keys 81, mouse buttons 5, wheel ways 4, frames per second [1-9][0-9]*, 1 percent low [1-9][0-9]*
 = result: pass

@@ -308,11 +308,138 @@ static bool has_frame(const struct pixels *pixels, const struct layout *layout) 
     return true;
 }
 
-enum state { STATE_REST, STATE_USED, STATE_HELD, STATE_POINTER, STATE_POINTER_HELD, STATE_COUNT };
+enum state {
+    STATE_REST,
+    STATE_USED,
+    STATE_HELD,
+    STATE_POINTER,
+    STATE_POINTER_HELD,
+    STATE_NO_RATE,
+    STATE_COUNT,
+};
 
 static const char *const state_names[STATE_COUNT] = {
-    "at rest", "after use", "with all held", "with the pointer", "with the pointer held",
+    "at rest",
+    "after use",
+    "with all held",
+    "with the pointer",
+    "with the pointer held",
+    "with no frame rate yet",
 };
+
+// ---- What no list of lit parts holds --------------------------------------------------------
+
+// The brightest of a place: the ground alone, a gray line, or a white one.
+enum light { LIGHT_NONE, LIGHT_GRAY, LIGHT_WHITE };
+
+static enum light light_at(const struct pixels *pixels, float x, float y) {
+    if (is_bright(pixels, x, y)) {
+        return LIGHT_WHITE;
+    }
+    // The blue of the gray lines is above this, that of the ground far below.
+    return pixel_at(pixels, x, y)[0] > 90 ? LIGHT_GRAY : LIGHT_NONE;
+}
+
+static enum light brightest_in(const struct pixels *pixels, const struct box *box) {
+    enum light brightest = LIGHT_NONE;
+    for (int row = 0; row < (int)box->height; row++) {
+        for (int column = 0; column < (int)box->width; column++) {
+            const enum light light =
+                light_at(pixels, box->left + (float)column, box->top + (float)row);
+            brightest = light > brightest ? light : brightest;
+        }
+    }
+    return brightest;
+}
+
+// The outline of a part that is not filled: of the arrows of the wheel and of the speakers, which
+// are lines alone and have nothing else in their boxes, the brightest pixel of the box; of every
+// other part, the pixel in the middle of the upper edge.
+static enum light outline_of(const struct pixels *pixels, const struct layout *layout,
+                             unsigned part) {
+    const struct box *box = &layout->parts[part];
+    if ((part >= PART_WHEEL_UP && part <= PART_WHEEL_RIGHT) || part == PART_LEFT_SPEAKER ||
+        part == PART_RIGHT_SPEAKER) {
+        return brightest_in(pixels, box);
+    }
+    return light_at(pixels, box->left + floorf(box->width / 2.0F), box->top);
+}
+
+// At rest every outline is gray, and after use white: the only trace of a press that was too short
+// to be drawn as held.
+static unsigned check_outlines(const struct pixels *pixels, const struct layout *layout,
+                               enum state state) {
+    const enum light wanted = state == STATE_USED ? LIGHT_WHITE : LIGHT_GRAY;
+    unsigned problems = 0U;
+    for (unsigned part = 0U; part < PART_CIRCLE; part++) {
+        if (outline_of(pixels, layout, part) != wanted) {
+            char name[GAMECHECK_TEST_NAME_BYTES];
+            gamecheck_test_part_name(part, name, sizeof name);
+            (void)printf("shapes: %s, %s has no %s outline\n", state_names[state], name,
+                         wanted == LIGHT_WHITE ? "white" : "gray");
+            problems++;
+        }
+    }
+    return problems;
+}
+
+// The circle at its four ends.
+static bool has_circle(const struct pixels *pixels, const struct layout *layout) {
+    const struct box *box = &layout->parts[PART_CIRCLE];
+    const unsigned left = (unsigned)box->left;
+    const unsigned top = (unsigned)box->top;
+    const unsigned width = (unsigned)box->width;
+    const unsigned height = (unsigned)box->height;
+    return (is_color(pixels, left + (width / 2U), top, COLOR_FRAME) &&
+            is_color(pixels, left + width - 1U, top + (height / 2U), COLOR_FRAME) &&
+            is_color(pixels, left + (width / 2U), top + height - 1U, COLOR_FRAME) &&
+            is_color(pixels, left, top + (height / 2U), COLOR_FRAME)) != 0;
+}
+
+// Anything white in the middle of the circle, where the digits stand.
+static bool has_digits(const struct pixels *pixels, const struct layout *layout) {
+    const struct box *circle = &layout->parts[PART_CIRCLE];
+    const struct box middle = {
+        circle->left + floorf(circle->width / 4.0F),
+        circle->top + floorf(circle->height / 4.0F),
+        floorf(circle->width / 2.0F),
+        floorf(circle->height / 2.0F),
+    };
+    return brightest_in(pixels, &middle) == LIGHT_WHITE;
+}
+
+// The running ball at its place on its line.
+static bool has_ball(const struct pixels *pixels, const struct layout *layout, float ball) {
+    const struct box *box = &layout->parts[PART_LINE];
+    const float across = box->left + (box->height / 2.0F) + (ball * (box->width - box->height));
+    return is_accent(pixels, across, box->top + (box->height / 2.0F));
+}
+
+// Reads what stands in every picture and is no part that lights, and gives the number of problems.
+static unsigned check_fixtures(const struct pixels *pixels, const struct layout *layout,
+                               const struct scene *scene, enum state state) {
+    unsigned problems = 0U;
+    if (!has_circle(pixels, layout)) {
+        (void)printf("shapes: %s, the circle is not there\n", state_names[state]);
+        problems++;
+    }
+    const bool is_known = scene->frames >= 0;
+    if (has_digits(pixels, layout) != is_known) {
+        (void)printf("shapes: %s, the digits are %s\n", state_names[state],
+                     is_known ? "not there" : "there");
+        problems++;
+    }
+    if (!has_ball(pixels, layout, scene->ball)) {
+        (void)printf("shapes: %s, the ball is not at its place\n", state_names[state]);
+        problems++;
+    }
+    if (state == STATE_REST || state == STATE_USED) {
+        problems += check_outlines(pixels, layout, state);
+    }
+    return problems;
+}
+
+// ---- The states -----------------------------------------------------------------------------
 
 // The scene of a state, and what has to be read from its picture.
 static void make_state(enum state state, const struct layout *layout, struct scene *scene,
@@ -331,6 +458,10 @@ static void make_state(enum state state, const struct layout *layout, struct sce
         return;
     }
     if (state == STATE_REST) {
+        return;
+    }
+    if (state == STATE_NO_RATE) {
+        scene->frames = -1;
         return;
     }
     const bool held = state == STATE_HELD;
@@ -367,9 +498,9 @@ static unsigned check_state(struct drawing *drawing, struct readback *readback, 
     struct lit lit;
     read_pixels(&pixels, &drawing->layout, &scene, &lit);
     const bool framed = (state != STATE_REST || has_frame(&pixels, &drawing->layout)) != 0;
+    unsigned problems = check_fixtures(&pixels, &drawing->layout, &scene, state);
     give_pixels_back(readback, drawing);
 
-    unsigned problems = 0U;
     if (!framed) {
         (void)printf("shapes: the outermost pixels are not those of the frame\n");
         problems++;

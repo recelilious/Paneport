@@ -4,4 +4,4 @@
 = gamecheck: mouse button
 = gamecheck: mouse motion
 = gamecheck: mouse pointer
-~ gamecheck: sums: pads 0, pad buttons 0, keys 1, mouse buttons 1, wheel ways 0, frames per second [0-9]+, 1 percent low [0-9]+
+~ gamecheck: sums: pads 0, pad buttons 0, keys 1, mouse buttons 1, wheel ways 0, frames per second [1-9][0-9]*, 1 percent low [1-9][0-9]*

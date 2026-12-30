@@ -13,8 +13,9 @@ enum watched_mode {
     // the names of all that is lit whenever that changes, and ends when the harness has made its
     // file.
     WATCHED_INPUT,
-    // --idle: with the beeps, and no input. It ends once both speakers were seen lit, and then
-    // prints "lit over the run: ..." with all that was lit in any picture.
+    // --idle: with the beeps, and no input. It ends once both speakers were seen lit, or once the
+    // program said "sound does not move on", and then prints "lit over the run: ..." with all that
+    // was lit in any picture.
     WATCHED_IDLE,
     // --tone: as --idle, with two seconds of the tone that the harness checks in place of the
     // beeps. It ends once that has been played.

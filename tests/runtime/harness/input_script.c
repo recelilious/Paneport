@@ -1806,6 +1806,11 @@ static const pp_input_step_t k_gamecheck[] = {
     CHECK_KEY(0x50U, "14B"),
     CHECK_KEY(0x51U, "150"),
     CHECK_KEY(0x4fU, "14D"),
+    // Alt held and Enter pressed, which DXGI would otherwise take for a change to full screen.
+    CHECK_STEP("alt held", KEY_DOWN(USAGE_LEFT_ALT), "input: lit key 038"),
+    CHECK_STEP("enter down with alt", KEY_DOWN(0x28U), "input: lit key 01C, key 038"),
+    CHECK_STEP("enter up with alt", KEY_UP(0x28U), "input: lit key 038"),
+    CHECK_STEP("alt let go", KEY_UP(USAGE_LEFT_ALT), "input: lit nothing"),
     CHECK_PAD("pad connects", 0x0000, 0, 0, 0, 0, 0, 0, "slot 1"),
     CHECK_PAD_BUTTON("pad up", 0x0001),
     CHECK_PAD_BUTTON("pad down", 0x0002),

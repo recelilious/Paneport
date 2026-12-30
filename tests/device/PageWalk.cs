@@ -54,6 +54,10 @@ internal sealed class PageWalk
     // outer limit, which also ends a walk whose UI thread is blocked.
     private static readonly TimeSpan s_stepLimit = TimeSpan.FromSeconds(60);
 
+    // What one turn of a wait counts at most. In run 52535278482 a Mac with a load of 346 let the UI thread
+    // stand still for 107 s, and the first look after that found the limit over and the page not there yet.
+    private static readonly TimeSpan s_longestTurn = TimeSpan.FromSeconds(1);
+
     // A page takes about half a second to go back.
     private static readonly TimeSpan s_backStillGoes = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan s_pollInterval = TimeSpan.FromMilliseconds(50);
@@ -326,7 +330,13 @@ internal sealed class PageWalk
         string? failure;
         try
         {
-            await open().WaitAsync(s_stepLimit);
+            var opening = open();
+            if (!await WaitUntilAsync(() => opening.IsCompleted))
+            {
+                throw new TimeoutException("The page did not finish opening.");
+            }
+
+            await opening;
             failure = ReferenceEquals(pages.Top, before) ? "the page did not open" : await InspectAsync(pages);
         }
         catch (Exception exception)
@@ -529,17 +539,21 @@ internal sealed class PageWalk
         return await WaitUntilAsync(() => overlay() is null) ? null : "Done did not close its overlay";
     }
 
+    // Only the time in which the UI thread runs counts for the limit: nothing can come while it stands still.
     private static async Task<bool> WaitUntilAsync(Func<bool> condition)
     {
-        var clock = Stopwatch.StartNew();
+        var waited = TimeSpan.Zero;
         while (!condition())
         {
-            if (clock.Elapsed > s_stepLimit)
+            if (waited > s_stepLimit)
             {
                 return false;
             }
 
+            var turn = Stopwatch.GetTimestamp();
             await Task.Delay(s_pollInterval);
+            var took = Stopwatch.GetElapsedTime(turn);
+            waited += took < s_longestTurn ? took : s_longestTurn;
         }
 
         return true;

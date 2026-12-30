@@ -354,12 +354,11 @@ internal sealed class OverGameView : UIView
             : OverGamePlaces.Edge;
         _topOfTheButton.Constant = (nfloat)top;
 
-        // On a smaller picture and below a button in the middle.
-        var below = top + (isSmaller || place == MenuButtonPlace.Middle
-            ? OverGamePlaces.ButtonHeight + OverGamePlaces.Edge
-            : 0);
-        _topOfTheTexts.Constant = (nfloat)OverGamePlaces.TopOfTheTexts(
-            below, width, (double)Bounds.Height, left, over, right, controls.AreShown ? places.All : []);
+        // While the controls are adjusted a notice stays at the edge, because the panel below it needs the room.
+        _topOfTheTexts.Constant = (nfloat)(controls.IsAdjusting
+            ? OverGamePlaces.Edge
+            : OverGamePlaces.TopOfTheTexts(
+                top, place, width, (double)Bounds.Height, left, over, right, controls.AreShown ? places.All : []));
     }
 
     // For another control, another page and another screen, and when a finger has let go of a control. It would be

@@ -235,7 +235,7 @@ recelilious asked for controls that cover little of the picture. So a control is
 - **No code of ours runs while UIKit lays them out** ([game-view-and-overlay.md](game-view-and-overlay.md) section 3). So the screen of the game tells `GameControlsView` its size and safe area, and the layers have no delegate.
 - **Touches.** The view is there only where `ControlTouches` finds a control (`IsOnControl`), so every other touch goes on to the game's view. A click of a mouse that is connected is no touch on a control.
 - **The menu's button** has the same look, always at its full strength.
-- **The numbers and the notices** in the middle of the upper edge stand below the menu's button where that is in the middle, and below the controls that are there, such as the keys 1 to 3 of `shooter` (`OverGamePlaces.TopOfTheTexts`). Where the upper half has no room, they stay at the edge.
+- **The numbers and the notices** in the middle of the upper edge stand below the menu's button where that is in the middle, and below the controls that are there, such as the keys 1 to 3 of `shooter` (`OverGamePlaces.TopOfTheTexts`). Where the upper half has no room below the controls, these do not count. While the controls are adjusted a notice stays at the edge, because the panel needs the room below it.
 
 ## 11. Adjusting them in a game
 

@@ -501,13 +501,16 @@ internal sealed partial class NativePageWalk
                 || GamePictures.HasDrawnControls(over) == over.Controls.Hidden
                 ? $"the on-screen controls {(over.Controls.Hidden ? "still show" : "do not show")}"
             : over.Controls.Hidden ? null
-            : TextsOnAControl(over) ?? over.Controls.Touches.Places.All
+            : TextsDiffer(over) ?? over.Controls.Touches.Places.All
                 .Where(place => !ReferenceEquals(over.HitTest(new CGPoint(place.X, place.Y), null), over.Controls))
                 .Select(place => $"a touch at {place.X}, {place.Y} misses its control")
                 .FirstOrDefault();
     }
 
-    private static string? TextsOnAControl(OverGameView over) => over.Texts.Hidden ? null
+    // The numbers and the notices stand on no control and not on the button of the menu.
+    private static string? TextsDiffer(OverGameView over) => over.Texts.Hidden ? null
+        : over.Texts.Frame.IntersectsWith(over.Button.Frame)
+            ? $"the texts at {over.Texts.Frame} lie on the button of the menu at {over.Button.Frame}"
         : over.Controls.Touches.Places.All
             .Where(place => over.Texts.Frame.IntersectsWith(new CGRect(
                 place.X - (place.Width / 2), place.Y - (place.Height / 2), place.Width, place.Height)))

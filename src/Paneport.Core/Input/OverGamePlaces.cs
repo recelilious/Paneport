@@ -105,12 +105,6 @@ public static class OverGamePlaces
         new(width - RightOf(safeRight) - ButtonWidth, safeTop + Edge, ButtonWidth, ButtonHeight);
 
     /// <summary>
-    /// How far below the top of the safe area the texts begin over a smaller picture: below the upper row of
-    /// controls and the menu button in it.
-    /// </summary>
-    public const double TopOfTextsOnPicture = Edge + ButtonHeight + Edge;
-
-    /// <summary>
     /// Gives the place of the menu button above a smaller picture: in the middle of the upper edge, where the
     /// controls beside the picture leave it free.
     /// </summary>
@@ -217,24 +211,32 @@ public static class OverGamePlaces
     }
 
     /// <summary>
-    /// Gives how far below the top of the safe area the texts begin: below the controls that stand there, so that they
-    /// cover none of them.
+    /// Gives how far below the top of the safe area the texts begin: below a menu button in the middle and below the
+    /// controls that stand there, so that they cover none of them.
     /// </summary>
-    /// <param name="top">Where they begin without a control in the way.</param>
+    /// <param name="top">Where the menu button begins, and the texts too with nothing in their way.</param>
+    /// <param name="button">Where the menu button stands.</param>
     /// <param name="width">The width of the screen.</param>
     /// <param name="height">The height of the screen.</param>
     /// <param name="safeLeft">The safe area's inset at the left.</param>
     /// <param name="safeTop">The safe area's inset at the top.</param>
     /// <param name="safeRight">The safe area's inset at the right.</param>
     /// <param name="controls">The controls that show.</param>
-    /// <returns>The distance, or <paramref name="top"/> where the upper half has no room for a line.</returns>
+    /// <returns>The distance. Where the upper half has no room below the controls, they do not count.</returns>
     public static double TopOfTheTexts(
-        double top, double width, double height, double safeLeft, double safeTop, double safeRight,
+        double top,
+        MenuButtonPlace button,
+        double width,
+        double height,
+        double safeLeft,
+        double safeTop,
+        double safeRight,
         IEnumerable<ControlPlace> controls)
     {
+        var first = button == MenuButtonPlace.Middle ? top + ButtonHeight + Edge : top;
         var middle = (safeLeft + width - safeRight) / 2;
         var half = WidestTexts(width, safeLeft, safeRight) / 2;
-        var place = safeTop + top;
+        var place = safeTop + first;
         foreach (var control in controls
             .Where(control => Math.Abs(control.X - middle) < half + (control.Width / 2))
             .OrderBy(control => control.Y - (control.Height / 2)))
@@ -246,7 +248,7 @@ public static class OverGamePlaces
             }
         }
 
-        return place + LineOfTheTexts <= height / 2 ? place - safeTop : top;
+        return place + LineOfTheTexts <= height / 2 ? place - safeTop : first;
     }
 
     /// <summary>Gives the widest that the texts may be.</summary>

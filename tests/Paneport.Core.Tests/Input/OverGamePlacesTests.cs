@@ -70,7 +70,7 @@ public sealed class OverGamePlacesTests
 
         Assert.True(safe.Encloses(button), $"The menu button {button} is not in {safe}");
         Assert.Equal((safe.Center.X, top + 8, 48.0, 44.0), (button.Center.X, button.Top, button.Width, button.Height));
-        Assert.Equal(60, OverGamePlaces.TopOfTextsOnPicture);
+        Assert.Equal(60, OverGamePlaces.TopOfTheTexts(8, MenuButtonPlace.Middle, width, height, left, top, right, []));
     }
 
     // What is drawn lies beside the button, and no finger on the button reaches a control.
@@ -239,22 +239,35 @@ public sealed class OverGamePlacesTests
     [Theory]
     [InlineData(874, 402)]
     [InlineData(956, 440)]
-    public void TheTextsStandOnNoControlOfTheShippedPresets(double width, double height)
+    public void TheTextsStandOnNoControlOfAShippedPresetAndNotOnTheButtonHoweverItIsTurned(double width, double height)
     {
-        Assert.All(ShippedPresets.Names, name =>
+        var widest = OverGamePlaces.WidestTexts(width, 62, 62);
+        SortedSet<string> tops = [];
+        foreach (var name in ShippedPresets.Names)
         {
-            var places = new ControlPlaces(ShippedPresets.Find(name)!, width, height, 62, 0, 62, 21);
-            var top = places.Preset.Picture.IsBesideControls ? OverGamePlaces.TopOfTextsOnPicture : OverGamePlaces.Edge;
-            var found = OverGamePlaces.TopOfTheTexts(top, width, height, 62, 0, 62, places.All);
+            var editor = new ControlsEditor(ShippedPresets.Find(name)!);
+            foreach (var sides in new[] { "", " swapped" })
+            {
+                var places = new ControlPlaces(editor.Preset, width, height, 62, 0, 62, 21);
+                foreach (var isAbovePicture in new[] { false, true })
+                {
+                    var button = OverGamePlaces.PlaceOfTheMenuButton(isAbovePicture, places, width, 62, 0, 62);
+                    var top = OverGamePlaces.TopOfTheTexts(8, button, width, height, 62, 0, 62, places.All);
 
-            var reach = OverGamePlaces.WidestTexts(width, 62, 62) / 2;
-            Assert.DoesNotContain(places.All, place =>
-                Math.Abs(place.X - (width / 2)) < reach + (place.Width / 2)
-                && Math.Abs(place.Y - (found + 15)) < 15 + (place.Height / 2));
+                    var texts = new PadRect((width - widest) / 2, top, widest, 30);
+                    Assert.False(
+                        texts.Overlaps(OverGamePlaces.MenuButtonAt(button, width, 62, 0, 62)), $"{name}{sides}: {top}");
+                    Assert.DoesNotContain(places.All, place => texts.Overlaps(new PadRect(
+                        place.X - (place.Width / 2), place.Y - (place.Height / 2), place.Width, place.Height)));
+                    tops.Add($"{button} {(top == 8 ? "at the edge" : top == 60 ? "below the button" : "below the keys")}");
+                }
 
-            // Only the keys 1 to 3 stand in their way.
-            Assert.Equal(name == ShippedPresets.Shooter ? OverGamePlaces.Edge + 56 : top, found, 6.0);
-        });
+                editor.Mirror();
+            }
+        }
+
+        Assert.Equal(
+            ["Left below the keys", "Middle below the button", "Right at the edge", "Right below the keys"], tops);
     }
 
     [Fact]
@@ -262,13 +275,18 @@ public sealed class OverGamePlacesTests
     {
         ControlPlace[] all = [.. Enumerable.Range(0, 5).Select(row => new ControlPlace(437, 25 + (row * 50), 44, 44, false))];
 
-        Assert.Equal(8, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 0, 62, all));
-        Assert.Equal(105, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 0, 62, all[..2]));
-        Assert.Equal(8, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 0, 62, []));
+        Assert.Equal(8, topWith(all));
+        Assert.Equal(60, topWith(all, MenuButtonPlace.Middle));
+        Assert.Equal(105, topWith(all[..2]));
+        Assert.Equal(8, topWith([]));
 
         // A control at the side is in nobody's way, and with an inset at the top everything counts from below it.
-        Assert.Equal(8, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 0, 62, [new ControlPlace(150, 25, 44, 44, false)]));
-        Assert.Equal(35, OverGamePlaces.TopOfTheTexts(8, 874, 402, 62, 20, 62, all[..1]));
+        Assert.Equal(8, topWith([new ControlPlace(150, 25, 44, 44, false)]));
+        Assert.Equal(35, topWith(all[..1], safeTop: 20));
+
+        static double topWith(
+            ControlPlace[] controls, MenuButtonPlace button = MenuButtonPlace.Right, double safeTop = 0) =>
+            OverGamePlaces.TopOfTheTexts(8, button, 874, 402, 62, safeTop, 62, controls);
     }
 
     [Fact]

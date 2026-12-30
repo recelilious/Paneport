@@ -60,7 +60,7 @@ gone() {
 # The pages by name.
 shelf_pages="shelf scrolled covers covers-end empty search nothing-found"
 title_pages="title title-get title-busy title-added title-question title-question-own title-menu title-developer"
-title_pages="$title_pages title-advanced add add-program"
+title_pages="$title_pages title-advanced title-check add add-program"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-question defaults defaults-end defaults-menu licenses license developer"
 settings_pages="$settings_pages diagnostics heat heat-custom"
@@ -72,7 +72,7 @@ preset_pages="presets presets-menu presets-code presets-import presets-defaults"
 upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages $file_pages"
 upright_pages="$upright_pages $preset_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
-landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
+landscape_pages="shelf-landscape empty-landscape title-landscape downloads-landscape settings-landscape"
 landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
 landscape_pages="$landscape_pages defaults-landscape heat-landscape folder-landscape"
 # A game turns the phone, so its pages come last.
@@ -85,7 +85,7 @@ game_pages="$game_pages game-beside-landscape game-adjust-picture-landscape game
 game_pages="$game_pages game-adjust-keys-landscape game-adjust-sends-landscape game-adjust-macro-landscape"
 game_pages="$game_pages game-adjust-record-landscape game-keyboard-landscape"
 game_pages="$game_pages game-keyboard-more-landscape game-keyboard-top-landscape game-point-landscape"
-game_pages="$game_pages game-old-landscape"
+game_pages="$game_pages game-check-landscape game-old-landscape"
 landscape_pages="$landscape_pages $game_pages"
 walks="walk first-start-walk play-walk files-walk presets-walk game-walk-landscape"
 
@@ -568,7 +568,7 @@ pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-m
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
-pictures light zh -large-text shelf covers title add-program downloads settings defaults heat-custom first-start \
+pictures light zh -large-text shelf empty covers title add-program downloads settings defaults heat-custom first-start \
     sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape \
     game-adjust-landscape game-adjust-one-landscape
 

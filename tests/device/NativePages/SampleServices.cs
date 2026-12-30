@@ -46,9 +46,8 @@ internal static class SampleServices
         }
 
         var diagnostics = running.Diagnostics;
-        ILibraryService library = empty
-            ? new SampleLibraryService([])
-            : new ImportedLibrary(games.Compat, games.Importer, running.Log);
+        var added = new ImportedLibrary(games.Compat, games.Importer, running.Log);
+        ILibraryService library = empty ? new NewPhoneLibrary(added) : added;
         var files = SampleFiles.Create(
             Path.Combine(folder, "container"), library, games.Importer, steam, running.Log);
         return new AppServices(

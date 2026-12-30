@@ -9,6 +9,7 @@ using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
+using Paneport.Core.Library;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Texts;
@@ -30,6 +31,9 @@ internal static class GamePictures
     // The menu as the developer mode has it.
     public const string Developer = "game-menu-developer";
 
+    // The check program, which starts with a notice over it.
+    private const string Check = "game-check";
+
     // The on-screen gamepad from before the control presets, for a comparison that the developer mode offers.
     public const string Old = "game-old";
 
@@ -39,9 +43,10 @@ internal static class GamePictures
     // the harbour differs less from place to place.
     private const double LeastContrastOfAControl = 1.8;
 
-    public static bool Has(string name) => name is Walk or Developer or Old or "game" or "game-bright" or "game-held"
-        or "game-beside" or "game-keys" or "game-adjust" or "game-adjust-one" or "game-adjust-crowd"
-        or "game-adjust-stick" or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
+    public static bool Has(string name) => name is Walk or Developer or Old or Check
+        or "game" or "game-bright" or "game-held" or "game-beside" or "game-keys"
+        or "game-adjust" or "game-adjust-one" or "game-adjust-crowd" or "game-adjust-stick"
+        or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
         or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller"
         or "game-menu-keyboard" or "game-question" or "game-keyboard" or "game-keyboard-more" or "game-keyboard-top"
         or "game-adjust-keys" or "game-adjust-sends" or "game-adjust-macro" or "game-adjust-record" or "game-point";
@@ -62,11 +67,16 @@ internal static class GamePictures
             await UseAsync(games.Compat, preset);
         }
 
-        var over = await StartAsync(services, root, day: name is "game-bright" or "game-menu-bright");
+        var over = await StartAsync(
+            services, root, day: name is "game-bright" or "game-menu-bright", isTheCheck: name == Check);
         var menu = over.Model.Menu;
         switch (name)
         {
             case "game" or "game-bright" or "game-point" or "game-beside" or "game-starting":
+                return;
+            case Check:
+                await NativePageShow.UntilAsync(
+                    () => over.Model.NoticeText == GameCheckTexts.AtTheStart, "The notice over the check program");
                 return;
             case "game-keys":
                 SwitchOf(menu, OverlayTexts.PerformanceNumbers).Change(true);
@@ -176,13 +186,15 @@ internal static class GamePictures
         }
     }
 
-    // Starts the program that the player added. Once it runs, a harbour stands in the place of its picture.
-    public static async Task<OverGameView> StartAsync(AppServices services, RootViewController root, bool day = false)
+    // Starts the program that the player added, or the check program. Once it runs, a harbour stands in the place of
+    // its picture.
+    public static async Task<OverGameView> StartAsync(
+        AppServices services, RootViewController root, bool day = false, bool isTheCheck = false)
     {
         var (phone, games) = ((SamplePhone)services.Host, services.Games!);
         await games.Importer.DeclareNoCegAsync(SampleTitles.AddedId, declared: true, CancellationToken.None);
         phone.GoTo(JitState.Ready);
-        _ = games.Controller.LaunchAsync(SampleTitles.AddedId, CancellationToken.None);
+        _ = games.Controller.LaunchAsync(isTheCheck ? GameCheck.Id : SampleTitles.AddedId, CancellationToken.None);
         var wanted = phone.Starting is null ? GameLaunchPhase.Running : GameLaunchPhase.Launching;
         await NativePageShow.UntilAsync(
             () =>

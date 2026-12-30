@@ -38,6 +38,9 @@ internal sealed class ShelfListContents(bool headers)
     // The line above the first group, or null.
     public LastRunViewModel? LastRun { get; set; }
 
+    // What an empty shelf says, below the last group, or null.
+    public ShelfEmptyState? Empty { get; set; }
+
     public UICollectionViewCell CreateCell(UICollectionView collection, NSIndexPath indexPath, NSObject identifier)
     {
         var kind = Covers ? CoverCell : LargestTexts ? TallCell : ListCell;
@@ -62,6 +65,17 @@ internal sealed class ShelfListContents(bool headers)
             }
 
             return line;
+        }
+
+        if (kind == EmptyShelfView.Kind)
+        {
+            var page = (EmptyShelfView)collection.DequeueReusableSupplementaryView(key, EmptyShelfView.Kind, indexPath);
+            if (Empty is { } empty)
+            {
+                page.Show(empty);
+            }
+
+            return page;
         }
 
         var isHeader = kind == UICollectionElementKindSectionKey.Header.ToString();
@@ -164,14 +178,23 @@ internal sealed class ShelfListContents(bool headers)
         return section;
     }
 
-    // The line belongs to the whole list, and scrolls with it.
+    // What stands above and below all groups belongs to the whole list, and scrolls with it.
     public UICollectionViewCompositionalLayoutConfiguration CreateConfiguration()
     {
-        using var kind = new NSString(LastRunView.Kind);
-        return new UICollectionViewCompositionalLayoutConfiguration
+        using var above = new NSString(LastRunView.Kind);
+        using var below = new NSString(EmptyShelfView.Kind);
+        List<NSCollectionLayoutBoundarySupplementaryItem> supplements = [];
+        if (LastRun is not null)
         {
-            BoundarySupplementaryItems = LastRun is null ? [] : [Supplement(kind, NSRectAlignment.Top)],
-        };
+            supplements.Add(Supplement(above, NSRectAlignment.Top));
+        }
+
+        if (Empty is not null)
+        {
+            supplements.Add(Supplement(below, NSRectAlignment.Bottom));
+        }
+
+        return new UICollectionViewCompositionalLayoutConfiguration { BoundarySupplementaryItems = [.. supplements] };
     }
 
     private static NSCollectionLayoutBoundarySupplementaryItem Supplement(NSString kind, NSRectAlignment alignment) =>

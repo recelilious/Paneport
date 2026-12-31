@@ -67,6 +67,16 @@ case "$mode" in
     tidy)
         [ $# -ge 1 ] || usage
         echo "clang-tidy: $(clang-tidy --version | grep 'version' | head -n 1)"
+        # As many clang-tidy at once as the machine has cores, with two files each: a single one for all
+        # files took 6.5 minutes of the runtime job and 4 of the native one. What one of them finds is
+        # printed in one piece, so that the findings of two never mix, and one that ends without a word,
+        # as when the system kills it, is named with its files.
+        cores=$(getconf _NPROCESSORS_ONLN)
+        analyze='build=$1; shift; found=$(clang-tidy --quiet -p "$build" "$@" 2>&1); result=$?
+if [ -n "$found" ]; then printf "%s\n" "$found"
+elif [ "$result" -ne 0 ]; then printf "clang-tidy ended with status %s on: %s\n" "$result" "$*"
+fi
+exit "$result"'
         status=0
         for build in "$@"; do
             database="$build/compile_commands.json"
@@ -80,8 +90,8 @@ case "$mode" in
                 | grep -e '/src/native/' -e '/src/guest/' -e '/tests/native/' -e '/tests/runtime/' -e '/tests/win32/' \
                 | grep -v '/build/' | sort -u)
             [ ${#files[@]} -gt 0 ] || { echo "$database lists no source file of ours." >&2; exit 2; }
-            echo "Analyzing ${#files[@]} files with $database."
-            clang-tidy --quiet -p "$build" "${files[@]}" || status=1
+            echo "Analyzing ${#files[@]} files with $database, up to $cores at once."
+            printf '%s\0' "${files[@]}" | xargs -0 -n 2 -P "$cores" bash -c "$analyze" analyze "$build" || status=1
         done
         [ "$status" -eq 0 ] && echo "clang-tidy reports nothing."
         exit "$status"

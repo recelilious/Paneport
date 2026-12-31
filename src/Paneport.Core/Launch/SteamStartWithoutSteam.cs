@@ -14,7 +14,14 @@ namespace Paneport.Core.Launch;
 /// The hold that has kept downloads and updates from the library since before the files were looked
 /// at. Whoever starts the title releases it when no session starts.
 /// </param>
-public sealed record SteamStartWithoutSteam(ProgramFilesComparison Files, IAsyncDisposable DownloadsHeld);
+public sealed record SteamStartWithoutSteam(ProgramFilesComparison Files, IAsyncDisposable DownloadsHeld)
+{
+    // What is known of a copy protection, and whether the title has another program to choose, for
+    // what the player reads when the start ends soon.
+    internal SteamProtection Protection { get; init; }
+
+    internal bool HasOtherPrograms { get; init; }
+}
 
 /// <summary>Why a start without Steam was refused, when the decision allowed it.</summary>
 public enum SteamStartRefusalKind

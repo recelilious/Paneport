@@ -143,10 +143,6 @@ public static class CompatPrecedence
         };
     }
 
-    // Whether the device layer of a Steam title names a program that the bundled entry does not.
-    internal static bool NamesAnotherProgram(TitleEntry? bundled, TitleEntry? device) =>
-        device?.Executable?.Path is { } named && named != bundled?.Executable?.Path;
-
     // Whether the device runs the program that the bundled entry was reviewed for. For a Steam title
     // that is the program at the entry's path, so a device executable with another path, or with one
     // where the entry names none, is another program. Where neither names one, the reviewed values

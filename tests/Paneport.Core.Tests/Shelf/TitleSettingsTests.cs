@@ -217,6 +217,28 @@ public sealed class TitleSettingsTests : IDisposable
         Assert.All(page.Rows, row => Assert.Equal(SettingMark.None, row.Mark));
     }
 
+    // The program and the start without Steam are no settings of the count.
+    [Fact]
+    public async Task TheResetLeavesTheChosenProgram()
+    {
+        var program = new ExecutableSpec { Path = "tools/editor.exe" };
+        await _workspace.Device.SaveAsync(
+            new TitleEntry
+            {
+                Id = EntryId,
+                Executable = program,
+                WithoutSteam = true,
+                Graphics = new() { RenderScale = 0.6 },
+            },
+            Token);
+        var page = await OpenAsync();
+
+        await page.ResetCommand.ExecuteAsync(null);
+
+        var own = (await _workspace.Compat.LoadAsync(_id, Token)).Device.Entry!;
+        Assert.Equal((program, true, null), (own.Executable, own.WithoutSteam, own.Graphics));
+    }
+
     [Fact]
     public async Task TheResetTakesTheChoiceOfControlPresetsAwayAndLeavesThePresetsFile()
     {

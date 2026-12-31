@@ -113,20 +113,6 @@ public static class LaunchTexts
         "What Steam says of this game is not kept on this iPhone.",
         "这台 iPhone 上没有留下 Steam 给的这个游戏的资料。");
 
-    /// <summary>
-    /// The page's line where the game has a protection, or one could not be ruled out.
-    /// </summary>
-    public static string CopyProtection => UiLanguage.Pick(
-        "This game has Steam's copy protection, or Paneport could not rule that out. Paneport starts such a game only together with Steam's own software, which it cannot run yet.",
-        "这个游戏带 Steam 的防拷贝保护，或者没法排除这一点。这样的游戏，Paneport 只会和 Steam 自己的软件一起启动，现在还做不到。");
-
-    /// <summary>
-    /// The page's line for a game that an older version downloaded without what a start needs.
-    /// </summary>
-    public static string OlderDownload => UiLanguage.Pick(
-        "An older Paneport downloaded this game and did not keep something that the start needs. Update the game, or remove it and download it again. Paneport can then see whether it can start.",
-        "这个游戏是旧版 Paneport 下载的，少了一点启动要用的资料。更新一次，或者删掉重新下载，Paneport 才能看出它能不能启动。");
-
     /// <summary>The page's line where no program is known.</summary>
     public static string NoKnownProgram => UiLanguage.Pick(
         "Paneport does not know which program starts this game, so it cannot start it yet.",
@@ -136,6 +122,39 @@ public static class LaunchTexts
     public static string CanBeTriedWithoutSteam => UiLanguage.Pick(
         "This game may need Steam. You can try it without.",
         "这个游戏可能要靠 Steam，不过可以直接试试。");
+
+    /// <summary>The page's line where a game that has Steam's copy protection may be tried.</summary>
+    public static string ProtectedCanBeTried => UiLanguage.Pick(
+        "This game has Steam's copy protection. Without Steam it will most likely not open, but you can try.",
+        "这个游戏带 Steam 的防拷贝保护，不通过 Steam 多半打不开，不过可以试试。");
+
+    /// <summary>The page's line where such a protection could not be ruled out.</summary>
+    public static string MaybeProtectedCanBeTried => UiLanguage.Pick(
+        "Paneport cannot tell whether this game has Steam's copy protection. You can try it.",
+        "没法确定这个游戏带不带 Steam 的防拷贝保护，可以直接试试。");
+
+    /// <summary>The first sentence of the question before a protected game is tried.</summary>
+    public static string ProtectedQuestion => UiLanguage.Pick(
+        "It has Steam's copy protection and will most likely not open.",
+        "它带 Steam 的防拷贝保护，多半打不开。");
+
+    /// <summary>The same where a protection could not be ruled out.</summary>
+    public static string MaybeProtectedQuestion => UiLanguage.Pick(
+        "It may have Steam's copy protection, so it may not open.",
+        "它可能带 Steam 的防拷贝保护，不一定打得开。");
+
+    /// <summary>
+    /// A protected game that was started without Steam ended soon, and no other cause is known. It
+    /// is a guess and says so.
+    /// </summary>
+    public static string ProtectionMayHaveStopped => UiLanguage.Pick(
+        "This start was without Steam. The game's copy protection may have stopped it.",
+        "这次没有通过 Steam 启动，可能是游戏的防拷贝保护拦住了。");
+
+    /// <summary>What follows where the game has another program to choose.</summary>
+    public static string ChooseAnotherProgram => UiLanguage.Pick(
+        "You can also choose another program on the game's page.",
+        "也可以在游戏页面换一个程序试试。");
 
     /// <summary>A start without Steam of a game that the account's list does not hold.</summary>
     public static string NotInSteamLibrary => UiLanguage.Pick(

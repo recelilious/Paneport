@@ -51,7 +51,7 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
         var entry = await _compat.LoadAsync(TitleId.Steam(appId), cancellationToken).ConfigureAwait(false);
         return entry.Effective.WithoutSteam
             ? await PrepareChosenAsync(appId, cancellationToken).ConfigureAwait(false)
-            : await LookAsync(appId, scanAnew: false, cancellationToken).ConfigureAwait(false);
+            : (await LookAsync(appId, scanAnew: false, cancellationToken).ConfigureAwait(false)).Preparation;
     }
 
     // The comparison cannot keep a writer out, so nothing may write to the title's folder from
@@ -66,7 +66,7 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
         {
             // Everything is looked at anew, the folder too: a scan of this run may be of files that
             // have changed since.
-            var look = await LookAsync(appId, scanAnew: true, cancellationToken).ConfigureAwait(false);
+            var (look, scan) = await LookAsync(appId, scanAnew: true, cancellationToken).ConfigureAwait(false);
             if (look.Decision.Verdict != SteamLaunchVerdict.WithoutSteam || look.Install is not { } install)
             {
                 return look;
@@ -102,7 +102,14 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
             }
 
             kept = true;
-            return look with { WithoutSteam = new(comparison, hold) };
+            return look with
+            {
+                WithoutSteam = new(comparison, hold)
+                {
+                    Protection = SteamLaunchDecision.ProtectionOf(look.Title, scan),
+                    HasOtherPrograms = look.Title.Device.Entry?.Executable is not null || scan?.Programs.Count > 1,
+                },
+            };
         }
         finally
         {
@@ -117,7 +124,9 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
     private bool ListHolds(uint appId) =>
         _library.State.Titles.FirstOrDefault(title => title.AppId == appId)?.IsOwned == true;
 
-    private async Task<SteamLaunchPreparation> LookAsync(uint appId, bool scanAnew, CancellationToken cancellationToken)
+    // What the launch decision rests on, and the scan of this run behind it.
+    private async Task<(SteamLaunchPreparation Preparation, SteamScan? Scan)> LookAsync(
+        uint appId, bool scanAnew, CancellationToken cancellationToken)
     {
         var state = _library.State.Titles.FirstOrDefault(title => title.AppId == appId);
         var updatePending = _library.IsUpdatePending(appId) || state?.IsUpdatePending == true;
@@ -145,6 +154,11 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
 
         var title = await _compat.LoadAsync(TitleId.Steam(appId), cancellationToken).ConfigureAwait(false);
         var decision = SteamLaunchDecision.Decide(install is not null, updatePending, title, scan);
-        return new SteamLaunchPreparation(decision, title, install) { ScanCost = scan?.Cost, LastDownload = state?.LastDownload };
+        var preparation = new SteamLaunchPreparation(decision, title, install)
+        {
+            ScanCost = scan?.Cost,
+            LastDownload = state?.LastDownload,
+        };
+        return (preparation, scan);
     }
 }

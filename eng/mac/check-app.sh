@@ -193,7 +193,7 @@ for file in wine/aarch64-windows/ntdll.dll wine/aarch64-windows/kernel32.dll \
     wine/aarch64-windows/d3d11.dll wine/aarch64-windows/dxgi.dll \
     wine/aarch64-windows/d3d10core.dll wine/aarch64-windows/winemetal.dll \
     wine/nls/locale.nls wine/nls/l_intl.nls wine/nls/sortdefault.nls \
-    wine/fonts/tahoma.ttf wine/fonts/tahomabd.ttf; do
+    wine/fonts/tahoma.ttf wine/fonts/tahomabd.ttf wine/fonts/NotoSansCJK-Regular.ttc; do
     [ -f "$app/$file" ] || problem "the bundle has no $file."
 done
 echo "Wine runtime: $(find "$app/wine/aarch64-windows" -type f 2> /dev/null | wc -l | tr -d ' ') ARM64 and $(find "$app/wine/i386-windows" -type f 2> /dev/null | wc -l | tr -d ' ') i386 PE modules, $(find "$app/wine/nls" -type f 2> /dev/null | wc -l | tr -d ' ') NLS files."

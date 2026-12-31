@@ -276,6 +276,11 @@
       "note": "Wine's NLS files, the tables of Windows' locales, code pages and character data, which the build generates from the Unicode Character Database."
     },
     {
+      "path": "wine/fonts/NotoSansCJK-Regular.ttc",
+      "components": ["Noto Sans CJK"],
+      "note": "The font for Chinese, Japanese and Korean letters, which eng/mac/build-wine.sh puts into Wine's install and the app carries unchanged: the file of notofonts/noto-cjk that eng/toolchain.json pins as noto-sans-cjk."
+    },
+    {
       "path": "wine/fonts/**",
       "components": ["Wine", "Bitstream Vera Sans (Wine's Tahoma)"],
       "note": "Wine's own fonts, which its build takes from the fork's fonts folder, under the LGPL-2.1-or-later. The outlines of its Tahoma and Tahoma Bold are based on Bitstream Vera Sans, whose license asks for its notice in every copy (C-0003 section 5)."
@@ -598,6 +603,16 @@
       "release": "freetype-2.15.0.tar.xz",
       "credit": "Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.",
       "note": "FreeType 2.15.0, the release that eng/toolchain.json pins, under the FTL (C-0003 section 5), which asks for the credit. That release, unchanged, is the component's complete source, which goes with the LGPL library that links it (C-0003 section 3): eng/mac/stage-source-releases.sh puts it beside the build. The texts come from the commit of the tag VER-2-15-0. The leading comment of fthash.c holds the notice and the MIT license of its first authors."
+    },
+    "Noto Sans CJK": {
+      "texts": [
+        { "repository": "eng/release/texts/Noto-Sans-CJK.txt" },
+        {
+          "upstream": "https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/LICENSE",
+          "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+        }
+      ],
+      "note": "NotoSansCJK-Regular.ttc of the tag Sans2.004, under the SIL Open Font License 1.1, whose second condition asks for the copyright notice and the license with every copy. The license file at that commit names no holder; the copyright line and the trademark line stand in the font's name table, from which eng/release/texts/Noto-Sans-CJK.txt takes them."
     },
     "Bitstream Vera Sans (Wine's Tahoma)": {
       "texts": [

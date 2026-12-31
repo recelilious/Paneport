@@ -38,6 +38,15 @@ path = "eng/release/texts/MIT-Alexander-Bessonov.txt"
 SPDX-FileCopyrightText = "Alexander Bessonov"
 SPDX-License-Identifier = "MIT"
 
+# The copyright and trademark lines of the font for Chinese, Japanese and Korean letters, which the
+# notices take whole, so it cannot hold a header. The words around them are ours; the font is not in
+# this repository.
+[[annotations]]
+path = "eng/release/texts/Noto-Sans-CJK.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 recelilious and the Paneport contributors"
+SPDX-License-Identifier = "MIT"
+
 # The copyright lines of Wine's fonts, which the notices take whole, so it cannot hold a header. The
 # list is ours; the fonts that it speaks of are not in this repository.
 [[annotations]]

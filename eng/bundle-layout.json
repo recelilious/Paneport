@@ -138,7 +138,8 @@
     "wine/nls/l_intl.nls",
     "wine/nls/sortdefault.nls",
     "wine/fonts/tahoma.ttf",
-    "wine/fonts/tahomabd.ttf"
+    "wine/fonts/tahomabd.ttf",
+    "wine/fonts/NotoSansCJK-Regular.ttc"
   ],
   "testPrograms": {
     "folder": "test-programs",

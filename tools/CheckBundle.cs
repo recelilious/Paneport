@@ -2120,13 +2120,15 @@ internal static class SelfTest
             [("Frameworks/paneport_host.framework", Rules.MissingFramework)]);
 
         // The runtime's pieces, in both flavors: a Unix library's framework, a PE module of the
-        // 64-bit folder and an NLS file; the list of verified iOS builds; and the Dock host.
+        // 64-bit folder, an NLS file and the font for Chinese, Japanese and Korean letters; the list
+        // of verified iOS builds; and the Dock host.
         var runtime = Path.Combine(root, "todayRuntime", "Paneport.app");
         Directory.CreateDirectory(runtime);
         Write(runtime, Flavor.Main, true);
         Directory.Delete(P(runtime, "Frameworks/wine_win32u.framework"), true);
         File.Delete(P(runtime, "wine/aarch64-windows/kernelbase.dll"));
         File.Delete(P(runtime, "wine/nls/sortdefault.nls"));
+        File.Delete(P(runtime, "wine/fonts/NotoSansCJK-Regular.ttc"));
         File.Delete(P(runtime, "compat/ios-builds.json"));
         File.Delete(P(runtime, "dockhost/dockhost.exe"));
         Expect("the layout file of the repository requires the runtime's pieces", runtime, Flavor.Main, layout,
@@ -2135,6 +2137,7 @@ internal static class SelfTest
                 ("dockhost/dockhost.exe", Rules.MissingModule),
                 ("Frameworks/wine_win32u.framework", Rules.MissingFramework),
                 ("wine/aarch64-windows/kernelbase.dll", Rules.MissingModule),
+                ("wine/fonts/NotoSansCJK-Regular.ttc", Rules.MissingFile),
                 ("wine/nls/sortdefault.nls", Rules.MissingFile),
             ]);
     }
@@ -2305,7 +2308,7 @@ internal static class SelfTest
                 Put(app, $"wine/nls/{file}", "nls"u8.ToArray());
             }
 
-            foreach (var file in new[] { "tahoma.ttf", "tahomabd.ttf" })
+            foreach (var file in new[] { "tahoma.ttf", "tahomabd.ttf", "NotoSansCJK-Regular.ttc" })
             {
                 Put(app, $"wine/fonts/{file}", "font"u8.ToArray());
             }

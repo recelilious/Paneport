@@ -4,7 +4,7 @@
 
 # Lays out the Wine runtime of an app bundle (C-0009 section 4, S4.4.2): each Unix library of
 # the Wine fork as a framework of its own, Wine's PE modules with FEX's module, Wine's NLS files and
-# Wine's fonts.
+# the fonts.
 #
 #   eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> \
 #       --fonts <folder> --identifier <bundle identifier> --out <folder> [--pe32 <folder>] [--fex <file>] \
@@ -17,7 +17,8 @@
 #   --pe32    the folder of the i386 PE modules, lib/wine/i386-windows of the same install, for
 #             32-bit programs (S7.3.6); without it the tree has none
 #   --nls     the folder of the NLS files, share/wine/nls of an install
-#   --fonts   the folder of Wine's own fonts, share/wine/fonts of an install
+#   --fonts   share/wine/fonts of an install: Wine's own fonts, and the font for Chinese, Japanese
+#             and Korean letters that eng/mac/build-wine.sh puts beside them
 #   --fex     FEX's libarm64ecfex.dll, which goes among the PE modules; its libwow64fex.dll, the
 #             module for 32-bit programs, must be beside it and goes with it
 #   --dxmt    the folder of DXMT's PE modules, build/dxmt/install/aarch64-windows, which replace
@@ -40,7 +41,7 @@
 #   <out>/wine/aarch64-windows/    the PE modules, ARM64 and ARM64X, with FEX's two and DXMT's
 #   <out>/wine/i386-windows/       the i386 PE modules, with --pe32, and DXMT's among them
 #   <out>/wine/nls/                the NLS files
-#   <out>/wine/fonts/              Wine's fonts (docs/design/fonts.md)
+#   <out>/wine/fonts/              Wine's fonts and NotoSansCJK-Regular.ttc (docs/design/fonts.md)
 #   <out>/wine/prefix-template/    the template prefix, with --template
 #
 # The Wine build links each library as @rpath/<module>.so with the run path @loader_path/. Here
@@ -337,14 +338,14 @@ for file in locale.nls l_intl.nls sortdefault.nls c_437.nls; do
 done
 say "$(find "$out/wine/nls" -type f | wc -l | tr -d ' ') NLS files"
 
-# Wine's own fonts, from which the installer puts the outline fonts into the prefix, where
-# DirectWrite finds them; win32u takes the bitmap fonts from this folder by their names
-# (docs/design/fonts.md section 4).
-for file in "$fonts"/*.ttf "$fonts"/*.fon; do
+# Wine's own fonts and the font for Chinese, Japanese and Korean letters, a collection, from which
+# the installer puts the outline fonts into the prefix, where DirectWrite finds them; win32u takes
+# the bitmap fonts from this folder by their names (docs/design/fonts.md section 4).
+for file in "$fonts"/*.ttf "$fonts"/*.ttc "$fonts"/*.fon; do
     [ -f "$file" ] || continue
     cp "$file" "$out/wine/fonts/"
 done
-for file in tahoma.ttf tahomabd.ttf; do
+for file in tahoma.ttf tahomabd.ttf NotoSansCJK-Regular.ttc; do
     [ -f "$out/wine/fonts/$file" ] || problem "the fonts lack $file."
 done
 say "$(find "$out/wine/fonts" -type f | wc -l | tr -d ' ') fonts"

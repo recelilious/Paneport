@@ -1482,6 +1482,36 @@
       "rule": "local-path",
       "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",
       "reason": "The home folder of the user of Microsoft's build agent, in the source paths that string literals of Microsoft's prebuilt static libraries keep, which the .NET SDK links into the executable from its runtime packs. Every such path lies in work/1 below that folder, the working folder of an Azure Pipelines agent, and none in this job's checkout folder, which the build-path rule checks; no strip removes text from __TEXT (docs/design/release-engineering.md section 9.7). It names no person."
+    },
+    {
+      "file": "wine/fonts/NotoSansCJK-Regular.ttc",
+      "rule": "email",
+      "sha256": "7dc95b91ab55737de363950125fd39d8d3d03a2713df9fe72f279ffc45c1f869",
+      "reason": "Bytes of the outlines of the font that eng/toolchain.json pins as noto-sans-cjk, which read like an e-mail address by chance; a move of the pin renews this entry."
+    },
+    {
+      "file": "wine/fonts/NotoSansCJK-Regular.ttc",
+      "rule": "email",
+      "sha256": "9b1caf3feff1a9b1225f742a39b0ffc045e00eb00bd9cbd38f52b87dbcd2d0d9",
+      "reason": "Bytes of the outlines of the font that eng/toolchain.json pins as noto-sans-cjk, which read like an e-mail address by chance; a move of the pin renews this entry."
+    },
+    {
+      "file": "wine/fonts/NotoSansCJK-Regular.ttc",
+      "rule": "email",
+      "sha256": "aaf957f61d7e261909cb58efdf8698b4bee61c16a3a0d593a01f836a50cdba27",
+      "reason": "Bytes of the outlines of the font that eng/toolchain.json pins as noto-sans-cjk, which read like an e-mail address by chance; a move of the pin renews this entry."
+    },
+    {
+      "file": "wine/fonts/NotoSansCJK-Regular.ttc",
+      "rule": "email",
+      "sha256": "f3c86fcdedf695ce4aff06e9b85ae46a0607d9f2d33c4a2740225ac0c0fb272e",
+      "reason": "Bytes of the outlines of the font that eng/toolchain.json pins as noto-sans-cjk, which read like an e-mail address by chance; a move of the pin renews this entry."
+    },
+    {
+      "file": "wine/fonts/NotoSansCJK-Regular.ttc",
+      "rule": "email",
+      "sha256": "f4f5a6ec9ee6c38ee464703eef7a1a11ab3b078768dc2c87e02887908ede09fb",
+      "reason": "Bytes of the outlines of the font that eng/toolchain.json pins as noto-sans-cjk, which read like an e-mail address by chance; a move of the pin renews this entry."
     }
   ]
 }

@@ -139,7 +139,8 @@
     "wine/nls/l_intl.nls",
     "wine/nls/sortdefault.nls",
     "wine/fonts/tahoma.ttf",
-    "wine/fonts/tahomabd.ttf"
+    "wine/fonts/tahomabd.ttf",
+    "wine/fonts/NotoSansCJK-Regular.ttc"
   ],
   "testPrograms": {
     "folder": "test-programs",
@@ -204,10 +205,12 @@
       "registry": [
         { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
         { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
-        { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+        { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" },
+        { "file": "system.reg", "key": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "existing": "keep" },
+        { "file": "user.reg", "key": "Software\\Wine\\Fonts\\Replacements", "existing": "keep" }
       ]
     },
-    "note": "The template's fixed user name is paneport, which eng/mac/make-template-prefix.sh sets through USER, and its computer name is PANEPORT (S4.4.6). forbiddenStrings holds names that must not appear in any text of the template; the template step adds the values of the machine that made it, such as its host name, through --forbid-file. marker is the version marker of docs/design/runtime-ios.md section 7: its version is the integer in versionFile, and an update of an installed prefix replaces the folders of replaceOnUpdate and adds the keys of registry."
+    "note": "The template's fixed user name is paneport, which eng/mac/make-template-prefix.sh sets through USER, and its computer name is PANEPORT (S4.4.6). forbiddenStrings holds names that must not appear in any text of the template; the template step adds the values of the machine that made it, such as its host name, through --forbid-file. marker is the version marker of docs/design/runtime-ios.md section 7: its version is the integer in versionFile, and an update of an installed prefix replaces the folders of replaceOnUpdate and adds the keys of registry, among them the list of fonts and the names of Windows fonts that eng/fonts/windows-font-names.reg gives a family of the CJK font."
   },
   "excludedNote": "The names that C-0009 section 4 keeps out of the app. tools/ScanPackage.cs holds the same names in its class Exclusions, which scans the .ipa; keep the two lists the same. A pattern without a slash matches a file or folder name, and unlessWineBuiltin lets Wine's own build of a module pass.",
   "excluded": [

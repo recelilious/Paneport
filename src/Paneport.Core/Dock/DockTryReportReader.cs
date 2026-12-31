@@ -21,6 +21,8 @@ internal sealed partial class DockTryReportReader : DockReportReader
     private readonly Dictionary<string, string> _facts = new(StringComparer.Ordinal);
     private readonly List<string> _steps = [];
     private readonly List<string> _modules = [];
+    private readonly List<DockFault> _programFaults = [];
+    private uint? _loaderError;
     private bool _isBroken;
     private bool _hasVersion;
     private int? _exit;
@@ -35,6 +37,8 @@ internal sealed partial class DockTryReportReader : DockReportReader
         Facts = new Dictionary<string, string>(_facts, StringComparer.Ordinal),
         Steps = [.. _steps],
         Modules = [.. _modules],
+        LoaderError = _loaderError,
+        ProgramFaults = [.. _programFaults],
         ExitCode = _exit,
     });
 
@@ -60,6 +64,8 @@ internal sealed partial class DockTryReportReader : DockReportReader
             _facts.Clear();
             _steps.Clear();
             _modules.Clear();
+            _programFaults.Clear();
+            _loaderError = null;
             _exit = null;
         }
 
@@ -86,6 +92,13 @@ internal sealed partial class DockTryReportReader : DockReportReader
             case "module":
                 _modules.Add(value);
                 return _modules.Count <= MaxModules;
+            case "loader-error":
+                var isFirst = _loaderError is null;
+                _loaderError = uint.Parse(value, CultureInfo.InvariantCulture);
+                return isFirst;
+            case "fault":
+                _programFaults.Add(DockFault.Of(value));
+                return _programFaults.Count <= DockFault.Most;
             case "exit":
                 _exit = int.Parse(value, CultureInfo.InvariantCulture);
                 return true;
@@ -97,6 +110,11 @@ internal sealed partial class DockTryReportReader : DockReportReader
     // What the grammar says of numbers beside its regular expression: their size, and no leading zero.
     private static bool IsInRange(string name, string value)
     {
+        if (name == "fault")
+        {
+            return IsFaultInRange(value);
+        }
+
         const string Entry = "entry-";
         var number = name == "guard" && value.StartsWith(Entry, StringComparison.Ordinal) ? value[Entry.Length..] : value;
         if (name is "library-sha256" or "module" || !char.IsAsciiDigit(number[0]))
@@ -107,7 +125,7 @@ internal sealed partial class DockTryReportReader : DockReportReader
         ulong highest = name switch
         {
             "close-byte" or "exit" => byte.MaxValue,
-            "failure-code" => uint.MaxValue,
+            "failure-code" or "loader-error" => uint.MaxValue,
             "guard" => 49,
             _ => ulong.MaxValue,
         };
@@ -127,6 +145,8 @@ internal sealed partial class DockTryReportReader : DockReportReader
         + @"|(?<name>guard) (?<value>passed|object|table|entry-[0-9]{1,2}|" + Unknown + ")"
         + @"|(?<name>close-byte) (?<value>[0-9]{1,3}|" + Unknown + ")"
         + @"|(?<name>module) (?<value>[A-Za-z0-9._+-]{1,64})"
+        + @"|(?<name>loader-error) (?<value>[0-9]{1,10})"
+        + @"|(?<name>fault) (?<value>[0-9]{1,10} (?:read|write|run|read-low|write-low|run-low|other) [A-Za-z0-9._+-]{1,64} [0-9]{1,10})"
         + @"|(?<name>exit) (?<value>[0-9]{1,3}))\z",
         RegexOptions.CultureInvariant)]
     internal static partial Regex Form();

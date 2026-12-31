@@ -12,6 +12,7 @@
 
 #include "arguments.h"
 #include "candidate.h"
+#include "faults.h"
 #include "library.h"
 #include "report.h"
 #include "second_round.h"
@@ -274,6 +275,10 @@ static enum dock_exit load(const struct dock_try_arguments *arguments,
     if (library->has_sha256) {
         dock_report_sha256(library->sha256);
     }
+    // The third round writes neither this line nor a fault (report.h).
+    if (code == DOCK_EXIT_CLIENT_LOAD && arguments->mode != DOCK_TRY_THIRD) {
+        dock_report_loader_error(library->load_error);
+    }
     return code;
 }
 
@@ -423,6 +428,10 @@ enum dock_exit dock_try_run(const struct dock_host *host, struct dock_token *tok
     } else if (limited) {
         if (arguments.mode == DOCK_TRY_THIRD) {
             begin_third(host, &watch, token, &arguments, &secrets);
+        } else {
+            // Before the library runs. Not in the third round, where the token is in the process
+            // and nothing new may run between a fault and its overwriting.
+            dock_faults_start();
         }
         dock_report_step("library");
         dock_watch_arm(&watch, host->limits->library, DOCK_EXIT_CLIENT_LOAD_TIMEOUT);

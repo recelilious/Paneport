@@ -17,6 +17,11 @@ internal static partial class DockGrammar
 {
     public const string Mark = "dock-try: ";
 
+    // A fault's line that the expression takes and no reader does: its code or its offset has a leading zero
+    // or is above 32 bits.
+    public const string FaultOutOfRange =
+        "fault (?:0[0-9]+|[4-9][0-9]{9}) [^ ]+ [^ ]+ [0-9]+|fault [0-9]+ [^ ]+ [^ ]+ (?:0[0-9]+|[4-9][0-9]{9})";
+
     // The names of the cases that start the program with an argument, from the case files themselves.
     public static TheoryData<string> CasesWith(string argument)
     {
@@ -55,7 +60,7 @@ internal static partial class DockGrammar
                 .. lines.Select(line => line[..2] switch
                 {
                     "= " => line[2..],
-                    "~ " => pick(LineForms.Of(line[2..])),
+                    "~ " => pick(LineForms.Of(Narrow(line[2..]))),
                     _ => throw new FormatException($"{expected} has a line of another kind: {line}"),
                 }),
             ];
@@ -63,6 +68,13 @@ internal static partial class DockGrammar
     }
 
     public static HostLogEntry Entry(string line) => new(LogLevel.Information, 1, line, HostLineSource.GuestOutput);
+
+    // The numbers of a loader's error and of a fault have 32 bits, so that the longest text that stands for one
+    // in a pattern has 10 digits and not 20.
+    private static string Narrow(string pattern) =>
+        pattern.StartsWith(Mark + "fault ", StringComparison.Ordinal) || pattern.StartsWith(Mark + "loader-error ", StringComparison.Ordinal)
+            ? pattern.Replace("[0-9]+", "[0-9]{1,10}", StringComparison.Ordinal)
+            : pattern;
 
     // Each line with one character less, more or changed, at every place.
     public static IEnumerable<string> Near(string line)

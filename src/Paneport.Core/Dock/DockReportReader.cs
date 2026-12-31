@@ -141,6 +141,10 @@ internal abstract class DockReportReader
         && ulong.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
         && parsed <= highest;
 
+    // The words behind "fault ": its code first and its offset last, each a number of 32 bits.
+    protected static bool IsFaultInRange(string words) =>
+        words.Split(' ') is [var code, _, _, var offset] && IsNumber(code, uint.MaxValue) && IsNumber(offset, uint.MaxValue);
+
     // Valve's library can write without a line feed, and a line of the report then goes on behind its text. Such
     // a line is not taken, and all that is known of it is that something of the report may be lost there.
     private void LookForTheMark(string piece)

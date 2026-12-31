@@ -1,0 +1,5 @@
+The copyright line and the trademark line of NotoSansCJK-Regular.ttc, as its name table writes
+them. The font is under the SIL Open Font License, Version 1.1, whose text follows.
+
+© 2014-2021 Adobe (http://www.adobe.com/).
+Noto is a trademark of Google Inc.

@@ -92,7 +92,7 @@ try_texts=(--try --second-round --third-round --wipe CreateInterface Steam_BGetC
     Steam_FreeLastCallback CLIENTENGINE_INTERFACE_VERSION005 "dock-try: " answer-c2
     paneport-second-round e5-seen common/name "Paneport (iPhone)")
 # The sources that only the builds with these modes hold.
-try_sources=(try report object_check candidate round second_round third_round token_id)
+try_sources=(try report faults object_check candidate round second_round third_round token_id)
 
 # The flags of eng/mac/build-win32-tests.sh, which says why each is there.
 cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
@@ -323,13 +323,14 @@ compile stub_part.o "$test_dir/stub_part.c" "${test_cflags[@]}"
 compile stub_client.o "$test_dir/stub_client.c" "${test_cflags[@]}"
 compile stub_session.o "$test_dir/stub_session.c" "${test_cflags[@]}"
 compile stub_account.o "$test_dir/stub_account.c" "${test_cflags[@]}"
+compile stub_faults.o "$test_dir/stub_faults.c" "${test_cflags[@]}"
 compile stub_client_incomplete.o "$test_dir/stub_client.c" "${test_cflags[@]}" -DPP_STUB_INCOMPLETE
 link "$out/objects/dock_stub_part.dll" -shared "$out/objects/stub_part.o" \
     "-Wl,--out-implib,$out/objects/libdock_stub_part.a"
 for variant in "" _incomplete; do
     link "$out/objects/dock_stub$variant.dll" -shared "$out/objects/stub_client$variant.o" \
-        "$out/objects/stub_session.o" "$out/objects/stub_account.o" "$out/objects/test_output.o" \
-        "$out/objects/libdock_stub_part.a"
+        "$out/objects/stub_session.o" "$out/objects/stub_account.o" "$out/objects/stub_faults.o" \
+        "$out/objects/test_output.o" "$out/objects/libdock_stub_part.a"
 done
 
 # stub_records.h, from the build machine's own SHA-256.

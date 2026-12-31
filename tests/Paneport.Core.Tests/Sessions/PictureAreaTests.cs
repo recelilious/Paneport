@@ -90,9 +90,14 @@ public sealed class PictureAreaTests
             new PictureArea(left, top, across, down),
             PictureArea.Of(new ScreenPixels(width, height), title, Framed(new(shape, size, x, y))));
 
+    // A shape that is new and has no sides here yet must not become another one without a word.
     [Fact]
-    public void AShapeThatThereIsNotIsRefused() => Assert.Throws<ArgumentOutOfRangeException>(() => PictureArea.Of(
-        s_phone, AspectRatio.Screen, Framed(new(PictureShape.ScreenTurned + 1, 60, 500, 500))));
+    public void AShapeThatThereIsNotIsRefused()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => PictureArea.Of(
+            s_phone, AspectRatio.Screen, Framed(new(PictureShape.ScreenTurned + 1, 60, 500, 500))));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PictureArea.Fit(s_phone, AspectRatio.Ratio4x3 + 1));
+    }
 
     // The game goes on with the monitor that it began with, so its picture stands in the new room as large as it fits.
     [Theory]
@@ -126,7 +131,7 @@ public sealed class PictureAreaTests
     [Fact]
     public void ARunningPictureIsNeverStretchedAndNeverOutsideItsRoom()
     {
-        foreach (var area in new[] { s_phone, new(2868, 1320), new(1206, 2622), new(1334, 750) })
+        foreach (var area in new[] { s_phone, new(2868, 1320), new(1206, 2622), new(1320, 2868), new(1334, 750) })
         {
             foreach (var title in Enum.GetValues<AspectRatio>())
             {

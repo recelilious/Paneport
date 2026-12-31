@@ -1,0 +1,1 @@
+{"program": "text.exe", "arguments": ["cjk-directwrite", "1252"], "environment": {"LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8"}, "timeout_seconds": 120, "exit_code": 0, "expected": "text_cjk_directwrite_english.txt"}

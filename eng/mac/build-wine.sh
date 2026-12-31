@@ -113,6 +113,19 @@ accessor_check_sha256=c6e39a1a4fb37c104fa23fc2ca34799fe9ee56bba08e339478f8154c19
     || fail "eng/mac/check-process-accessor.sh has changed: write its new SHA-256 into \
 accessor_check_sha256 in this script, so that the cache of the Wine build follows it."
 
+# The font for Chinese, Japanese and Korean letters (docs/design/fonts.md), which goes beside Wine's
+# fonts in the install at the end: eng/mac/fetch-cjk-font.sh fetches the file that
+# eng/toolchain.json pins, unless the build folder holds it already, which a new build of Wine does
+# not remove. It comes before the build, so that a host that does not answer costs minutes and not
+# the build, which the job saves only when this script passes. Its self-test runs here too and not
+# in a step of the job. The key of this build covers the pin and the script.
+fetch="$repo/eng/mac/fetch-cjk-font.sh"
+"$fetch" --self-test || fail "the fetch of the font misses a planted fault; see above."
+"$fetch" "$build_dir/noto-cjk" \
+    || fail "the font for Chinese, Japanese and Korean letters is not there; see above."
+cjk_font="$build_dir/noto-cjk/NotoSansCJK-Regular.ttc"
+[ -f "$cjk_font" ] || fail "the pinned font is not $cjk_font."
+
 stage="$build_dir/wine/stage"
 rm -rf "$work" "$install" "$stage"
 mkdir -p "$work"
@@ -336,4 +349,8 @@ checked=$(date +%s)
     --forbid-symbol ff_crc32_aarch64 --objects "$work" "$install/lib/wine/aarch64-windows" \
     || fail "the PE modules failed the checks of eng/mac/check-pe-modules.sh; see above."
 say "checked the native PE modules in $(($(date +%s) - checked)) s"
+
+# The font that was fetched before the build goes beside Wine's own.
+cp "$cjk_font" "$install/share/wine/fonts/" \
+    || fail "the font cannot be put into $install/share/wine/fonts."
 say "ready"

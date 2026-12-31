@@ -10,11 +10,16 @@
 // Each line is written with one WriteFile and none waits in a buffer, so what a run learned before
 // a crash or a time limit is there. No line holds a path, an address, a name of a person or
 // anything else that comes from an account.
+//
+// Two kinds of lines are no facts, and only the first and the second round write them: the loader's
+// error and the faults. No complete report needs them, and its end writes no "unknown" for them.
 
 #ifndef DOCK_REPORT_H
 #define DOCK_REPORT_H
 
+#include <stdbool.h>
 #include <stdint.h>
+#include <wchar.h>
 
 #include "exit_codes.h"
 #include "object_check.h"
@@ -29,6 +34,9 @@
 // The most modules that are named, and the longest name of one.
 #define DOCK_REPORT_MODULES_MAX 100U
 #define DOCK_REPORT_MODULE_NAME_MAX 64U
+
+// The most faults that are reported. One that happens again at its place is not counted again.
+#define DOCK_REPORT_FAULTS_MAX 8U
 
 // The forms that a report can have.
 enum dock_report_version {
@@ -189,7 +197,20 @@ void dock_report_object(enum dock_fact fact, const struct dock_object_check *che
 // letters, digits, ".", "_", "+" and "-" is reported as "unknown".
 void dock_report_module(const wchar_t *name);
 
-// How long dock_report_end waits for a line that another thread is writing, in milliseconds.
+// The last error that Windows left when it refused the library. Called once at most.
+void dock_report_loader_error(uint32_t error);
+
+// Reports a fault, from the handler of faults.h: its exception code, what the instruction wanted
+// to do with the address, as docs/design/dock-host.md section 7.5 names it, and the image by its
+// name with the offset in it. The name is checked as a module's is, so a caller gives L"none" for
+// no image and an empty name for one without a name. A fault that the report has already writes no
+// second line, so that a library that probes memory leaves room for others. It waits for the line
+// of another thread only as long as dock_report_end does, and drops the fault then. False once no
+// further fault is taken.
+bool dock_report_fault(uint32_t code, const char *access, const wchar_t *module, uint32_t offset);
+
+// How long dock_report_end and dock_report_fault wait for a line that another thread is writing,
+// in milliseconds.
 #define DOCK_REPORT_END_WAIT 1000U
 
 // Reports every fact that is still missing as "unknown", and the exit code last, after the first

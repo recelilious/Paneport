@@ -50,6 +50,7 @@ public sealed class DockThirdRoundTests : IDisposable
         _phone.Session.DuringLaunch = () =>
         {
             whileRunning.Add($"{_phone.HasLease} {_phone.HostHasToken} {_phone.Host.TakesRuntimeLines} {File.ReadAllText(Tries).Contains(" sign-in begun none ", StringComparison.Ordinal)}");
+            _phone.Host.RaiseLines(DockLoaderLinesTests.Captured("""0024:warn:module:process_attach Initialization of L"x.dll" failed"""));
             _phone.End(81, DockRoundWorkspace.Report("dockhost_third_round"));
         };
 
@@ -65,6 +66,10 @@ public sealed class DockThirdRoundTests : IDisposable
             ["--third-round", "sign-in", "--client", DockLaunchRequest.ClientFolder, "--library", "1234:" + new string('a', 64), "--build", DockRoundWorkspace.Version],
             config.Arguments);
         Assert.Equal((ProgramRole.DockHost, true), (config.Role, config.CapturesOutput));
+
+        // Nothing of Wine's loader is asked for or shown with an account in the process.
+        Assert.Equal(["LANG", "LC_ALL"], config.Environment.Select(pair => pair.Key));
+        Assert.DoesNotContain("Wine's loader", Try.Record, StringComparison.Ordinal);
         Assert.False(Directory.Exists(Prefix));
         Assert.StartsWith(DockThirdRoundTexts.SignedInAndOff + " Paneport is signed on to Steam again.", Try.Status, StringComparison.Ordinal);
         Assert.StartsWith("Round 3: signing in with your account (sign in and off)\n", Try.Record, StringComparison.Ordinal);

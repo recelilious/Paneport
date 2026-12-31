@@ -182,6 +182,10 @@ for source in "$repo"/tests/win32/programs/*.c; do
 done
 
 libraries=("$repo"/tests/win32/libraries/*.c)
+# What text.exe has beyond its program's file, the modes for Chinese, Japanese and Korean letters
+# among it. It is linked into that program alone.
+text_sources=("$repo"/tests/win32/text/*.c)
+sources=("${checks[@]}" "${programs[@]}" "${libraries[@]}" "${text_sources[@]}")
 
 # A JSON string: backslashes and double quotes escaped, as the folders of a checkout may hold them.
 json_string() {
@@ -200,7 +204,7 @@ cores=$(getconf _NPROCESSORS_ONLN)
 database="$out/compile_commands.json"
 printf '[\n' > "$database"
 first=true
-for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}"; do
+for source in "${sources[@]}"; do
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     # -fms-extensions gives __try, __except and __finally to tests/win32/checks/seh_check.c and
@@ -232,7 +236,7 @@ for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}"; do
 done
 wait
 printf '\n]\n' >> "$database"
-for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}"; do
+for source in "${sources[@]}"; do
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     [ ! -f "$object.txt" ] || cat "$object.txt" >&2
@@ -254,6 +258,12 @@ for source in "${checks[@]}"; do
         */end_cases.c | */thread_places.c) end_objects+=("$object") ;;
         *) shared_objects+=("$object") ;;
     esac
+done
+
+text_objects=()
+for source in "${text_sources[@]}"; do
+    relative=${source#"$repo"/}
+    text_objects+=("$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')")
 done
 
 # Every program links every other check, so none links while a check is missing.
@@ -311,6 +321,7 @@ for source in "${libraries[@]}" "${programs[@]}"; do
             objects=()
             ;;
         */proc_states.c | */proc_stragglers.c | */unix_abort.c) objects+=("${end_objects[@]}") ;;
+        */programs/text.c) objects+=("${text_objects[@]}") ;;
     esac
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
@@ -329,10 +340,10 @@ for source in "${libraries[@]}" "${programs[@]}"; do
     # paneport_absent.dll, by the import library that the link of that library wrote, and nothing
     # brings the DLL along when it runs. tone.exe and smoke.exe import COM, with which they create
     # the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and smoke.exe loads
-    # XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks, and
-    # adapters.exe imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's
-    # interface, crypt32, winhttp and Winsock. text.exe loads DirectWrite itself, and uuid holds
-    # the ID of IUnknown, which it answers for. proc_launcher.exe and proc_launcher_game.exe import
+    # XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks, and adapters.exe
+    # imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's interface,
+    # crypt32, winhttp and Winsock. text.exe loads DirectWrite and GDI+ itself, and uuid holds the
+    # ID of IUnknown, which it answers for. proc_launcher.exe and proc_launcher_game.exe import
     # Winsock, and the game Direct3D 11. video_open.exe imports Media Foundation and COM.
     # game_imports.exe imports the modules of a real game. The other programs link none of them. The
     # array may be empty, which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.

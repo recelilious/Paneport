@@ -80,6 +80,7 @@ public sealed partial class DockTryGrammarTests
         Assert.Equal(DockTryReportReader.MaxLineLength + 1, DockGrammar.Number(section, @"at most \*\*([0-9]+) bytes\*\*"));
         Assert.Equal(DockTryReportReader.MaxLines, DockGrammar.Number(section, @"at most \*\*([0-9]+) lines\*\*"));
         Assert.Equal(DockTryReportReader.MaxModules, DockGrammar.Number(section, "for the first ([0-9]+) at most"));
+        Assert.Equal(DockFault.Most, DockGrammar.Number(section, "at most ([0-9]+) in a report"));
     }
 
     // The lines of the harness's expected output, whose patterns stand for their shortest and longest text.
@@ -107,6 +108,7 @@ public sealed partial class DockTryGrammarTests
             var values = report.Facts.Select(fact => $"{fact.Key} {fact.Value}")
                 .Concat(report.Steps.Select(step => "step " + step))
                 .Concat(report.Modules.Select(module => "module " + module))
+                .Concat(LinesOfAFailure(report))
                 .Append("version 1")
                 .Append(string.Create(CultureInfo.InvariantCulture, $"exit {report.ExitCode}"));
             Assert.Equal(own.Order(StringComparer.Ordinal), values.Select(value => Mark + value).Order(StringComparer.Ordinal));
@@ -122,6 +124,12 @@ public sealed partial class DockTryGrammarTests
 
         Assert.Superset(new HashSet<string>(["dockhost_try.exe", "dockhost_test.exe"]), programs);
     }
+
+    // The lines that a report's loader error and faults were read from, without the mark, for both versions.
+    internal static IEnumerable<string> LinesOfAFailure(DockReport report) =>
+        (report.LoaderError is { } error ? new[] { string.Create(CultureInfo.InvariantCulture, $"loader-error {error}") } : [])
+            .Concat(report.ProgramFaults.Select(
+                fault => string.Create(CultureInfo.InvariantCulture, $"fault {fault.Code} {fault.Access} {fault.Module} {fault.Offset}")));
 
     private static bool IsTaken(string line)
     {
@@ -142,6 +150,6 @@ public sealed partial class DockTryGrammarTests
     }
 
     // A leading zero, or a number above the range that the design's table gives.
-    [GeneratedRegex("^dock-try: (?:[a-z0-9-]+ (?:entry-)?0[0-9]+|guard entry-[5-9][0-9]|(?:close-byte|exit) (?:2[5-9]|[3-9][0-9])[0-9]|failure-code [4-9][0-9]{9}|(?:library-size|time-[a-z]+|threads-[a-z]+|modules) (?:1[89]|[2-9][0-9])[0-9]{18})$")]
+    [GeneratedRegex("^dock-try: (?:[a-z0-9-]+ (?:entry-)?0[0-9]+|guard entry-[5-9][0-9]|(?:close-byte|exit) (?:2[5-9]|[3-9][0-9])[0-9]|(?:failure-code|loader-error) [4-9][0-9]{9}|(?:library-size|time-[a-z]+|threads-[a-z]+|modules) (?:1[89]|[2-9][0-9])[0-9]{18}|" + DockGrammar.FaultOutOfRange + ")$")]
     private static partial Regex OutOfRange();
 }

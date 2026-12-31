@@ -1503,6 +1503,9 @@ if [ "$planted" = true ]; then
     sed '3s/buttons=0001/buttons=0002/' "$repo/tests/runtime/expected/input.txt" > "$expected/input_wrong_line.txt"
     # gamecheck_wrong_line.txt expects another key to light than the first that goes down (line 4).
     sed '4s/key 001/key 002/' "$repo/tests/runtime/expected/gamecheck_input.txt" > "$expected/gamecheck_wrong_line.txt"
+    # text_cjk_box.txt is what the letters of an English session print, without the line of the code
+    # page, which its case does not name. Its program expects a letter that no font has (line 3).
+    sed '2d' "$repo/tests/runtime/expected/text_cjk_english.txt" > "$expected/text_cjk_box.txt"
 else
     case_folder="$repo/tests/runtime/cases"
     expected="$repo/tests/runtime/expected"
@@ -1558,7 +1561,8 @@ fi
 # programs built for 32-bit x86, whose pointers those libraries convert.
 #
 # text_directwrite and the text_gdi cases run from it so that DirectWrite and GDI have the Unix
-# libraries that the phone has, and the fonts of the bundle (docs/design/fonts.md).
+# libraries that the phone has, and the fonts of the bundle (docs/design/fonts.md), and so do the
+# text_cjk_ cases, which need the font for East Asian letters that the app carries.
 #
 # So do video_open and x86_video_open (L6), which ask what the phone answers to a video. The 26
 # modules that their three ways load do not fit pool mode's image region with their debug sections.
@@ -1591,6 +1595,7 @@ runs_from_app() {
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
             sections_large_device | game_imports_device | \
             text_directwrite | text_gdi | text_gdi_chinese | video_open | x86_video_open | \
+            text_cjk_* | x86_text_cjk_* | \
             d3d11_draws | d3d11_draws_bc | d3d11_draws_without_checks | \
             d3d11_load | d3d11_load_tso_off | d3d11_triangle_old_swap_chain | \
             d3d11_scenes | d3d11_scenes_linear | d3d11_scenes_msaa | \

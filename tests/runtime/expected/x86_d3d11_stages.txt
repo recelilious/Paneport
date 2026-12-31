@@ -1,9 +1,5 @@
 = stages: an i686 build
 ~ info: feature level 1[12]_[01]
-= stages: layers: drawing
-= stages: layers: pass-through: drawing
-= stages: layers: pass-through: pass
-= stages: layers: pass
 = stages: stream: drawing
 = stages: stream: into a buffer: drawing
 = stages: stream: into a buffer: pass

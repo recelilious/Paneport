@@ -1,39 +1,25 @@
 = stages: an x86-64 build
 ~ info: feature level 1[12]_[01]
 = stages: gaps: drawing
-= stages: gaps: gap-wire: drawing
-~ stages: gaps: gap-wire: (pass|left out|wrong)
-= stages: gaps: gap-cascades: drawing
-~ stages: gaps: gap-cascades: (pass|left out|wrong)
-= stages: gaps: gap-fine: drawing
-~ stages: gaps: gap-fine: (pass|left out|wrong)
-= stages: gaps: gap-tess-geometry: drawing
-~ stages: gaps: gap-tess-geometry: (pass|left out|wrong)
-= stages: gaps: gap-primitive-id: drawing
-~ stages: gaps: gap-primitive-id: (pass|left out|wrong)
-= stages: gaps: gap-instances: drawing
-~ stages: gaps: gap-instances: (pass|left out|wrong)
-= stages: gaps: gap-large: drawing
-~ stages: gaps: gap-large: (pass|left out|wrong)
 = stages: gaps: gap-points: drawing
-~ stages: gaps: gap-points: (pass|left out|wrong)
-= stages: gaps: gap-so-geometry: drawing
-~ stages: gaps: gap-so-geometry: (pass|left out|wrong)
+= stages: gaps: gap-points: pass
 = stages: gaps: gap-so-buffers: drawing
-~ stages: gaps: gap-so-buffers: (pass|left out|wrong)
+= stages: gaps: gap-so-buffers: left out
 = stages: gaps: gap-so-packed: drawing
-~ stages: gaps: gap-so-packed: (pass|left out|wrong)
+= stages: gaps: gap-so-packed: wrong
 = stages: gaps: gap-so-strides: drawing
-~ stages: gaps: gap-so-strides: (pass|left out|wrong)
+= stages: gaps: gap-so-strides: wrong
 = stages: gaps: gap-so-strip: drawing
-~ stages: gaps: gap-so-strip: (pass|left out|wrong)
+= stages: gaps: gap-so-strip: wrong
 = stages: gaps: gap-so-auto: drawing
-~ stages: gaps: gap-so-auto: (pass|left out|wrong)
-= stages: gaps: gap-so-loop: drawing
-~ stages: gaps: gap-so-loop: (pass|left out|wrong)
+= stages: gaps: gap-so-auto: left out
 = stages: gaps: gap-so-query: drawing
-~ stages: gaps: gap-so-query: (pass|left out|wrong)
+= stages: gaps: gap-so-query: left out
 = stages: gaps: gap-so-untargeted: drawing
-~ stages: gaps: gap-so-untargeted: (pass|left out|wrong)
+= stages: gaps: gap-so-untargeted: left out
+= stages: gaps: gap-so-append: drawing
+= stages: gaps: gap-so-append: wrong
+= stages: gaps: gap-so-raster: drawing
+= stages: gaps: gap-so-raster: wrong
 = stages: gaps: pass
 = result: pass

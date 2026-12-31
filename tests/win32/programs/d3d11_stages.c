@@ -17,7 +17,7 @@
 //                 fed to itself
 //   mixed         normal, geometry and tessellation draws in turn in one pass, with depth, in a
 //                 command list and before a stream output draw
-//   gaps          what games use and DXMT, by reading, gets wrong, leaves out or refuses. Not run
+//   gaps          what games use and DXMT gets wrong, leaves out or refuses. Not run
 //                 unless named. Each step has a device of its own and a name that runs it alone:
 //                 gap-wire, gap-cascades, gap-fine, gap-tess-geometry, gap-primitive-id,
 //                 gap-instances, gap-large, gap-points, gap-so-geometry, gap-so-buffers,
@@ -3587,9 +3587,10 @@ static void gap_wire(struct stages *stages) {
     release_pipeline(&pipeline);
 }
 
-// The three depths of the row layers, written in the shader's own code. DXMT, by its source,
-// takes a geometry shader that has no bindings, only moves values and writes no more outputs
-// than it reads, in the same registers, for one that only passes its triangles on.
+// The three depths of the row layers, written in the shader's own code. DXMT's check for a
+// geometry shader that only passes its triangles on would take this one too: it has no bindings,
+// only moves values and writes no more outputs than it reads, in the same registers. At the pin
+// that check takes no shader at all.
 static void gap_cascades(struct stages *stages) { draw_cascades(stages, "gs_fixed_cascades"); }
 
 // One quad patch with factors of 64. Each pixel center lies midway between two of its points,

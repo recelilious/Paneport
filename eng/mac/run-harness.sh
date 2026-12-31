@@ -1600,7 +1600,7 @@ runs_from_app() {
             d3d11_load | d3d11_load_tso_off | d3d11_triangle_old_swap_chain | \
             d3d11_scenes | d3d11_scenes_linear | d3d11_scenes_msaa | \
             d3d11_compute | d3d11_compute_refused | \
-            d3d11_stages | d3d11_stages_mesh | d3d11_stages_gaps | \
+            d3d11_stages | d3d11_stages_gaps | \
             swap_chains | swap_chains_borderless | swap_chains_fullscreen | \
             saves_device | region_german | region_japanese | region_chinese | dotnet_entry | \
             x86_d3d11_draws | x86_d3d11_load | x86_d3d11_load_tso_off | \

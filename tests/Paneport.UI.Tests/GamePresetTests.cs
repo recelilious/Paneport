@@ -16,7 +16,8 @@ using Xunit;
 
 namespace Paneport.UI.Tests;
 
-// S8.5.16: another preset in a running game, and the question about a changed preset that all titles share.
+// S8.5.16: another preset in a running game, and the question about a changed preset that all titles share. S8.5.27: a
+// preset that leaves a game through the phone's clipboard and gets into one from there.
 // The view models work on one thread, as in the app, and so these tests run on that of the headless app.
 public sealed class GamePresetTests
 {
@@ -330,6 +331,171 @@ public sealed class GamePresetTests
     }
 
     [AvaloniaFact]
+    public async Task TheMenuOfACardPutsTheCodeOfItsPresetIntoTheClipboard()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        var clipboard = new Clipboard();
+        using var overlay = Overlay(game, clipboard);
+        await game.Controller.LaunchAsync(id, Token);
+        await OpenPresetsAsync(overlay);
+
+        Copy(Card(overlay, "Trackpad"));
+
+        Assert.Equal(ControlPresetCode.Write(ShippedPresets.Find(ShippedPresets.Trackpad)!), clipboard.Text);
+        Assert.Equal("Copied", Card(overlay, "Trackpad").Said);
+        Assert.Equal("Full screen", Assert.Single(Cards(overlay), card => card.IsChosen).Name);
+
+        Copy(Card(overlay, "Full screen"));
+
+        Assert.Equal("Full screen", Assert.Single(Cards(overlay), card => card.Said.Length > 0).Name);
+        overlay.Menu.Resume.Command.Execute(null);
+        await OpenPresetsAsync(overlay);
+        Assert.All(Cards(overlay), card => Assert.Empty(card.Said));
+    }
+
+    [AvaloniaFact]
+    public async Task WithoutAClipboardACardHasNoMenu()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        await OpenPresetsAsync(overlay);
+
+        Assert.All(Cards(overlay), card => Assert.Empty(card.Menu));
+    }
+
+    // The code of one game is pasted in the next, which another run of the app starts.
+    [AvaloniaFact]
+    public async Task APastedPresetShowsFirstAndIsPlayedWithAfterAYes()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        await OpenPresetsAsync(overlay);
+        var menu = overlay.Menu;
+
+        menu.Paste(Plum(ShippedPresets.Trackpad));
+
+        Assert.Equal((GameMenuPage.Pasted, "Pasted preset"), (menu.Page, menu.PastedTitle));
+        var pasted = menu.Pasted!;
+        Assert.Equal(("Plum", "", "Use this one", "Only keep it"),
+            (pasted.Name, pasted.Problem, pasted.Use?.Text, pasted.Keep?.Text));
+        Assert.Empty(await game.Workspace.Presets.ListAsync(id, Token));
+
+        pasted.Use!.Command.Execute(null);
+
+        Assert.Equal((GameMenuPage.Presets, null), (menu.Page, menu.Pasted));
+        await UntilAsync(() => Cards(overlay).Any(card => card is { Name: "Plum", IsChosen: true }));
+        Assert.Same(Card(overlay, "Plum"), menu.Added);
+        Assert.Equal(("Plum", ControlPresetTexts.OnlyForThisTitle), (overlay.Controls.Preset.Name, menu.Added!.Detail));
+        var own = Assert.Single(await game.Workspace.Presets.ListAsync(id, Token)).Id;
+        await UntilAsync(async () => await OwnAsync(game, id) is { Kind: ControlPresetKind.KeyboardMouse } settings
+            && settings.KeyboardMouse?.Preset == own);
+    }
+
+    [AvaloniaFact]
+    public async Task APastedPresetThatIsOnlyKeptLeavesTheOneInUse()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        await OpenPresetsAsync(overlay);
+
+        overlay.Menu.Paste(Plum(ShippedPresets.FullScreen));
+        overlay.Menu.Pasted!.Keep!.Command.Execute(null);
+
+        await UntilAsync(() => overlay.Menu.Added is not null);
+        Assert.Equal(("Plum", false), (overlay.Menu.Added!.Name, overlay.Menu.Added.IsChosen));
+        Assert.Equal("Full screen", Assert.Single(Cards(overlay), card => card.IsChosen).Name);
+        Assert.Null((await OwnAsync(game, id))?.Gamepad?.Preset);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(null, "There is no code of a preset in this text.")]
+    [InlineData(" ", "There is no code of a preset in this text.")]
+    [InlineData("See you at eight.", "There is no code of a preset in this text.")]
+    [InlineData("PP2-", "A part of the code is missing or changed. Copy the whole code again.")]
+    public async Task APastedTextWithoutAPresetSaysWhy(string? text, string problem)
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        await OpenPresetsAsync(overlay);
+
+        overlay.Menu.Paste(text);
+
+        var pasted = overlay.Menu.Pasted!;
+        Assert.Equal((problem, null, null, null), (pasted.Problem, pasted.Preset, pasted.Use, pasted.Keep));
+        overlay.Menu.Back.Command.Execute(null);
+        Assert.Equal((GameMenuPage.Presets, null), (overlay.Menu.Page, overlay.Menu.Pasted));
+        overlay.Menu.Back.Command.Execute(null);
+        Assert.Equal(GameMenuPage.Main, overlay.Menu.Page);
+    }
+
+    // The clipboard answers later than the tap on its button.
+    [AvaloniaFact]
+    public async Task ATextThatComesAfterThePageWasLeftIsNotShown()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        await OpenPresetsAsync(overlay);
+        overlay.Menu.Back.Command.Execute(null);
+
+        overlay.Menu.Paste(Plum(ShippedPresets.FullScreen));
+
+        Assert.Equal((GameMenuPage.Main, null), (overlay.Menu.Page, overlay.Menu.Pasted));
+        await OpenPresetsAsync(overlay);
+        overlay.Menu.Resume.Command.Execute(null);
+        overlay.Menu.Paste(Plum(ShippedPresets.FullScreen));
+        Assert.Null(overlay.Menu.Pasted);
+    }
+
+    [AvaloniaFact]
+    public async Task WithAControllerAPastedPresetOfKeysCanOnlyBeKept()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        game.Input.HasOnScreenGamepad = false;
+        await OpenPresetsAsync(overlay);
+
+        overlay.Menu.Paste(Plum(ShippedPresets.Trackpad));
+        Assert.Equal((null, "Only keep it"), (overlay.Menu.Pasted!.Use, overlay.Menu.Pasted.Keep?.Text));
+        overlay.Menu.Back.Command.Execute(null);
+        overlay.Menu.Paste(Plum(ShippedPresets.FullScreen));
+        overlay.Menu.Pasted!.Use!.Command.Execute(null);
+
+        await UntilAsync(() => game.Input.ControllerPreset?.Name == "Plum");
+        Assert.True(Card(overlay, "Plum").IsChosen);
+    }
+
+    [AvaloniaFact]
+    public async Task APastedPresetThatCannotBeSavedSaysSo()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        await OpenPresetsAsync(overlay);
+        BlockThePresets(game);
+
+        overlay.Menu.Paste(Plum(ShippedPresets.FullScreen));
+        overlay.Menu.Pasted!.Use!.Command.Execute(null);
+
+        await UntilAsync(() => overlay.Menu.Note == ControlPresetTexts.NotSaved);
+        Assert.Equal((GameMenuPage.Presets, null), (overlay.Menu.Page, overlay.Menu.Added));
+        Assert.Equal("Full screen", overlay.Controls.Preset.Name);
+    }
+
+    [AvaloniaFact]
     public async Task AControlChangesToTheOtherKindAndBack()
     {
         using var game = new GameFixture();
@@ -599,9 +765,17 @@ public sealed class GamePresetTests
         await UntilAsync(() => overlay.Menu.Question is not null);
     }
 
-    private static GameOverlayViewModel Overlay(GameFixture game) => new(
+    private static GameOverlayViewModel Overlay(GameFixture game, ITextClipboard? clipboard = null) => new(
         game.Controller, game.Monitor, game.Input,
-        kept: new TitlePlaySettings(game.Workspace.Compat, game.Fakes.Log, game.Workspace.Presets, game.Fakes.Settings));
+        kept: new TitlePlaySettings(game.Workspace.Compat, game.Fakes.Log, game.Workspace.Presets, game.Fakes.Settings),
+        clipboard: clipboard);
+
+    private static void Copy(PresetRowViewModel card) =>
+        Assert.Single(Assert.Single(card.Menu), item => item.Text == ControlPresetTexts.Copy).Command.Execute(null);
+
+    // The code of a shipped preset under a name of its own.
+    private static string Plum(string name) =>
+        ControlPresetCode.Write(ShippedPresets.Find(name)! with { Name = "Plum" });
 
     // A title that uses a shared preset, and where wanted a second title that names it too.
     private static async Task<(TitleId Id, TitleId? Other)> ShareAsync(GameFixture game, bool otherUses)
@@ -669,6 +843,18 @@ public sealed class GamePresetTests
     private static TaskCompletionSource Hold(GameFixture game) =>
         game.Workspace.UserDefaults.LoadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    // A file in the place of the folder of the presets, so that none can be written.
+    private static void BlockThePresets(GameFixture game)
+    {
+        var folder = game.Workspace.Storage.PathOf(StorageLayout.Controls);
+        if (Directory.Exists(folder))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        File.WriteAllText(folder, string.Empty);
+    }
+
     private static async Task<ControlPreset> SharedAsync(GameFixture game) =>
         Assert.Single(await game.Workspace.Presets.ListAsync(null, Token)).Preset;
 
@@ -684,5 +870,12 @@ public sealed class GamePresetTests
             Assert.True(tries < 3000, "The change never arrived.");
             await Task.Delay(10, Token);
         }
+    }
+
+    private sealed class Clipboard : ITextClipboard
+    {
+        public string? Text { get; private set; }
+
+        public void Copy(string text) => Text = text;
     }
 }

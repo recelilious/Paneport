@@ -78,8 +78,8 @@ landscape_pages="$landscape_pages defaults-landscape heat-landscape folder-lands
 # A game turns the phone, so its pages come last.
 game_pages="game-landscape game-starting-landscape game-hot-landscape game-menu-landscape game-menu-bright-landscape"
 game_pages="$game_pages game-menu-controller-landscape game-menu-developer-landscape game-question-landscape"
-game_pages="$game_pages game-menu-keyboard-landscape game-menu-presets-landscape game-bright-landscape"
-game_pages="$game_pages game-held-landscape game-keys-landscape"
+game_pages="$game_pages game-menu-keyboard-landscape game-menu-presets-landscape game-menu-pasted-landscape"
+game_pages="$game_pages game-bright-landscape game-held-landscape game-keys-landscape"
 game_pages="$game_pages game-adjust-landscape game-adjust-one-landscape game-adjust-crowd-landscape"
 game_pages="$game_pages game-adjust-stick-landscape game-adjust-add-landscape game-try-landscape"
 game_pages="$game_pages game-beside-landscape game-adjust-picture-landscape game-adjust-mouse-landscape"
@@ -568,14 +568,14 @@ pictures light zh '' $upright_pages $landscape_pages
 pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-menu-controller-landscape \
     game-menu-developer-landscape game-keys-landscape game-adjust-landscape game-adjust-one-landscape \
     game-adjust-stick-landscape game-adjust-sends-landscape game-adjust-macro-landscape game-keyboard-landscape \
-    game-menu-presets-landscape
+    game-menu-presets-landscape game-menu-pasted-landscape
 # The picture of a walk is the page to which it comes back.
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
 pictures light zh -large-text shelf empty covers title add-program downloads settings defaults heat-custom first-start \
     sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape \
-    game-adjust-landscape game-adjust-one-landscape game-menu-presets-landscape
+    game-adjust-landscape game-adjust-one-landscape game-menu-presets-landscape game-menu-pasted-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

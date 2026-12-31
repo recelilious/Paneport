@@ -46,6 +46,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => GameDiffers(root, over), "The game after a touch beside the menu");
         await AdjustTheControlsAsync(root, over);
         await ChangeThePresetAsync(root, over);
+        await CarryAPresetAsync(root, over);
         await ChangeASharedPresetAsync(root, over);
         await TypeOnTheKeyboardAsync(root, over);
         await UseAControllerAsync(root, over);
@@ -728,11 +729,14 @@ internal sealed partial class NativePageWalk
         [
             model.PresetsTitle, model.Resume.Text, model.CanAdjust ? model.AdjustThis.Text : string.Empty, model.Note,
             .. model.PresetGroups.SelectMany(group => (string[])[group.Header, group.Footer]),
-            .. rows.SelectMany(row => (string[])[row.Name, row.Detail]),
+            .. rows.SelectMany(row => (string[])[row.Name, row.Said.Length > 0 ? row.Said : row.Detail]),
         ];
         return IsElsewhere(over) is { } elsewhere ? elsewhere
             : !NearlySame(menu.Frame.Width, WidthOfThePresets) ? $"the sheet is {menu.Frame.Width} wide"
             : !over.Texts.Hidden ? "the texts still show"
+            : PasteOf(page) is not { } paste || paste.Bounds.Height < Smallest ? "no button to paste shows"
+            : cards.FirstOrDefault(card => card.More.Hidden || card.More.Menu is null) is { } bare
+                ? $"{bare.Row.Name} has no menu"
             : cards.Count != rows.Count || !rows.All(row => cards.Any(card => ReferenceEquals(card.Row, row)))
                 ? $"it has {cards.Count} cards for {rows.Count} presets"
             : chosen.Count != 1 ? $"{chosen.Count} presets are in use"

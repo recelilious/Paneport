@@ -309,10 +309,10 @@ internal sealed class OverGameView : UIView
         (_top.Hidden ? _panelAtTheTop : _panelBelowTheTexts).Active = true;
     }
 
-    // The texts stand beside the open menu. Its page of the presets leaves them no room.
+    // The texts stand beside the open menu. Its other pages, which are wider, leave them no room.
     private void PlaceTheTexts()
     {
-        var isWide = _model.IsMenuOpen && _model.Menu.Page == GameMenuPage.Presets;
+        var isWide = _model.IsMenuOpen && _model.Menu.Page != GameMenuPage.Main;
         _top.Hidden = isWide || !_model.IsTopPanelShown
             || (_notice.Hidden && _keyboardNotice.Hidden && _numbers.Hidden);
         var areBeside = _model.IsMenuOpen && !isWide;

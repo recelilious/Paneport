@@ -34,6 +34,9 @@ internal static class GamePictures
     // The menu on its page of the presets, with one of the title's own and a shared one among them.
     private const string Presets = "game-menu-presets";
 
+    // What the player pasted there, before it is taken.
+    private const string Pasted = "game-menu-pasted";
+
     // The check program, which starts with a notice over it.
     private const string Check = "game-check";
 
@@ -46,7 +49,7 @@ internal static class GamePictures
     // the harbour differs less from place to place.
     private const double LeastContrastOfAControl = 1.8;
 
-    public static bool Has(string name) => name is Walk or Developer or Old or Check or Presets
+    public static bool Has(string name) => name is Walk or Developer or Old or Check or Presets or Pasted
         or "game" or "game-bright" or "game-held" or "game-beside" or "game-keys"
         or "game-adjust" or "game-adjust-one" or "game-adjust-crowd" or "game-adjust-stick"
         or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
@@ -82,8 +85,10 @@ internal static class GamePictures
                 choose: true);
         }
 
-        if (name == Presets)
+        if (name is Presets or Pasted)
         {
+            // iOS's paste button is gray without a text to paste.
+            UIPasteboard.General.String = ControlPresetCode.Write(PresetPictures.Friends);
             var library = new ControlPresetLibrary(games.Compat, phone.Presets!, services.Log);
             await library.AddAsync(SampleTitles.AddedId, PresetPictures.Own, choose: false);
             await library.AddAsync(null, PresetPictures.Shared, choose: false);
@@ -211,7 +216,7 @@ internal static class GamePictures
 
         over.Button.PerformPrimaryAction();
         await NativePageShow.UntilAsync(() => over.Model.IsMenuOpen, "The menu");
-        if (name == Presets)
+        if (name is Presets or Pasted)
         {
             var row = menu.Rows.OfType<ButtonRowViewModel>().Single(row => row.OpensPage);
             await NativePageShow.UntilAsync(() => row.IsEnabled, "The list of the presets");
@@ -219,6 +224,12 @@ internal static class GamePictures
             await NativePageShow.UntilAsync(
                 () => over.Menu.Presets.Cards.Any(card => card.Row.Name == PresetPictures.SharedName),
                 "The page of the presets");
+        }
+
+        if (name == Pasted)
+        {
+            menu.Paste(ControlPresetCode.Write(PresetPictures.Friends));
+            await NativePageShow.UntilAsync(() => over.Menu.Pasted?.Window is not null, "The pasted preset");
         }
 
         if (name == "game-question")

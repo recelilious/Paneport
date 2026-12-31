@@ -8,8 +8,7 @@ using Paneport.Core.Controls;
 namespace Paneport.Core.ViewModels.Shelf;
 
 /// <summary>
-/// One control preset with its little picture: a row of the page of the presets, with a menu, or a card of the menu in
-/// a game, without one.
+/// One control preset with its little picture: a row of the page of the presets, or a card of the menu in a game.
 /// </summary>
 public sealed partial class PresetRowViewModel : RowViewModel
 {
@@ -27,6 +26,13 @@ public sealed partial class PresetRowViewModel : RowViewModel
     /// <summary>Gets where the preset comes from, and for the user's own what it holds or who uses it.</summary>
     [ObservableProperty]
     public partial string Detail { get; internal set; } = string.Empty;
+
+    /// <summary>
+    /// Gets what was just done with it in a game, which its card says in the place of <see cref="Detail"/>, or an empty
+    /// text.
+    /// </summary>
+    [ObservableProperty]
+    public partial string Said { get; internal set; } = string.Empty;
 
     /// <summary>Gets whether it is the default of its kind, or in a game the one in use.</summary>
     [ObservableProperty]

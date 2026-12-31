@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
+using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
@@ -64,7 +65,8 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         SessionMonitor monitor,
         IGameInput input,
         GameKeyboard? keyboard,
-        TitlePlaySettings? kept)
+        TitlePlaySettings? kept,
+        ITextClipboard? clipboard)
     {
         _overlay = overlay;
         _controller = controller;
@@ -72,6 +74,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         _input = input;
         _keyboard = keyboard;
         _kept = kept;
+        _clipboard = clipboard;
         Resume = new(OverlayTexts.Resume, new RelayCommand(overlay.CloseMenu));
         End = new(OverlayTexts.End, new RelayCommand(AskToEnd), IsDestructive: true);
         Adjust = new(OverlayTexts.AdjustControls, new RelayCommand(overlay.Adjust))
@@ -79,7 +82,8 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
             ButtonText = OverlayTexts.AdjustControls,
         };
         AdjustThis = new(ControlPresetTexts.AdjustThis, Adjust.Command);
-        Back = new(CommonTexts.Back, new RelayCommand(() => Page = GameMenuPage.Main));
+        Back = new(CommonTexts.Back, new RelayCommand(() =>
+            Page = Page == GameMenuPage.Pasted ? GameMenuPage.Presets : GameMenuPage.Main));
         _preset = new(ControlPresetTexts.Preset, new RelayCommand(OpenPresets)) { OpensPage = true };
         Keys = keyboard is null ? null : new(OverlayTexts.Keyboard, new RelayCommand(overlay.ToggleKeyboard));
         _controls = new(SettingsTexts.ControlsHeading, ShowControls);
@@ -127,7 +131,10 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     [ObservableProperty]
     public partial IReadOnlyList<RowGroup> PresetGroups { get; private set; } = [];
 
-    /// <summary>Gets the button of the page of the presets that goes back to the main one.</summary>
+    /// <summary>
+    /// Gets the button that goes back: from the page of the presets to the main one, and from that of a pasted preset
+    /// to the presets.
+    /// </summary>
     public ShelfMenuItem Back { get; }
 
     /// <summary>Gets the button of the page of the presets that does what <see cref="Adjust"/> does.</summary>
@@ -145,6 +152,8 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     internal void Enter()
     {
         Page = GameMenuPage.Main;
+        Added = null;
+        ForgetWhatWasCopied();
         Refresh();
     }
 
@@ -217,6 +226,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         _presetName = null;
         _listed = new(StringComparer.Ordinal);
         _cards.Clear();
+        Added = null;
         PresetGroups = [];
     }
 
@@ -321,7 +331,10 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         var name = listed.Name;
         if (!_cards.TryGetValue(name, out var card))
         {
-            _cards[name] = card = new(listed.Preset, new RelayCommand(() => ChoosePreset(name)));
+            _cards[name] = card = new(listed.Preset, new RelayCommand(() => ChoosePreset(name)))
+            {
+                Menu = MenuOf(name),
+            };
         }
 
         card.Show(listed.Preset);

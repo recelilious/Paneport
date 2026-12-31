@@ -1,13 +1,16 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Foundation;
 using Paneport.Core.Controls;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// A preset in the menu of a game: its picture, its name and whose it is, with a ring around the one in use.
+// A preset in the menu of a game: its picture, its name and whose it is, with a ring around the one in use, and the
+// button for what else can be done with it in its lower right corner.
 internal sealed class PresetMenuCard : UIView
 {
     // On a narrower phone iOS makes the picture a little smaller.
@@ -15,9 +18,14 @@ internal sealed class PresetMenuCard : UIView
     private const int Edge = 8;
     private const int Corners = 18;
 
+    // As large as a finger needs, with the sign itself at the end of the last line of the texts.
+    private const int SideOfMore = 44;
+    private const int WidthOfTheSign = 24;
+
     private readonly PresetRowViewModel _row;
     private readonly ModelFollower _follower;
     private readonly UIButton _button;
+    private readonly UIButton _more = MoreButton();
     private readonly UIImageView _picture = new()
     {
         ClipsToBounds = true,
@@ -39,7 +47,11 @@ internal sealed class PresetMenuCard : UIView
             GameMenuRow.PaleButton(), UIAction.Create(string.Empty, null, null, _ => row.Choose.Run()));
         _button.TranslatesAutoresizingMaskIntoConstraints = false;
         _picture.Layer.CornerRadius = Corners - Edge;
-        var all = new UIStackView([_picture, _name, _detail])
+        _more.Hidden = row.Menu.Count == 0;
+        _more.Menu = MenuActions.Sections(row.Menu);
+        var beside = new UIView();
+        var lower = new UIStackView([_detail, beside]);
+        var all = new UIStackView([_picture, _name, lower])
         {
             Axis = UILayoutConstraintAxis.Vertical,
             TranslatesAutoresizingMaskIntoConstraints = false,
@@ -47,7 +59,7 @@ internal sealed class PresetMenuCard : UIView
         };
         all.SetCustomSpacing(6, _picture);
         _button.AddSubview(all);
-        AddSubview(_button);
+        AddSubviews(_button, _more);
         NSLayoutConstraint.ActivateConstraints(
         [
             _button.TopAnchor.ConstraintEqualTo(TopAnchor),
@@ -56,6 +68,11 @@ internal sealed class PresetMenuCard : UIView
             _button.BottomAnchor.ConstraintEqualTo(BottomAnchor),
             _picture.HeightAnchor.ConstraintEqualTo(
                 _picture.WidthAnchor, PresetSketch.HeightOf(WidthOfThePicture) / WidthOfThePicture),
+            beside.WidthAnchor.ConstraintEqualTo(WidthOfTheSign),
+            _more.WidthAnchor.ConstraintEqualTo(SideOfMore),
+            _more.HeightAnchor.ConstraintEqualTo(SideOfMore),
+            _more.TrailingAnchor.ConstraintEqualTo(TrailingAnchor),
+            _more.BottomAnchor.ConstraintEqualTo(BottomAnchor),
             all.TopAnchor.ConstraintEqualTo(_button.TopAnchor, Edge),
             all.LeadingAnchor.ConstraintEqualTo(_button.LeadingAnchor, Edge),
             all.TrailingAnchor.ConstraintEqualTo(_button.TrailingAnchor, -Edge),
@@ -69,6 +86,8 @@ internal sealed class PresetMenuCard : UIView
     public PresetRowViewModel Row => _row;
 
     public UIButton Button => _button;
+
+    public UIButton More => _more;
 
     public UIImage? Picture => _picture.Image;
 
@@ -85,7 +104,13 @@ internal sealed class PresetMenuCard : UIView
     private void Draw()
     {
         _name.Text = _row.Name;
-        _detail.Text = _row.Detail;
+        var detail = _row.Said.Length > 0 ? _row.Said : _row.Detail;
+        if (_row.Said.Length > 0 && _detail.Text != detail)
+        {
+            UIAccessibility.PostNotification(UIAccessibilityPostNotification.Announcement, new NSString(detail));
+        }
+
+        _detail.Text = detail;
         if (!ReferenceEquals(_row.Preset, _drawn))
         {
             _drawn = _row.Preset;
@@ -100,9 +125,22 @@ internal sealed class PresetMenuCard : UIView
         ground.StrokeWidth = _row.IsChosen ? 2 : 0;
         configuration.Background = ground;
         _button.Configuration = configuration;
-        _button.AccessibilityLabel = $"{_row.Name}, {_row.Detail}";
+        _button.AccessibilityLabel = $"{_row.Name}, {detail}";
+        _more.AccessibilityLabel = ControlPresetTexts.MoreOf(_row.Name);
         _button.AccessibilityTraits = _row.IsChosen
             ? UIAccessibilityTrait.Button | UIAccessibilityTrait.Selected
             : UIAccessibilityTrait.Button;
+    }
+
+    private static UIButton MoreButton()
+    {
+        var configuration = UIButtonConfiguration.PlainButtonConfiguration;
+        configuration.Image = UIImage.GetSystemImage("ellipsis");
+        configuration.BaseForegroundColor = UIColor.White;
+        configuration.ContentInsets = new NSDirectionalEdgeInsets(12, 8, 0, 0);
+        var button = UIButton.GetButton(configuration, null);
+        button.ShowsMenuAsPrimaryAction = true;
+        button.TranslatesAutoresizingMaskIntoConstraints = false;
+        return button;
     }
 }

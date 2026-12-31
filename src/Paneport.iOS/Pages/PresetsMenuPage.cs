@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Foundation;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
@@ -8,14 +9,17 @@ using UIKit;
 namespace Paneport.IOS.Pages;
 
 // The page of the menu in a game with the presets that can be chosen, each with its picture (native-pages.md section
-// 26). A tap counts at once and the page stays, so that the player can compare them.
+// 26). A tap counts at once and the page stays, so that the player can compare them. What the player pastes with iOS's
+// own button shows on a page of its own first.
 internal sealed class PresetsMenuPage : UIStackView
 {
     private const int InALine = 4;
     private const int InALineOfTheLargestTexts = 2;
     private const int Between = 8;
+    private const int LeastHeight = 44;
 
     private readonly GameMenuViewModel _model;
+    private readonly UIPasteControl _paste;
     private readonly UIButton _adjust;
     private readonly UIStackView _buttons;
     private readonly UIStackView _head;
@@ -30,21 +34,16 @@ internal sealed class PresetsMenuPage : UIStackView
         _model = model;
         Axis = UILayoutConstraintAxis.Vertical;
         Spacing = 4;
-        var title = Styles.Text(UIFontTextStyle.Headline, UIColor.White);
-        title.Text = model.PresetsTitle;
-        title.AccessibilityTraits = UIAccessibilityTrait.Header;
-        title.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
+        PasteConfiguration = Pasting.Texts();
+        _paste = Pasting.ButtonOverAGame(this, UIPasteControlDisplayMode.IconAndLabel);
+        _paste.HeightAnchor.ConstraintGreaterThanOrEqualTo(LeastHeight).Active = true;
         _adjust = ControlsPanel.Words(model.AdjustThis, GameMenuRow.PaleButton());
-        _buttons = new UIStackView([_adjust, ControlsPanel.Words(model.Resume, ControlsPanel.WhiteButton())])
+        _buttons = new UIStackView(
+            [_paste, _adjust, ControlsPanel.Words(model.Resume, ControlsPanel.WhiteButton())])
         {
             Spacing = Between,
         };
-        var way = new UIStackView([ControlsPanel.Sign(model.Back, "chevron.backward"), title])
-        {
-            Alignment = UIStackViewAlignment.Center,
-            Spacing = Between,
-        };
-        _head = new UIStackView([way, _buttons]) { Spacing = Between };
+        _head = HeadOf(model.PresetsTitle, model.Back, _buttons);
         AddArrangedSubview(_head);
         AddArrangedSubview(_groups);
         AddArrangedSubview(_note);
@@ -55,6 +54,26 @@ internal sealed class PresetsMenuPage : UIStackView
     public IReadOnlyCollection<PresetMenuCard> Cards => _cards.Values;
 
     public UIButton Adjust => _adjust;
+
+    // The card of the preset that was pasted last, once it is there.
+    public UIView? Added => _model.Added is { } added ? _cards.GetValueOrDefault(added) : null;
+
+    // The way back with the title, and what can be done with the page.
+    public static UIStackView HeadOf(string title, ShelfMenuItem back, UIView buttons)
+    {
+        var name = Styles.Text(UIFontTextStyle.Headline, UIColor.White);
+        name.Text = title;
+        name.AccessibilityTraits = UIAccessibilityTrait.Header;
+        name.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
+        var way = new UIStackView([ControlsPanel.Sign(back, "chevron.backward"), name])
+        {
+            Alignment = UIStackViewAlignment.Center,
+            Spacing = Between,
+        };
+        return new UIStackView([way, buttons]) { Spacing = Between };
+    }
+
+    public override void Paste(NSItemProvider[] itemProviders) => Pasting.Read(itemProviders, _model.Paste);
 
     // With the largest texts the buttons stand below the title, and a line has room for two cards.
     public void Arrange()

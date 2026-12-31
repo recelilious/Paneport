@@ -459,7 +459,8 @@ internal static partial class CompositionRoot
         SessionMonitor? monitor = null;
         var gameScreen = new DeviceGameScreen(
             screen,
-            () => new GameOverlayViewModel(controller!, monitor!, input, keyboard, kept),
+            () => new GameOverlayViewModel(
+                controller!, monitor!, input, keyboard, kept, clipboard: new DeviceClipboard()),
             () => monitor!,
             gameInput,
             log);

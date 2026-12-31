@@ -136,6 +136,7 @@ Before the page says why a game does not start, or offers the row or the switch,
 |---|---|---|
 | Heading | Steam | Steam |
 | Row | Which program starts | 启动哪个程序 |
+| Its value before a choice | Not chosen yet | 还没选 |
 | Switch | Start it without Steam | 不通过 Steam 启动 |
 | Note while it is off | Paneport cannot run Steam's own software yet. Some games may run without it. | Paneport 现在还运行不了 Steam 自己的软件，不过有些游戏没有它也许也能玩。 |
 | Note while it is on | Achievements, cloud saves and online play through Steam do not work this way. | 这样启动，成就、云存档和 Steam 联机都用不了。 |

@@ -80,7 +80,9 @@ internal sealed class SteamTitleSide : TitleSide
             Question = Question(),
             SectionHeader = "Steam",
             OffersPrograms = _model.ProgramsOffer is not null,
-            Program = _model.ProgramsOffer?.InForce is { } program ? FileNameOf(program) : string.Empty,
+            Program = _model.ProgramsOffer is not { } programs ? string.Empty
+                : programs.InForce is { } program ? FileNameOf(program)
+                : TitlePageTexts.NotChosenYet,
             ProgramMenu = _model.ProgramsOffer is { } offer ? [[.. offer.Programs.Select(one => EntryOf(one, offer.InForce))]] : [],
             OffersSwitch = OffersSwitch,
             IsSwitchOn = _saving ?? _model.WithoutSteam?.IsOn == true,

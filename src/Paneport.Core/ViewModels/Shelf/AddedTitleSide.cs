@@ -58,7 +58,9 @@ internal sealed class AddedTitleSide : TitleSide
             Menu = removable ? [[RemovalEntry(_model.AskRemovalCommand)]] : [],
             Question = Question(),
             OffersPrograms = _model.OffersPrograms,
-            Program = _model.ProgramInForce is { } program ? FileOf(program) : string.Empty,
+            Program = _model.ProgramInForce is { } program ? FileOf(program)
+                : _model.OffersPrograms ? TitlePageTexts.NotChosenYet
+                : string.Empty,
             ProgramMenu = _model.Programs.Count > 0 ? [[.. _model.Programs.Select(Choice)]] : [],
             SectionHeader = TitlePageTexts.Program,
             CanChange = CanChange,

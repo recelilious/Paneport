@@ -73,6 +73,7 @@ public sealed class AddedTitlePageTests : IDisposable
         await page.OpenCheck;
 
         Assert.Equal((action, canAct, line), (page.Action, page.CanAct, page.Line));
+        Assert.Equal(state == "no program", page.Program.Value == TitlePageTexts.NotChosenYet);
         Assert.Equal((TitlePageTexts.FromFile, state is not ("folder gone" or "no games")), (page.SourceLine, page.HasSettings));
     }
 

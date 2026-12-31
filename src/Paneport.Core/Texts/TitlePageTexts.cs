@@ -214,6 +214,9 @@ public static class TitlePageTexts
     /// <summary>The heading over the programs of a chosen folder.</summary>
     public static string WhichStarts => UiLanguage.Pick("Which program starts", "启动哪个程序");
 
+    /// <summary>What the row of the programs shows before one is chosen.</summary>
+    public static string NotChosenYet => UiLanguage.Pick("Not chosen yet", "还没选");
+
     /// <summary>The hint at the program that is most likely the right one.</summary>
     public static string ProbablyThisOne => UiLanguage.Pick("Probably this one", "多半是这个");
 

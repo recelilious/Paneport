@@ -29,7 +29,7 @@ public sealed partial class SteamTitlePageTests
         Assert.Equal(
             (TitleAction.Start, false, TitlePageTexts.ChooseProgramBelow), (page.Action, page.CanAct, page.Line));
         Assert.Equal(
-            (true, "Steam", true, false, string.Empty, true),
+            (true, "Steam", true, false, TitlePageTexts.NotChosenYet, true),
             (page.HasSection, page.SectionHeader, page.OffersPrograms, page.OffersSwitch, page.Program.Value,
                 page.Program.CanChange));
         Assert.Equal(
@@ -141,7 +141,7 @@ public sealed partial class SteamTitlePageTests
         await RunAsync(Entries(page)[0].Command);
 
         Assert.Null(await ProgramAsync());
-        Assert.Equal((TitlePageTexts.ChooseProgramBelow, string.Empty), (page.Line, page.Program.Value));
+        Assert.Equal((TitlePageTexts.ChooseProgramBelow, TitlePageTexts.NotChosenYet), (page.Line, page.Program.Value));
     }
 
     [Fact]
@@ -155,7 +155,9 @@ public sealed partial class SteamTitlePageTests
 
         await RunAsync(Entries(page)[0].Command);
 
-        Assert.Equal((SettingsTexts.SaveFailed, string.Empty, true), (page.Line, page.Program.Value, page.Program.CanChange));
+        Assert.Equal(
+            (SettingsTexts.SaveFailed, TitlePageTexts.NotChosenYet, true),
+            (page.Line, page.Program.Value, page.Program.CanChange));
         Assert.Empty(_classification.Calls);
         var line = Assert.Single(_fixture.Fakes.Log.Lines, line => line.Message.StartsWith("Saving the chosen", StringComparison.Ordinal));
         Assert.Equal("Saving the chosen program failed with UnauthorizedAccessException.", line.Message);
@@ -175,7 +177,7 @@ public sealed partial class SteamTitlePageTests
 
         await RunAsync(Entries(page)[0].Command);
 
-        Assert.Equal((TitlePageTexts.ChooseProgramBelow, string.Empty), (page.Line, page.Program.Value));
+        Assert.Equal((TitlePageTexts.ChooseProgramBelow, TitlePageTexts.NotChosenYet), (page.Line, page.Program.Value));
         Assert.Equal(["b.exe"], Entries(page).Select(entry => entry.Text));
     }
 

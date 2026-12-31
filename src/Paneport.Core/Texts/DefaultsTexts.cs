@@ -74,6 +74,11 @@ public static class DefaultsTexts
     /// <summary>The entry that leaves a setting unset.</summary>
     public static string Automatic => UiLanguage.Pick("Automatic", "自动");
 
+    /// <summary>The value of a row that is not set, where the row says what that is now.</summary>
+    /// <param name="value">The value that the app takes by itself.</param>
+    /// <returns>The text.</returns>
+    public static string AutomaticNow(string value) => UiLanguage.Pick($"Automatic: {value}", $"自动：{value}");
+
     /// <summary>What that entry means.</summary>
     /// <param name="value">The value that the app takes by itself.</param>
     /// <returns>The text.</returns>

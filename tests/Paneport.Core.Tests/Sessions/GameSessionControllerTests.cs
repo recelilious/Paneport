@@ -150,6 +150,42 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Contains(new("LANG", expected), _session.Config!.Environment);
     }
 
+    // S8.6.7: a title for which no language is chosen runs in the phone's, one of its own and one from Steam.
+    // An English that the player named is a choice like any other.
+    [Theory]
+    [InlineData(false, null, "zh_CN.UTF-8")]
+    [InlineData(true, null, "zh_CN.UTF-8")]
+    [InlineData(false, "en-US", "en_US.UTF-8")]
+    public async Task ATitleForWhichNoLanguageIsChosenRunsInThePhones(bool steam, string? chosen, string expected)
+    {
+        var id = steam ? TestEntries.SteamId : await PlayableAsync();
+        if (steam)
+        {
+            _steam.Preparation = new SteamLaunchPreparation(
+                new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), SteamTitle(), SteamInstallOf());
+        }
+
+        _workspace.UserDefaults.Saved = new() { Play = new() { Locale = chosen } };
+        var controller = new GameSessionController(
+            _workspace.CompatOnPhone("zh-Hans-AU"),
+            _workspace.Importer,
+            _host,
+            _jit,
+            _prefixes,
+            _session,
+            _session,
+            _settings,
+            Path.Combine(_workspace.Root, "shader-caches"),
+            _dispatcher,
+            TimeProvider.System,
+            _workspace.Log,
+            _steam);
+
+        await controller.LaunchAsync(id, Token);
+
+        Assert.Contains(new("LANG", expected), _session.Config!.Environment);
+    }
+
     [Fact]
     public async Task TheGameScreenGetsTheTitlesControlPresetsAndWhatThePlayerWasTold()
     {

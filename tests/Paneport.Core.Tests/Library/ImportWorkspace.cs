@@ -68,6 +68,10 @@ internal sealed class ImportWorkspace : IDisposable
     // What the user chose for all titles.
     public FakeUserDefaultsStore UserDefaults { get; } = new();
 
+    // The same database as an app on a phone of that language has, over the same files.
+    public CompatDatabase CompatOnPhone(string language) => new(
+        new BundledSnapshot(_bundledFolder), Device, UserDefaults, phoneLanguage: language);
+
     // The folder of the bundled entries, which a test may write steam-<app ID>.json files to.
     public string BundledFolder => _bundledFolder;
 

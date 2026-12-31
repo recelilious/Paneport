@@ -52,4 +52,45 @@ public sealed record LocaleOption
     /// <returns>The supported locale with that tag, or null when there is none.</returns>
     public static LocaleOption? Find(string? tag) =>
         Supported.FirstOrDefault(option => string.Equals(option.Tag, tag, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Finds the supported locale that stands for a language tag of the phone, such as <c>zh-Hans-AU</c> or
+    /// <c>es-419</c>.
+    /// </summary>
+    /// <param name="phoneTag">The tag as iOS writes it; case does not matter.</param>
+    /// <returns>The supported locale, or null where the app offers none in that language.</returns>
+    public static LocaleOption? ForPhone(string? phoneTag)
+    {
+        if (string.IsNullOrWhiteSpace(phoneTag))
+        {
+            return null;
+        }
+
+        var parts = phoneTag.Trim().Replace('_', '-').Split('-');
+        var language = parts[0].ToUpperInvariant();
+        bool has(string wanted) => parts.Skip(1).Contains(wanted, StringComparer.OrdinalIgnoreCase);
+
+        // The script says which Chinese it is before the region does: an iPhone in Hong Kong can have
+        // simplified Chinese. Cantonese is not in the list, but is written as Chinese is, and a zip archive's
+        // names are read that way too.
+        if (language is "ZH" or "YUE")
+        {
+            var traditional = has("Hant") || (!has("Hans") && (has("TW") || has("HK") || has("MO")));
+            return Find(traditional ? "zh-TW" : "zh-CN");
+        }
+
+        // The month before the day is the habit of the United States. An English of another region, such as
+        // en-AU or en-IN, is nearer to en-GB, which writes the day first. A region has two letters or three
+        // digits.
+        if (language == "EN")
+        {
+            var region = parts.Skip(1).FirstOrDefault(
+                part => part.Length == 2 || (part.Length == 3 && part.All(char.IsAsciiDigit)));
+            return Find(region is null || region.Equals("US", StringComparison.OrdinalIgnoreCase) ? "en-US" : "en-GB");
+        }
+
+        // Of every other language the list has one region at most, which stands for all of them.
+        return Supported.FirstOrDefault(
+            option => option.Tag.StartsWith(parts[0] + "-", StringComparison.OrdinalIgnoreCase));
+    }
 }

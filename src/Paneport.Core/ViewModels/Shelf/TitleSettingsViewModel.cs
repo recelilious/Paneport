@@ -28,6 +28,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private readonly PresetPages? _presetPages;
     private int _presetsRound;
     private bool _presetHasShape;
+    private readonly string _automaticLocale;
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
     private readonly SettingRowViewModel _whenHot = new(TitlePageTexts.FrameRateWhenHot);
@@ -50,6 +51,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         _graphics = new GameGraphicsViewModel(id, name, compat, refreshRate, log);
         _graphics.PropertyChanged += OnGraphicsChanged;
         _id = id;
+        _automaticLocale = compat.AutomaticLocale;
         _presetPages = presets;
         IsBuiltIn = isBuiltIn;
         Presets = presets is null ? null : new(new AsyncRelayCommand(
@@ -235,7 +237,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             _locale,
             LanguageOf(ownPlay.Locale),
             userPlay.Locale is null ? LanguageOf(reviewedPlay.Locale) : null,
-            new Language(userPlay.Locale ?? AppSettings.Default.Locale),
+            new Language(userPlay.Locale ?? _automaticLocale),
             LocaleOption.Supported.Select(option => new Language(option.Tag)),
             language => LocaleOption.Find(language.Tag)?.DisplayName ?? language.Tag,
             (entry, value) => OwnEntry.WithPlay(entry, play => play with { Locale = value?.Tag }));

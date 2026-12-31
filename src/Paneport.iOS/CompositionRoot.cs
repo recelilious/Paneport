@@ -198,11 +198,16 @@ internal static partial class CompositionRoot
         // bundle (C-0009 section 4), the user's defaults and the device's own layer
         // (docs/design/compat-db.md), with what Steam said of the installed titles.
         var libraryFolders = new LibraryFolders(storage.PathOf(StorageLayout.Library), storage.PathOf(StorageLayout.Downloads));
+        // The phone's first language, which the programs take while the user chose none, and by which the
+        // file manager reads the old names of an archive. Not the culture of the texts, which follows the
+        // languages that the app has (FollowTheAppsLanguage).
+        var phoneLanguage = NSLocale.PreferredLanguages is [{ Length: > 0 } first, ..] ? first : null;
         var compat = new CompatDatabase(
             new BundledSnapshot(Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "titles")),
             new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)),
             userDefaults,
-            new InstalledSteamFactsSource(files, libraryFolders));
+            new InstalledSteamFactsSource(files, libraryFolders),
+            phoneLanguage);
         // A copy of a game's files keeps the screen on and asks for background time (session-flow.md section 2.2).
         var copyHold = new CopyHold(new AvaloniaUiDispatcher(), ScreenAwake.Shared, new DeviceBackgroundTime(), log);
         var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
@@ -292,9 +297,7 @@ internal static partial class CompositionRoot
             SteamLibrary = steam.Library,
             GameRuns = gameRuns,
             Gate = fileGate,
-
-            // Not the culture of the texts, which follows the languages that the app has (FollowTheAppsLanguage).
-            PhoneLanguage = NSLocale.PreferredLanguages is [{ Length: > 0 } first, ..] ? first : null,
+            PhoneLanguage = phoneLanguage,
             CopyHold = copyHold,
             ClassifyAgain = classifier is { } again
                 ? appId => again.ClassifyAsync(appId, CancellationToken.None)

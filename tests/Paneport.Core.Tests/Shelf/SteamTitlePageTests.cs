@@ -597,6 +597,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
         var save = _games.AddOwnFiles(id);
         _fixture.Library.Publish(SteamSamples.State([Installed]));
         var page = await OpenAsync();
+        await page.OpenCheck;
         page.Menu[^1].Single().Command.Execute(null);
         var question = page.Question!;
         Assert.Equal(
@@ -623,6 +624,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
         _games.Prefixes.Files = _games.Remover(new WatchedPrefixFiles(failMove: 1));
         _fixture.Library.Publish(SteamSamples.State([Installed]));
         var page = await OpenAsync();
+        await page.OpenCheck;
         page.Menu[^1].Single().Command.Execute(null);
 
         await RunAsync(page.Question!.Yes);
@@ -672,6 +674,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
         var save = _games.AddOwnFiles(TitleId.Steam(Id));
         _fixture.Library.Publish(SteamSamples.State([Installed]));
         var page = await OpenAsync();
+        await page.OpenCheck;
         page.Menu[^1].Single().Command.Execute(null);
         using (await _games.FileGate.ReadAsync(Token))
         {
@@ -692,6 +695,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
         _fixture.Library.Publish(SteamSamples.State([Installed]));
         _fixture.Library.RemoveFailure = fileFailure ? new IOException("private") : new InvalidOperationException("private");
         var page = await OpenAsync();
+        await page.OpenCheck;
         page.Menu[^1].Single().Command.Execute(null);
 
         await RunAsync(page.Question!.Yes);

@@ -1,0 +1,10 @@
+= d3d10: an x86-64 build
+= d3d10: one slot: drawing
+= d3d10: one slot: pass
+= d3d10: two slots: drawing
+= d3d10: two slots: pass
+= d3d10: predicates: drawing
+= d3d10: predicates: pass
+= d3d10: a view's references: drawing
+= d3d10: a view's references: pass
+= result: pass

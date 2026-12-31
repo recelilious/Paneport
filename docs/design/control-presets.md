@@ -115,7 +115,7 @@ The merged settings (`EffectiveControlPresets`, [compat-db.md](compat-db.md) sec
 
 | While the game runs | A finger on the picture |
 |---|---|
-| The app's keyboard is open, or the user has turned the controls off, or the game has shown no picture yet (S8.6.7) | The mouse, as the preset says (section 14), whatever `touchMouse` says (C-0008 section 7; the case of the picture waits for C-0008 1.12). A preset whose mouse is off counts as one that points, with tap and hold |
+| The app's keyboard is open, or the user has turned the controls off, or the game has shown no picture yet (S8.6.7) | The mouse, as the preset says (section 14), whatever `touchMouse` says (C-0008 section 7; the case of the picture waits for C-0008 1.12). A preset whose mouse is off counts as one that points, with tap and hold. One that only buttons click is clicked by tap and hold, because these buttons are away then, or send a gamepad |
 | Else, the preset sends a gamepad alone, and `touchMouse` is off | Nothing. The first time that this happens to a player, a notice says where the switch is, and never again (`touchMouseExplained` in the app's settings) |
 | Else | The mouse, as the preset says, which can be none for a preset that sends more than a gamepad. Where the menu offers the switch, none counts as pointing, with tap and hold |
 
@@ -329,7 +329,7 @@ A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.
 | Tap and hold (轻点和长按) | A tap clicks left. A finger that stays for 0.3 s holds left until it lifts, or, where the player chose that, clicks right after 0.5 s. With the pointer at the finger, a finger that moves drags at once |
 | By fingers (按手指数) | A tap of one finger clicks left, of two right, of three in the middle |
 | By halves (左右分区) | The left half of the screen is the left button, the right half the right one, both together the middle one, wherever a smaller picture stands. One finger rests and holds its button, and another one moves: that drags |
-| Buttons only (只用按钮) | Neither sliding nor tapping clicks |
+| Buttons only (只用按钮) | Neither sliding nor tapping clicks, except where a finger has to be the mouse (section 5) |
 
 - **A tap** lasts 0.25 s at most and stays within 10 points; one of several fingers has 0.35 s. On the trackpad a tap and a touch within 0.3 s after it hold the left button while the touch lasts, as on a laptop. The button goes down once that finger has gone 2 points or has rested for 0.08 s: when a second one comes before, the two click or turn the wheel as they always do.
 - **The wheel**: two fingers that move up or down together, one notch for each 30 points, except with "Turn the view" and "Buttons only". It follows the fingers, or goes against them, for these and for a wheel on the screen.

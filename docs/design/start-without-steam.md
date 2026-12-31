@@ -180,7 +180,7 @@ When a game that was started without Steam ends soon, the page after it adds one
 - What is named is what was known of the protection when the game started.
 - Where nothing of the game was seen and its program names a graphics API that Paneport cannot show yet, the page says that first, as for every game ([session-flow.md](session-flow.md) section 3.3).
 - It is a guess and says so. A crash, a missing part, a protection and a game that wants Steam look alike from outside. So the app concludes nothing from it: it turns no switch off, tries nothing else and marks no game.
-- A game that shows a message before any picture and waits to be tapped away gets the sentence for five minutes, where it then ends with a code other than 0; a finger on the picture is the mouse until then ([input.md](input.md) section 9). One that waits longer, ends with 0, or had shown a picture and waits longer than a minute does not get it. The player has read the game's own message.
+- A game that shows a message before any picture and waits to be tapped away gets the sentence for five minutes, where it then ends with a code other than 0; a finger on the picture is the mouse until then ([input.md](input.md) section 9). One that waits longer than five minutes does not get it, and neither does one that ends after more than a minute with the code 0 or after a picture. The player has read the game's own message.
 - A test report on a game that was started this way says so in its `notes`.
 
 ## 8. Edge cases

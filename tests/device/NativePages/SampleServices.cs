@@ -10,6 +10,7 @@ using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
+using Paneport.Core.Steam;
 using Paneport.IOS;
 
 namespace Paneport.DeviceTest.NativePages;
@@ -26,6 +27,7 @@ internal static class SampleServices
         var now = phone.GetUtcNow();
         var steam = new SampleSteamLibrary(empty ? SteamLibraryState.Empty
             : page == "downloads-empty" ? SampleTitles.NothingToDownload(now)
+            : TitlePictures.HasNoList(page) ? SampleTitles.WithoutAList(SampleTitles.Steam(now))
             : SampleTitles.Steam(now));
         var settings = new SampleSettingsStore(AppSettings.Default with
         {
@@ -58,8 +60,7 @@ internal static class SampleServices
         return new AppServices(
             host: phone,
             library: library,
-            steam: new SampleSteamService(
-                signedIn: !empty || StartPictures.IsSignedIn(page), hasLooked: page != StartPictures.Walk),
+            steam: new SampleSteamService(SessionOf(page, empty)),
             settings: settings,
             userDefaults: userDefaults,
             tokens: running.Tokens,
@@ -90,4 +91,11 @@ internal static class SampleServices
             InputCheck = new SampleInputCheck(),
         };
     }
+
+    // The walk of the first start finds out late that no sign-in is saved.
+    private static SteamSessionStatus SessionOf(string page, bool empty) =>
+        page == StartPictures.Walk ? SteamSessionStatus.Initial
+        : page == TitlePictures.SignedOut || (empty && !StartPictures.IsSignedIn(page)) ? SampleSteamService.SignedOut
+        : page == TitlePictures.OutOfReach ? SampleSteamService.OutOfReach
+        : SampleSteamService.LoggedOn;
 }

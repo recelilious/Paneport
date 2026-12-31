@@ -129,7 +129,7 @@ internal sealed class TitleHeadCell : FollowingCell
             TitleAction.Start => "play.fill",
             TitleAction.Download or TitleAction.Update or TitleAction.Resume or TitleAction.GetSteamSoftware =>
                 "arrow.down",
-            TitleAction.Retry or TitleAction.CheckAgain => "arrow.clockwise",
+            TitleAction.Retry or TitleAction.CheckAgain or TitleAction.AskSteamAgain => "arrow.clockwise",
             TitleAction.SignIn => "person.crop.circle",
             _ => null,
         };

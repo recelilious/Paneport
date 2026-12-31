@@ -30,6 +30,12 @@ public sealed record SteamSessionStatus(
         init => _englishProblem = value == Problem ? null : value;
     }
 
+    // Whether the session has given up, or ended with a problem, as after a refused logon or when another client took
+    // it, so that only a new try connects again. A sign-out leaves no problem, so a kept sign-in that could not be
+    // deleted stays unused.
+    internal bool HasGivenUp => this is { State: SteamSessionState.Offline }
+        or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: not null };
+
     /// <summary>Gets the status of a session that has not started.</summary>
     public static SteamSessionStatus Initial { get; } =
         new(SteamSessionState.SignedOut, SignInSaved: null, SteamTransport.None, Problem: null);

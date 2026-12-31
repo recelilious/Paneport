@@ -41,4 +41,7 @@ public enum TitleAction
 
     /// <summary>Opens the menu from which the player chooses the program that starts.</summary>
     ChooseProgram,
+
+    /// <summary>Connects to Steam again, or reads the player's list of games again.</summary>
+    AskSteamAgain,
 }

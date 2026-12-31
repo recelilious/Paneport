@@ -46,7 +46,7 @@ First, as today: not installed, an update is pending, the folder could not be re
 
 | Value | A reviewed entry states it | It does not, or there is no entry |
 |---|---|---|
-| `steamApi`, `steamStub` | The entry's value | The scan of the game's folder, as today. New: the section `.bind`, SteamStub's mark, counts in every program file of a Steam title, not only in the main one, because the main one may be a launcher |
+| `steamApi`, `steamStub` | The entry's value | The scan of the game's folder, as today. New: the section `.bind`, SteamStub's mark, counts in every program file of a Steam title, not only in the main one, because the main one may be a launcher. Where the player chose another program, the shape of the title's own one counts beside that of the chosen one |
 | `ceg` | The entry's value, `unknown` included. Only the flag of a file in an installed manifest gives `yes` whatever the entry says, because the entry may come from an older build | Steam's marks (section 3), and `unknown` without them |
 | The program | The entry's, unless the player chose another | The one that the player chose. Without a choice and with an entry that names none: none. Without an entry: the one that Steam names (section 3) |
 | The player's choice | Never | The device entry. It is off until the player turns it on |
@@ -79,7 +79,7 @@ Valve documents none of these marks, so one may be missing. The mark of SteamStu
 
 The app never picks a program by itself and never leaves out a launcher that Steam names. It passes no arguments, because it cannot judge whether one skips a check (C-0008 section 5). How many games drop out by these rules is not known. S8.6.1 counts them on the iPhone before anything rests on it.
 
-**The program that the player chooses.** Where no program is known, or the one that would start is not the one they want, the player chooses among the `.exe` files of the game's folder, on the game's page (section 6). The choice is the `executable` of the device entry with `path` alone. It wins over the reviewed program and over Steam's, starts in its own folder without arguments, and can be changed or taken back at any time. The scan reads it as the main program, so what the app says of the game is said of it. Choosing the program of the reviewed entry, or the one that Steam names, takes the choice back. A scan that finds the chosen file gone takes the choice out of the entry, and the title's own program counts again.
+**The program that the player chooses.** Where no program is known, or the one that would start is not the one they want, the player chooses among the `.exe` files of the game's folder, on the game's page (section 6). The choice is the `executable` of the device entry with `path` alone. It wins over the reviewed program and over Steam's, starts in its own folder without arguments, and can be changed or taken back at any time. The scan reads it as the main program, so what the app says of the game is said of it. It judges the title's own program beside it, so choosing another one never takes away the question or the checks of section 5 that the game's own program calls for. Choosing the program of the reviewed entry, or the one that Steam names, takes the choice back. A scan that finds the chosen file gone takes the choice out of the entry, and the title's own program counts again.
 
 ## 4. What is kept, where, and until when
 
@@ -192,7 +192,7 @@ When a game that was started without Steam ends within a minute, the page after 
 | Another account signs in | Its list counts |
 | A refund, or a free weekend that is over | After the next look at Steam the game is not in the list, so T5. A game that starts directly still starts, as today |
 | Steam did not answer for everything at the last look | A game whose information did not come stays in the list, as today. A game whose package Steam did not describe is missing from it, so T5 until the next look |
-| An update changes the files | The pending update blocks the start. Then come new facts and a new scan, and both choices stay. If the new build has a protection, the player is told of it |
+| An update changes the files | The pending update blocks the start. Then come new facts and a new scan, and both choices stay, so the question is not asked again. If the new build has a protection, the player hears of it when a start fails or ends soon |
 | Several launch options | The only `default`, or the only one left. Otherwise the player chooses the program |
 | No launch option, or one with arguments, a script or a web address | The player chooses the program |
 | A chosen program that an update or the player took away | The next scan takes the choice out of the entry, and the title's own program counts |

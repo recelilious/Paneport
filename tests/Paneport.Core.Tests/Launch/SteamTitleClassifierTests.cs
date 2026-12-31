@@ -555,6 +555,33 @@ public sealed class SteamTitleClassifierTests : IDisposable
         Assert.Equal("other.exe", scan!.Program);
     }
 
+    // Stage S8.6.6: the title's own program is judged beside the chosen one, so it counts too when a
+    // newer entry or newer facts name another.
+    [Fact]
+    public async Task EnsuringScansAgainWhenTheTitlesOwnProgramChangedUnderTheSameContent()
+    {
+        var builder = Install("clean");
+        builder.AddFile("chosen.exe", new SyntheticImage().Build());
+        builder.AddFile("doubtful.exe", new SyntheticImage { WritableCode = true }.Build());
+        await builder.SaveManifestAsync();
+        WriteBundled(cegNo: true);
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = BundledSlug },
+            Executable = new ExecutableSpec { Path = "chosen.exe" },
+        });
+        var classifier = Classifier(builder);
+        await classifier.EnsureCurrentAsync(AppId, Token);
+        await classifier.EnsureCurrentAsync(AppId, Token);
+        Assert.Equal((1, false), (_scans, (await DeviceEntryAsync())!.Drm!.SteamStub));
+
+        WriteBundled(cegNo: true, program: "doubtful.exe");
+        var scan = await classifier.EnsureCurrentAsync(AppId, Token);
+
+        Assert.Equal((2, "chosen.exe"), (_scans, scan!.Program));
+        Assert.True((await DeviceEntryAsync())!.Drm!.SteamStub);
+    }
+
     // Stage S8.6.6: what the player may choose from, those nearest the top of the folder first.
     [Fact]
     public async Task TheScanListsTheProgramsNearestTheTopFirst()

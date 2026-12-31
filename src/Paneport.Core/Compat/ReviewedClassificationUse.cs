@@ -8,10 +8,10 @@ namespace Paneport.Core.Compat;
 /// counts only while the device runs the program that the entry was reviewed for (C-0008 section 1).
 /// </summary>
 /// <remarks>
-/// Where it does not count, only the computed classification does. The computed <c>ceg</c> is never
-/// <c>no</c>, so such a Steam title takes the Dock path once classified, and a title's page can say
-/// why; a local title starts unless a file of Steam's is in it. The default value is
-/// <see cref="None"/>.
+/// Where it does not count, only the computed classification does, for a Steam title with what
+/// Steam's facts say of <c>ceg</c>. Without them such a title takes the Dock path once classified, and
+/// its page can say why; a local title starts unless a file of the Steam API is in it. The default
+/// value is <see cref="None"/>.
 /// </remarks>
 public enum ReviewedClassificationUse
 {

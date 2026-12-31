@@ -165,7 +165,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
             if (LatestOf(appId) is { Failed: false } latest && latest.Content == install.Content)
             {
                 var title = await _compat.LoadAsync(TitleId.Steam(appId), cancellationToken).ConfigureAwait(false);
-                if (latest.Program == title.Effective.Executable?.Path && GoneChoiceOf(title, install) is null)
+                if (latest.Program == title.Effective.Executable?.Path && latest.OwnProgram == title.OwnProgram
+                    && GoneChoiceOf(title, install) is null)
                 {
                     return latest;
                 }
@@ -602,7 +603,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         try
         {
             result = await Task.Run(
-                () => FolderClassifier.Classify(install.InstallFolder, main, met, true, cancellationToken),
+                () => FolderClassifier.Classify(
+                    install.InstallFolder, main, title.OwnProgram, met, true, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SecurityException)
@@ -662,6 +664,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
             Programs = result is null ? [] : programs,
             DeviceEntryRejected = rejected && result is not null,
             Program = main,
+            OwnProgram = title.OwnProgram,
             Cost = result is null ? null : new SteamScanCost(milliseconds, result.FilesSeen, result.BytesRead),
         };
         lock (_lock)

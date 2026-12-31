@@ -175,6 +175,7 @@ When a game that was started without Steam ends within a minute, the page after 
 | T10, after T8 or T9, where the player chose a program or the folder holds more than one | You can also choose another program on the game's page. | 也可以在游戏页面换一个程序试试。 |
 
 - Only when the player did not quit it, and only when no other cause is known, such as a missing runtime. A known cause stands alone. A crash is no such cause: the sentence stands behind the words about the crash.
+- An end with the code 0 after a picture counts too: an engine can show its first pictures, find no Steam, and quit in good order. For an added game it does not count (session-flow.md section 3.3), since nothing in its folder asks for Steam.
 - What is named is what was known of the protection when the game started.
 - Where nothing of the game was seen and its program names a graphics API that Paneport cannot show yet, the page says that first, as for every game ([session-flow.md](session-flow.md) section 3.3).
 - It is a guess and says so. A crash, a missing part, a protection and a game that wants Steam look alike from outside. So the app concludes nothing from it: it turns no switch off, tries nothing else and marks no game.

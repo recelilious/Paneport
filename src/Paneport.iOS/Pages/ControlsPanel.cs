@@ -97,11 +97,9 @@ internal sealed class ControlsPanel : OverGameSheet
     // How wide it is now, for whoever finds it a place beside the chosen control.
     public double Width => (double)_width.Constant;
 
-    // The other pages need nothing on the screen.
-    public bool LeavesTheChosenInSight => HasSteps || _model.Page == ControlsPage.Picture;
-
-    // The pages without a way back have the steps in its place.
-    private bool HasSteps => _model.Page is ControlsPage.All or ControlsPage.One or ControlsPage.MenuButton;
+    // The other pages need no control on the screen.
+    public bool LeavesTheChosenInSight =>
+        _model.Page is ControlsPage.All or ControlsPage.One or ControlsPage.MenuButton;
 
     // The page that shows, for the walk, which cannot tap.
     public ControlsPageView Shown => _pages[(int)PageOf(_model)];
@@ -136,7 +134,7 @@ internal sealed class ControlsPanel : OverGameSheet
             _shown?.RemoveFromSuperview();
             _shown = page;
             _all.AddArrangedSubview(page);
-            _steps.Hidden = !HasSteps;
+            _steps.Hidden = !LeavesTheChosenInSight;
             _way.Hidden = !_steps.Hidden;
             _title.Hidden = _steps.Hidden;
             _scroll.ContentOffset = CoreGraphics.CGPoint.Empty;

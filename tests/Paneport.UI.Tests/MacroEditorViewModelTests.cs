@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Avalonia.Headless.XUnit;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
@@ -11,6 +12,7 @@ using Xunit;
 namespace Paneport.UI.Tests;
 
 // The pages of a macro, over the shipped preset of keys, whose first macro taps Q, waits and taps Q.
+// The view models work on one thread, as in the app, and so these tests run on that of the headless app.
 public sealed class MacroEditorViewModelTests
 {
     private const int Q = 0x14;
@@ -19,7 +21,7 @@ public sealed class MacroEditorViewModelTests
     private static readonly ControlAction s_q = ControlAction.Key(Q);
     private static readonly ControlAction s_w = ControlAction.Key(W);
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheMacroOfAControlHasItsPage()
     {
         using var panel = await Panel.OpenAsync();
@@ -38,7 +40,7 @@ public sealed class MacroEditorViewModelTests
         Assert.Equal(ControlsPage.One, editor.Page);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ARecordingTakesTheTapsTheOverlapsTheLongKeysAndThePauses()
     {
         using var panel = await Panel.OpenAsync();
@@ -71,7 +73,7 @@ public sealed class MacroEditorViewModelTests
         Assert.Equal(3, panel.Steps.Count);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task KeysAreAddedAfterTheChosenStepWithoutPauses()
     {
         using var panel = await Panel.OpenAsync();
@@ -93,7 +95,7 @@ public sealed class MacroEditorViewModelTests
         Assert.Equal([false, false, true, false, false], macro.Steps.Select(step => step.IsChosen));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AKeyThatIsDownAsThePageClosesGoesUp()
     {
         using var panel = await Panel.OpenAsync();
@@ -108,7 +110,7 @@ public sealed class MacroEditorViewModelTests
         Assert.Equal(BoardKeyState.Up, macro.StateOf(Key(Q)));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AFullMacroTakesNoMore()
     {
         using var panel = await Panel.OpenAsync();
@@ -127,7 +129,7 @@ public sealed class MacroEditorViewModelTests
         Assert.False(macro.AddWait.Command.CanExecute(null));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AFullMacroKeepsNoKeyDown()
     {
         using var panel = await Panel.OpenAsync();
@@ -155,7 +157,7 @@ public sealed class MacroEditorViewModelTests
     }
 
     // A step of waiting takes at most five seconds.
-    [Fact]
+    [AvaloniaFact]
     public async Task ALongHoldKeepsItsLength()
     {
         using var panel = await Panel.OpenAsync();
@@ -169,7 +171,7 @@ public sealed class MacroEditorViewModelTests
         Assert.DoesNotContain("full", macro.Recorded, StringComparison.Ordinal);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task WhatIsHeldForLongerThanAMacroGoesUpWithItsTime(bool withAnotherKey)
@@ -200,7 +202,7 @@ public sealed class MacroEditorViewModelTests
         panel.AssertKept();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AKeyAfterAPauseThatIsTooLongIsNotTaken()
     {
         using var panel = await Panel.OpenAsync();
@@ -216,7 +218,7 @@ public sealed class MacroEditorViewModelTests
     }
 
     // The old steps went as the first key came, and with them the only key of the preset, which wants the mouse then.
-    [Fact]
+    [AvaloniaFact]
     public async Task TheStepsStayUntilARecordingHasOneOfItsOwn()
     {
         using var panel = await Panel.OpenAsync(ControlPresetKind.Gamepad);
@@ -232,7 +234,7 @@ public sealed class MacroEditorViewModelTests
         Assert.Equal(MouseMovement.Off, panel.Preset.Mouse.Movement);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ARecordingCanBeginWithAPartOfTheGamepadWhereTheMouseIsOff()
     {
         using var panel = await Panel.OpenAsync(ControlPresetKind.Gamepad);
@@ -247,7 +249,7 @@ public sealed class MacroEditorViewModelTests
         panel.AssertKept();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task WhatIsAddedInTheMiddleShowsAsItIsPressed()
     {
         using var panel = await Panel.OpenAsync(ControlPresetKind.Gamepad);
@@ -270,7 +272,7 @@ public sealed class MacroEditorViewModelTests
     }
 
     // The chooser and the slider have moved by themselves, so the view must hear of a change that was not taken too.
-    [Fact]
+    [AvaloniaFact]
     public async Task AChangeThatAMacroHasNoTimeForSaysSo()
     {
         using var panel = await Panel.OpenAsync(ControlPresetKind.Gamepad);
@@ -301,7 +303,7 @@ public sealed class MacroEditorViewModelTests
         Assert.DoesNotContain("full", macro.Length, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheChosenStepChangesItsKindAndItsTime()
     {
         using var panel = await Panel.OpenAsync();
@@ -330,7 +332,7 @@ public sealed class MacroEditorViewModelTests
         Assert.False(panel.Editor.Undo.Command.CanExecute(null));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ANewMacroGetsAFreeNameAndItsPage()
     {
         using var panel = await Panel.OpenAsync();
@@ -353,7 +355,7 @@ public sealed class MacroEditorViewModelTests
         Assert.Equal(ControlsPage.Macro, editor.Page);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ANewMacroCanComeWithANewButton()
     {
         using var panel = await Panel.OpenAsync();
@@ -370,7 +372,7 @@ public sealed class MacroEditorViewModelTests
         Assert.Equal(ControlsPage.All, editor.Page);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ARemovedMacroLeavesTheOthersWithTheirControls()
     {
         using var panel = await Panel.OpenAsync();
@@ -394,7 +396,7 @@ public sealed class MacroEditorViewModelTests
         panel.AssertKept();
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(MouseMovement.Direct)]
     [InlineData(MouseMovement.Off)]
     public async Task WhateverIsDoneOnThePagesThePresetKeepsTheLimits(MouseMovement movement)

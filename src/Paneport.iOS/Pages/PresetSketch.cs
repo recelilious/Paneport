@@ -4,7 +4,6 @@
 using CoreGraphics;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
-using Paneport.Core.Input;
 using Paneport.Core.Sessions;
 using UIKit;
 
@@ -55,31 +54,7 @@ internal static class PresetSketch
                 Draw(context, preset, preset.Controls[at], places.All[at], scale);
                 context.RestoreState();
             }
-
-            DrawTheButton(context, preset.MenuButton, MenuButtonPlaces.Of(
-                places, areShown: true, isAbovePicture: preset.Picture.IsBesideControls), scale);
         });
-    }
-
-    // The button of the menu is the same in every preset, and so it is fainter than the controls.
-    private static void DrawTheButton(CGContext context, PresetMenuButton button, PadRect place, nfloat scale)
-    {
-        var side = MenuButtonPlaces.Drawn * button.Size / 100;
-        context.SaveState();
-        context.TranslateCTM((nfloat)place.Center.X, (nfloat)place.Center.Y);
-        context.SetFillColor(1, 0.12f);
-        context.SetStrokeColor(1, 0.55f);
-        context.SetLineWidth(1 / scale);
-        context.AddEllipseInRect(new CGRect(-side / 2, -side / 2, side, side));
-        context.DrawPath(CGPathDrawingMode.FillStroke);
-        context.SetFillColor(1, 0.8f);
-        foreach (var at in (int[])[-1, 0, 1])
-        {
-            var dot = side * 0.11;
-            context.FillEllipseInRect(new CGRect((at * side * 0.23) - (dot / 2), -dot / 2, dot, dot));
-        }
-
-        context.RestoreState();
     }
 
     private static void DrawTheGame(CGContext context, PresetPicture picture)

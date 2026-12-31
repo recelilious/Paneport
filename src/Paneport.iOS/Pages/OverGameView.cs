@@ -395,9 +395,7 @@ internal sealed class OverGameView : UIView
     {
         var editor = _model.Controls.Editor;
         var isTouched = editor.Controls.IsTouched;
-
-        // The picture changes its middle with its size, and the panel stays under the finger on its slider then.
-        var place = editor.Controls.IsPictureChosen ? default : editor.Controls.ChosenPlace ?? default;
+        var place = editor.Controls.ChosenPlace ?? default;
         var wanted = (editor.Page, editor.Controls.Chosen, place.X, place.Y, Bounds.Width, SafeAreaInsets);
         var hasRested = _isTouched && !isTouched;
         _isTouched = isTouched;

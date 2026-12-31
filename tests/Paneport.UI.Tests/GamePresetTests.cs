@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Avalonia.Headless.XUnit;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
@@ -16,13 +17,14 @@ using Xunit;
 namespace Paneport.UI.Tests;
 
 // S8.5.16: another preset in a running game, and the question about a changed preset that all titles share.
+// The view models work on one thread, as in the app, and so these tests run on that of the headless app.
 public sealed class GamePresetTests
 {
     private const string Shared = "own-shared";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ThePresetChosenInTheMenuAppliesAtOnceAndIsKept()
     {
         using var game = new GameFixture();
@@ -48,7 +50,7 @@ public sealed class GamePresetTests
         Assert.Equal("Trackpad", Assert.Single(Cards(overlay), card => card.IsChosen).Name);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task WithAControllerTheMenuChangesThePresetThatTheControllerWorksBy()
     {
         using var game = new GameFixture();
@@ -89,7 +91,7 @@ public sealed class GamePresetTests
         Assert.Equal("Trackpad", Assert.Single(Cards(overlay), card => card.IsChosen).Name);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AControllerAndTheScreenShareAPresetOfTheGamepad()
     {
         using var game = new GameFixture();
@@ -106,7 +108,7 @@ public sealed class GamePresetTests
         await UntilAsync(async () => await OwnAsync(game, id) is { Gamepad.Preset: ShippedPresets.BesidePicture });
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheMenuOpensWithItsMainPageEachTime()
     {
         using var game = new GameFixture();
@@ -128,7 +130,7 @@ public sealed class GamePresetTests
         Assert.Equal(GameMenuPage.Main, overlay.Menu.Page);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task BackGoesToTheMainPageAndAdjustThisOpensThePanel()
     {
         using var game = new GameFixture();
@@ -148,7 +150,7 @@ public sealed class GamePresetTests
         Assert.False(overlay.IsMenuOpen);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheRowOfThePresetIsDisabledUntilTheListIsRead()
     {
         using var game = new GameFixture();
@@ -169,7 +171,7 @@ public sealed class GamePresetTests
     }
 
     // One card has the ring, right after the tap too, when the list is not read again yet.
-    [Fact]
+    [AvaloniaFact]
     public async Task ExactlyOneCardIsChosenBeforeAndAfterATap()
     {
         using var game = new GameFixture();
@@ -189,7 +191,7 @@ public sealed class GamePresetTests
     }
 
     // The picture of a card is drawn from its object, so a preset that stays must keep it.
-    [Fact]
+    [AvaloniaFact]
     public async Task ACardKeepsItsObjectAfterAnotherChoiceAndANewReading()
     {
         using var game = new GameFixture();
@@ -218,7 +220,7 @@ public sealed class GamePresetTests
     }
 
     // A change could not be saved where the file cannot be written, and would then be said.
-    [Fact]
+    [AvaloniaFact]
     public async Task ATapOnTheCardInUseWritesNothing()
     {
         using var game = new GameFixture();
@@ -239,7 +241,7 @@ public sealed class GamePresetTests
         Assert.Null(await OwnAsync(game, id));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task OfTwoQuickTapsTheLaterOneCounts()
     {
         using var game = new GameFixture();
@@ -263,7 +265,7 @@ public sealed class GamePresetTests
         Assert.Equal("Beside the picture", Assert.Single(Cards(overlay), card => card.IsChosen).Name);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AControllerThatConnectsWhileThePageIsOpenLeavesTheGamepadsCards()
     {
         using var game = new GameFixture();
@@ -290,7 +292,7 @@ public sealed class GamePresetTests
     }
 
     // With the on-screen controls hidden, only a controller has a preset to choose.
-    [Fact]
+    [AvaloniaFact]
     public async Task ThePageGoesBackWhenTheRowOfThePresetGoes()
     {
         using var game = new GameFixture();
@@ -309,7 +311,7 @@ public sealed class GamePresetTests
         Assert.Equal(GameMenuPage.Main, overlay.Menu.Page);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task PresetsOfThePlayersOwnSayWhoseTheyAre()
     {
         using var game = new GameFixture();
@@ -327,7 +329,7 @@ public sealed class GamePresetTests
         Assert.Equal("Plum", Assert.Single(Cards(overlay), card => card.IsChosen).Name);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AControlChangesToTheOtherKindAndBack()
     {
         using var game = new GameFixture();
@@ -347,7 +349,7 @@ public sealed class GamePresetTests
     }
 
     // The kind on the screen would change without a sign, and show only once the controller has gone.
-    [Fact]
+    [AvaloniaFact]
     public async Task AButtonOfAControllerDoesNotChangeTheKindAndSaysWhy()
     {
         using var game = new GameFixture();
@@ -367,7 +369,7 @@ public sealed class GamePresetTests
     }
 
     // The other kind is asked for anew each time, because the player may have chosen another one of it in the menu.
-    [Fact]
+    [AvaloniaFact]
     public async Task AControlChangesToWhatTheTitleUsesNowOfTheOtherKind()
     {
         using var game = new GameFixture();
@@ -387,7 +389,7 @@ public sealed class GamePresetTests
     }
 
     // The menu holds the presets as they were when it opened, and the switch in it may have been turned since.
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("Beside the picture")]
     [InlineData("Trackpad", "Full screen")]
     public async Task AnotherPresetLeavesTheSwitchOfTheTouchMouseAsItIs(params string[] names)
@@ -411,7 +413,7 @@ public sealed class GamePresetTests
         await UntilAsync(async () => await OwnAsync(game, id) is { Gamepad.TouchMouse: true });
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ASharedPresetThatNoOtherPlaceUsesIsChangedInPlace()
     {
         using var game = new GameFixture();
@@ -427,7 +429,7 @@ public sealed class GamePresetTests
     }
 
     // The defaults count for every title without a choice of its own, so they are asked about without a title too.
-    [Fact]
+    [AvaloniaFact]
     public async Task ASharedPresetThatOnlyTheDefaultsUseAsWellAsks()
     {
         using var game = new GameFixture();
@@ -445,7 +447,7 @@ public sealed class GamePresetTests
         Assert.Equal(100, (await SharedAsync(game)).Size);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("the menu")]
     [InlineData("a control that changes the preset")]
     public async Task TheQuestionWaitsForTheEndOfATry(string end)
@@ -481,7 +483,7 @@ public sealed class GamePresetTests
     }
 
     // The panel that comes back takes over what the try has not kept yet.
-    [Fact]
+    [AvaloniaFact]
     public async Task AChangeFromBeforeATryAsksAlsoWhereNothingFollows()
     {
         using var game = new GameFixture();
@@ -499,7 +501,7 @@ public sealed class GamePresetTests
     }
 
     // Nobody could answer beside a controller that has just been taken up.
-    [Fact]
+    [AvaloniaFact]
     public async Task AControllerThatConnectsGivesTheCopyWithoutAQuestion()
     {
         using var game = new GameFixture();
@@ -518,7 +520,7 @@ public sealed class GamePresetTests
         Assert.Equal(100, (await SharedAsync(game)).Size);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("all")]
     [InlineData("this")]
     [InlineData("menu button")]
@@ -576,7 +578,7 @@ public sealed class GamePresetTests
     }
 
     // Nobody can answer a question in an app that is left, so a change that needs one waits for the panel's close.
-    [Fact]
+    [AvaloniaFact]
     public async Task ASharedPresetThatAnotherPlaceUsesIsNotWrittenWhenTheAppIsLeft()
     {
         using var game = new GameFixture();

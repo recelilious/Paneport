@@ -333,7 +333,13 @@ internal sealed partial class NativePageWalk
                 : IsAt(over.Button, PlaceOfTheButton(over)) ? null
                 : $"the button of the menu is at {over.Button.Frame}",
             "The button of the menu above the picture");
-        await GiveThePictureAShapeAsync(root, over, () => layerDiffers(view.PictureFrame));
+        var before = view.PictureFrame.Width;
+        GamePictures.Set(((PicturePage)over.Panel.Shown).Size, 120);
+        await UntilAsync(
+            () => Math.Abs((double)(view.PictureFrame.Width / before) - 1.2) > 0.02
+                ? $"it is {view.PictureFrame.Width} wide and was {before}"
+                : layerDiffers(view.PictureFrame),
+            "The picture at 120 percent");
         editor.PictureWay.Choose(0);
         await UntilAsync(
             () => layerDiffers(whole),
@@ -343,97 +349,6 @@ internal sealed partial class NativePageWalk
             () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}" : PageDiffers(over),
             "The panel after the way back from the picture");
         await PutAControlUnderTheButtonAsync(over);
-        await MoveTheButtonAsync(over);
-    }
-
-    // As large as the screen has room, then square, then somewhere else, and back in the middle. The game goes on with
-    // the monitor that it began with, so its picture is never stretched and stands inside of its room.
-    private async Task GiveThePictureAShapeAsync(RootViewController root, OverGameView over, Func<string?> layerDiffers)
-    {
-        var editor = over.Model.Controls.Editor;
-        var (view, page) = (root.GameView, (PicturePage)over.Panel.Shown);
-        var whole = view.Bounds;
-        static double shapeOf(CGRect frame) => (double)(frame.Width / frame.Height);
-        string? pictureDiffers() =>
-            Math.Abs(shapeOf(view.PictureFrame) - shapeOf(whole)) > 0.02
-                ? $"the picture is stretched to {view.PictureFrame}"
-                : !view.RoomFrame.Inset(-1, -1).Contains(view.PictureFrame)
-                    ? $"the picture is at {view.PictureFrame}, and its room at {view.RoomFrame}"
-                : layerDiffers();
-        GamePictures.Set(page.Size, 100);
-        await UntilAsync(
-            () => !NearlySame(view.RoomFrame.Height, whole.Height) ? $"its room is {view.RoomFrame}" : pictureDiffers(),
-            "The largest picture beside the controls");
-        page.ButtonOf(PictureShape.Square).PerformPrimaryAction();
-        await UntilAsync(
-            () => !NearlySame(view.RoomFrame.Width, view.RoomFrame.Height) ? $"its room is {view.RoomFrame}"
-                : editor.PictureNote.Length == 0 ? "nothing says when the game takes the shape"
-                : pictureDiffers(),
-            "The square picture");
-        GamePictures.Set(page.Size, 60);
-        await UntilAsync(
-            () => !NearlySame(view.RoomFrame.Width, whole.Height * 0.6f) ? $"its room is {view.RoomFrame}"
-                : pictureDiffers(),
-            "The smaller square picture");
-        var before = view.RoomFrame;
-        GamePictures.DragFrom(over, before.GetMidX(), before.GetMidY(), across: -80, down: -30);
-        await UntilAsync(
-            () => editor.Page != ControlsPage.Picture ? $"the panel shows {editor.Page}"
-                : !NearlySame(view.RoomFrame.X, before.X - 80) || !NearlySame(view.RoomFrame.Y, before.Y - 30)
-                    ? $"its room was {before} and is {view.RoomFrame}"
-                : pictureDiffers(),
-            "The picture at another place");
-        page.PutBack.PerformPrimaryAction();
-        await UntilAsync(
-            () => view.RoomFrame != before ? $"its room was {before} and is {view.RoomFrame}" : pictureDiffers(),
-            "The picture in the middle again");
-    }
-
-    // The button of the menu is chosen like a control while the controls are adjusted, and opens nothing then.
-    private async Task MoveTheButtonAsync(OverGameView over)
-    {
-        var editor = over.Model.Controls.Editor;
-        var at = over.Button.Frame;
-        GamePictures.DragFrom(over, at.GetMidX(), at.GetMidY(), across: 0, down: 0);
-        await UntilAsync(
-            () => over.Panel.Shown is not MenuButtonPage { Window: not null } ? $"the panel shows {editor.Page}"
-                : over.Button.UserInteractionEnabled ? "the button would open the menu"
-                : PageDiffers(over),
-            "The page of the menu's button");
-        var page = (MenuButtonPage)over.Panel.Shown;
-        GamePictures.Set(page.Size, 150);
-        GamePictures.Set(page.Opacity, 30);
-        await UntilAsync(
-            () => !IsAt(over.Button, PlaceOfTheButton(over)) ? $"the button is at {over.Button.Frame}"
-                : !NearlySame(over.Button.Frame.Width, 72) ? $"it is {over.Button.Frame.Width} wide"
-                : Math.Abs((double)over.Button.Alpha - 0.3) > 0.01 ? $"it is drawn with {over.Button.Alpha}"
-                : null,
-            "The larger and fainter button of the menu");
-        GamePictures.DragFrom(
-            over, over.Button.Center.X, over.Button.Center.Y, across: -260, down: 160);
-        await UntilAsync(
-            () => !IsAt(over.Button, PlaceOfTheButton(over)) || over.Button.Frame.Y < at.Y + 100
-                ? $"the button is at {over.Button.Frame}"
-                : PageDiffers(over),
-            "The button of the menu at another place");
-        page.PutBack.PerformPrimaryAction();
-        await UntilAsync(
-            () => !NearlySame(over.Button.Frame.Y, at.Y) ? $"the button is at {over.Button.Frame}" : null,
-            "The button of the menu where it usually stands");
-
-        // Its size, its strength, its place and the way back.
-        for (var step = 0; step < 4; step++)
-        {
-            PressOn(over, editor.Undo);
-        }
-
-        editor.Controls.Choose(-1);
-        await UntilAsync(
-            () => over.Button.Frame != at ? $"the button was at {at} and is at {over.Button.Frame}"
-                : over.Button.Alpha != 1 ? $"it is drawn with {over.Button.Alpha}"
-                : editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}"
-                : PageDiffers(over),
-            "The button of the menu as it was");
     }
 
     // The button of the menu gives way to a control that is moved to where it stands.

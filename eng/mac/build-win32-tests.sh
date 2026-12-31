@@ -182,6 +182,8 @@ for source in "$repo"/tests/win32/programs/*.c; do
 done
 
 libraries=("$repo"/tests/win32/libraries/*.c)
+# What text.exe has beyond its program's file. It is linked into that program alone.
+text_sources=("$repo"/tests/win32/text/*.c)
 
 # A JSON string: backslashes and double quotes escaped, as the folders of a checkout may hold them.
 json_string() {
@@ -197,7 +199,7 @@ json_string() {
 database="$out/compile_commands.json"
 printf '[\n' > "$database"
 first=true
-for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}"; do
+for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}" "${text_sources[@]}"; do
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     # -fms-extensions gives __try, __except and __finally to tests/win32/checks/seh_check.c and
@@ -241,7 +243,14 @@ for source in "${checks[@]}"; do
     esac
 done
 
-# Every program links every other check, so none links while a check is missing.
+text_objects=()
+for source in "${text_sources[@]}"; do
+    relative=${source#"$repo"/}
+    text_objects+=("$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')")
+done
+
+# Every program links every other check, so none links while a check is missing. A source of
+# text.exe that did not compile is named by its link.
 for object in "${shared_objects[@]}" "${end_objects[@]}"; do
     if [ ! -f "$object" ]; then
         printf 'build-win32-tests: the problems found (%d):\n%s' "$problems" "$problem_list" >&2
@@ -296,6 +305,7 @@ for source in "${libraries[@]}" "${programs[@]}"; do
             objects=()
             ;;
         */proc_states.c | */proc_stragglers.c | */unix_abort.c) objects+=("${end_objects[@]}") ;;
+        */programs/text.c) objects+=("${text_objects[@]}") ;;
     esac
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"

@@ -336,4 +336,15 @@ checked=$(date +%s)
     --forbid-symbol ff_crc32_aarch64 --objects "$work" "$install/lib/wine/aarch64-windows" \
     || fail "the PE modules failed the checks of eng/mac/check-pe-modules.sh; see above."
 say "checked the native PE modules in $(($(date +%s) - checked)) s"
+
+# The font for Chinese, Japanese and Korean letters (docs/design/fonts.md), which goes beside Wine's
+# fonts in the install: eng/mac/fetch-cjk-font.sh fetches the file that eng/toolchain.json pins,
+# unless the build folder holds it already, which a new build of Wine does not remove. Its self-test
+# runs here too and not in a step of the job. The key of this build covers the pin and the script.
+fetch="$repo/eng/mac/fetch-cjk-font.sh"
+"$fetch" --self-test || fail "the fetch of the font misses a planted fault; see above."
+"$fetch" "$build_dir/noto-cjk" \
+    || fail "the font for Chinese, Japanese and Korean letters is not there; see above."
+cp "$build_dir/noto-cjk/NotoSansCJK-Regular.ttc" "$install/share/wine/fonts/" \
+    || fail "the font cannot be put into $install/share/wine/fonts."
 say "ready"

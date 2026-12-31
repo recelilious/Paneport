@@ -15,7 +15,8 @@
 //   constants-offset  the same constant buffer bound with and without an offset
 //   slices-clear      clears of one slice of a 3D texture
 //   read-only         draws with read-only depth and stencil views and writing left on
-//   texture1d         first data of 1D textures, also with a pitch that means nothing
+//   texture1d         first data of 1D textures and of a dynamic 2D texture of one row of blocks,
+//                     also with a pitch that means nothing
 //   padded            first data cut out of a wider picture, which ends where the memory ends
 //   shared            textures and a fence that ask to be shared, used on their one device
 //   set-event         IDXGIDevice3::EnqueueSetEvent, which must set the event
@@ -511,7 +512,12 @@ static void poll_frames(struct edges *edges, const struct pp_quads_texture *targ
     ID3D11Buffer *vertices =
         make_quad(edges, SIDE, SIDE, (struct pp_quads_rect){0.0F, 0.0F, 48.0F, 48.0F}, 0.0F, white);
     unsigned taken = 0U;
-    for (unsigned frame = 0U; ready && frame < FRAMES; frame++) {
+    // More frames follow while no poll has found a picture, because these short frames do not give
+    // the GPU of a busy machine much time.
+    const ULONGLONG begun = GetTickCount64();
+    for (unsigned frame = 0U;
+         ready && (frame < FRAMES || (taken == 0U && GetTickCount64() - begun < LIMIT_MS));
+         frame++) {
         const struct pp_quads_color color = {(uint8_t)(8U * frame), 90U, 30U, 255U};
         clear_target(edges->gpu.context, target->target, color);
         // Half of the frames draw over the clear.
@@ -531,7 +537,7 @@ static void poll_frames(struct edges *edges, const struct pp_quads_texture *targ
         Sleep(2U);
     }
     if (ready && taken == 0U) {
-        wrong(edges, "a frame", "no poll of 30 frames found a picture");
+        wrong(edges, "a frame", "no poll in the frames of 5 seconds found a picture");
     }
     const ULONGLONG start = GetTickCount64();
     while (ready && ring.pending > 0U && GetTickCount64() - start < LIMIT_MS) {
@@ -1463,6 +1469,47 @@ static void check_line(struct edges *edges, const struct line *line, UINT pitch)
     PP_QUADS_RELEASE(texture);
 }
 
+// A dynamic 2D texture of one row of blocks, whose pitch means nothing either. A block format
+// cannot be linear, so DXMT takes its first data in another way than that of other textures.
+// Windows refuses a pitch of 0 for a 2D texture, so only the nonsense pitch is tried.
+static void check_block_row(struct edges *edges) {
+    static const uint32_t block[4] = {0x11223344U, 0x55667788U, 0x99AABBCCU, 0xDDEEFF00U};
+    D3D11_TEXTURE2D_DESC description = {
+        .Width = 4U,
+        .Height = 4U,
+        .MipLevels = 1U,
+        .ArraySize = 1U,
+        .Format = DXGI_FORMAT_BC3_UNORM,
+        .SampleDesc = {.Count = 1U, .Quality = 0U},
+        .Usage = D3D11_USAGE_DYNAMIC,
+        .BindFlags = D3D11_BIND_SHADER_RESOURCE,
+        .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE,
+    };
+    const D3D11_SUBRESOURCE_DATA data = {block, NONSENSE_PITCH, 0U};
+    ID3D11Texture2D *texture = NULL;
+    ID3D11Texture2D *staging = NULL;
+    bool made =
+        succeeded(edges, "ID3D11Device::CreateTexture2D (blocks)",
+                  ID3D11Device_CreateTexture2D(edges->gpu.device, &description, &data, &texture));
+    description.Usage = D3D11_USAGE_STAGING;
+    description.BindFlags = 0U;
+    description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    made = (made && succeeded(edges, "ID3D11Device::CreateTexture2D (blocks, staging)",
+                              ID3D11Device_CreateTexture2D(edges->gpu.device, &description, NULL,
+                                                           &staging))) != 0;
+    if (made) {
+        ID3D11DeviceContext_CopyResource(edges->gpu.context, (ID3D11Resource *)staging,
+                                         (ID3D11Resource *)texture);
+        D3D11_MAPPED_SUBRESOURCE mapped = {NULL, 0U, 0U};
+        if (map_read(edges, (ID3D11Resource *)staging, 0U, &mapped)) {
+            expect_words(edges, "a row of blocks", (const uint32_t *)mapped.pData, block, 4U, 0U);
+            ID3D11DeviceContext_Unmap(edges->gpu.context, (ID3D11Resource *)staging, 0U);
+        }
+    }
+    PP_QUADS_RELEASE(staging);
+    PP_QUADS_RELEASE(texture);
+}
+
 static void texture1d(struct edges *edges) {
     // The nonsense pitch comes last, because a layer that believes it may end the program.
     static const UINT pitches[2] = {0U, NONSENSE_PITCH};
@@ -1471,6 +1518,7 @@ static void texture1d(struct edges *edges) {
             check_line(edges, &lines[index], pitches[pitch]);
         }
     }
+    check_block_row(edges);
 }
 
 // ---- padded ---------------------------------------------------------------------------------

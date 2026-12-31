@@ -21,8 +21,8 @@
 //   app-identifier-prefix, email and local-path. It reads every entry: a text file line by line, a
 //   property list as its keys, its string values and each key with its value, and any other file,
 //   such as a Mach-O file, an assembly or an image, as the strings in it, runs of at least 4
-//   printable characters, mostly 16 in machine code, in ASCII or UTF-8 and in UTF-16LE, cut into windows
-//   of 64 Ki characters. A device model identifier, such as iPhone18,1 in a compat/ snapshot, matches no
+//   printable characters, mostly 16 in machine code and in an asset catalog, in ASCII or UTF-8 and in
+//   UTF-16LE, cut into windows of 64 Ki characters. A device model identifier, such as iPhone18,1 in a compat/ snapshot, matches no
 //   rule. A hit shows
 //   its line, with the nearest "## " heading above it in a Markdown file, the key above it in a
 //   property list, or its byte offset in a binary file. A file whose matching would take more than
@@ -62,6 +62,9 @@
 //   It must lie inside its segment, its slice and the file, clear of every section of another kind, of
 //   the headers and of __LINKEDIT; anywhere else a run counts from 4 on. A hit there says that it is in
 //   machine code.
+//   In an asset catalog, a run counts in the same way: its compressed pictures are as good as random
+//   bytes, and the first icon of the app held seven of them with the shape of an e-mail address. An asset
+//   catalog is a file named Assets.car that begins with the mark of its format, "BOMStore".
 // - Signatures: every code directory carries the ad-hoc flag and not the linker's
 //   (signature-not-ad-hoc, signature-linker-signed). With --entitlements, a Mach-O file without a
 //   code signature fails (unsigned), and the app's executable must carry exactly the declared
@@ -1574,7 +1577,8 @@ internal sealed class ContentScan(string entry, string allowPath, long length)
     // binary, whatever their first bytes look like; any other file is text when it decodes as the
     // repository scan decodes text. A string inside a code signature is reported as the signature's,
     // with the part of it that holds the string, and the hash values in it give no strings. Machine
-    // code gives only long ones and those that a zero byte ends, since short ones come up in it by chance.
+    // code and the pictures of an asset catalog give only long ones and those that a zero byte ends, since
+    // short ones come up in them by chance.
     public void Bytes(byte[] bytes, SignatureMap map, bool markdown) =>
         Guard(() =>
         {
@@ -1591,9 +1595,13 @@ internal sealed class ContentScan(string entry, string allowPath, long length)
             var pieces = bytes.AsSpan().StartsWith("MZ"u8)
                 ? ManagedAssembly.Pieces(bytes) ?? WindowsProgram.Pieces(bytes)
                 : map.Pieces(bytes.Length);
+            var isCatalog = entry.EndsWith("/Assets.car", StringComparison.Ordinal)
+                && bytes.AsSpan().StartsWith("BOMStore"u8);
             foreach (var (start, end, inSignature, part) in pieces)
             {
-                var shortest = part == SignatureMap.MachineCode ? Strings.ShortestInCode : Strings.MinimumRun;
+                var shortest = part == SignatureMap.MachineCode || isCatalog
+                    ? Strings.ShortestInCode
+                    : Strings.MinimumRun;
                 foreach (var (offset, run) in Strings.Of(bytes, start, end, shortest))
                 {
                     if (Match(run) is { } hits)
@@ -1777,7 +1785,8 @@ internal static class Strings
 
     // In machine code, for a run that no zero byte ends. By an estimate, a package whose code is all new
     // holds one run or more of at least 4 characters that has the shape of an address by chance, and one of
-    // at least 16 in less than a hundredth of the packages (release-engineering.md section 9.4).
+    // at least 16 in less than a hundredth of the packages (release-engineering.md section 9.4). The same
+    // number serves for an asset catalog.
     public const int ShortestInCode = 16;
 
     // A window of UTF-8 ends at the start of a character, and the next one starts up to 4 bytes for
@@ -3509,6 +3518,7 @@ internal static class SelfTest
         CheckEntitlements();
         CheckSymbols();
         CheckMachineCode();
+        CheckAssetCatalogs();
         CheckExclusions();
         CheckBuildPaths();
         CheckRuns();
@@ -4576,6 +4586,32 @@ internal static class SelfTest
     }
 
     // The exclusions of C-0009 section 4, by name.
+    // The pictures of an asset catalog are compressed, and bytes among them can have the shape of an
+    // address, as seven in the app's first icon did. A text of the catalog itself, such as the name of a
+    // picture, ends in a zero byte.
+    private static void CheckAssetCatalogs()
+    {
+        const string Catalog = "Assets.car";
+        var plain = Encoding.ASCII.GetBytes(ShortEmail);
+        var wide = Encoding.Unicode.GetBytes(ShortEmail);
+        static byte[] catalog(params byte[] pictures) => [.. "BOMStore"u8, 0, 0, 0, 1, 0xFF, 0xFE, 0x81, .. pictures];
+        Finding[] found = [new Finding($"{App}{Catalog}", "email")];
+
+        Expect("bytes with the shape of an address in an asset catalog pass",
+            Files((Catalog, catalog([.. plain, 0x81, 1, 1, .. wide, 0, 1]))), []);
+        Expect("the same bytes in a file of another name fail",
+            Files(("pictures.bin", catalog([.. plain, 0x81]))), [new Finding($"{App}pictures.bin", "email")]);
+        Expect("the same bytes in a file of that name without the mark of a catalog fail",
+            Files((Catalog, [0x81, 0xFE, .. plain, 0x81])), found);
+        Expect("a short address in an asset catalog that a zero byte ends fails",
+            Files((Catalog, catalog([.. plain, 0]))), found);
+        Expect("a short address in UTF-16 in an asset catalog that a zero unit ends fails",
+            Files((Catalog, catalog([1, .. wide, 0, 0]))), found);
+        ExpectHit("a long address in an asset catalog fails, and the hit says where it is",
+            Files((Catalog, catalog([.. Encoding.ASCII.GetBytes(Email), 0x81]))),
+            $"{App}{Catalog}", "email", Email, "byte 15");
+    }
+
     private static void CheckExclusions()
     {
         (string Path, byte[] Bytes)[] excluded =

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using CoreGraphics;
+using Foundation;
 using Paneport.Core.Controls;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
@@ -335,18 +336,29 @@ internal sealed class AddControlsPage : ControlsPageView
     }
 }
 
-// Where the game's picture stands: over the whole screen, or smaller with the controls beside it.
+// Where the game's picture stands: over the whole screen, or smaller with the controls beside it, in a shape and a size
+// of the player's choice.
 internal sealed class PicturePage : ControlsPageView
 {
     private const int SideOfAButton = 44;
     private const int SideOfADisc = 28;
+    private const int HeightOfAShape = 52;
+
+    // The names of the shapes are so short and stand so near to each other that they grow with the text size a little
+    // only.
+    private const int SizeOfAName = 11;
+    private const int LargestName = 13;
 
     private readonly ChoiceView _way;
+    private readonly UIStackView _shapes;
+    private readonly (PictureShape Shape, UIButton Button)[] _choices;
     private readonly SliderLine _size;
     private readonly UIView _colors;
     private readonly (PictureBorder Border, UIButton Button)[] _borders;
+    private readonly UIButton _back;
     private readonly UILabel _note = GameMenuRow.SmallText();
     private PictureBorder? _shown;
+    private (PictureShape? Shape, bool IsThere) _shownShape = (null, false);
 
     public PicturePage(ControlsEditorViewModel model)
         : base(model)
@@ -354,6 +366,12 @@ internal sealed class PicturePage : ControlsPageView
         _way = new ChoiceView(model.PictureWay.Choices, model.PictureWay.Choose);
         AddArrangedSubview(_way);
         SetCustomSpacing(6, _way);
+        _choices = [.. model.Shapes.Select(choice => (choice.Shape, ButtonFor(choice)))];
+        _shapes = new UIStackView([.. _choices.Select(one => one.Button)])
+        {
+            Distribution = UIStackViewDistribution.FillEqually,
+        };
+        AddArrangedSubview(_shapes);
         _size = Slider(model.PictureSize);
         _borders = [.. model.Borders.Select(choice => (choice.Border, ButtonFor(choice)))];
         var name = Styles.Text(UIFontTextStyle.Body, UIColor.White);
@@ -364,17 +382,27 @@ internal sealed class PicturePage : ControlsPageView
             Alignment = UIStackViewAlignment.Center,
         };
         AddArrangedSubview(_colors);
+        _back = ControlsPanel.Words(model.PutPictureBack, GameMenuRow.PaleButton());
+        AddArrangedSubview(_back);
+        SetCustomSpacing(6, _colors);
+        _note.TextAlignment = UITextAlignment.Center;
         AddArrangedSubview(_note);
-        SetCustomSpacing(4, _colors);
+        SetCustomSpacing(6, _back);
     }
 
     public UISlider Size => _size.Slider;
 
+    public UIButton PutBack => _back;
+
+    public UIButton ButtonOf(PictureShape shape) => _choices.Single(one => one.Shape == shape).Button;
+
     public override void Draw()
     {
         _way.Show(Model.PictureWay.Chosen);
-        _size.Hidden = _colors.Hidden = !Model.IsPictureSmaller;
+        _shapes.Hidden = _size.Hidden = _colors.Hidden = _back.Hidden = !Model.IsPictureSmaller;
         _size.Draw();
+        _back.Enabled = Model.PutPictureBack.Command.CanExecute(null);
+        DrawTheShapes();
         _note.Text = Model.PictureNote;
         _note.Hidden = Model.PictureNote.Length == 0;
         if (Model.Border == _shown)
@@ -393,6 +421,74 @@ internal sealed class PicturePage : ControlsPageView
                 ? UIAccessibilityTrait.Button | UIAccessibilityTrait.Selected
                 : UIAccessibilityTrait.Button;
         }
+    }
+
+    private void DrawTheShapes()
+    {
+        if (_shownShape == (Model.Shape, true))
+        {
+            return;
+        }
+
+        _shownShape = (Model.Shape, true);
+        foreach (var (shape, button) in _choices)
+        {
+            var isChosen = shape == Model.Shape;
+            var configuration = button.Configuration!;
+            configuration.BaseForegroundColor = isChosen ? UIColor.Black : UIColor.White;
+            var ground = configuration.Background;
+            ground.BackgroundColor = isChosen ? UIColor.White : UIColor.Clear;
+            configuration.Background = ground;
+            button.Configuration = configuration;
+            button.AccessibilityTraits = isChosen
+                ? UIAccessibilityTrait.Button | UIAccessibilityTrait.Selected
+                : UIAccessibilityTrait.Button;
+        }
+    }
+
+    // The shape as an outline above its name.
+    private static UIButton ButtonFor(PictureShapeChoice choice)
+    {
+        var configuration = UIButtonConfiguration.PlainButtonConfiguration;
+        configuration.Image = Outline(choice.Shape);
+        configuration.ImagePlacement = NSDirectionalRectEdge.Top;
+        configuration.ImagePadding = 3;
+        configuration.ContentInsets = NSDirectionalEdgeInsets.Zero;
+        configuration.CornerStyle = UIButtonConfigurationCornerStyle.Medium;
+        var font = UIFontMetrics.DefaultMetrics.GetScaledFont(
+            UIFont.SystemFontOfSize(SizeOfAName, UIFontWeight.Medium)!, LargestName);
+        configuration.AttributedTitle = new NSAttributedString(choice.Name, new UIStringAttributes { Font = font });
+        configuration.TitleLineBreakMode = UILineBreakMode.Clip;
+        var button = UIButton.GetButton(
+            configuration, UIAction.Create(string.Empty, null, null, _ => choice.Command.Run()));
+        button.AccessibilityLabel = choice.Name;
+        button.HeightAnchor.ConstraintEqualTo(HeightOfAShape).Active = true;
+        return button;
+    }
+
+    private static UIImage Outline(PictureShape shape)
+    {
+        var (width, height, corner) = shape switch
+        {
+            PictureShape.Screen => (26, 12, 5),
+            PictureShape.Ratio16x9 => (25, 14, 2),
+            PictureShape.Ratio4x3 => (22, 16, 2),
+            PictureShape.Square => (18, 18, 2),
+            PictureShape.Ratio3x4 => (16, 21, 2),
+            PictureShape.Ratio9x16 => (14, 24, 2),
+            _ => (12, 26, 5),
+        };
+        const int Width = 28, Height = 28;
+        using var renderer = new UIGraphicsImageRenderer(new CGSize(Width, Height));
+        return renderer.CreateImage(drawn =>
+        {
+            using var path = CGPath.FromRoundedRect(
+                new CGRect((Width - width) / 2.0, (Height - height) / 2.0, width, height), corner, corner);
+            drawn.CGContext.AddPath(path);
+            drawn.CGContext.SetLineWidth(1.6f);
+            UIColor.Black.SetStroke();
+            drawn.CGContext.StrokePath();
+        }).ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
     }
 
     private static UIButton ButtonFor(PictureBorderChoice choice)

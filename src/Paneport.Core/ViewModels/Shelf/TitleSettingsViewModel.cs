@@ -27,6 +27,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private readonly TitleId _id;
     private readonly PresetPages? _presetPages;
     private int _presetsRound;
+    private bool _presetHasShape;
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
     private readonly SettingRowViewModel _whenHot = new(TitlePageTexts.FrameRateWhenHot);
@@ -213,15 +214,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             OfGraphics<MetalFxMode?>((graphics, value) => graphics with { MetalFx = value }),
             mode => mode == MetalFxMode.Spatial ? TitlePageTexts.SharperHelps : string.Empty);
 
-        ShowRow(
-            _shape,
-            own.AspectRatio,
-            recommended.AspectRatio,
-            user.AspectRatio ?? AspectRatio.Screen,
-            Enum.GetValues<AspectRatio>(),
-            GameGraphicsViewModel.ShapeName,
-            OfGraphics<AspectRatio?>((graphics, value) => graphics with { AspectRatio = value }),
-            GameGraphicsViewModel.ShapeDetail);
+        ShowTheShape(own, recommended, user);
 
         // The controls and the language are preferences, so the user's default goes before the reviewed value.
         var ownPlay = title.Device.Entry?.Play ?? new PlaySettings();
@@ -267,6 +260,26 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
                 fixedRate > 0 ? TitlePageTexts.RateIsFixed(fixedRate) : string.Empty);
     }
 
+    // A preset that gives the picture a shape of its own goes before the title's, so there is nothing to choose here.
+    private void ShowTheShape(GraphicsSettings own, GraphicsSettings recommended, GraphicsSettings user)
+    {
+        ShowRow(
+            _shape,
+            own.AspectRatio,
+            recommended.AspectRatio,
+            user.AspectRatio ?? AspectRatio.Screen,
+            Enum.GetValues<AspectRatio>(),
+            GameGraphicsViewModel.ShapeName,
+            OfGraphics<AspectRatio?>((graphics, value) => graphics with { AspectRatio = value }),
+            GameGraphicsViewModel.ShapeDetail);
+        if (_presetHasShape)
+        {
+            _shape.Value = ControlPresetTexts.SetByThePreset;
+            _shape.Mark = SettingMark.None;
+            _shape.CanChange = false;
+        }
+    }
+
     private void ShowNothing()
     {
         foreach (var row in Rows)
@@ -291,7 +304,13 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             && await pages.Library.ListAsync(_id, CancellationToken.None) is { } list
             && round == _presetsRound)
         {
-            card.Show(list.Of(list.Kind).InForce.Preset);
+            var preset = list.Of(list.Kind).InForce.Preset;
+            card.Show(preset);
+            if (preset.Picture.HasOwnShape != _presetHasShape)
+            {
+                _presetHasShape = preset.Picture.HasOwnShape;
+                Show();
+            }
         }
     }
 

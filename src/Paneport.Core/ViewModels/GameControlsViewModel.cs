@@ -108,9 +108,6 @@ public sealed partial class GameControlsViewModel : ObservableObject
 
     internal bool IsTouchMouseDisabled => _isTouchMouseDisabled[(int)Played.Kind];
 
-    // Where the picture stood as the running game started, which its monitor was made for.
-    internal PresetPicture? LaunchPicture => _config?.Graphics.Picture;
-
     /// <summary>Does what a control of the preset asks of the app when it is tapped.</summary>
     /// <param name="control">What it asks for.</param>
     public void Ask(AppControl control)
@@ -168,6 +165,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _gamepad = config.Presets.Gamepad.Preset;
         Preset = used.Preset;
         GiveControllers();
+        Editor.Controls.TakeGame(config.Graphics.AspectRatio, config.Graphics.Picture);
         Editor.Controls.Take(Preset);
     }
 

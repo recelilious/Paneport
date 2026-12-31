@@ -433,8 +433,9 @@ public sealed class GameControlsViewModelTests
         Assert.Equal((true, true), (controls.AreShown, controls.Picture.IsBesideControls));
 
         Adjust(overlay);
-        controls.Editor.PictureSize.Change(120);
-        Assert.Equal(120, controls.Picture.Size);
+        controls.Editor.Controls.Fit(874, 402, 62, 0, 62, 21);
+        controls.Editor.PictureSize.Change(60);
+        Assert.Equal(60, controls.Picture.Frame?.Size);
     }
 
     [AvaloniaFact]

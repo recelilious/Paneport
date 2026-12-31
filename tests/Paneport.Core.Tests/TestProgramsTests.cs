@@ -136,7 +136,7 @@ public sealed class TestProgramsTests : IDisposable
     [Fact]
     public void ThePageOffersWhatGamesDrawSaveAndFailWith()
     {
-        Put("console.exe", "saves.exe", "missing_dll.exe", "failures.exe", "d3d11_draws.exe", "d3d11_load.exe", "x86_d3d11_draws.exe", "x86_d3d11_load.exe", "d3d11_scenes.exe", "d3d11_compute.exe", "swap_chains.exe");
+        Put("console.exe", "saves.exe", "missing_dll.exe", "failures.exe", "d3d11_draws.exe", "d3d11_load.exe", "x86_d3d11_draws.exe", "x86_d3d11_load.exe", "d3d11_scenes.exe", "d3d11_compute.exe", "d3d11_stages.exe", "swap_chains.exe");
 
         var programs = TestPrograms.Read(_folder);
 
@@ -155,6 +155,9 @@ public sealed class TestProgramsTests : IDisposable
                 "d3d11_scenes.exe",
                 "d3d11_compute.exe",
                 "d3d11_compute.exe refused",
+                "d3d11_stages.exe",
+                "d3d11_stages.exe gaps",
+                "d3d11_stages.exe gap-short",
                 "swap_chains.exe",
                 "swap_chains.exe target",
                 "swap_chains.exe fullscreen",

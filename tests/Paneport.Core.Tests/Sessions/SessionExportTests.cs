@@ -194,6 +194,67 @@ public sealed class SessionExportTests : IDisposable
         Assert.Contains("  Paneport is starting.\n", besides, StringComparison.Ordinal);
     }
 
+    // The user saves both reports in one folder, where the second would else take the place of the first.
+    [Fact]
+    public async Task TwoExportsOfOneSessionHaveTwoNames()
+    {
+        var record = await WriteRecordAsync("20261220T100000Z-local-orchard", Header);
+        var first = await ExportToFileAsync(Context(), record);
+        _time.Advance(TimeSpan.FromMinutes(3));
+
+        var second = await ExportToFileAsync(Context(), record);
+
+        Assert.Equal(
+            [
+                "paneport-session-20261220T100000Z-local-orchard-20261115T120000Z.txt",
+                "paneport-session-20261220T100000Z-local-orchard-20261115T120300Z.txt",
+            ],
+            new[] { first, second }.Select(Path.GetFileName));
+        Assert.True(File.Exists(first));
+    }
+
+    // An export of an older version ended in .jsonl and goes away too. A file that is no export stays.
+    [Fact]
+    public async Task OnlyTheNewestExportsStay()
+    {
+        var folder = Path.Combine(Sessions, "export");
+        Directory.CreateDirectory(folder);
+        string[] others = ["paneport-session-old.jsonl", "notes.txt"];
+        foreach (var other in others)
+        {
+            var path = Path.Combine(folder, other);
+            await File.WriteAllTextAsync(path, "{}", Token);
+            File.SetLastWriteTimeUtc(path, new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc));
+        }
+
+        var written = new List<string>();
+        for (var number = 0; number <= SessionRecordStore.KeptExports; number++)
+        {
+            var export = await ExportToFileAsync(Context(), record: null);
+            File.SetLastWriteTimeUtc(export, _time.GetUtcNow().UtcDateTime);
+            written.Add(Path.GetFileName(export));
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.Equal(
+            ["notes.txt", .. written.Skip(1)],
+            Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
+    // The clock of the phone was put back after the earlier exports.
+    [Fact]
+    public async Task ANewExportStaysWhateverTheClockSaysOfTheOthers()
+    {
+        for (var number = 0; number < SessionRecordStore.KeptExports; number++)
+        {
+            File.SetLastWriteTimeUtc(
+                await ExportToFileAsync(Context(), record: null), new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.True(File.Exists(await ExportToFileAsync(Context(), record: null)));
+    }
+
     [Fact]
     public async Task WithoutAnySourceTheExportHoldsWhatItHas()
     {

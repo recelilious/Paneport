@@ -46,13 +46,6 @@ SPDX-License-Identifier: MIT
           <Button x:Name="ChangeProgram" Content="{x:Static t:TitleTexts.UseThisProgram}" Command="{Binding ChangeProgramCommand}" />
         </StackPanel>
 
-        <StackPanel x:Name="Declaration" Spacing="8" IsVisible="{Binding CanDeclare}">
-          <TextBlock Text="{Binding DeclarationText}" TextWrapping="Wrap" />
-          <Button x:Name="Declare" Content="{x:Static t:TitleTexts.NoCopyProtection}" Command="{Binding DeclareCommand}" />
-        </StackPanel>
-        <Button x:Name="Revoke" Content="{x:Static t:TitleTexts.TakeBack}" Command="{Binding RevokeCommand}"
-                IsVisible="{Binding IsDeclared}" />
-
         <Button x:Name="Launch" Content="{x:Static t:TitleTexts.Play}" Command="{Binding LaunchCommand}" />
         <TextBlock x:Name="LaunchStatus" Text="{Binding Status}" TextWrapping="Wrap" />
         <Button x:Name="JitSetup" Content="{x:Static t:TitleTexts.SetUpJit}" Command="{Binding OpenJitSetupCommand}"

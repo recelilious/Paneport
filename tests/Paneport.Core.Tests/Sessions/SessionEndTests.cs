@@ -654,7 +654,6 @@ public sealed class SessionEndTests : IDisposable
     private async Task<Paneport.Core.Library.TitleId> PlayableAsync()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         return id;
     }
 

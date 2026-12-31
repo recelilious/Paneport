@@ -594,7 +594,6 @@ public sealed class SessionMonitorTests : IDisposable
     {
         _session.StartFailure = "SystemFailure";
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         await _controller.LaunchAsync(id, Token);
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
         Assert.False(_monitor.IsRunning);
@@ -682,7 +681,6 @@ public sealed class SessionMonitorTests : IDisposable
     {
         _session.StartFailure = "InvalidArgument";
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         await _controller.LaunchAsync(id, Token);
         Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
         Assert.Equal(1, _time.ActiveTimers);
@@ -702,7 +700,6 @@ public sealed class SessionMonitorTests : IDisposable
     {
         _session.StartFailure = "InvalidArgument";
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         await _controller.LaunchAsync(id, Token);
         _time.Advance(SessionMonitor.LastLinesWait);
 
@@ -887,7 +884,6 @@ public sealed class SessionMonitorTests : IDisposable
     {
         _session.StartFailure = "InvalidArgument";
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         await _controller.LaunchAsync(id, Token);
         _time.Advance(TimeSpan.FromSeconds(60));
         _dispatcher.RunPending();
@@ -1158,7 +1154,6 @@ public sealed class SessionMonitorTests : IDisposable
     {
         _session.RefreshRate = 120;
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         await _ownRates.SaveAsync(id, 60, Token);
         var controller = ControllerWithOwnRates();
         using var monitor = MonitorOf(controller);
@@ -1275,7 +1270,6 @@ public sealed class SessionMonitorTests : IDisposable
     private async Task<TitleId> RunAsync(GraphicsSettings? graphics = null)
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         await _workspace.Device.UpdateAsync(id, entry => entry! with { Graphics = graphics }, Token);
         await _controller.LaunchAsync(id, Token);
         Assert.Equal(GameLaunchPhase.Running, _controller.Phase);

@@ -30,7 +30,6 @@ public sealed class ShelfStartTests : IDisposable
     public async Task StartOpensTheProgramsPageAndStartsItAndTheRowOnlyOpensThePage(bool taps)
     {
         var id = await AddAsync();
-        await _games.Workspace.Importer.DeclareNoCegAsync(id, true, Token);
         var row = _fixture.Row("Orchard");
 
         await (taps ? row.RunCommand : row.OpenCommand).ExecuteAsync(null);
@@ -39,20 +38,6 @@ public sealed class ShelfStartTests : IDisposable
 
         Assert.Equal("Orchard", page.Header);
         Assert.Equal(taps ? GameLaunchPhase.Running : GameLaunchPhase.Idle, _games.Controller.Phase);
-    }
-
-    // The question about the copy protection comes over the page, and its yes starts the program.
-    [Fact]
-    public async Task StartAsksOnThePageWhatHasToBeAskedFirst()
-    {
-        await AddAsync();
-
-        await _fixture.Row("Orchard").RunCommand.ExecuteAsync(null);
-
-        var page = Assert.IsType<TitlePageViewModel>(_fixture.Frame.SelectedPages.Top);
-        await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
-        Assert.NotNull(page.Question);
-        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
     }
 
     // A Steam game that may be tried without Steam: Start opens its page, which asks, and the yes

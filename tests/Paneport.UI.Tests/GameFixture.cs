@@ -91,11 +91,10 @@ internal sealed class GameFixture : IDisposable
 
     public GameServices Games { get; }
 
-    // A title that the user imported and declared free of CEG, so that it starts.
+    // A title that the user imported, which starts.
     public async Task<TitleId> PlayableAsync(string name = "Orchard")
     {
         var id = await Workspace.ImportAsync(name, "clean");
-        await Workspace.Importer.DeclareNoCegAsync(id, true, CancellationToken.None);
         return id;
     }
 

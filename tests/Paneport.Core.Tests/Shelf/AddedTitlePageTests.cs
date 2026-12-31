@@ -32,10 +32,9 @@ public sealed class AddedTitlePageTests : IDisposable
     public void Dispose() => _games.Dispose();
 
     [Theory]
-    [InlineData("undeclared", TitleAction.Start, true)]
-    [InlineData("declared", TitleAction.Start, true)]
+    [InlineData("clean", TitleAction.Start, true)]
     [InlineData("steam", TitleAction.Start, false)]
-    [InlineData("wrapper", TitleAction.Start, false)]
+    [InlineData("wrapper", TitleAction.Start, true)]
     [InlineData("no program", TitleAction.Start, false)]
     [InlineData("folder gone", TitleAction.Start, false)]
     [InlineData("no games", TitleAction.Start, false)]
@@ -47,11 +46,11 @@ public sealed class AddedTitlePageTests : IDisposable
         var line = string.Empty;
         switch (state)
         {
-            case "declared":
-                await _games.Workspace.Importer.DeclareNoCegAsync(id, true, Token);
-                break;
-            case "steam" or "wrapper":
+            case "steam":
                 line = TitlePageTexts.NeedsSteam;
+                break;
+            case "wrapper":
+                line = TitlePageTexts.ProtectedCanBeTried;
                 break;
             case "no program":
                 await _games.Workspace.Device.UpdateAsync(id, entry => entry! with { Executable = null }, Token);
@@ -96,31 +95,37 @@ public sealed class AddedTitlePageTests : IDisposable
     }
 
     // What keeps the check program from starting goes before the words on what it is for, and nothing is asked.
-    [Theory]
-    [InlineData("session used")]
-    [InlineData("not the reviewed one")]
-    public async Task ACheckProgramThatDoesNotStartSaysWhy(string what)
+    [Fact]
+    public async Task ACheckProgramThatDoesNotStartSaysWhy()
     {
-        var hash = _games.Workspace.BringGameCheck();
-        _games.Workspace.ReviewGameCheck(what == "session used" ? hash : new string('a', 64));
+        _games.Workspace.ReviewGameCheck(_games.Workspace.BringGameCheck());
         await _games.Workspace.Importer.PlaceGameCheckAsync();
-        if (what == "session used")
-        {
-            _games.Controller.LaunchSession.MarkUsed(SessionUser.Game);
-        }
+        _games.Controller.LaunchSession.MarkUsed(SessionUser.Game);
 
         var page = await OpenAsync(GameCheck.Id);
 
         Assert.False(page.CanAct);
-        Assert.Contains(
-            what == "session used" ? TitleTexts.SessionUsed : LaunchTexts.RecordOfOtherBuild, page.Line, StringComparison.Ordinal);
+        Assert.Contains(TitleTexts.SessionUsed, page.Line, StringComparison.Ordinal);
         Assert.False(page.OffersSwitch);
+    }
+
+    // It has no reviewed values then, and like any added program it starts.
+    [Fact]
+    public async Task ACheckProgramThatIsNotTheReviewedOneStarts()
+    {
+        _games.Workspace.BringGameCheck();
+        _games.Workspace.ReviewGameCheck(new string('a', 64));
+        await _games.Workspace.Importer.PlaceGameCheckAsync();
+
+        var page = await OpenAsync(GameCheck.Id);
+
+        Assert.Equal((true, GameCheckTexts.Explained), (page.CanAct, page.Line));
     }
 
     [Fact]
     public async Task WhileThePreparationIsMissingTheButtonStartsAgain()
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         _games.JitOff();
         var page = await OpenAsync(id);
 
@@ -141,7 +146,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task WhileTheProgramRunsAndAfterItsEndTheLineSaysSo()
     {
-        var page = await OpenAsync(await DeclaredAsync());
+        var page = await OpenAsync(await ImportedAsync());
 
         await page.ActCommand.ExecuteAsync(null);
         Assert.Equal((true, _games.Controller.Message), (page.IsBusy, page.Line));
@@ -154,46 +159,19 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Equal(LaunchTexts.GameEnded + Environment.NewLine + TitleTexts.SessionUsed, page.Line);
     }
 
-    [Fact]
-    public async Task ATapOnStartAsksForTheDeclarationAndTheYesSavesItAndStarts()
+    [Theory]
+    [InlineData("clean")]
+    [InlineData("wrapper")]
+    public async Task ATapOnStartStartsAtOnceAndAsksNothing(string kind)
     {
-        var page = await OpenAsync(await _games.Workspace.ImportAsync(Name, "clean"));
+        var page = await OpenAsync(await _games.Workspace.ImportAsync(Name, kind));
+        Assert.Equal((false, false, null), (page.HasSection, page.OffersSwitch, page.Question));
 
         await page.ActCommand.ExecuteAsync(null);
-        var question = page.Question!;
-        Assert.Equal(
-            (TitlePageTexts.DeclarationQuestion, TitleTexts.Declaration, TitlePageTexts.HasNoneStart, false),
-            (question.Title, question.Text, question.YesText, question.IsDestructive));
-        question.No.Execute(null);
-        Assert.Equal((null, false, GameLaunchPhase.Idle), (page.Question, page.IsSwitchOn, _games.Controller.Phase));
 
-        await page.ActCommand.ExecuteAsync(null);
-        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
-
-        Assert.Equal((null, true, GameLaunchPhase.Running), (page.Question, page.IsSwitchOn, _games.Controller.Phase));
-        Assert.Equal((false, true, false), (page.CanAct, page.IsBusy, page.CanSwitch));
+        Assert.Equal((null, GameLaunchPhase.Running), (page.Question, _games.Controller.Phase));
+        Assert.Equal((false, true, _games.Controller.Message), (page.CanAct, page.IsBusy, page.Line));
         Assert.Empty(page.Menu);
-    }
-
-    [Fact]
-    public async Task TheSwitchAsksBeforeItDeclaresAndTakesBackAtOnce()
-    {
-        var page = await OpenAsync(await _games.Workspace.ImportAsync(Name, "clean"));
-        var redrawn = 0;
-        page.PropertyChanged += (_, change) => redrawn += change.PropertyName == nameof(page.IsSwitchOn) ? 1 : 0;
-        Assert.Equal((true, true, true, false), (page.HasSection, page.OffersSwitch, page.CanSwitch, page.IsSwitchOn));
-
-        await page.SwitchCommand.ExecuteAsync(true);
-        Assert.Equal(TitlePageTexts.HasNone, page.Question!.YesText);
-        page.Question.No.Execute(null);
-        Assert.Equal((false, 1), (page.IsSwitchOn, redrawn));
-
-        await page.SwitchCommand.ExecuteAsync(true);
-        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
-        Assert.Equal((true, GameLaunchPhase.Idle), (page.IsSwitchOn, _games.Controller.Phase));
-
-        await page.SwitchCommand.ExecuteAsync(false);
-        Assert.Equal((null, false, true), (page.Question, page.IsSwitchOn, page.OffersSwitch));
     }
 
     [Fact]
@@ -220,7 +198,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task TheDeveloperModeAddsTheProgramAndTheReasonsInTheWordsOfTheDatabase()
     {
-        var id = await _games.Workspace.ImportAsync(Name, "wrapper");
+        var id = await _games.Workspace.ImportAsync(Name, "steam-api-file");
         Assert.Empty((await OpenAsync(id)).Facts);
         _games.Fakes.Settings.Saved = AppSettings.Default with { DeveloperMode = true };
 
@@ -237,7 +215,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task ThePageLeavesOnceAfterTheProgramIsRemoved()
     {
-        var page = await OpenAsync(await DeclaredAsync());
+        var page = await OpenAsync(await ImportedAsync());
         var entry = page.Menu.Single().Single();
         Assert.Equal((TitlePageTexts.RemoveFromPhone, true), (entry.Text, entry.IsDestructive));
 
@@ -258,7 +236,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [InlineData(false, true)]
     public async Task TheQuestionBeforeARemovalNamesWhatTheTitleHasOfItsOwn(bool hasOwnFiles, bool hasPresets)
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         if (hasOwnFiles)
         {
             _games.AddOwnFiles(id);
@@ -286,7 +264,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [InlineData(false)]
     public async Task TheChoiceSaysWhetherTheWindowsFilesGoToo(bool filesGoToo)
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         var save = _games.AddOwnFiles(id);
         var preset = new OwnPreset(ControlPresetNames.NewOwn(), id, TestPresets.Orchard);
         await _games.Workspace.Presets.SaveAsync(preset, Token);
@@ -305,7 +283,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task AProgramWhoseWindowsFilesCannotBeSetAsideStaysAndThePageSaysSo()
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         var save = _games.AddOwnFiles(id);
         _games.Prefixes.Files = _games.Remover(new WatchedPrefixFiles(failMove: 1));
         var page = await OpenAsync(id);
@@ -324,7 +302,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task WhileTheWindowsFilesGoThePageIsBusyAndTheProgramDoesNotStart()
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         _games.AddOwnFiles(id);
         var page = await OpenAsync(id);
         page.Menu.Single().Single().Command.Execute(null);
@@ -353,7 +331,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task WhileFilesAreCopiedTheWindowsFilesStayAndThePageSaysWhy()
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         var save = _games.AddOwnFiles(id);
         var page = await OpenAsync(id);
         page.Menu.Single().Single().Command.Execute(null);
@@ -373,7 +351,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task AProgramWithADamagedEntryGoesWithItsWindowsFiles()
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         var save = _games.AddOwnFiles(id);
         var page = await OpenAsync(id);
         page.Menu.Single().Single().Command.Execute(null);
@@ -389,7 +367,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task AProgramThatStaysWithoutItsWindowsFilesSaysThatTheyAreGone()
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         var save = _games.AddOwnFiles(id);
         var page = await OpenAsync(id);
         page.Menu.Single().Single().Command.Execute(null);
@@ -408,8 +386,7 @@ public sealed class AddedTitlePageTests : IDisposable
     public async Task WhileAnotherTitleIsPreparedTheLineSaysWhyTheStartWaits()
     {
         var other = await _games.Workspace.ImportAsync("Meadow", "clean");
-        await _games.Workspace.Importer.DeclareNoCegAsync(other, true, Token);
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         var openBefore = await OpenAsync(id);
         _games.Prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var launch = _games.Controller.LaunchAsync(other, Token);
@@ -430,7 +407,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task AProgramWhoseEntryCannotBeReadOffersNoStart()
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         BreakEntry(id);
 
         var page = await OpenAsync(id);
@@ -441,11 +418,10 @@ public sealed class AddedTitlePageTests : IDisposable
     // An exception that leaves a command of the page would end the app.
     [Theory]
     [InlineData("start")]
-    [InlineData("take back")]
     [InlineData("another program")]
     public async Task AnEntryThatBreaksUnderTheOpenPageLetsNothingOutOfATap(string tap)
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         _games.Workspace.AddProgram(id, "other.exe");
         var page = await OpenAsync(id);
         BreakEntry(id);
@@ -453,7 +429,6 @@ public sealed class AddedTitlePageTests : IDisposable
         await (tap switch
         {
             "start" => page.ActCommand.ExecuteAsync(null),
-            "take back" => page.SwitchCommand.ExecuteAsync(false),
             _ => ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Program.Menu[0][1].Command).ExecuteAsync(null),
         });
 
@@ -464,7 +439,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task AProgramWhoseRemovalEndsAfterTheReturnLeavesTheShelf()
     {
-        await DeclaredAsync();
+        await ImportedAsync();
         var fixture = await ShowFrameAsync();
         var page = await TapAsync(fixture, FrameTabKind.Library);
         using var busy = new TitleDetailsViewModelTests.BusyImporter(_games.Workspace);
@@ -483,7 +458,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task ASecondPageOfARemovedProgramClosesWhenItIsShownAgain()
     {
-        await DeclaredAsync();
+        await ImportedAsync();
         var fixture = await ShowFrameAsync();
         var first = await TapAsync(fixture, FrameTabKind.Library);
         var library = fixture.Frame.SelectedPages;
@@ -498,7 +473,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [Fact]
     public async Task APageShownAgainFollowsAProgramThatWasChangedElsewhere()
     {
-        var id = await DeclaredAsync();
+        var id = await ImportedAsync();
         _games.Workspace.AddProgram(id, "other.exe");
         var fixture = await ShowFrameAsync();
         var first = await TapAsync(fixture, FrameTabKind.Library);
@@ -508,9 +483,10 @@ public sealed class AddedTitlePageTests : IDisposable
         await fixture.SelectAsync(FrameTabKind.Library);
         await first.Reload;
 
-        Assert.Equal(("other.exe", false), (first.Program.Value, first.IsSwitchOn));
+        Assert.Equal("other.exe", first.Program.Value);
         await first.ActCommand.ExecuteAsync(null);
-        Assert.NotNull(first.Question);
+        Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
+        Assert.EndsWith("other.exe", _games.Session.Config!.Program, StringComparison.Ordinal);
     }
 
     // A folder in place of the entry's file, which no read can open.
@@ -562,12 +538,7 @@ public sealed class AddedTitlePageTests : IDisposable
     private static Task RunAsync(System.Windows.Input.ICommand command) =>
         ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)command).ExecuteAsync(null);
 
-    private async Task<TitleId> DeclaredAsync()
-    {
-        var id = await _games.Workspace.ImportAsync(Name, "clean");
-        await _games.Workspace.Importer.DeclareNoCegAsync(id, true, Token);
-        return id;
-    }
+    private Task<TitleId> ImportedAsync() => _games.Workspace.ImportAsync(Name, "clean");
 
     private Task<TitlePageViewModel> OpenAsync(TitleId id) => OpenAsync(id, _games.Games, installed: true);
 

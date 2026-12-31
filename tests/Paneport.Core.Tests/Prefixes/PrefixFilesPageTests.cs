@@ -315,7 +315,6 @@ public sealed class PrefixFilesPageTests : IDisposable
     private async Task<TitleId> LocalTitleAsync()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         return id;
     }
 

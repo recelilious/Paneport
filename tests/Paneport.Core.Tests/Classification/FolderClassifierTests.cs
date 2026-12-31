@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
 using Paneport.Core.Tests.Compat;
+using Paneport.Core.Tests.Downloads;
 using Xunit;
 
 namespace Paneport.Core.Tests.Classification;
@@ -235,6 +236,29 @@ public sealed class FolderClassifierTests : IDisposable
 
         Assert.True(result.Drm.SteamStub);
         Assert.Equal(ClassificationReason.UnreadableMainProgram, Assert.Single(result.Findings).Reason);
+    }
+
+    // A folder link is a junction on Windows and a symbolic link elsewhere, and needs no privilege.
+    [Theory]
+    [InlineData("steam_api.dll", ClassificationReason.SteamApiFile, true)]
+    [InlineData("bin/STEAM_API64.DLL", ClassificationReason.SteamApiFile, true)]
+    [InlineData("steam_api", ClassificationReason.LinkNotFollowed, false)]
+    [InlineData("steam_api.dll.bak", ClassificationReason.LinkNotFollowed, false)]
+    public void ALinkUnderTheApisFileNameCountsAsFound(string path, ClassificationReason reason, bool certain)
+    {
+        using var outside = new TemporaryFolder();
+        var target = outside.FileOf("elsewhere");
+        Directory.CreateDirectory(target);
+        Write(Main, Clean());
+        Directory.CreateDirectory(Path.GetDirectoryName(_folder.FileOf(path))!);
+        Assert.True(LinkSupport.TryCreateFolderLink(_folder.FileOf(path), target));
+
+        var result = Classify();
+
+        Assert.Equal(
+            new ClassificationFinding(ClassificationMarker.SteamApi, reason, path, certain),
+            Assert.Single(result.Findings));
+        Assert.True(result.Drm.SteamApi);
     }
 
     [Fact]

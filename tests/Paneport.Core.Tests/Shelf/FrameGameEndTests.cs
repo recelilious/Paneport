@@ -93,7 +93,6 @@ public sealed class FrameGameEndTests : IDisposable
     private async Task<TitleId> PlayableAsync()
     {
         var id = await _games.Workspace.ImportAsync("Orchard", "clean");
-        await _games.Workspace.Importer.DeclareNoCegAsync(id, true, Token);
         return id;
     }
 

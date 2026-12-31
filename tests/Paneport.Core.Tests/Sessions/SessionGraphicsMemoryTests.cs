@@ -128,7 +128,6 @@ public sealed class SessionGraphicsMemoryTests : IDisposable
     private async Task RunAsync()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         await _controller.LaunchAsync(id, Token);
         Assert.True(_monitor.IsRunning);
     }

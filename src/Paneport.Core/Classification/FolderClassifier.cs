@@ -67,7 +67,7 @@ public enum ClassificationReason
     /// <summary>
     /// A file or folder in the install folder is a link (a symbolic link or another reparse point).
     /// The classifier neither opens nor follows it, so what it points at is not ruled out as the
-    /// Steam API.
+    /// Steam API. A link under the file name of the API is <see cref="SteamApiFile"/> instead.
     /// </summary>
     LinkNotFollowed,
 }
@@ -188,8 +188,11 @@ public static class FolderClassifier
             if (entry.IsLink)
             {
                 // A link is neither opened nor followed: what it points at is not part of the install
-                // folder, and it might point at the Steam API, so the API is not ruled out.
-                findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, relative, false));
+                // folder, and it might point at the Steam API, so the API is not ruled out. A link under
+                // the API's file name counts as found.
+                findings.Add(IsApiFile(Path.GetFileName(file))
+                    ? new(ClassificationMarker.SteamApi, ClassificationReason.SteamApiFile, relative, true)
+                    : new(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, relative, false));
                 met?.Invoke(relative, FolderFileKind.Link);
                 continue;
             }
@@ -200,7 +203,7 @@ public static class FolderClassifier
                 appIdFile = true;
             }
 
-            if (IsApiName(name) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            if (IsApiFile(name))
             {
                 findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.SteamApiFile, relative, true));
             }
@@ -433,6 +436,10 @@ public static class FolderClassifier
         stream.ReadExactly(signature);
         return signature.SequenceEqual("PE\0\0"u8);
     }
+
+    // Whether a file, or a link, has the name of the Steam API's library.
+    private static bool IsApiFile(string name) =>
+        IsApiName(name) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
 
     // The name of an imported library or a file, with or without its extension and in any letter case.
     private static bool IsApiName(string name)

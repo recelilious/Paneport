@@ -15,33 +15,13 @@ public static class LaunchTexts
 
     /// <summary>The record field steamApi.</summary>
     public static string SteamApiTrue => UiLanguage.Pick(
-        "steamApi is true: the game's files hold or import the Steam API, or this could not be ruled out.",
-        "steamApi 为 true：游戏文件里带有或引用了 Steam API，或者没法排除这一点。");
-
-    /// <summary>The record field steamStub.</summary>
-    public static string SteamStubTrue => UiLanguage.Pick(
-        "steamStub is true: the main program carries a wrapper, or this could not be ruled out.",
-        "steamStub 为 true：主程序套了一层外壳，或者没法排除这一点。");
-
-    /// <summary>The record field ceg is yes.</summary>
-    public static string CegYes => UiLanguage.Pick(
-        "ceg is yes: the game uses Steam's copy protection.",
-        "ceg 为 yes：游戏使用了 Steam 的防拷贝保护。");
-
-    /// <summary>The record field ceg is unknown.</summary>
-    public static string CegUnknown => UiLanguage.Pick(
-        "ceg is unknown: files cannot show Steam's copy protection (CEG).",
-        "ceg 为 unknown：从文件看不出 Steam 的防拷贝保护（CEG）。");
+        "steamApi is true: a file of the Steam API is in the game's folder.",
+        "steamApi 为 true：游戏文件夹里有 Steam API 的文件。");
 
     /// <summary>No program is chosen.</summary>
     public static string NoProgram => UiLanguage.Pick(
         "No program is chosen for this game.",
         "这个游戏还没有选定要启动的程序。");
-
-    /// <summary>The record is for another build.</summary>
-    public static string RecordOfOtherBuild => UiLanguage.Pick(
-        "The reviewed record is for another build of this game, so its classification does not count.",
-        "核对记录针对的是这个游戏的另一个版本，所以里面的检查结果不算数。");
 
     /// <summary>Not downloaded, or not whole.</summary>
     public static string NotInstalled => UiLanguage.Pick(

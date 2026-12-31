@@ -476,8 +476,8 @@ public sealed class CompatPrecedenceTests
             Assert.Equal(LaunchDecision.Direct, settings.Launch);
         }
 
-        // A build the entry does not list is refused, alone, next to a reviewed one, or with a program
-        // of its own.
+        // For a build the entry does not list, alone, next to a reviewed one, or with a program of its
+        // own, only what the device found counts.
         var unreviewedBuild = device with { Id = device.Id with { ExeSha256 = [otherBuild] } };
         foreach (var unreviewed in new[]
         {
@@ -489,8 +489,14 @@ public sealed class CompatPrecedenceTests
             var settings = CompatPrecedence.Merge(TestEntries.LocalId, bundled, unreviewed);
             Assert.Equal(TestEntries.Clean, settings.Drm);
             Assert.Equal(ReviewedClassificationUse.UnreviewedBuild, settings.ReviewedClassification);
-            Assert.Equal(LaunchDecision.Refused, settings.Launch);
+            Assert.Equal(LaunchDecision.Direct, settings.Launch);
         }
+
+        // A reviewed steamApi true refuses the reviewed build, and says nothing of another one.
+        var holdsSteam = bundled with { Drm = bundled.Drm! with { SteamApi = true } };
+        Assert.Equal(LaunchDecision.Refused, CompatPrecedence.Merge(TestEntries.LocalId, holdsSteam, device).Launch);
+        Assert.Equal(
+            LaunchDecision.Direct, CompatPrecedence.Merge(TestEntries.LocalId, holdsSteam, unreviewedBuild).Launch);
 
         // Without a device entry nothing shows which build the device runs, so the title waits for the
         // classifier.
@@ -505,7 +511,7 @@ public sealed class CompatPrecedenceTests
     {
         // A local device entry shows the build that the device runs by its exeSha256 values. An empty
         // list, or none, breaks the device layer's rules, and the merge still finds no reviewed build.
-        var bundled = Reviewed(TestEntries.LocalId, s_allowsDirect);
+        var bundled = Reviewed(TestEntries.LocalId, s_allowsDirect with { SteamApi = true });
         var device = TestEntries.Local() with { Drm = TestEntries.Clean };
         foreach (var builds in new IReadOnlyList<string>?[] { [], null })
         {
@@ -516,7 +522,7 @@ public sealed class CompatPrecedenceTests
 
             Assert.Equal(TestEntries.Clean, settings.Drm);
             Assert.Equal(ReviewedClassificationUse.UnreviewedBuild, settings.ReviewedClassification);
-            Assert.Equal(LaunchDecision.Refused, settings.Launch);
+            Assert.Equal(LaunchDecision.Direct, settings.Launch);
         }
     }
 
@@ -545,7 +551,7 @@ public sealed class CompatPrecedenceTests
         // Where the reviewed drm does not count, only the device's classification does. For a Steam
         // title its ceg is never no, so a title whose reviewed classification blocks the Direct path
         // stays blocked, even with an unchecked device entry that claims ceg no. A local title's
-        // reviewed values say nothing about another build, which the user's declaration may open.
+        // reviewed values say nothing about another build, for which only its steamApi counts.
         var id = source == TitleSource.Steam ? TestEntries.SteamId : TestEntries.LocalId;
         foreach (var blocker in new[]
         {
@@ -562,8 +568,7 @@ public sealed class CompatPrecedenceTests
                 var settings = CompatPrecedence.Merge(id, Reviewed(id, blocker), device);
 
                 Assert.Equal(NotTheReviewedProgram(source), settings.ReviewedClassification);
-                var declared = source == TitleSource.Local && computed.Ceg == CegStatus.No;
-                Assert.Equal(declared ? LaunchDecision.Direct : closed, settings.Launch);
+                Assert.Equal(source == TitleSource.Local ? LaunchDecision.Direct : closed, settings.Launch);
             }
         }
     }
@@ -610,35 +615,40 @@ public sealed class CompatPrecedenceTests
     [Fact]
     public void UserCegDeclarationCountsOnlyForALocalTitle()
     {
+        // An older version asked the user to declare that a local title has no CEG. A stored no is
+        // still read and merged, and decides nothing.
         var id = TestEntries.LocalId;
         var declared = TestEntries.ForId(id) with { Drm = TestEntries.Clean with { Ceg = CegStatus.No } };
+        var undeclared = declared with { Drm = TestEntries.Clean };
         Assert.Empty(TitleEntryJson.Validate(declared, CompatLayer.Device));
-        Assert.Equal(LaunchDecision.Direct, CompatPrecedence.Merge(id, null, declared).Launch);
+        var settings = CompatPrecedence.Merge(id, null, declared);
+        Assert.Equal(CegStatus.No, settings.Drm!.Ceg);
+        Assert.Equal(LaunchDecision.Direct, settings.Launch);
+        Assert.Equal(settings.Launch, CompatPrecedence.Merge(id, null, undeclared).Launch);
 
-        // A marker still refuses the title, and so does ceg yes, which no device entry may hold.
-        foreach (var marked in new[]
+        // With or without it, only steamApi refuses.
+        foreach (var stored in new[] { declared, undeclared })
         {
-            declared.Drm! with { SteamApi = true },
-            declared.Drm! with { SteamStub = true },
-        })
-        {
-            Assert.Equal(LaunchDecision.Refused, CompatPrecedence.Merge(id, null, declared with { Drm = marked }).Launch);
+            var holdsSteam = stored with { Drm = stored.Drm! with { SteamApi = true } };
+            var wrapped = stored with { Drm = stored.Drm! with { SteamStub = true } };
+            Assert.Equal(LaunchDecision.Refused, CompatPrecedence.Merge(id, null, holdsSteam).Launch);
+            Assert.Equal(LaunchDecision.Direct, CompatPrecedence.Merge(id, null, wrapped).Launch);
         }
 
+        // No device entry may hold ceg yes.
         var claimsYes = declared with { Drm = declared.Drm! with { Ceg = CegStatus.Yes } };
         Assert.NotEmpty(TitleEntryJson.Validate(claimsYes, CompatLayer.Device));
-        Assert.NotEqual(LaunchDecision.Direct, CompatPrecedence.Merge(id, null, claimsYes).Launch);
 
-        // The declaration is for one program, so an entry that lists two hashes makes none.
+        // The declaration was for one program, so an entry that lists two hashes makes none.
         var two = declared with { Id = declared.Id with { ExeSha256 = [new string('1', 64), new string('2', 64)] } };
         Assert.NotEmpty(TitleEntryJson.Validate(two, CompatLayer.Device));
-        Assert.Equal(LaunchDecision.Refused, CompatPrecedence.Merge(id, null, two).Launch);
+        Assert.Null(CompatPrecedence.Merge(id, null, two).Drm!.Ceg);
 
-        // A reviewed ceg for the reviewed build wins over the declaration.
+        // A reviewed ceg for the reviewed build wins over the stored one.
         var bundled = TestEntries.ForId(id) with { Drm = new DrmClassification { Ceg = CegStatus.Unknown } };
-        var settings = CompatPrecedence.Merge(id, bundled, declared);
-        Assert.Equal(ReviewedClassificationUse.Used, settings.ReviewedClassification);
-        Assert.Equal(LaunchDecision.Refused, settings.Launch);
+        var reviewed = CompatPrecedence.Merge(id, bundled, declared);
+        Assert.Equal(ReviewedClassificationUse.Used, reviewed.ReviewedClassification);
+        Assert.Equal(CegStatus.Unknown, reviewed.Drm!.Ceg);
     }
 
     [Theory]
@@ -647,7 +657,8 @@ public sealed class CompatPrecedenceTests
     public void DeviceLayerCannotTurnTheLaunchPathIntoDirect(TitleSource source, LaunchDecision closed)
     {
         // Exception 2 of C-0008 section 1. The bundled entry's classification requires the Dock path,
-        // and a clean computed classification does not change that.
+        // and a clean computed classification does not change that. A local title is refused by a
+        // reviewed steamApi true alone.
         var id = source == TitleSource.Steam ? TestEntries.SteamId : TestEntries.LocalId;
         var clean = TestEntries.ForId(id) with { Drm = TestEntries.Clean with { Ceg = null } };
         foreach (var reviewed in new[]
@@ -659,12 +670,13 @@ public sealed class CompatPrecedenceTests
         })
         {
             var bundled = TestEntries.ForId(id) with { Drm = reviewed };
-            Assert.Equal(closed, CompatPrecedence.Merge(id, bundled, clean).Launch);
+            var expected = source == TitleSource.Local && reviewed.SteamApi != true ? LaunchDecision.Direct : closed;
+            Assert.Equal(expected, CompatPrecedence.Merge(id, bundled, clean).Launch);
         }
 
         // Without a reviewed ceg, the device layer cannot set it for a Steam title: the merge takes
-        // only unknown from it, even from an entry that skipped its checks. The user's declaration
-        // for a local title is the one exception (UserCegDeclarationCountsOnlyForALocalTitle).
+        // only unknown from it, even from an entry that skipped its checks. A local title's stored no
+        // is the one exception (UserCegDeclarationCountsOnlyForALocalTitle), and its ceg decides nothing.
         var claimsNoCeg = TestEntries.ForId(id) with { Drm = TestEntries.Clean with { Ceg = CegStatus.No } };
         var declarable = source == TitleSource.Local;
         Assert.Equal(declarable, TitleEntryJson.Validate(claimsNoCeg, CompatLayer.Device).Count == 0);
@@ -673,7 +685,11 @@ public sealed class CompatPrecedenceTests
         Assert.Equal(decision, CompatPrecedence.Merge(id, TestEntries.ForId(id), claimsNoCeg).Launch);
 
         // A launch path that an unchecked device entry states is not read either.
-        var claimsDirect = TestEntries.ForId(id) with { Drm = TestEntries.Clean, Launch = LaunchPath.Direct };
+        var claimsDirect = TestEntries.ForId(id) with
+        {
+            Drm = TestEntries.Clean with { SteamApi = true },
+            Launch = LaunchPath.Direct,
+        };
         Assert.NotEmpty(TitleEntryJson.Validate(claimsDirect, CompatLayer.Device));
         Assert.Equal(closed, CompatPrecedence.Merge(id, null, claimsDirect).Launch);
     }

@@ -46,17 +46,21 @@ public sealed class GameCheckTests : IDisposable
         Assert.Null((await _workspace.Device.LoadAsync(GameCheck.Id, Token)).Entry!.Name);
     }
 
-    // C-0008 section 5: the title has no rule of its own, so another program than the reviewed one is refused.
+    // C-0008 section 5: the title has no rule of its own, so another build than the reviewed one has no reviewed values
+    // and starts like any program without a file of Steam's.
     [Fact]
-    public async Task AProgramThatIsNotTheReviewedOneIsRefused()
+    public async Task AProgramThatIsNotTheReviewedOneHasNoReviewedValuesAndStarts()
     {
         _workspace.ReviewGameCheck(new string('a', 64));
         _workspace.BringGameCheck();
 
         await _workspace.Importer.PlaceGameCheckAsync();
 
-        Assert.NotEqual(LaunchDecision.Direct, await _workspace.DecisionAsync(GameCheck.Id));
-        Assert.True(Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Refused);
+        var effective = (await _workspace.Compat.LoadAsync(GameCheck.Id, Token)).Effective;
+        Assert.Equal(
+            (ReviewedClassificationUse.UnreviewedBuild, LaunchDecision.Direct),
+            (effective.ReviewedClassification, effective.Launch));
+        Assert.False(Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Refused);
     }
 
     [Fact]
@@ -113,7 +117,6 @@ public sealed class GameCheckTests : IDisposable
         Assert.Single(
             _workspace.Log.Lines, line => line.Message.Contains("has the check program's identity", StringComparison.Ordinal));
 
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
 
         // Once it is removed, the next start of the app has the check program.
@@ -181,7 +184,6 @@ public sealed class GameCheckTests : IDisposable
             () => importer.RemoveWithWindowsFilesAsync(GameCheck.Id, _ => Task.FromResult(true), Token));
         await Assert.ThrowsAsync<ArgumentException>(
             () => importer.ChangeProgramAsync(GameCheck.Id, GameCheck.Program, Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => importer.DeclareNoCegAsync(GameCheck.Id, true, Token));
 
         Assert.True(File.Exists(Path.Combine(_workspace.GameCheckFolder, GameCheck.Program)));
         Assert.Single(await _workspace.Library.GetTitlesAsync(Token));

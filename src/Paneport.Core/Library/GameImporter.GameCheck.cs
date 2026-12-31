@@ -84,7 +84,7 @@ public sealed partial class GameImporter
                     Id = id,
                     Executable = new ExecutableSpec { Path = GameCheck.Program },
                     Architecture = ArchitectureOf(classified.Machine),
-                    Drm = classified.Drm,
+                    Drm = DrmOfAdded(classified),
                     Prefix = PrefixMode.Shared,
                 };
             },

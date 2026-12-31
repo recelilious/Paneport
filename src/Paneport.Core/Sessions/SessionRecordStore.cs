@@ -20,6 +20,9 @@ public sealed class SessionRecordStore
     /// <summary>How many records the folder keeps; older ones are deleted.</summary>
     public const int Kept = 10;
 
+    /// <summary>How many exports the folder keeps; older ones are deleted.</summary>
+    public const int KeptExports = 5;
+
     /// <summary>The ending of a record's file name.</summary>
     public const string Extension = ".jsonl";
 
@@ -36,6 +39,7 @@ public sealed class SessionRecordStore
     public const string NoticedFileName = "unfinished.noticed";
 
     private const string ExportFolderName = "export";
+    private const string ExportPrefix = "paneport-";
     private const string FramesStart = "{\"type\":\"frames\"";
     private const string LogSource = nameof(SessionRecordStore);
 
@@ -197,7 +201,10 @@ public sealed class SessionRecordStore
     /// whose texts are redacted in the same way.
     /// </summary>
     /// <param name="record">The record's full path, or null when there is none.</param>
-    /// <param name="now">The export's time, which names the file of an export without a record.</param>
+    /// <param name="now">
+    /// The export's time, which ends the file's name. So two exports of one session have two names, and neither
+    /// takes the place of the other where the user saves both.
+    /// </param>
     /// <param name="redactor">Removes the personal data.</param>
     /// <param name="added">The further lines; their texts are changed in place.</param>
     /// <param name="cancellationToken">Cancels the export.</param>
@@ -234,12 +241,11 @@ public sealed class SessionRecordStore
 
         var folder = Path.Combine(_folder, ExportFolderName);
         Directory.CreateDirectory(folder);
+        var name = record is null ? "app" : "session-" + Path.GetFileNameWithoutExtension(record);
         var export = Path.Combine(
-            folder,
-            record is null
-                ? $"paneport-app-{now.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}{ExportExtension}"
-                : "paneport-session-" + Path.GetFileNameWithoutExtension(record) + ExportExtension);
+            folder, $"{ExportPrefix}{name}-{now.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}{ExportExtension}");
         await File.WriteAllLinesAsync(export, lines, cancellationToken).ConfigureAwait(false);
+        PruneExports(folder, export);
         return export;
     }
 
@@ -417,9 +423,21 @@ public sealed class SessionRecordStore
         }
     }
 
-    private void Prune()
+    private void Prune() => Delete(List().Skip(Kept), "session record");
+
+    // The share sheet of an earlier export has closed before the next one is written, so nothing reads the old files.
+    // The new one stays whatever the clock says of the others.
+    private void PruneExports(string folder, string written) => Delete(
+        new DirectoryInfo(folder).GetFiles(ExportPrefix + "*")
+            .Where(file => file.FullName != Path.GetFullPath(written))
+            .OrderByDescending(file => file.LastWriteTimeUtc)
+            .Skip(KeptExports - 1)
+            .Select(file => file.FullName),
+        "export");
+
+    private void Delete(IEnumerable<string> paths, string what)
     {
-        foreach (var path in List().Skip(Kept))
+        foreach (var path in paths)
         {
             try
             {
@@ -427,7 +445,7 @@ public sealed class SessionRecordStore
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                _log.Write(LogLevel.Warning, LogSource, $"Deleting an old session record failed with {exception.GetType().Name}.");
+                _log.Write(LogLevel.Warning, LogSource, $"Deleting an old {what} failed with {exception.GetType().Name}.");
             }
         }
     }

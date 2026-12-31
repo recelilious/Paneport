@@ -79,18 +79,34 @@ public sealed class SessionRecorder : IDisposable
     /// </summary>
     public const int MaxLogLines = 4000;
 
+    /// <summary>
+    /// How many of them may be what the game's programs print; later ones are left out. The rest stays for
+    /// the lines of the host and the runtime, however much a game prints.
+    /// </summary>
+    public const int MaxGuestLines = 3000;
+
     /// <summary>How many warnings and errors a record keeps past <see cref="MaxLogLines"/>.</summary>
     public const int MaxLogProblems = 1000;
 
     private const int MaxFramesPerLine = 600;
+
+    // While one line goes on coming, the record says so this often, in seconds.
+    private const double RepeatInterval = 10;
     private const string LogSource = nameof(SessionRecorder);
 
     private readonly ILog _log;
     private readonly StringBuilder _pending = new();
     private StreamWriter? _writer;
     private int _logLines;
+    private int _guestLines;
     private int _logProblems;
     private long _logLeftOut;
+
+    // The last log line in the record, and how often it has come again since the record last said so.
+    private HostLogEntry? _lastLine;
+    private long _repeats;
+    private double _repeatsFrom;
+    private double _repeatsUntil;
     private bool _ended;
     private bool _markDue;
 
@@ -259,6 +275,7 @@ public sealed class SessionRecorder : IDisposable
     public void App(double seconds, AppPresence presence, double? awaySeconds)
     {
         MarkStopped();
+        WriteRepeats();
         Line("app", writer =>
         {
             WriteSeconds(writer, seconds);
@@ -270,7 +287,10 @@ public sealed class SessionRecorder : IDisposable
         });
     }
 
-    /// <summary>Adds log lines of the host, up to the record's limits.</summary>
+    /// <summary>
+    /// Adds log lines of the host, up to the record's limits. A line that is the last one again is counted
+    /// and not written: a game can print the same line with every frame, and would fill the record with it.
+    /// </summary>
     /// <param name="seconds">The seconds since the session started.</param>
     /// <param name="entries">The lines.</param>
     public void Log(double seconds, IReadOnlyList<HostLogEntry> entries)
@@ -278,6 +298,25 @@ public sealed class SessionRecorder : IDisposable
         ArgumentNullException.ThrowIfNull(entries);
         foreach (var entry in entries)
         {
+            if (IsLastLineAgain(entry))
+            {
+                if (seconds - _repeatsFrom >= RepeatInterval)
+                {
+                    WriteRepeats();
+                }
+
+                _repeatsFrom = _repeats++ == 0 ? seconds : _repeatsFrom;
+                _repeatsUntil = seconds;
+                continue;
+            }
+
+            var guest = entry.Source is HostLineSource.GuestOutput or HostLineSource.GuestErrors;
+            if (guest && _guestLines >= MaxGuestLines)
+            {
+                _logLeftOut++;
+                continue;
+            }
+
             if (_logLines >= MaxLogLines)
             {
                 if (entry.Level < LogLevel.Warning || _logProblems >= MaxLogProblems)
@@ -289,7 +328,10 @@ public sealed class SessionRecorder : IDisposable
                 _logProblems++;
             }
 
+            WriteRepeats();
+            _lastLine = entry;
             _logLines++;
+            _guestLines += guest ? 1 : 0;
             Line("log", writer =>
             {
                 WriteSeconds(writer, seconds);
@@ -334,6 +376,7 @@ public sealed class SessionRecorder : IDisposable
     public void Cause(double seconds, EndReason cause)
     {
         ArgumentNullException.ThrowIfNull(cause);
+        WriteRepeats();
         Line("cause", writer =>
         {
             WriteSeconds(writer, seconds);
@@ -362,6 +405,7 @@ public sealed class SessionRecorder : IDisposable
 
         _ended = true;
         MarkStopped();
+        WriteRepeats();
         Line("end", writer =>
         {
             WriteSeconds(writer, seconds);
@@ -410,6 +454,7 @@ public sealed class SessionRecorder : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        WriteRepeats();
         Flush();
         Close();
     }
@@ -512,6 +557,30 @@ public sealed class SessionRecorder : IDisposable
         {
             writer.WriteString(name, value);
         }
+    }
+
+    // A line that the host cut into parts is written each time, because its parts differ.
+    private bool IsLastLineAgain(HostLogEntry entry) =>
+        _lastLine is { IsContinuation: false } last
+        && entry is { IsContinuation: false, DroppedLines: 0 }
+        && entry.Level == last.Level
+        && entry.Source == last.Source
+        && entry.Text == last.Text;
+
+    private void WriteRepeats()
+    {
+        if (_repeats == 0)
+        {
+            return;
+        }
+
+        var (times, until) = (_repeats, _repeatsUntil);
+        _repeats = 0;
+        Line("logRepeat", writer =>
+        {
+            WriteSeconds(writer, until);
+            writer.WriteNumber("times", times);
+        });
     }
 
     private void Line(string type, Action<Utf8JsonWriter> members)

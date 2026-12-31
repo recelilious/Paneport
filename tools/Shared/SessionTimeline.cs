@@ -44,8 +44,10 @@ internal sealed record LogEntryLine(double Seconds, string From, string Text);
 
 internal sealed partial class SessionTimeline
 {
-    // The record's limit of log lines (SessionRecorder.MaxLogLines); a unit test holds the two together.
+    // The record's limits of log lines (SessionRecorder.MaxLogLines) and of those among them that the game
+    // printed (MaxGuestLines); a unit test holds them together.
     internal const int RecordLogLines = 4000;
+    internal const int RecordGuestLines = 3000;
 
     private const string CapturedPrefix = "stderr: ";
     private const string CodeRangePrefix = "jit code: ";
@@ -84,9 +86,17 @@ internal sealed partial class SessionTimeline
 
     private readonly List<string> _problems = [];
     private int _problemCount;
-    private readonly Queue<LogEntryLine> _last = new();
+    private readonly List<LogEntryLine> _last = [];
     private int _logLines;
     private double? _fullAt;
+    private int _guestLines;
+    private double? _guestFullAt;
+
+    // What the last log line counted as, for the times that it came again, and how many those are so far.
+    private string _lastFrom = string.Empty;
+    private int _lastTimes;
+    private bool _lastProblem;
+    private (string Type, string Message)? _lastCaptured;
 
     private int _ranges;
     private double _rangeAt;
@@ -178,11 +188,16 @@ internal sealed partial class SessionTimeline
             _fullAt = time;
         }
 
-        _last.Enqueue(new LogEntryLine(time, from, text));
-        if (_last.Count > LastShown)
+        // A record with more lines of the game is of an older build, which had no limit for them.
+        if (from is "guestOutput" or "guestErrors" && ++_guestLines >= RecordGuestLines)
         {
-            _last.Dequeue();
+            _guestFullAt = _guestLines == RecordGuestLines ? time : null;
         }
+
+        _lastTimes = 0;
+        Remember(new LogEntryLine(time, from, text));
+        _lastFrom = from;
+        _lastCaptured = null;
 
         var problem = level == "error";
         var shown = text;
@@ -196,6 +211,7 @@ internal sealed partial class SessionTimeline
             }
         }
 
+        _lastProblem = problem;
         if (problem)
         {
             _problemCount++;
@@ -220,6 +236,28 @@ internal sealed partial class SessionTimeline
         if (seconds is { } at && (range || level is "warning" or "error"))
         {
             _events.Add((at, range, text));
+        }
+    }
+
+    // The last log line came again this many times, the last of them at this time.
+    public void Repeat(double? seconds, int times)
+    {
+        // A line that goes on coming has a count every ten seconds, and the last lines show their sum.
+        var time = seconds ?? 0;
+        if (_lastTimes > 0)
+        {
+            _last.RemoveAt(_last.Count - 1);
+        }
+
+        _lastTimes += times;
+        Remember(new LogEntryLine(time, _lastFrom, _lastTimes == 1
+            ? "(the line before it, once more)"
+            : Invariant($"(the line before it, {_lastTimes} times more)")));
+        _problemCount += _lastProblem ? times : 0;
+        if (_lastCaptured is { } line)
+        {
+            CountCaptured(time, line.Type, line.Message, times);
+            CapturedErrors += _lastProblem ? times : 0;
         }
     }
 
@@ -338,6 +376,14 @@ internal sealed partial class SessionTimeline
         if (_problemCount > _problems.Count)
         {
             summary.Append(Invariant($"  and {_problemCount - _problems.Count} more\n"));
+        }
+    }
+
+    public void AppendGuestLimit(StringBuilder summary)
+    {
+        if (_guestFullAt is { } full)
+        {
+            summary.Append(Invariant($"The record keeps {RecordGuestLines} lines that the game printed; those after {Clock(full)} are missing.\n"));
         }
     }
 
@@ -468,17 +514,32 @@ internal sealed partial class SessionTimeline
             : text.StartsWith("err:   ", StringComparison.Ordinal) ? "err"
             : text.StartsWith("warn:  ", StringComparison.Ordinal) ? "warn"
             : "other";
+        var message = ThreadId().Replace(text, string.Empty);
+        CountCaptured(seconds, type, message, 1);
+        _lastCaptured = (type, message);
+        return type == "err" || text.StartsWith("wine: ", StringComparison.Ordinal);
+    }
+
+    private void CountCaptured(double seconds, string type, string message, int times)
+    {
         var minute = (long)Math.Floor(seconds / 60);
         if (!_minutes.TryGetValue(minute, out var counts))
         {
             _minutes[minute] = counts = new int[s_classes.Length];
         }
 
-        counts[Array.IndexOf(s_classes, type)]++;
-        var message = ThreadId().Replace(text, string.Empty);
-        _messages[message] = _messages.TryGetValue(message, out var seen) ? (seen.Count + 1, seen.First) : (1, _captured);
-        _captured++;
-        return type == "err" || text.StartsWith("wine: ", StringComparison.Ordinal);
+        counts[Array.IndexOf(s_classes, type)] += times;
+        _messages[message] = _messages.TryGetValue(message, out var seen) ? (seen.Count + times, seen.First) : (times, _captured);
+        _captured += times;
+    }
+
+    private void Remember(LogEntryLine line)
+    {
+        _last.Add(line);
+        if (_last.Count > LastShown)
+        {
+            _last.RemoveAt(0);
+        }
     }
 
     // The values of a line of names, each followed by a decimal number.

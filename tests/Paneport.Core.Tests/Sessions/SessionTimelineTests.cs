@@ -184,6 +184,27 @@ public sealed class SessionTimelineTests
             StringComparison.Ordinal);
     }
 
+    // A record of an older build could hold more lines of the game, and then none of them is missing.
+    [Fact]
+    public void ARecordWithAllLinesThatAGameMayHaveSaysSo()
+    {
+        const string Limit = "The record keeps 3000 lines that the game printed; those after 0:00:09 are missing.\n";
+        Assert.Equal(SessionRecorder.MaxGuestLines, SessionTimeline.RecordGuestLines);
+        var record = new Record();
+        for (var index = 1; index < SessionRecorder.MaxGuestLines; index++)
+        {
+            record.Log(2, "information", "guestOutput", "a line");
+        }
+
+        Assert.DoesNotContain("keeps", record.Read().LogSummary(), StringComparison.Ordinal);
+
+        record.Log(9, "information", "guestErrors", "the last").Log(10, "warning", "host", "a warning");
+        Assert.Contains(Limit, record.Read().LogSummary(), StringComparison.Ordinal);
+
+        record.Log(11, "information", "guestOutput", "a line of an older build");
+        Assert.DoesNotContain("keeps", record.Read().LogSummary(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void CapturedLinesAreCountedByClassAndMinute()
     {

@@ -53,6 +53,17 @@ SPDX-License-Identifier: MIT
   </PropertyGroup>
 
   <!--
+  How many assemblies the build compiles ahead of time at once. .NET for iOS takes half as many as
+  the machine has processors, which on the runner's three is one. One compile, that of
+  aot-instances.dll with the generic instances of all assemblies, takes about as long as all others
+  together, so two at once make the step as short as it gets, and a third only slows the long one
+  down. How many run changes nothing that they make.
+  -->
+  <PropertyGroup>
+    <AotCompileMaxDegreeOfParallelism>2</AotCompileMaxDegreeOfParallelism>
+  </PropertyGroup>
+
+  <!--
   extended-virtual-addressing is declared only when PaneportExtendedVirtualAddressing is true
   (C-0009 section 4); the default is false, as L1 and the release expect. A signing build adds it
   to Entitlements.plist's entitlements here. An unsigned build has no entitlements of its own: the

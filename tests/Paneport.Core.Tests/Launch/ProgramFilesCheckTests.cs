@@ -169,14 +169,16 @@ public sealed class ProgramFilesCheckTests : IDisposable
     [Theory]
     [InlineData("GAME.EXE")]
     [InlineData("game.exe")]
-    public async Task TwoFilesThatDifferOnlyInCaseAreBothComparedWhereTheSystemKeepsBoth(string changed)
+    public async Task TwoFilesThatDifferOnlyInCaseAreBothCompared(string changed)
     {
         await InstallAsync();
-        Assert.SkipWhen(File.Exists(PathOf("GAME.EXE")), "This file system ignores letter case.");
+
+        // A file system that ignores letter case keeps one file, under the name that it had.
+        var one = File.Exists(PathOf("GAME.EXE"));
         Write("GAME.EXE", _first.ContentOf("game.exe"));
         Write(changed, SyntheticDepot.Bytes(3500, 95));
 
-        AssertAnswer(await CompareAsync(), ProgramFilesVerdict.Changed, changed);
+        AssertAnswer(await CompareAsync(), ProgramFilesVerdict.Changed, one ? "game.exe" : changed);
     }
 
     [Fact]
@@ -225,8 +227,15 @@ public sealed class ProgramFilesCheckTests : IDisposable
     [InlineData("mods?", true)]
     public async Task ALinkThatWineKeptRefuses(string name, bool folder)
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows allows no such name.");
         await InstallAsync();
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows allows no name with a question mark, so there is nothing to compare here.
+            Assert.ThrowsAny<IOException>(() => Write(name, []));
+            Assert.ThrowsAny<IOException>(() => Directory.CreateDirectory(PathOf(name)));
+            return;
+        }
+
         var seen = FolderClassifier.Classify(_install, null, TestContext.Current.CancellationToken).FilesSeen;
         if (folder)
         {

@@ -504,6 +504,9 @@ public sealed record GameGraphics(
     /// </summary>
     public PresetPicture Picture { get; init; } = new();
 
+    // The shape that the title's settings name, which a start beside the controls may have changed.
+    internal AspectRatio TitleShape { get; } = AspectRatio;
+
     // What the record of a session calls the shape that the picture had at the start.
     internal string NameOfTheShape => Picture.HasOwnShape
         ? PictureShapes.NameOf(Picture.Frame!.Shape)

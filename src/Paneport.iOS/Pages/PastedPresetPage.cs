@@ -9,7 +9,7 @@ namespace Paneport.IOS.Pages;
 
 // The page of the menu in a game with what the player pasted (native-pages.md section 26): the preset with its
 // picture and what its macros press, before anything of it is kept, or why the text holds none. It is made for one
-// text, which does not change.
+// text, and only its buttons can change.
 internal sealed class PastedPresetPage : UIStackView
 {
     private const int WidthOfThePicture = 280;
@@ -17,6 +17,7 @@ internal sealed class PastedPresetPage : UIStackView
 
     private readonly UIStackView _head;
     private readonly UIStackView _buttons;
+    private readonly ModelFollower _follower;
 
     public PastedPresetPage(GameMenuViewModel menu, PresetImportViewModel pasted)
     {
@@ -27,7 +28,7 @@ internal sealed class PastedPresetPage : UIStackView
         DirectionalLayoutMargins = new NSDirectionalEdgeInsets(0, 0, Between, 0);
         _head = PresetsMenuPage.HeadOf(
             menu.PastedTitle, menu.Back, ControlsPanel.Words(menu.Resume, ControlsPanel.WhiteButton()));
-        _buttons = new UIStackView([.. ButtonsOf(pasted)])
+        _buttons = new UIStackView
         {
             Distribution = UIStackViewDistribution.FillEqually,
             Spacing = Between,
@@ -35,6 +36,8 @@ internal sealed class PastedPresetPage : UIStackView
         AddArrangedSubview(_head);
         AddArrangedSubview(pasted.Preset is null ? Text(UIFontTextStyle.Body, pasted.Problem) : Found(pasted));
         Arrange();
+        _follower = new ModelFollower(DrawTheButtons);
+        _follower.Start(pasted);
     }
 
     public PresetImportViewModel Pasted { get; }
@@ -43,6 +46,22 @@ internal sealed class PastedPresetPage : UIStackView
     {
         _head.Axis = Styles.HasLargestTexts ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
         _buttons.Axis = _head.Axis;
+    }
+
+    public void Leave() => _follower.Stop();
+
+    // A controller that comes or goes meanwhile changes whether the game can use the preset.
+    private void DrawTheButtons()
+    {
+        foreach (var view in _buttons.ArrangedSubviews)
+        {
+            view.RemoveFromSuperview();
+        }
+
+        foreach (var button in ButtonsOf(Pasted))
+        {
+            _buttons.AddArrangedSubview(button);
+        }
     }
 
     private UIStackView Found(PresetImportViewModel pasted)

@@ -760,8 +760,81 @@ public sealed class ControlsEditorTests
         Assert.Equal(PictureShape.Ratio3x4, editor.ShapeOfThePicture);
         editor.Undo();
         Assert.Null(editor.Preset.Picture.Frame);
+    }
+
+    // 16:10 is a shape of titles alone, so it is a choice of its own there, and leaves the shape to the title again.
+    [Fact]
+    public void AShapeThatNoPresetCanNameIsChosenAsTheTitles()
+    {
+        var editor = Beside(s_a);
+        Assert.False(editor.IsTitleShapeUnnamed);
         editor.TakeGame(AspectRatio.Ratio16x10, new());
-        Assert.Null(editor.ShapeOfThePicture);
+        Assert.Equal((PictureShape.OfTheTitle, true), (editor.ShapeOfThePicture, editor.IsTitleShapeUnnamed));
+
+        editor.ShapePicture(PictureShape.Ratio16x9);
+        Assert.Equal((PictureShape.Ratio16x9, PictureShape.Ratio16x9), (editor.ShapeOfThePicture, editor.Frame.Shape));
+        editor.ShapePicture(PictureShape.OfTheTitle);
+
+        Assert.Equal((PictureShape.OfTheTitle, PictureShape.OfTheTitle), (editor.ShapeOfThePicture, editor.Frame.Shape));
+        Assert.Equal(
+            [AspectRatio.Ratio16x10],
+            Enum.GetValues<AspectRatio>().Where(shape => PictureFrames.ShapeOf(shape) is null));
+    }
+
+    // A preset without a frame goes with the shape of every title, and an app from before can read it.
+    [Fact]
+    public void ASizeThatComesBackLeavesThePresetAsItWas()
+    {
+        var editor = Beside(s_a);
+        var before = ControlPresetCode.Write(editor.Preset);
+
+        editor.SizePicture(82);
+        editor.SizePicture(90);
+        Assert.StartsWith("PP2-", ControlPresetCode.Write(editor.Preset), StringComparison.Ordinal);
+        editor.SizePicture(81);
+        Assert.Equal((before, false), (ControlPresetCode.Write(editor.Preset), editor.CanUndo));
+
+        editor.Began(1, 400, 200);
+        editor.Began(2, 500, 200);
+        editor.Moved(2, 460, 200);
+        Assert.Equal(49, editor.Frame.Size);
+        editor.Moved(2, 500, 200);
+        editor.Ended(2);
+        editor.Ended(1);
+        Assert.Equal((before, false), (ControlPresetCode.Write(editor.Preset), editor.CanUndo));
+
+        editor.ChoosePicture();
+        var (x, y) = editor.Handle!.Value;
+        editor.Began(1, x, y);
+        editor.Moved(1, x - 60, y - 60);
+        Assert.NotEqual(81, editor.Frame.Size);
+        editor.Moved(1, x, y);
+        editor.Ended(1);
+        Assert.Equal((before, false), (ControlPresetCode.Write(editor.Preset), editor.CanUndo));
+
+        // What the player had made of the size with an app from before stays that too.
+        editor.Take(editor.Preset with { Picture = new() { IsBesideControls = true, Size = 80 } });
+        editor.SizePicture(70);
+        editor.SizePicture(65);
+        Assert.Equal((new() { IsBesideControls = true, Size = 80 }, false), (editor.Preset.Picture, editor.CanUndo));
+    }
+
+    // A title that is to fill the screen is drawn at 16:9 beside the controls, and at the screen's shape again from the
+    // first start without them.
+    [Fact]
+    public void TheNextStartOverTheWholeScreenHasTheTitlesOwnShape()
+    {
+        var beside = new PresetPicture { IsBesideControls = true };
+        var editor = new ControlsEditor(TestPresets.With(s_a) with { Picture = beside });
+        editor.TakeGame(AspectRatio.Screen, beside);
+        editor.Fit(874, 402, 62, 0, 62, 21);
+        Assert.Equal(editor.Monitors.Now, editor.Monitors.Next);
+        Assert.Equal((1736, 976), (editor.Monitors.Now.Width, editor.Monitors.Now.Height));
+
+        editor.Change("way", preset => preset with { Picture = new() });
+
+        Assert.Equal((1736, 976), (editor.Monitors.Now.Width, editor.Monitors.Now.Height));
+        Assert.Equal((2622, 1206), (editor.Monitors.Next.Width, editor.Monitors.Next.Height));
     }
 
     [Fact]

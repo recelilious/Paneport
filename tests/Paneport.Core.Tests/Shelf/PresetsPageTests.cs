@@ -322,6 +322,15 @@ public sealed class PresetsPageTests : IDisposable
         await settings.LoadAsync(Token);
         Assert.Equal(("Set by the control preset", false), (row.Value, row.CanChange));
 
+        // A start with the controls hidden leaves the preset's picture out, so the title's shape counts then.
+        var controls = settings.Rows.Single(row => row.Name == "On-screen controls");
+        Tap(controls.Menu, "Hidden");
+        await settings.Graphics.Saved;
+        Assert.Equal(("Hidden", "Fill the screen", true), (controls.Value, row.Value, row.CanChange));
+        Tap(controls.Menu, "Shown");
+        await settings.Graphics.Saved;
+        Assert.Equal(("Shown", "Set by the control preset", false), (controls.Value, row.Value, row.CanChange));
+
         await _library.ChooseAndUseAsync(_id, ShippedPresets.BesidePicture);
         await settings.LoadAsync(Token);
         Assert.Equal(("Fill the screen", true), (row.Value, row.CanChange));
@@ -395,6 +404,29 @@ public sealed class PresetsPageTests : IDisposable
         await ((IAsyncRelayCommand)card.Open).ExecuteAsync(null);
 
         Assert.IsType<PresetsPageViewModel>(Assert.Single(navigator.Pushed));
+    }
+
+    // A title with another preset still takes the aspect ratio of the defaults, so its row stays and the note names the
+    // titles for which it does nothing.
+    [Fact]
+    public async Task TheDefaultsSayWhereTheirPresetGivesThePictureItsShape()
+    {
+        const string Note = "Games with the default control preset take the picture's shape from it";
+        var framed = Gamepad("Kite") with
+        {
+            Picture = new() { IsBesideControls = true, Frame = new(PictureShape.Ratio3x4, 81, 500, 1000) },
+        };
+        await _library.AddAsync(null, framed, choose: true);
+        var page = new DefaultsPageViewModel(
+            _workspace.UserDefaults, new FakeSettingsStore(), 120, null, new Core.Tests.FakeNavigator(), _log, _pages);
+        page.NotifyShown();
+        await page.LoadAsync(Token);
+
+        Assert.Contains(Note, page.Groups[0].Footer, StringComparison.Ordinal);
+        var controls = page.Groups[1].Rows.OfType<SettingRowViewModel>().Single(row => row.Name == "On-screen controls");
+        Tap(controls.Menu, "Hidden");
+        await page.Saved;
+        Assert.DoesNotContain(Note, page.Groups[0].Footer, StringComparison.Ordinal);
     }
 
     private static ControlPreset Gamepad(string name) =>

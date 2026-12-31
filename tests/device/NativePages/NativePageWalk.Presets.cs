@@ -238,6 +238,7 @@ internal sealed partial class NativePageWalk
         await OpenThePresetsInTheMenuAsync(over);
         PressInTheMenu(over, over.Model.Menu.Resume);
         await UntilAsync(() => GameDiffers(root, over), "The game from the page of the presets");
+        await ChooseTheButtonUnderThePanelAsync(root, over);
         await OpenTheMenuAsync(over);
         await ChooseInTheMenuAsync(
             over,
@@ -260,6 +261,29 @@ internal sealed partial class NativePageWalk
             "The first preset in the title's settings");
         Tap(over.Beside);
         await UntilAsync(() => GameDiffers(root, over), "The game after the presets");
+    }
+
+    // Above the smaller picture the button of the menu stands where the panel opens, so no finger finds it there. The
+    // first page chooses it too, and the panel goes to its side.
+    private async Task ChooseTheButtonUnderThePanelAsync(RootViewController root, OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        await GamePictures.OpenThePanelAsync(over);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}"
+                : !over.Panel.Frame.IntersectsWith(over.Button.Frame)
+                    ? $"the panel at {over.Panel.Frame} leaves the button at {over.Button.Frame} in sight"
+                : PageDiffers(over),
+            "The panel over the button of the menu");
+        PressOn(over, editor.MenuButton);
+        await UntilAsync(
+            () => over.Panel.Shown is not MenuButtonPage { Window: not null } ? $"the panel shows {editor.Page}"
+                : over.Panel.Frame.IntersectsWith(over.Button.Frame)
+                    ? $"the panel at {over.Panel.Frame} covers the button at {over.Button.Frame}"
+                : PageDiffers(over),
+            "The button of the menu that the panel had covered");
+        PressOn(over, editor.Done);
+        await UntilAsync(() => GameDiffers(root, over), "The game after the panel over the smaller picture");
     }
 
     // A preset leaves the game as a code in the clipboard. What is pasted there shows on a page of its own first, and

@@ -164,6 +164,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         {
             // The cards that show do nothing until they are read for the controller, or for the screen again.
             _isForController = !_isForController;
+            Pasted?.CheckUse();
             _presetsRound++;
             _presetName = null;
             _listed = new(StringComparer.Ordinal);

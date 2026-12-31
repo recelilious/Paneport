@@ -216,7 +216,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             OfGraphics<MetalFxMode?>((graphics, value) => graphics with { MetalFx = value }),
             mode => mode == MetalFxMode.Spatial ? TitlePageTexts.SharperHelps : string.Empty);
 
-        ShowTheShape(own, recommended, user);
+        ShowTheShape(own, recommended, user, title.Effective.Play.Controls);
 
         // The controls and the language are preferences, so the user's default goes before the reviewed value.
         var ownPlay = title.Device.Entry?.Play ?? new PlaySettings();
@@ -262,8 +262,10 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
                 fixedRate > 0 ? TitlePageTexts.RateIsFixed(fixedRate) : string.Empty);
     }
 
-    // A preset that gives the picture a shape of its own goes before the title's, so there is nothing to choose here.
-    private void ShowTheShape(GraphicsSettings own, GraphicsSettings recommended, GraphicsSettings user)
+    // A preset that gives the picture a shape of its own goes before the title's, so there is nothing to choose here. With
+    // the controls hidden a start leaves the preset's picture out, and the title's shape counts.
+    private void ShowTheShape(
+        GraphicsSettings own, GraphicsSettings recommended, GraphicsSettings user, ControlsMode? controls)
     {
         ShowRow(
             _shape,
@@ -274,7 +276,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             GameGraphicsViewModel.ShapeName,
             OfGraphics<AspectRatio?>((graphics, value) => graphics with { AspectRatio = value }),
             GameGraphicsViewModel.ShapeDetail);
-        if (_presetHasShape)
+        if (_presetHasShape && TitlePlaySettings.ShowsOnScreenControls(controls))
         {
             _shape.Value = ControlPresetTexts.SetByThePreset;
             _shape.Mark = SettingMark.None;

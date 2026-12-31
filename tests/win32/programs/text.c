@@ -10,13 +10,21 @@
 //                in, the outlines of the glyphs, and a glyph run on a bitmap render target
 //   gdi          GDI: a font, the extent of a text, and TextOutW into a DIB section; the smooth
 //                edges of small text, the list of fonts, what stands in for a font that is not
-//                there, and a font that the program brings. A number after it is the ANSI code
-//                page that the session must have, for a case that sets the session's locale
+//                there, and a font that the program brings
+//   cjk          Chinese, Japanese and Korean letters with GDI: no box, the names of Windows'
+//                fonts, two columns, the metrics, the outlines and a font of the program's own
+//                under one of the names (../text/cjk_gdi.c)
+//   cjk-directwrite, cjk-gdiplus
+//                the same letters laid out with DirectWrite and drawn with GDI+
 //
-// Without an argument it runs both, for a run by hand. Wine without a font library draws nothing
-// and still reports success from most of these calls, so every check looks at what came out: the
-// widths, the outlines and the pixels. The widths and counts depend on the font's version, so the
-// program prints them only when a check on them fails.
+// A number after gdi or a cjk mode is the ANSI code page that the session must have, for a case
+// that sets the session's locale. "cjk planted" expects U+E0FF, which no font has, not to be a box,
+// so that the planted case of the harness fails and shows that the check sees one.
+//
+// Without an argument it runs directwrite and gdi, for a run by hand. Wine without a font library
+// draws nothing and still reports success from most of these calls, so every check looks at what
+// came out: the widths, the outlines and the pixels. The widths and counts depend on the font's
+// version, so the program prints them only when a check on them fails.
 
 #include <limits.h>
 #include <stdbool.h>
@@ -34,6 +42,8 @@
 #include <d2d1.h>
 #include <dwrite.h>
 
+#include "../text/cjk.h"
+#include "../text/cjk_names.h"
 #include "../text/outline_sink.h"
 #include "../text/own_font.h"
 #include "test_output.h"
@@ -322,11 +332,6 @@ static const WCHAR *const k_wine_families[] = {
     L"Courier", L"MS Sans Serif", L"Small Fonts", L"System",   L"Fixedsys",
 };
 
-static bool runs_under_wine(void) {
-    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    return (ntdll != NULL && GetProcAddress(ntdll, "wine_get_version") != NULL) != 0;
-}
-
 // How many pixels of the image are neither black nor white, after the sample was drawn in Tahoma
 // at the size of buttons with the quality. UINT_MAX when no font could be made.
 static unsigned mixed_pixels(HDC context, DWORD quality) {
@@ -361,7 +366,7 @@ static void check_smoothing(struct pp_test_run *run, HDC context) {
     BOOL enabled = FALSE;
     UINT type = 0U;
     const bool judged =
-        (runs_under_wine() ||
+        (pp_runs_under_wine() ||
          (SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0U, &enabled, 0U) != 0 && enabled &&
           SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0U, &type, 0U) != 0 &&
           type == FE_FONTSMOOTHINGCLEARTYPE)) != 0;
@@ -383,7 +388,7 @@ static void check_smoothing(struct pp_test_run *run, HDC context) {
 
 struct families {
     bool tahoma;
-    // A family that is none of Wine's, or empty.
+    // A family that is none of Wine's and none of the font for East Asian letters, or empty.
     WCHAR other[LF_FACESIZE];
 };
 
@@ -405,17 +410,20 @@ static int CALLBACK see_family(const LOGFONTW *font, const TEXTMETRICW *metrics,
             return 1;
         }
     }
-    (void)wcsncpy(families->other, name, LF_FACESIZE - 1);
+    if (!pp_is_cjk_family(name)) {
+        (void)wcsncpy(families->other, name, LF_FACESIZE - 1);
+    }
     return 1;
 }
 
-// GDI lists Tahoma, and under Wine no font of the system that Wine runs on.
+// GDI lists Tahoma, and under Wine no font of the system that Wine runs on: only Wine's own, those
+// of Noto Sans CJK and the names that stand for them.
 static void check_font_list(struct pp_test_run *run, HDC context) {
     LOGFONTW every = {.lfCharSet = DEFAULT_CHARSET};
     struct families families = {.tahoma = false, .other = L""};
     (void)EnumFontFamiliesExW(context, &every, see_family, (LPARAM)&families, 0U);
     const bool passed =
-        (families.tahoma && (!runs_under_wine() || families.other[0] == L'\0')) != 0;
+        (families.tahoma && (!pp_runs_under_wine() || families.other[0] == L'\0')) != 0;
     if (!passed) {
         pp_test_line(run, "text: Tahoma is %s, and the list has %ls",
                      families.tahoma ? "listed" : "not listed", families.other);
@@ -475,8 +483,9 @@ static bool is_symbol_family(const WCHAR *family) {
 
 // A face that is not there is replaced by one with letters, whatever the charset, and the font has
 // the charset that was asked for, by which the A functions read the text of the program. For the
-// default charset that is the session's. Under Wine the font is Tahoma, the only one for text that
-// the app carries with outlines.
+// default charset that is the session's. Under Wine the font is Tahoma, which links to the font for
+// East Asian letters; "MS Shell Dlg" alone stands for the dialog font of the session's country in a
+// session of East Asia.
 static void check_fallback(struct pp_test_run *run, HDC context) {
     CHARSETINFO session = {.ciCharset = ANSI_CHARSET};
     // NOLINTNEXTLINE(performance-no-int-to-ptr): the function takes the code page as a pointer.
@@ -504,18 +513,24 @@ static void check_fallback(struct pp_test_run *run, HDC context) {
         {L"Segoe UI", DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, -1},
         {L"MS Shell Dlg", DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, -1},
     };
-    const bool wine = runs_under_wine();
+    const bool wine = pp_runs_under_wine();
+    const unsigned page = GetACP();
+    const bool east_asian = (page == 932U || page == 936U || page == 949U || page == 950U) != 0;
     bool passed = true;
     for (size_t i = 0U; i < sizeof(wanted) / sizeof(wanted[0]); i++) {
         const struct chosen chosen =
             choose_font(context, wanted[i].face, wanted[i].charset, wanted[i].precision);
+        const WCHAR *family = east_asian && wcscmp(wanted[i].face, L"MS Shell Dlg") == 0
+                                  ? pp_session_dialog_font(page)
+                                  : FAMILY;
         const bool right = (chosen.has_letter && !is_symbol_family(chosen.family) &&
                             (wanted[i].expected < 0 || chosen.charset == wanted[i].expected) &&
-                            (!wine || _wcsicmp(chosen.family, FAMILY) == 0)) != 0;
+                            (!wine || _wcsicmp(chosen.family, family) == 0)) != 0;
         if (!right) {
-            pp_test_line(run, "text: %ls with charset %lu gives \"%ls\", charset %d, %s an H",
-                         wanted[i].face, wanted[i].charset, chosen.family, chosen.charset,
-                         chosen.has_letter ? "with" : "without");
+            pp_test_line(
+                run, "text: %ls with charset %lu gives \"%ls\", charset %d, %s an H, not %ls",
+                wanted[i].face, wanted[i].charset, chosen.family, chosen.charset,
+                chosen.has_letter ? "with" : "without", wine ? family : L"a font for text");
         }
         passed = (passed && right) != 0;
     }
@@ -626,25 +641,73 @@ static void check_gdi(struct pp_test_run *run) {
     }
 }
 
+// What the arguments ask for: the mode, and after it nothing, a code page, or "planted".
+struct request {
+    const char *mode;
+    unsigned long code_page;
+    bool planted;
+};
+
+static bool parse(int argc, char **argv, struct request *request) {
+    static const char *const modes[] = {
+        "directwrite", "gdi", "cjk", "cjk-directwrite", "cjk-gdiplus",
+    };
+    *request = (struct request){.mode = NULL, .code_page = 0U, .planted = false};
+    if (argc == 1) {
+        return true;
+    }
+    if (argc > 3) {
+        return false;
+    }
+    for (size_t i = 0U; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        if (strcmp(argv[1], modes[i]) == 0) {
+            request->mode = modes[i];
+        }
+    }
+    if (request->mode == NULL || (argc == 3 && strcmp(request->mode, "directwrite") == 0)) {
+        return false;
+    }
+    if (argc == 3 && strcmp(request->mode, "cjk") == 0 && strcmp(argv[2], "planted") == 0) {
+        request->planted = true;
+    } else if (argc == 3) {
+        request->code_page = strtoul(argv[2], NULL, 10);
+        return request->code_page != 0U;
+    }
+    return true;
+}
+
+// The line that a case with a locale of its own holds the session's code page to.
+static void check_code_page(struct pp_test_run *run, const struct request *request) {
+    const char *area =
+        request->mode != NULL && strncmp(request->mode, "cjk", 3U) == 0 ? request->mode : "gdi";
+    const bool passed =
+        pp_test_check(run, GetACP() == request->code_page, "the session has the code page");
+    pp_test_line(run, "%s: code page %u %s", area, GetACP(), pp_test_verdict(passed));
+}
+
 int main(int argc, char **argv) {
     struct pp_test_run run = {.program = "text", .failures = 0U, .output_failed = false};
-    const bool both = argc == 1;
-    const bool directwrite = (both || (argc == 2 && strcmp(argv[1], "directwrite") == 0)) != 0;
-    const bool gdi = (both || ((argc == 2 || argc == 3) && strcmp(argv[1], "gdi") == 0)) != 0;
+    struct request request;
+    const bool known = parse(argc, argv, &request);
     pp_test_line(&run, "text: an %s build", PP_TEST_ARCHITECTURE);
-    if (pp_test_check(&run, (directwrite || gdi) != 0, "the argument is directwrite or gdi")) {
-        if (directwrite) {
-            check_directwrite(&run);
-        }
-        if (argc == 3) {
-            const unsigned long page = strtoul(argv[2], NULL, 10);
-            const bool passed =
-                pp_test_check(&run, GetACP() == page, "the session has the code page");
-            pp_test_line(&run, "gdi: code page %u %s", GetACP(), pp_test_verdict(passed));
-        }
-        if (gdi) {
-            check_gdi(&run);
-        }
+    if (!pp_test_check(&run, known, "the arguments name a mode of text.exe")) {
+        return pp_test_finish(&run, 0);
+    }
+    const char *mode = request.mode;
+    if (mode == NULL || strcmp(mode, "directwrite") == 0) {
+        check_directwrite(&run);
+    }
+    if (request.code_page != 0U) {
+        check_code_page(&run, &request);
+    }
+    if (mode == NULL || strcmp(mode, "gdi") == 0) {
+        check_gdi(&run);
+    } else if (strcmp(mode, "cjk") == 0) {
+        pp_check_cjk(&run, request.planted);
+    } else if (strcmp(mode, "cjk-directwrite") == 0) {
+        pp_check_cjk_directwrite(&run);
+    } else if (strcmp(mode, "cjk-gdiplus") == 0) {
+        pp_check_cjk_gdiplus(&run);
     }
     return pp_test_finish(&run, 0);
 }

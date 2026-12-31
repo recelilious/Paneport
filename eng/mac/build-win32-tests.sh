@@ -182,7 +182,8 @@ for source in "$repo"/tests/win32/programs/*.c; do
 done
 
 libraries=("$repo"/tests/win32/libraries/*.c)
-# What text.exe has beyond its program's file. It is linked into that program alone.
+# What text.exe has beyond its program's file, the modes for Chinese, Japanese and Korean letters
+# among it. It is linked into that program alone.
 text_sources=("$repo"/tests/win32/text/*.c)
 
 # A JSON string: backslashes and double quotes escaped, as the folders of a checkout may hold them.
@@ -324,10 +325,10 @@ for source in "${libraries[@]}" "${programs[@]}"; do
     # paneport_absent.dll, by the import library that the link of that library wrote, and nothing
     # brings the DLL along when it runs. tone.exe and smoke.exe import COM, with which they create
     # the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and smoke.exe loads
-    # XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks, and
-    # adapters.exe imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's
-    # interface, crypt32, winhttp and Winsock. text.exe loads DirectWrite itself, and uuid holds
-    # the ID of IUnknown, which it answers for. proc_launcher.exe and proc_launcher_game.exe import
+    # XInput. crypto.exe imports crypt32.dll, whose load is part of what it checks, and adapters.exe
+    # imports iphlpapi.dll. sockets.exe imports Winsock. tls.exe imports Schannel's interface,
+    # crypt32, winhttp and Winsock. text.exe loads DirectWrite and GDI+ itself, and uuid holds the
+    # ID of IUnknown, which it answers for. proc_launcher.exe and proc_launcher_game.exe import
     # Winsock, and the game Direct3D 11. video_open.exe imports Media Foundation and COM.
     # game_imports.exe imports the modules of a real game. The other programs link none of them. The
     # array may be empty, which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.

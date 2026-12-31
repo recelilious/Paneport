@@ -7,7 +7,10 @@ namespace Paneport.Core.Steam;
 /// The session with Steam as a page shows it. It holds no secret and no personal data.
 /// </summary>
 /// <param name="State">Where the session stands.</param>
-/// <param name="SignInSaved">Whether a sign-in is saved in the token store; null until the service has looked.</param>
+/// <param name="SignInSaved">
+/// Whether a sign-in is saved in the token store; null until the service has looked. A store that it could not read then
+/// counts as one without a sign-in.
+/// </param>
 /// <param name="Transport">How the connection to Steam's servers runs.</param>
 /// <param name="Problem">
 /// What went wrong last, in words that name no secret, such as a logon result; null when nothing did.

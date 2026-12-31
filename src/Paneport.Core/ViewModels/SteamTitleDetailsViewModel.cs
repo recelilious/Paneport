@@ -940,8 +940,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     }
 
     // Whether the account's latest list has the title and, where it does not, what could change that. Only a player
-    // whose sign-in is not kept has to sign in. The app looks for a kept one as it starts, and one that it could not
-    // look for counts as none, because nothing connects then.
+    // whose sign-in is not kept has to sign in.
     private ListAnswer AskTheList()
     {
         if (_title?.IsOwned == true)
@@ -959,8 +958,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                 { SyncedAt: null } => ListAnswer.Reading,
                 _ => ListAnswer.LacksTitle,
             },
-            { SignInSaved: not true } => ListAnswer.SignedOut,
+            { SignInSaved: false } => ListAnswer.SignedOut,
             { HasGivenUp: true } => ListAnswer.OutOfReach,
+
+            // As it starts, the app looks for a kept sign-in and then connects with it.
+            { SignInSaved: null } or
             { State: SteamSessionState.Connecting or SteamSessionState.LoggingOn or SteamSessionState.Reconnecting } =>
                 ListAnswer.Connecting,
 

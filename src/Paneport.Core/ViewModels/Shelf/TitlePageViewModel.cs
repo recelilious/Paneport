@@ -383,6 +383,15 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         }
     }
 
+    // Whatever the player answers, they have turned to something else than the start that waits.
+    partial void OnQuestionChanged(TitleQuestion? value)
+    {
+        if (value is not null)
+        {
+            GiveUpTheStart();
+        }
+    }
+
     private void GiveUpTheStart()
     {
         _waits?.TrySetResult();

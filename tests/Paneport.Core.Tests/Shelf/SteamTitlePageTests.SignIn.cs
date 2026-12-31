@@ -21,11 +21,10 @@ public sealed partial class SteamTitlePageTests
     // The last two are a sign-out that could not delete the sign-in, and a sign-in that never ended.
     [Theory]
     [InlineData(SteamSessionState.SignedOut, false)]
-    [InlineData(SteamSessionState.SignedOut, null)]
     [InlineData(SteamSessionState.SigningOut, true)]
     [InlineData(SteamSessionState.SignedOut, true)]
     [InlineData(SteamSessionState.Offline, false)]
-    public async Task APlayerWithoutAKeptSignInSignsInFromTheButton(SteamSessionState state, bool? saved)
+    public async Task APlayerWithoutAKeptSignInSignsInFromTheButton(SteamSessionState state, bool saved)
     {
         await TriableAsync();
         _fixture.Library.Publish(WithoutAList);
@@ -42,15 +41,17 @@ public sealed partial class SteamTitlePageTests
         Assert.Equal((null, GameLaunchPhase.Idle, 0), (page.Question, _games.Controller.Phase, _asksOfSteam));
     }
 
+    // The last one is an app that starts and has yet to look for a kept sign-in.
     [Theory]
-    [InlineData(SteamSessionState.Connecting)]
-    [InlineData(SteamSessionState.LoggingOn)]
-    [InlineData(SteamSessionState.Reconnecting)]
-    public async Task AKeptSignInThatConnectsIsWaitedFor(SteamSessionState state)
+    [InlineData(SteamSessionState.Connecting, true)]
+    [InlineData(SteamSessionState.LoggingOn, true)]
+    [InlineData(SteamSessionState.Reconnecting, true)]
+    [InlineData(SteamSessionState.SignedOut, null)]
+    public async Task AKeptSignInThatConnectsIsWaitedFor(SteamSessionState state, bool? saved)
     {
         await TriableAsync();
         _fixture.Library.Publish(WithoutAList);
-        _fixture.Steam.Status = SteamSessionStatus.Initial with { State = state, SignInSaved = true };
+        _fixture.Steam.Status = SteamSessionStatus.Initial with { State = state, SignInSaved = saved };
 
         var page = await OpenAsync();
 
@@ -86,15 +87,19 @@ public sealed partial class SteamTitlePageTests
         await TriesAgainAsync(page);
     }
 
-    // Start on the shelf was tapped while the app still connects and iOS had emptied the list.
+    // Start on the shelf was tapped while the app still started and iOS had emptied the list.
     [Fact]
     public async Task ThePageFollowsTheSessionAndTheListAndThenGoesOnWithTheStart()
     {
         await TriableAsync();
         _fixture.Library.Publish(WithoutAList);
-        _fixture.Steam.Status = SteamSessionStatus.Initial with { State = SteamSessionState.Connecting, SignInSaved = true };
+        _fixture.Steam.Status = SteamSessionStatus.Initial;
         var page = await OpenAsync(mayStart: () => true);
         Assert.Equal((true, "Connecting to Steam", null), (page.IsBusy, page.Line, page.Question));
+
+        _fixture.Steam.Status = SteamSessionStatus.Initial with { State = SteamSessionState.Connecting, SignInSaved = true };
+        _fixture.Dispatcher.RunPending();
+        Assert.True(page.IsBusy);
 
         _fixture.SignedIn();
         _fixture.Dispatcher.RunPending();

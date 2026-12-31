@@ -129,16 +129,51 @@ jobs:
           eng/mac/slim.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/device.txt" 2>&1 | tee "$RUNNER_TEMP/pictures/slim.txt"
 
-      - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
-        if: contains(github.event.head_commit.message, '[pictures]')
-        timeout-minutes: 47
+      - name: Take the pictures
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[pictures]') }}
+        timeout-minutes: 25
         shell: bash
         # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
-          eng/mac/take-native-pictures.sh --budget 1500 --pages title-signed-out,title-out-of-reach,title-without-steam,without-steam-walk,first-start-walk,play-walk \
+          perl -e 'alarm 60; exec @ARGV' xcrun simctl shutdown all || true
+          eng/mac/take-native-pictures.sh --budget 540 --pages title-signed-out,title-out-of-reach,title-without-steam \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
+
+      # At once, so that a Mac that is lost later takes nothing with it.
+      - name: Upload the pictures
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[pictures]') }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-shelf-pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Take the walks
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[pictures]') }}
+        timeout-minutes: 25
+        shell: bash
+        # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
+        run: |
+          mkdir -p "$RUNNER_TEMP/walks"
+          perl -e 'alarm 60; exec @ARGV' xcrun simctl shutdown all || true
+          eng/mac/take-native-pictures.sh --budget 540 --pages without-steam-walk,first-start-walk,play-walk \
+            tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
+            "$RUNNER_TEMP/walks" 2>&1 | tee "$RUNNER_TEMP/walks/log.txt"
+
+      # At once, so that a Mac that is lost later takes nothing with it.
+      - name: Upload the walks
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[pictures]') }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-shelf-walks
+          path: ${{ runner.temp }}/walks
+          if-no-files-found: error
+          retention-days: 7
 
       # A simulator that a failed or a cancelled step left behind keeps the Mac busy, and the next job waits.
       - name: End the simulators
@@ -146,13 +181,3 @@ jobs:
         timeout-minutes: 3
         continue-on-error: true
         run: xcrun simctl shutdown all
-
-      - name: Upload the pictures
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-shelf-pictures
-          path: ${{ runner.temp }}/pictures
-          if-no-files-found: error
-          retention-days: 7

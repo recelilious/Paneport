@@ -12,7 +12,8 @@
 //                 The argument layers-pass runs the one step of a geometry shader that only passes
 //                 its triangles on to a layer
 //   tessellation  triangle and quad domains with every partitioning, culled patches, factors from a
-//                 buffer, displacement, every kind of draw call and patches of one point
+//                 buffer, displacement, every kind of draw call, patches of one point, and draws
+//                 between which only the index format or only the input layout changes
 //   stream        stream output of vertex shader code: into buffers that are then drawn from and
 //                 fed to itself, with several buffers and layouts, draws that follow each other or
 //                 a command list, buffers that are too small, passes without a target, DrawAuto
@@ -440,6 +441,12 @@ static const char tess_hlsl[] =
     "    control result;\n"
     "    result.at = at;\n"
     "    result.mark = 0.0;\n"
+    "    return result;\n"
+    "}\n"
+    "control vs_marked(float2 at : PLACE, float mark : MARK) {\n"
+    "    control result;\n"
+    "    result.at = at;\n"
+    "    result.mark = mark;\n"
     "    return result;\n"
     "}\n"
     "control vs_copies(float2 at : PLACE, float3 instance : INSTANCE) {\n"
@@ -2838,6 +2845,146 @@ static void one_point_becomes_a_patch(struct stages *stages) {
     release_pipeline(&pipeline);
 }
 
+// A control point with a mark of its own, which turns into the green of its square.
+struct marked {
+    float x;
+    float y;
+    float mark;
+};
+
+#define SQUARES 3U
+#define SQUARE_VERTICES 6U
+#define MARKED_VERTICES (SQUARES * SQUARE_VERTICES)
+
+// Where square of the row is. The second row lies below the first.
+static struct box marked_box(unsigned row, unsigned square) {
+    const unsigned left = 4U + (20U * square);
+    const unsigned top = 12U + (24U * row);
+    return (struct box){left, top, left + 16U, top + 16U};
+}
+
+static unsigned mark_of(unsigned row, unsigned square) {
+    return (60U * (square + 1U)) + (20U * row);
+}
+
+// Three squares as two triangle patches each, in a row.
+static ID3D11Buffer *make_marked(struct stages *stages, unsigned row) {
+    struct marked vertices[MARKED_VERTICES];
+    for (unsigned vertex = 0U; vertex < MARKED_VERTICES; vertex++) {
+        const unsigned square = vertex / SQUARE_VERTICES;
+        const struct box box = marked_box(row, square);
+        const unsigned corner = vertex % SQUARE_VERTICES;
+        const bool right = (corner == 1U || corner == 2U || corner == 4U) != 0;
+        const bool bottom = (corner == 2U || corner == 4U || corner == 5U) != 0;
+        vertices[vertex] = (struct marked){
+            (float)(right ? box.right : box.left),
+            (float)(bottom ? box.bottom : box.top),
+            (float)mark_of(row, square),
+        };
+    }
+    return make_buffer(stages, D3D11_BIND_VERTEX_BUFFER, sizeof vertices, vertices);
+}
+
+// The triangle patches whose places and marks come from the slot.
+static bool make_marked_pipeline(struct stages *stages, UINT slot, struct pipeline *pipeline) {
+    const D3D11_INPUT_ELEMENT_DESC elements[2] = {
+        {"PLACE", 0U, DXGI_FORMAT_R32G32_FLOAT, slot, 0U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
+        {"MARK", 0U, DXGI_FORMAT_R32_FLOAT, slot, 8U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
+    };
+    const struct recipe recipe = {
+        .parts = {tess_hlsl, domains_hlsl},
+        .vs = "vs_marked",
+        .hs = "hs_triangle",
+        .ds = "ds_triangle",
+        .ps = "ps_color",
+        .elements = elements,
+        .element_count = 2U,
+    };
+    return make_pipeline(stages, &recipe, pipeline);
+}
+
+// Starts a frame of the counts for patches of the pipeline with the buffers in slots 0 and 1.
+static void start_marked(struct stages *stages, const struct pipeline *pipeline,
+                         ID3D11Buffer *const buffers[2]) {
+    static const float edges[4] = {4.0F, 4.0F, 4.0F, 4.0F};
+    static const float inside[2] = {4.0F, 4.0F};
+    const UINT strides[2] = {sizeof(struct marked), sizeof(struct marked)};
+    const UINT offsets[2] = {0U, 0U};
+    start_frame(stages, &stages->counts, nothing, NULL);
+    set_factors(stages, edges, inside);
+    bind_patches(stages, pipeline, buffers[0], 3U);
+    ID3D11DeviceContext_IASetVertexBuffers(stages->gpu.context, 0U, 2U, buffers, strides, offsets);
+}
+
+// The frame holds the three squares, each drawn once, from the row that each names.
+static void judge_marked(struct stages *stages, const char *part, const unsigned rows[SQUARES]) {
+    finish_frame(stages);
+    picture_frame(nothing);
+    for (unsigned square = 0U; square < SQUARES; square++) {
+        picture_rect(marked_box(rows[square], square),
+                     color_of(COUNT_UNIT, mark_of(rows[square], square), 0U, 0U));
+    }
+    judge_target(stages, part, &stages->counts, COUNT_TOLERANCE);
+}
+
+// A layer that keeps the index format of the draw before reads the wrong points: an indexed draw
+// of 16 bits, one of 32 bits after nothing but the new buffer, and a draw without indices, and
+// the same three the other way round.
+static void index_formats(struct stages *stages) {
+    static const uint16_t first[SQUARE_VERTICES] = {0U, 1U, 2U, 3U, 4U, 5U};
+    static const uint32_t second[SQUARE_VERTICES] = {6U, 7U, 8U, 9U, 10U, 11U};
+    static const unsigned rows[SQUARES] = {0U, 0U, 0U};
+    struct pipeline pipeline;
+    const bool ready = make_marked_pipeline(stages, 0U, &pipeline);
+    ID3D11Buffer *const buffers[2] = {make_marked(stages, 0U), NULL};
+    ID3D11Buffer *narrow = make_buffer(stages, D3D11_BIND_INDEX_BUFFER, sizeof first, first);
+    ID3D11Buffer *wide = make_buffer(stages, D3D11_BIND_INDEX_BUFFER, sizeof second, second);
+    if (ready && buffers[0] != NULL && narrow != NULL && wide != NULL) {
+        ID3D11DeviceContext *context = stages->gpu.context;
+        start_marked(stages, &pipeline, buffers);
+        ID3D11DeviceContext_IASetIndexBuffer(context, narrow, DXGI_FORMAT_R16_UINT, 0U);
+        ID3D11DeviceContext_DrawIndexed(context, SQUARE_VERTICES, 0U, 0);
+        ID3D11DeviceContext_IASetIndexBuffer(context, wide, DXGI_FORMAT_R32_UINT, 0U);
+        ID3D11DeviceContext_DrawIndexed(context, SQUARE_VERTICES, 0U, 0);
+        ID3D11DeviceContext_Draw(context, SQUARE_VERTICES, 2U * SQUARE_VERTICES);
+        judge_marked(stages, "16 bits, 32 bits, none", rows);
+        start_marked(stages, &pipeline, buffers);
+        ID3D11DeviceContext_Draw(context, SQUARE_VERTICES, 2U * SQUARE_VERTICES);
+        ID3D11DeviceContext_IASetIndexBuffer(context, wide, DXGI_FORMAT_R32_UINT, 0U);
+        ID3D11DeviceContext_DrawIndexed(context, SQUARE_VERTICES, 0U, 0);
+        ID3D11DeviceContext_IASetIndexBuffer(context, narrow, DXGI_FORMAT_R16_UINT, 0U);
+        ID3D11DeviceContext_DrawIndexed(context, SQUARE_VERTICES, 0U, 0);
+        judge_marked(stages, "none, 32 bits, 16 bits", rows);
+    }
+    PP_QUADS_RELEASE(wide);
+    PP_QUADS_RELEASE(narrow);
+    ID3D11Buffer *places = buffers[0];
+    PP_QUADS_RELEASE(places);
+    release_pipeline(&pipeline);
+}
+
+// Both buffers stay bound, and between the three draws only the input layout changes.
+static void layouts_only(struct stages *stages) {
+    static const unsigned rows[SQUARES] = {0U, 1U, 0U};
+    struct pipeline pipelines[2];
+    bool ready = make_marked_pipeline(stages, 0U, &pipelines[0]);
+    ready = (make_marked_pipeline(stages, 1U, &pipelines[1]) && ready) != 0;
+    ID3D11Buffer *buffers[2] = {make_marked(stages, 0U), make_marked(stages, 1U)};
+    if (ready && buffers[0] != NULL && buffers[1] != NULL) {
+        ID3D11DeviceContext *context = stages->gpu.context;
+        start_marked(stages, &pipelines[0], buffers);
+        for (unsigned square = 0U; square < SQUARES; square++) {
+            ID3D11DeviceContext_IASetInputLayout(context, pipelines[rows[square]].layout);
+            ID3D11DeviceContext_Draw(context, SQUARE_VERTICES, square * SQUARE_VERTICES);
+        }
+        judge_marked(stages, "two slots", rows);
+    }
+    for (unsigned index = 0U; index < 2U; index++) {
+        PP_QUADS_RELEASE(buffers[index]);
+        release_pipeline(&pipelines[index]);
+    }
+}
+
 static void row_tessellation(struct stages *stages) {
     run_step(stages, "triangles", triangles);
     run_step(stages, "quads", quads);
@@ -2846,6 +2993,8 @@ static void row_tessellation(struct stages *stages) {
     run_step(stages, "displacement", displacement);
     run_step(stages, "all draw calls", patch_draw_calls);
     run_step(stages, "one point becomes a patch", one_point_becomes_a_patch);
+    run_step(stages, "index formats", index_formats);
+    run_step(stages, "only the layout changes", layouts_only);
 }
 
 // ---- stream ---------------------------------------------------------------------------------

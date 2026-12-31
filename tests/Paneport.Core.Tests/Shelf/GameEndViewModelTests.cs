@@ -80,6 +80,21 @@ public sealed class GameEndViewModelTests
     }
 
     [Fact]
+    public void TheSentenceOfAGameThatMayNeedSteamFollowsWhatIsKnownOfTheEnd()
+    {
+        const string Sentence = "It was started without Steam, and may need it.";
+        var page = new GameEndViewModel(
+            s_id, "Orchard", new(GameEndKind.ClosedByItself, "Something broke."), null, "A process stayed.", () => { },
+            mayNeedSteam: Sentence);
+        var next = "To try again, close Paneport and open it again.";
+        Assert.Equal(string.Join(s_gap, "Something broke.", "A process stayed.", Sentence, next), page.Text);
+
+        page.Update(null, "A library is missing.");
+
+        Assert.Equal(string.Join(s_gap, "Something broke.", "A library is missing.", next), page.Text);
+    }
+
+    [Fact]
     public void TheButtonClosesPaneport()
     {
         var closed = 0;

@@ -120,6 +120,9 @@ public static class TitleTexts
     /// <summary>The game starts without Steam's software.</summary>
     public static string Direct => UiLanguage.Pick("Direct", "直接启动");
 
+    /// <summary>The player chose to start a game without Steam, which it may need.</summary>
+    public static string WithoutSteam => UiLanguage.Pick("Without Steam", "不通过 Steam");
+
     /// <summary>The game starts with Steam's software.</summary>
     public static string Dock => UiLanguage.Pick("Dock", "通过 Steam");
 

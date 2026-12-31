@@ -14,7 +14,9 @@ public interface ISteamLaunchSource
 {
     /// <summary>
     /// Makes sure the title's classification is current, scanning its install folder when this run
-    /// has not scanned the installed content, and decides its launch path.
+    /// has not scanned the installed content, and decides its launch path. Where the player chose
+    /// to start the title without Steam, the downloads are held first, the folder is scanned again
+    /// and a start that may go ahead has its checks made (C-0007 section 5).
     /// </summary>
     /// <param name="appId">The title's app ID.</param>
     /// <param name="cancellationToken">Cancels the scan; nothing is stored then.</param>
@@ -33,4 +35,13 @@ public sealed record SteamLaunchPreparation(SteamLaunchDecision Decision, Compat
 
     /// <summary>Gets the times of the title's download, or null when none ended in this run, for the session record.</summary>
     public DownloadTimes? LastDownload { get; init; }
+
+    /// <summary>
+    /// Gets what a start without Steam carries once its checks have passed, or null. A decision of
+    /// <see cref="SteamLaunchVerdict.WithoutSteam"/> starts only with it.
+    /// </summary>
+    public SteamStartWithoutSteam? WithoutSteam { get; init; }
+
+    /// <summary>Gets why the checks of a start without Steam refused it, or null.</summary>
+    public SteamStartRefusal? Refusal { get; init; }
 }

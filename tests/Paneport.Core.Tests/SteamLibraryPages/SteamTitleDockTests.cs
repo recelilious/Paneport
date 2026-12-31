@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Dock;
 using Paneport.Core.Hosting;
 using Paneport.Core.Launch;
@@ -38,8 +39,7 @@ public sealed class SteamTitleDockTests : IDisposable
 
         var page = await OpenAsync();
 
-        Assert.Equal(
-            "This game needs Steam's own software to run, and this version of Paneport does not support it yet.", page.LaunchText);
+        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
         Assert.Equal(
             [SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound), SteamLaunchDecision.TextOf(SteamLaunchReason.CegUnknown)],
             page.LaunchReasonItems);
@@ -242,12 +242,43 @@ public sealed class SteamTitleDockTests : IDisposable
         Assert.Equal("No game runs in this build.", page.LaunchStatus);
     }
 
+    // A stored 32-bit result can be that of a program that would not start any more, as after an
+    // update whose scan iOS ended with the app. Its line offers no start, so nothing else reads the
+    // files again.
+    [Theory]
+    [InlineData(true, TitleArchitecture.X64)]
+    [InlineData(false, TitleArchitecture.X64)]
+    [InlineData(true, TitleArchitecture.X86)]
+    [InlineData(false, TitleArchitecture.X86)]
+    public async Task ThePageHasTheFilesCheckedOnceBeforeItSaysThatAGameIs32Bit(
+        bool steamApi, TitleArchitecture found)
+    {
+        _games.Dispose();
+        _games = new SteamGameFixture(dock: true, pinned: false);
+        Task scanStores(TitleArchitecture architecture) =>
+            _games.Files.DeviceAsync(Id, steamApi, steamStub: false, architecture: architecture);
+        await scanStores(TitleArchitecture.X86);
+        _classification.OnClassify = _ => scanStores(found);
+
+        var page = await ShowTitleAsync();
+        await page.LineCheck.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        var thirtyBit = steamApi ? DockTexts.ThirtyBitSteam : DockTexts.ThirtyBit;
+        Assert.Equal([Id], _classification.Calls);
+        Assert.Equal(found == TitleArchitecture.X86 ? thirtyBit : LaunchTexts.OlderDownload, page.LaunchText);
+    }
+
     private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private async Task<SteamTitleDetailsViewModel> OpenAsync()
     {
         await _games.Files.DockAsync(Id);
         await _games.PrepareAsync(Id, new SteamLaunchDecision(SteamLaunchVerdict.Dock, [SteamLaunchReason.NeedsDockPath]));
+        return await ShowTitleAsync();
+    }
+
+    private async Task<SteamTitleDetailsViewModel> ShowTitleAsync()
+    {
         var title = SteamSamples.Installed(Id, "Lantern Test App");
         _fixture.Library.Publish(SteamSamples.State([title]));
         var services = new SteamLibraryServices(_fixture.Library, _fixture.Dispatcher, _games.Files.Database, _fixture.Time)

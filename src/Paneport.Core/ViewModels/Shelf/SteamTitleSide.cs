@@ -88,8 +88,9 @@ internal sealed class SteamTitleSide : TitleSide
         }
     }
 
+    // A check that the model began by itself counts as the page's own.
     public override Task CheckOnOpenAsync() =>
-        _model.CanCheckAgain ? _model.CheckAgainCommand.ExecuteAsync(null) : Task.CompletedTask;
+        _model.CanCheckAgain ? _model.CheckAgainCommand.ExecuteAsync(null) : _model.LineCheck;
 
     // The first row that fits counts.
     private TitleState Button()
@@ -226,7 +227,7 @@ internal sealed class SteamTitleSide : TitleSide
         // A title that would start directly says why this head cannot start it, not that it starts.
         if (_model is
             {
-                Decision.Verdict: SteamLaunchVerdict.Direct or SteamLaunchVerdict.NotClassified,
+                Decision.Verdict: SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam or SteamLaunchVerdict.NotClassified,
                 ShowsPlay: false,
                 LaunchReasons.Length: > 0,
             })

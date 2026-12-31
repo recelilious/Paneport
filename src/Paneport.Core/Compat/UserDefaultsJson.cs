@@ -63,6 +63,7 @@ internal static class UserDefaultsJson
     private static bool HoldsAnotherField(TitleDocument document) =>
         document.Id is not null || document.Name is not null || document.Executable is not null
         || document.Architecture is not null || document.Drm is not null || document.Launch is not null
+        || document.WithoutSteam is not null
         || document.GraphicsApi is not null || document.MemoryEstimateMiB is not null
         || document.Environment is not null || document.HelperPolicy is not null || document.Rating is not null
         || document.Reports is not null;

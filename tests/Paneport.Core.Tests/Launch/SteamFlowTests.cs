@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -51,7 +54,114 @@ public sealed class SteamFlowTests : IAsyncDisposable
         Assert.Equal("100", config.GameBuild);
         Assert.DoesNotContain(config.Environment, pair => DirectLaunchRequest.IsSteamVariable(pair.Key));
         Assert.True(File.Exists(Path.Combine(config.ProgramFolder, config.Program)));
+
+        // A reviewed title needs nothing of what Steam said of it, so a download without it starts
+        // too.
+        Assert.False(File.Exists(FactsFile));
     }
+
+    [Fact]
+    public async Task ATitleWithoutASteamFileOrAnEntryStartsDirectlyAfterItsDownload()
+    {
+        _flow.Offer(Unmarked(), build: 100, facts: Facts());
+        var run = await _flow.StartAsync();
+        var page = await OpenAsync(run);
+
+        _flow.LogOn();
+        await UntilAsync(() => page.CanInstall, "the synced title");
+        await page.InstallCommand.ExecuteAsync(null);
+        await UntilAsync(() => page.CanLaunch, "a title that can start");
+
+        Assert.Equal(SteamTitleDetailsViewModel.StartsDirectly, page.LaunchText);
+        await page.LaunchCommand.ExecuteAsync(null);
+
+        Assert.Equal(GameLaunchPhase.Running, run.Controller.Phase);
+        var config = run.Session.Config!;
+        Assert.Equal(SteamFlow.EntryProgram, config.Program);
+        Assert.Empty(config.Arguments);
+        Assert.DoesNotContain(config.Environment, pair => DirectLaunchRequest.IsSteamVariable(pair.Key));
+
+        // The folder of the option, and nothing of the program in the device's own entry.
+        Assert.Equal("data", config.WorkingFolder);
+        var device = (await _flow.Workspace.Device.LoadAsync(TitleId.Steam(AppId), Token)).Entry!;
+        Assert.Null(device.Executable);
+        Assert.Equal(CegStatus.Unknown, device.Drm!.Ceg);
+    }
+
+    [Fact]
+    public async Task AnUpdateThatBringsAFileMarkedForCegTakesPlayAway()
+    {
+        _flow.Offer(Unmarked(), build: 100, facts: Facts());
+        _flow.LogOn();
+        var run = await InstalledAsync();
+        var page = await OpenAsync(run);
+        await UntilAsync(() => page.CanLaunch, "a title that can start");
+
+        var marked = SteamFlow.Clean(manifestId: 2);
+        marked.HasCustomExecutable = true;
+        _flow.Offer(marked, build: 101, facts: Facts());
+        await run.Library.SyncAsync(Token);
+        await UntilAsync(() => page.CanUpdate, "the pending update");
+        await page.InstallCommand.ExecuteAsync(null);
+        await UntilAsync(() => page.LaunchText == LaunchTexts.CopyProtection, "the refusal");
+
+        Assert.False(page.ShowsPlay);
+        await RefusedAsync(run, SteamLaunchReason.CegYes);
+    }
+
+    // S8.6.4 over the real parts: the list that says who owns the title, the manifests that the
+    // download wrote, the holds of the queue and the launch flow.
+    [Fact]
+    public async Task ATitleWithASteamFileStartsWithoutSteamOnlyByChoiceAndWithSteamsOwnFiles()
+    {
+        var depot = SteamFlow.WithSteamApi(manifestId: 1);
+        depot.HasCustomExecutable = false;
+        _flow.Offer(depot, build: 100, facts: Facts());
+        _flow.LogOn();
+        var run = await InstalledAsync();
+
+        await RefusedAsync(run, SteamLaunchReason.SteamApiFound);
+        var id = TitleId.Steam(AppId);
+        Assert.True(await _flow.Workspace.Compat.ChooseWithoutSteamAsync(id, chosen: true, Token));
+        var page = await OpenAsync(run);
+        await UntilAsync(() => page.CanLaunch, "a title that may be tried");
+        Assert.Equal("Without Steam", page.LaunchPathText);
+
+        // A file that Steam did not send stands in the way, and the page names it.
+        var added = Path.Combine(_flow.InstallFolder, "bin", "extra.dll");
+        await File.WriteAllBytesAsync(added, SteamFlow.Image(isDll: true), Token);
+        await page.LaunchCommand.ExecuteAsync(null);
+
+        Assert.Equal(GameLaunchPhase.Refused, run.Controller.Phase);
+        Assert.Equal(new SteamStartRefusal(SteamStartRefusalKind.FilesNotAsSent, "bin/extra.dll"), run.Controller.StartRefusal);
+        Assert.Equal(SteamTitleDetailsViewModel.NotStarted, page.LaunchText);
+        Assert.Contains("bin/extra.dll", page.LaunchStatus, StringComparison.Ordinal);
+        Assert.Empty(run.Session.Calls);
+
+        File.Delete(added);
+        await UntilAsync(() => page.CanLaunch, "a second try");
+        await page.LaunchCommand.ExecuteAsync(null);
+
+        Assert.Equal((GameLaunchPhase.Running, ""), (run.Controller.Phase, run.Controller.Message));
+        Assert.Equal(["Show", "Start", "Launch"], run.Session.Calls);
+        Assert.DoesNotContain(run.Session.Config!.Environment, pair => DirectLaunchRequest.IsSteamVariable(pair.Key));
+        Assert.Single(
+            _flow.Workspace.Log.Lines, line => line.Message.Contains("without Steam", StringComparison.Ordinal));
+    }
+
+    private string FactsFile => Path.Combine(_flow.Folders.InstalledManifestsOf(AppId), "facts.json");
+
+    // A version of the title whose manifest says that no file of it is marked for CEG.
+    private static SyntheticDepot Unmarked()
+    {
+        var depot = SteamFlow.Clean();
+        depot.HasCustomExecutable = false;
+        return depot;
+    }
+
+    // What Steam says of the title: nothing of CEG, and one way to start it, from another folder.
+    private static SteamAppFacts Facts() =>
+        SteamFactsSamples.Facts(SteamFactsSamples.Option(SteamFlow.DepotProgram, workingDirectory: "data"));
 
     [Fact]
     public async Task DownloadsOfOtherTitlesWaitFromTheLaunchOn()

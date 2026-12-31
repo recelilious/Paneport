@@ -196,11 +196,13 @@ internal static partial class CompositionRoot
         var userDefaults = new FileUserDefaultsStore(storage.PathOf(StorageLayout.Settings), files, log, settings);
         // The compatibility database: the bundled snapshot, which ships as compat/titles in the
         // bundle (C-0009 section 4), the user's defaults and the device's own layer
-        // (docs/design/compat-db.md).
+        // (docs/design/compat-db.md), with what Steam said of the installed titles.
+        var libraryFolders = new LibraryFolders(storage.PathOf(StorageLayout.Library), storage.PathOf(StorageLayout.Downloads));
         var compat = new CompatDatabase(
             new BundledSnapshot(Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "titles")),
             new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)),
-            userDefaults);
+            userDefaults,
+            new InstalledSteamFactsSource(files, libraryFolders));
         // A copy of a game's files keeps the screen on and asks for background time (session-flow.md section 2.2).
         var copyHold = new CopyHold(new AvaloniaUiDispatcher(), ScreenAwake.Shared, new DeviceBackgroundTime(), log);
         var ownRates = new FileOwnRateStore(storage.PathOf(StorageLayout.Settings), files, log);
@@ -241,10 +243,10 @@ internal static partial class CompositionRoot
         {
             try
             {
-                var installs = new AppManifestInstalls(
-                    new LibraryFolders(storage.PathOf(StorageLayout.Library), storage.PathOf(StorageLayout.Downloads)), files, log);
+                var installs = new AppManifestInstalls(libraryFolders, files, log);
                 classifier = new SteamTitleClassifier(compat, installs, log);
-                steamLaunch = new SteamLaunchSource(steamTitles, classifier, compat, installs);
+                var programFiles = new ProgramFilesCheck(libraryFolders, files, log);
+                steamLaunch = new SteamLaunchSource(steamTitles, classifier, compat, installs, programFiles);
                 classifier.Follow(steamTitles);
             }
             catch (Exception exception)

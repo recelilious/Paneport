@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels.Shelf;
 using Xunit;
@@ -62,6 +64,30 @@ public sealed class FrameGameEndTests : IDisposable
         End();
 
         Assert.Equal(("The game has ended", null), (frame.GameEnd!.Heading, frame.GameEnd.Name));
+    }
+
+    // S8.6.4: the frame hands the page the controller's sentence, also when a cause comes later.
+    [Fact]
+    public async Task AGameStartedWithoutSteamThatEndedAtOnceMayNeedIt()
+    {
+        const string Sentence = "It was started without Steam, and may need it.";
+        var entry = TestEntries.Steam() with
+        {
+            Executable = new ExecutableSpec { Path = "Orchard.exe" },
+            Architecture = TitleArchitecture.X64,
+            Drm = new DrmClassification { Ceg = CegStatus.No },
+        };
+        _games.Workspace.Review(
+            $"steam-{TestEntries.SteamAppId}",
+            System.Text.Encoding.UTF8.GetString(TitleEntryJson.Write(entry, CompatLayer.Bundled)));
+        using var folder = new TemporaryFolder();
+        await _games.Source.SetWithoutSteamAsync(TestEntries.SteamAppId, _games.Workspace.Compat, folder.Path);
+        var frame = _fixture.Frame;
+        await _games.Controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        End();
+
+        Assert.Contains(Sentence, frame.GameEnd!.Text, StringComparison.Ordinal);
     }
 
     private async Task<TitleId> PlayableAsync()

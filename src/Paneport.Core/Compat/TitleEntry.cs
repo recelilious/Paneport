@@ -47,6 +47,13 @@ public sealed record TitleEntry
     /// </summary>
     public LaunchPath? Launch { get; init; }
 
+    /// <summary>
+    /// Gets whether the user chose to start a Steam title without Steam (C-0008 section 5).
+    /// Only the device layer holds it. Only true is ever written, and a false that a file holds
+    /// reads as not chosen.
+    /// </summary>
+    public bool? WithoutSteam { get; init; }
+
     /// <summary>Gets the graphics APIs the title uses.</summary>
     public IReadOnlyList<GraphicsApi>? GraphicsApi { get; init; }
 

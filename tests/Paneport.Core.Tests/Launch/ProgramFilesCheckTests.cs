@@ -396,7 +396,7 @@ public sealed class ProgramFilesCheckTests : IDisposable
         Write("x.asi", new SyntheticImage { IsDll = true }.Build());
         var met = new SortedDictionary<string, FolderFileKind>(StringComparer.Ordinal);
 
-        FolderClassifier.Classify(_install, null, met.Add, TestContext.Current.CancellationToken);
+        FolderClassifier.Classify(_install, null, met.Add, false, TestContext.Current.CancellationToken);
 
         Assert.Equal(
             ["bin/steam_api64.dll", "engine.dll", "game.exe", "x.asi"],

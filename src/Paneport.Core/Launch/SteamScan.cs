@@ -25,4 +25,8 @@ public sealed record SteamScan(uint AppId, string Content, ClassificationResult?
 
     /// <summary>Gets what the scan cost, or null when it failed.</summary>
     public SteamScanCost? Cost { get; init; }
+
+    // The main program that the scan read, or null where none was known. It is kept for this run
+    // only: the stored markers cannot tell for which program they are.
+    internal string? Program { get; init; }
 }

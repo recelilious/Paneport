@@ -206,6 +206,24 @@ public sealed class SteamLaunchSourceTests : IDisposable
         Assert.Equal(0, _library.Held);
     }
 
+    // C-0007 section 5 (a): an update can add the wrapper after the review, and the reviewed false
+    // describes the build from before it.
+    [Fact]
+    public async Task AWrapperThatTheScanFindsIsNotStartedWithoutSteamOnTheReviewedWord()
+    {
+        using var builder = await ChosenAsync(
+            reviewed: new DrmClassification { Ceg = CegStatus.No, SteamApi = true, SteamStub = false });
+        builder.AddFile("launcher.exe", Wrapped());
+        await builder.SaveDepotManifestsAsync();
+
+        var prepared = await Source(Installs(builder)).PrepareAsync(AppId, Token);
+
+        Assert.Equal(SteamLaunchVerdict.Dock, prepared.Decision.Verdict);
+        Assert.False(prepared.Decision.OffersWithoutSteam);
+        Assert.Null(prepared.WithoutSteam);
+        Assert.Equal(0, _library.Held);
+    }
+
     [Theory]
     [InlineData("other.dll", "other.dll")]
     [InlineData("steam_appid.txt", "steam_appid.txt")]
@@ -301,7 +319,7 @@ public sealed class SteamLaunchSourceTests : IDisposable
     // A synthetic install with a reviewed entry that rules CEG out and names its program, owned,
     // with the manifests of its files and the player's choice unless a test leaves them out.
     private async Task<SteamInstallBuilder> ChosenAsync(
-        string kind = "steam-api-file", bool manifests = true, bool chosen = true)
+        string kind = "steam-api-file", bool manifests = true, bool chosen = true, DrmClassification? reviewed = null)
     {
         var builder = new SteamInstallBuilder(AppId, kind, _log);
         await builder.SaveManifestAsync();
@@ -314,7 +332,7 @@ public sealed class SteamLaunchSourceTests : IDisposable
         {
             Id = new TitleEntryId { SteamAppId = AppId, Slug = "copper-orchard-steam" },
             Executable = new ExecutableSpec { Path = SyntheticFolder.MainProgram },
-            Drm = new DrmClassification { Ceg = CegStatus.No },
+            Drm = reviewed ?? new DrmClassification { Ceg = CegStatus.No },
         };
         Directory.CreateDirectory(_root.FileOf("bundled"));
         await File.WriteAllBytesAsync(

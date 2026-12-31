@@ -127,15 +127,45 @@ public sealed class SteamLaunchDecisionTests
     [Fact]
     public void AReviewedSteamApiDoesNotCloseTheChoiceAndSteamsFactsCanOpenIt()
     {
-        var reviewed = Title(Bundled(CegStatus.No, steamApi: true, steamStub: false), Chosen(Device(false, true)));
+        var reviewed = Title(Bundled(CegStatus.No, steamApi: true, steamStub: false), Chosen(Device(false, false)));
         var fromSteam = Title(null, Chosen(Device(true, false)), Read(CegStatus.No));
 
         Assert.Equal(
             Verdict.WithoutSteam,
-            SteamLaunchDecision.Decide(true, false, reviewed, Scan(false, true, certain: true)).Verdict);
+            SteamLaunchDecision.Decide(true, false, reviewed, CleanScan()).Verdict);
         Assert.Equal(
             Verdict.WithoutSteam,
             SteamLaunchDecision.Decide(true, false, fromSteam, Scan(true, false, certain: true)).Verdict);
+    }
+
+    // C-0007 section 5 (a): the app found no sign of a wrapper. A reviewed steamStub of false
+    // describes the build that was reviewed, and the scan the one that would start.
+    [Theory]
+    [InlineData(true, Reason.SteamStubFound)]
+    [InlineData(false, Reason.SteamStubNotRuledOut)]
+    public void AWrapperThatTheScanSawIsNotHiddenByTheReviewedEntry(bool certain, Reason stub)
+    {
+        var title = Title(Bundled(CegStatus.No, steamApi: true, steamStub: false), Chosen(Device(true, true)));
+        var scan = Scan(true, true, certain);
+
+        var decision = SteamLaunchDecision.Decide(true, false, title, scan);
+
+        Check(decision, Verdict.Dock, Reason.SteamApiFound, stub, Reason.NeedsDockPath);
+        Assert.False(decision.OffersWithoutSteam);
+        Assert.Equal(LaunchTexts.CopyProtection, SteamLaunchDecision.StartLineOf(title, scan));
+    }
+
+    // The line makes the page check the files, and the scan stores what the offer needs.
+    [Fact]
+    public void AFolderThatNoScanReadIsNotOfferedOnTheReviewedValuesAlone()
+    {
+        var title = Title(Bundled(CegStatus.No, steamApi: true, steamStub: false), null);
+
+        var decision = SteamLaunchDecision.Decide(true, false, title, null);
+
+        Check(decision, Verdict.Dock, Reason.SteamApiFound, Reason.NeedsDockPath);
+        Assert.False(decision.OffersWithoutSteam);
+        Assert.Equal(LaunchTexts.CopyProtection, SteamLaunchDecision.StartLineOf(title, null));
     }
 
     [Theory]
@@ -321,6 +351,12 @@ public sealed class SteamLaunchDecisionTests
     // Nothing but the Steam file stands in the way.
     [InlineData("none", "clean", CegStatus.No, true, null)]
     [InlineData("reviewed-no", "clean", null, false, null)]
+    [InlineData("reviewed-no-unwrapped", "clean", null, false, null)]
+    // A wrapper that the scan saw counts although the reviewed entry says that there is none.
+    [InlineData("reviewed-no-unwrapped", "stub-found", null, false, "T1")]
+    [InlineData("reviewed-no-unwrapped", "stub-not-ruled-out", null, false, "T1")]
+    [InlineData("reviewed-unwrapped", "stub-found", null, false, "T1")]
+    [InlineData("reviewed-unwrapped", "clean", null, false, "T2")]
     public void TheLineOfThePageFollowsTheOrderOfTheTable(
         string review, string files, CegStatus? read, bool program, string? expected)
     {
@@ -329,6 +365,8 @@ public sealed class SteamLaunchDecisionTests
             "reviewed-yes" => Bundled(CegStatus.Yes),
             "reviewed-unknown" => Bundled(CegStatus.Unknown),
             "reviewed-no" => Bundled(CegStatus.No),
+            "reviewed-no-unwrapped" => Bundled(CegStatus.No, steamStub: false),
+            "reviewed-unwrapped" => Bundled(null, steamStub: false),
             _ => null,
         };
         var stub = files != "clean";
@@ -636,9 +674,9 @@ public sealed class SteamLaunchDecisionTests
         Assert.Throws<ArgumentNullException>(() => SteamLaunchDecision.Decide(true, false, null!, null));
     }
 
-    public static TheoryData<bool?, bool?, int, int, int, bool, bool> Combinations()
+    public static TheoryData<bool?, bool?, int, bool?, int, int, bool, bool> Combinations()
     {
-        var data = new TheoryData<bool?, bool?, int, int, int, bool, bool>();
+        var data = new TheoryData<bool?, bool?, int, bool?, int, int, bool, bool>();
         bool?[] markers = [false, true, null];
         foreach (var api in markers)
         {
@@ -647,17 +685,22 @@ public sealed class SteamLaunchDecisionTests
                 // reviewed ceg: 0 none (no bundled entry), 1 no, 2 unknown, 3 yes
                 for (var ceg = 0; ceg <= 3; ceg++)
                 {
-                    // bundled executable: 0 none, 1 named (only with a bundled entry)
-                    for (var bundledProgram = 0; bundledProgram <= (ceg == 0 ? 0 : 1); bundledProgram++)
+                    // reviewed steamStub, stated only by a bundled entry
+                    foreach (var reviewedStub in ceg == 0 ? [null] : markers)
                     {
-                        // device executable: 0 none, 1 another path, 2 the reviewed path
-                        for (var deviceProgram = 0; deviceProgram <= 2; deviceProgram++)
+                        // bundled executable: 0 none, 1 named (only with a bundled entry)
+                        for (var bundledProgram = 0; bundledProgram <= (ceg == 0 ? 0 : 1); bundledProgram++)
                         {
-                            foreach (var pending in new[] { false, true })
+                            // device executable: 0 none, 1 another path, 2 the reviewed path
+                            for (var deviceProgram = 0; deviceProgram <= 2; deviceProgram++)
                             {
-                                foreach (var chosen in new[] { false, true })
+                                foreach (var pending in new[] { false, true })
                                 {
-                                    data.Add(api, stub, ceg, bundledProgram, deviceProgram, pending, chosen);
+                                    foreach (var chosen in new[] { false, true })
+                                    {
+                                        data.Add(
+                                            api, stub, ceg, reviewedStub, bundledProgram, deviceProgram, pending, chosen);
+                                    }
                                 }
                             }
                         }
@@ -672,10 +715,12 @@ public sealed class SteamLaunchDecisionTests
     [Theory]
     [MemberData(nameof(Combinations))]
     public void EveryCombinationFollowsTheRuleOfC0008(
-        bool? api, bool? stub, int ceg, int bundledProgram, int deviceProgram, bool pending, bool chosen)
+        bool? api, bool? stub, int ceg, bool? reviewedStub, int bundledProgram, int deviceProgram, bool pending, bool chosen)
     {
         CegStatus?[] cegs = [null, CegStatus.No, CegStatus.Unknown, CegStatus.Yes];
-        var bundled = ceg == 0 ? null : Bundled(cegs[ceg], path: bundledProgram == 1 ? ReviewedPath : null);
+        var bundled = ceg == 0
+            ? null
+            : Bundled(cegs[ceg], steamStub: reviewedStub, path: bundledProgram == 1 ? ReviewedPath : null);
         var devicePath = deviceProgram switch { 1 => OtherPath, 2 => ReviewedPath, _ => null };
         var device = Device(api, stub, devicePath) with { WithoutSteam = chosen ? true : null };
         var scan = api is null || stub is null ? null : Scan(api.Value, stub.Value, certain: true);
@@ -683,14 +728,18 @@ public sealed class SteamLaunchDecisionTests
 
         var decision = SteamLaunchDecision.Decide(true, pending, title, scan);
 
-        // The rule, stated again here. The reviewed ceg counts while the device runs the reviewed program.
+        // The rule, stated again here. The reviewed values count while the device runs the reviewed
+        // program.
         var reviewedCounts = ceg != 0 && (devicePath is null || (bundledProgram == 1 && devicePath == ReviewedPath));
         var effectiveCeg = reviewedCounts ? cegs[ceg] : CegStatus.Unknown;
+        var effectiveStub = reviewedCounts ? reviewedStub ?? stub : stub;
         var named = devicePath is not null || (ceg != 0 && bundledProgram == 1);
-        var blocked = api == true || stub == true || effectiveCeg != CegStatus.No;
+        var blocked = api == true || effectiveStub == true || effectiveCeg != CegStatus.No;
 
-        // Only the Steam API in the way, with a program that is the reviewed one.
-        var mayBeTried = !pending && api == true && stub == false && effectiveCeg == CegStatus.No && named
+        // Only the Steam API in the way, with a program that is the reviewed one. The scan has to
+        // have seen no wrapper, whatever the reviewed entry says of one.
+        var mayBeTried = !pending && api == true && stub == false && effectiveStub == false
+            && effectiveCeg == CegStatus.No && named
             && (devicePath is null || (bundledProgram == 1 && devicePath == ReviewedPath));
         Verdict expected;
         if (pending)
@@ -705,7 +754,7 @@ public sealed class SteamLaunchDecisionTests
         {
             expected = Verdict.Dock;
         }
-        else if (api is null || stub is null)
+        else if (api is null || effectiveStub is null)
         {
             expected = Verdict.NotClassified;
         }
@@ -720,8 +769,13 @@ public sealed class SteamLaunchDecisionTests
         // No protection and no value that is not known may launch, whatever the player chose.
         if (decision.CanLaunch)
         {
-            Assert.Equal((false, CegStatus.No, true), (stub, effectiveCeg, named));
+            Assert.Equal((false, CegStatus.No, true), (effectiveStub, effectiveCeg, named));
             Assert.NotNull(api);
+        }
+
+        if (decision.OffersWithoutSteam)
+        {
+            Assert.Equal(false, stub);
         }
 
         if (expected == Verdict.Direct)
@@ -745,7 +799,8 @@ public sealed class SteamLaunchDecisionTests
 
         Assert.Equal(Reason.NeedsDockPath, decision.Reasons[^1]);
         Assert.Equal(api == true, decision.Reasons.Contains(Reason.SteamApiFound));
-        Assert.Equal(stub == true, decision.Reasons.Contains(Reason.SteamStubFound));
+        Assert.Equal(
+            effectiveStub == true || (api == true && stub == true), decision.Reasons.Contains(Reason.SteamStubFound));
         Assert.Equal(!named, decision.Reasons.Contains(Reason.NoMainProgram));
         Assert.Equal(effectiveCeg == CegStatus.Yes, decision.Reasons.Contains(Reason.CegYes));
         Assert.Equal(effectiveCeg == CegStatus.Unknown, decision.Reasons.Contains(Reason.CegUnknown));

@@ -26,8 +26,8 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
 
     /// <summary>
     /// Gets whether the player may choose to start the title without Steam (C-0007 section 5 (a)):
-    /// the Steam API, found or not ruled out, is all that keeps it from the Direct path. It stays
-    /// true once they have chosen.
+    /// the Steam API, found or not ruled out, is all that keeps it from the Direct path, and the
+    /// scan saw no sign of a SteamStub wrapper. It stays true once they have chosen.
     /// </summary>
     public bool OffersWithoutSteam { get; init; }
 
@@ -124,9 +124,8 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
     internal static string? StartLineOf(CompatTitle title, SteamScan? scan)
     {
         var settings = title.Effective;
-        var stubFound = settings.Drm?.SteamStub == true
-            && scan?.Result?.Findings.Any(static finding =>
-                finding.Marker == ClassificationMarker.SteamStub && finding.Certain) == true;
+        var stubFound = scan?.Result?.Findings.Any(static finding =>
+            finding.Marker == ClassificationMarker.SteamStub && finding.Certain) == true;
         if (settings.Drm?.Ceg == CegStatus.Yes || stubFound)
         {
             return LaunchTexts.CopyProtection;
@@ -142,16 +141,24 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
             return LaunchTexts.NoKnownProgram;
         }
 
-        return settings.Drm is { SteamStub: not true, Ceg: CegStatus.No } ? null : LaunchTexts.CopyProtection;
+        return settings.Drm is { SteamStub: not true, Ceg: CegStatus.No } && ScannedStub(title) == false
+            ? null
+            : LaunchTexts.CopyProtection;
     }
 
     // C-0007 section 5 (a): with the Steam API taken away, the rule would start the title directly.
     // A sign of SteamStub or CEG, a marker that is missing and a program that is not known or not
-    // the reviewed one all keep it closed.
+    // the reviewed one all keep it closed. The scan is asked about the wrapper as well: a reviewed
+    // steamStub of false describes the build that was reviewed, and an update can add one.
     private static bool OnlySteamApiInTheWay(CompatTitle title) =>
         title.Effective is { Drm: { SteamApi: true } drm, Executable: not null }
         && LaunchRule.AllowsDirect(drm with { SteamApi = false })
+        && ScannedStub(title) == false
         && !CompatPrecedence.NamesAnotherProgram(title.Bundled.Entry, title.Device.Entry);
+
+    // What the latest scan stored of the wrapper: false only where it read the folder and saw no
+    // sign of one.
+    private static bool? ScannedStub(CompatTitle title) => title.Device.Entry?.Drm?.SteamStub;
 
     private static SteamLaunchDecision Of(SteamLaunchVerdict verdict, SteamLaunchReason reason) =>
         new(verdict, [reason]);
@@ -175,15 +182,17 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
         if (settings.Drm?.SteamApi == true)
         {
             reasons.Add(
-                Uncertain(scan, ClassificationMarker.SteamApi, reviewed?.SteamApi)
+                Uncertain(scan, ClassificationMarker.SteamApi, reviewed?.SteamApi == true)
                     ? SteamLaunchReason.SteamApiNotRuledOut
                     : SteamLaunchReason.SteamApiFound);
         }
 
-        if (settings.Drm?.SteamStub == true)
+        // Where the Steam API is in the way, a wrapper that the scan saw closes the start without
+        // Steam whatever the reviewed entry says, so it is a reason then too.
+        if (settings.Drm?.SteamStub == true || (settings.Drm?.SteamApi == true && ScannedStub(title) == true))
         {
             reasons.Add(
-                Uncertain(scan, ClassificationMarker.SteamStub, reviewed?.SteamStub)
+                Uncertain(scan, ClassificationMarker.SteamStub, reviewed?.SteamStub == true)
                     ? SteamLaunchReason.SteamStubNotRuledOut
                     : SteamLaunchReason.SteamStubFound);
         }
@@ -224,10 +233,10 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
     }
 
     // Whether the marker is true only because this run's scan could not rule it out, and no reviewed
-    // member stands for the value: every finding of the marker is uncertain, and there is one.
-    private static bool Uncertain(SteamScan? scan, ClassificationMarker marker, bool? reviewedValue)
+    // member says that it is: every finding of the marker is uncertain, and there is one.
+    private static bool Uncertain(SteamScan? scan, ClassificationMarker marker, bool reviewedSaysSo)
     {
-        if (reviewedValue is not null || scan?.Result is not { } result)
+        if (reviewedSaysSo || scan?.Result is not { } result)
         {
             return false;
         }

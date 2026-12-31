@@ -185,6 +185,7 @@ libraries=("$repo"/tests/win32/libraries/*.c)
 # What text.exe has beyond its program's file, the modes for Chinese, Japanese and Korean letters
 # among it. It is linked into that program alone.
 text_sources=("$repo"/tests/win32/text/*.c)
+sources=("${checks[@]}" "${programs[@]}" "${libraries[@]}" "${text_sources[@]}")
 
 # A JSON string: backslashes and double quotes escaped, as the folders of a checkout may hold them.
 json_string() {
@@ -196,11 +197,14 @@ json_string() {
 
 # Every source compiles once; compile_commands.json records the arguments of each command,
 # with each member on a line of its own, as CMake writes it and eng/mac/check-native-style.sh
-# reads it.
+# reads it. As many compile at once as the machine has cores. What a compile prints goes into a file
+# beside its object, and one that fails leaves a second file there, because a job in the background
+# cannot add to the problems of this shell. Bash 3.2 cannot wait for any one job, so the loop looks.
+cores=$(getconf _NPROCESSORS_ONLN)
 database="$out/compile_commands.json"
 printf '[\n' > "$database"
 first=true
-for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}" "${text_sources[@]}"; do
+for source in "${sources[@]}"; do
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     # -fms-extensions gives __try, __except and __finally to tests/win32/checks/seh_check.c and
@@ -225,11 +229,23 @@ for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}" "${text_sources[
         done
         printf '],\n  "file": %s\n}' "$(json_string "$source")"
     } >> "$database"
-    if ! "$compiler" "${flags[@]}" -c "$source" -o "$object"; then
+    while [ "$(jobs -rp | wc -l)" -ge "$cores" ]; do
+        sleep 0.02
+    done
+    { "$compiler" "${flags[@]}" -c "$source" -o "$object" > "$object.txt" 2>&1 || : > "$object.failed"; } &
+done
+wait
+printf '\n]\n' >> "$database"
+for source in "${sources[@]}"; do
+    relative=${source#"$repo"/}
+    object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
+    [ ! -f "$object.txt" ] || cat "$object.txt" >&2
+    # Without the object it failed too, whatever ended it before it could say so.
+    if [ -e "$object.failed" ] || [ ! -f "$object" ]; then
         problem "the compile of $relative failed."
     fi
+    rm -f "$object.txt" "$object.failed"
 done
-printf '\n]\n' >> "$database"
 
 # end_cases.c and thread_places.c need user32 and gdi32, which every program that links them loads,
 # so only the two programs that use them do (S8.1.4).
@@ -250,8 +266,7 @@ for source in "${text_sources[@]}"; do
     text_objects+=("$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')")
 done
 
-# Every program links every other check, so none links while a check is missing. A source of
-# text.exe that did not compile is named by its link.
+# Every program links every other check, so none links while a check is missing.
 for object in "${shared_objects[@]}" "${end_objects[@]}"; do
     if [ ! -f "$object" ]; then
         printf 'build-win32-tests: the problems found (%d):\n%s' "$problems" "$problem_list" >&2

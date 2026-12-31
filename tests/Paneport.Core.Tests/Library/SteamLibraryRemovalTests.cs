@@ -26,6 +26,7 @@ public sealed class SteamLibraryRemovalTests
         workspace.LogOn();
         var library = await workspace.StartAsync();
         var watcher = new StateWatcher(library);
+        await watcher.WhenListedAsync(AppId);
         await library.InstallAsync(AppId, CancellationToken.None);
         await watcher.WhenAsync(state => state.IsFinished(AppId));
         return (library, watcher);

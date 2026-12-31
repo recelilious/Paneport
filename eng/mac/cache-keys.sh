@@ -45,9 +45,9 @@
 # The key template is the template prefix of eng/mac/make-template-prefix.sh (S4.4.6), which the
 # builds job makes, the runtime job checks and runs its cases from and the ios job embeds: the Wine
 # fork's commit, the template's version in eng/template-version.txt, and a digest of the keys of
-# Wine, FEX and DXMT, whose modules system32 holds, of the script and of the list of the names of
-# Windows fonts that it imports. Raising the version by hand makes a new template, as does any
-# change of the script, of that list or of one of those builds.
+# Wine, FEX and DXMT, whose modules system32 holds, of the script, of eng/mac/strip-modules.sh, which
+# it runs, and of the list of the names of Windows fonts that it imports. Raising the version by hand
+# makes a new template, as does any change of either script, of that list or of one of those builds.
 
 set -euo pipefail
 
@@ -114,7 +114,7 @@ dxmt_commit=$(git rev-parse HEAD:external/Paneport-dxmt)
 dxmt=$({ echo "$llvm $wine_commit $wine"; pins llvm-mingw meson; cat eng/mac/build-dxmt.sh; } | digest)
 dxmt_ios=$({ echo "$llvm $wine_commit $wine_ios"; pins meson; cat eng/mac/build-dxmt.sh; } | digest)
 template_version=$(tr -d '[:space:]' < eng/template-version.txt)
-template=$({ echo "$wine"; echo "$fex"; echo "$dxmt_commit $dxmt"; git rev-parse HEAD:external/Paneport-FEX; cat eng/mac/make-template-prefix.sh eng/fonts/windows-font-names.reg; } | digest)
+template=$({ echo "$wine"; echo "$fex"; echo "$dxmt_commit $dxmt"; git rev-parse HEAD:external/Paneport-FEX; cat eng/mac/make-template-prefix.sh eng/mac/strip-modules.sh eng/fonts/windows-font-names.reg; } | digest)
 {
     echo "tools=runtime-tools-$tools"
     echo "wine=runtime-wine-$(git rev-parse HEAD:external/Paneport-wine)-$wine"

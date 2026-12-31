@@ -66,7 +66,7 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 - **Headers.** A new file in a fork starts with two comment lines, the copyright of recelilious and the Paneport contributors and the SPDX identifier of upstream's license (C-0003 section 4, C-0010 section 4).
 - **Commits.** Each follows its upstream's subject style: Wine's `area: Sentence.` (a root file has no area), FEX's `Area: Sentence` and DXMT's `type: sentence`. Its message says why Paneport needs the change. A cherry-pick keeps upstream's author and message and names its upstream commit. Like every commit Claude takes part in, each ends with the co-author line of C-0002 section 4, which is never removed (C-0003 section 10).
 
-**The Wine fork for East Asian letters (S8.4.8).** Nine commits on `paneport/S8.4.8-cjk-text`, on `7c99e191`, change four files, 282 lines added and 33 removed; why, [fonts.md](fonts.md) section 4 says. The pointer `external/Paneport-wine` moves to `4f9a81a1`, the branch's tip.
+**The Wine fork for East Asian letters (S8.4.8).** Ten commits on `paneport/S8.4.8-cjk-text`, on `7c99e191`, change four files, 282 lines added and 38 removed; why, [fonts.md](fonts.md) section 4 says. The pointer `external/Paneport-wine` moves to `14de3239`, the branch's tip.
 
 | Commit | Subject |
 |---|---|
@@ -79,6 +79,7 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 | `892d6cc0` | mlang: Leave a letter that other code pages have too to a font of theirs. |
 | `327452eb` | win32u: Make a linked Noto Sans Mono CJK face small enough for the base font. |
 | `4f9a81a1` | win32u: Keep two Latin letters as wide as a Chinese one under a requested width. |
+| `14de3239` | win32u: Report the own charset of a font that lacks the session's code page. |
 
 ## 4. Branches, pointers and rebases
 

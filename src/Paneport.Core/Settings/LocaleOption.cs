@@ -79,14 +79,11 @@ public sealed record LocaleOption
             return Find(traditional ? "zh-TW" : "zh-CN");
         }
 
-        // The month before the day is the habit of the United States. An English of another region, such as
-        // en-AU or en-IN, is nearer to en-GB, which writes the day first. A region has two letters or three
-        // digits.
+        // Every English has the same code page, so an English that the list does not name would gain nothing by
+        // another region.
         if (language == "EN")
         {
-            var region = parts.Skip(1).FirstOrDefault(
-                part => part.Length == 2 || (part.Length == 3 && part.All(char.IsAsciiDigit)));
-            return Find(region is null || region.Equals("US", StringComparison.OrdinalIgnoreCase) ? "en-US" : "en-GB");
+            return Find(has("GB") ? "en-GB" : "en-US");
         }
 
         // Of every other language the list has one region at most, which stands for all of them.

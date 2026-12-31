@@ -205,6 +205,10 @@ internal sealed class MenuButtonPage : ControlsPageView
         SetCustomSpacing(6, words);
     }
 
+    // Above a smaller picture the button stands in the middle. On a phone 874 points wide a wider panel would lie over
+    // the frame around it from either side.
+    public override double Width => 326;
+
     public UISlider Size => _size.Slider;
 
     public UISlider Opacity => _opacity.Slider;
@@ -358,7 +362,7 @@ internal sealed class PicturePage : ControlsPageView
     private readonly UIButton _back;
     private readonly UILabel _note = GameMenuRow.SmallText();
     private PictureBorder? _shown;
-    private (PictureShape? Shape, bool IsThere) _shownShape = (null, false);
+    private PictureShape? _shownShape;
 
     public PicturePage(ControlsEditorViewModel model)
         : base(model)
@@ -366,7 +370,7 @@ internal sealed class PicturePage : ControlsPageView
         _way = new ChoiceView(model.PictureWay.Choices, model.PictureWay.Choose);
         AddArrangedSubview(_way);
         SetCustomSpacing(6, _way);
-        _choices = [.. model.Shapes.Select(choice => (choice.Shape, ButtonFor(choice)))];
+        _choices = [.. model.Shapes.Append(model.TitleShape).Select(choice => (choice.Shape, ButtonFor(choice)))];
         _shapes = new UIStackView([.. _choices.Select(one => one.Button)])
         {
             Distribution = UIStackViewDistribution.FillEqually,
@@ -389,6 +393,9 @@ internal sealed class PicturePage : ControlsPageView
         AddArrangedSubview(_note);
         SetCustomSpacing(6, _back);
     }
+
+    // Wide enough for a finger to find each of eight shapes too.
+    public override double Width => Model.HasTitleShape ? 384 : base.Width;
 
     public UISlider Size => _size.Slider;
 
@@ -425,15 +432,16 @@ internal sealed class PicturePage : ControlsPageView
 
     private void DrawTheShapes()
     {
-        if (_shownShape == (Model.Shape, true))
+        ButtonOf(PictureShape.OfTheTitle).Hidden = !Model.HasTitleShape;
+        if (_shownShape == Model.Shape)
         {
             return;
         }
 
-        _shownShape = (Model.Shape, true);
+        _shownShape = Model.Shape;
         foreach (var (shape, button) in _choices)
         {
-            var isChosen = shape == Model.Shape;
+            var isChosen = shape == _shownShape;
             var configuration = button.Configuration!;
             configuration.BaseForegroundColor = isChosen ? UIColor.Black : UIColor.White;
             var ground = configuration.Background;
@@ -476,6 +484,7 @@ internal sealed class PicturePage : ControlsPageView
             PictureShape.Square => (18, 18, 2),
             PictureShape.Ratio3x4 => (16, 21, 2),
             PictureShape.Ratio9x16 => (14, 24, 2),
+            PictureShape.OfTheTitle => (24, 15, 2),
             _ => (12, 26, 5),
         };
         const int Width = 28, Height = 28;

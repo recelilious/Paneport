@@ -504,7 +504,7 @@ public sealed class GameSessionConfigTests
 
         var smaller = config!.WithPicture(new PresetPicture { IsBesideControls = true, Size = size }, pixels);
 
-        Assert.Equal(started, smaller.Graphics.AspectRatio);
+        Assert.Equal((started, shape), (smaller.Graphics.AspectRatio, smaller.Graphics.TitleShape));
         Assert.Equal(
             new KeyValuePair<string, string>(
                 "DXMT_CONFIG", "d3d11.preferredMaxFrameRate=60;d3d11.metalSpatialUpscaleSize=" + target),

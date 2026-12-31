@@ -98,6 +98,9 @@ public sealed partial class PresetImportViewModel : ObservableObject
     /// <summary>Gets what closes the sheet.</summary>
     public ICommand Close { get; }
 
+    // Asks again whether the preset can be used here, which may have changed since it was pasted.
+    internal void CheckUse() => Use = Preset is not { } preset || _canUse?.Invoke(preset) == false ? null : _use;
+
     // For a page without a field for the text, which has to say something about an empty one too.
     internal void Paste(string text)
     {
@@ -137,7 +140,7 @@ public sealed partial class PresetImportViewModel : ObservableObject
         Problem = result.Problem == ControlPresetCodeProblem.None
             ? string.Empty
             : ControlPresetTexts.Refused(result.Problem);
-        Use = preset is null || _canUse?.Invoke(preset) == false ? null : _use;
+        CheckUse();
         Keep = preset is null ? null : _keep;
     }
 }

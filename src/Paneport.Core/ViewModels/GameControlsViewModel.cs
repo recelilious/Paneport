@@ -165,7 +165,7 @@ public sealed partial class GameControlsViewModel : ObservableObject
         _gamepad = config.Presets.Gamepad.Preset;
         Preset = used.Preset;
         GiveControllers();
-        Editor.Controls.TakeGame(config.Graphics.AspectRatio, config.Graphics.Picture);
+        Editor.Controls.TakeGame(config.Graphics.TitleShape, config.Graphics.Picture);
         Editor.Controls.Take(Preset);
     }
 

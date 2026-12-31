@@ -125,6 +125,7 @@ internal sealed class GameMenuPanel : OverGameSheet
         }
 
         _presets.Leave();
+        _pasted?.Leave();
         _question.Show();
     }
 
@@ -193,12 +194,14 @@ internal sealed class GameMenuPanel : OverGameSheet
     {
         if (model.Pasted is not { } pasted)
         {
+            _pasted?.Leave();
             _pasted = null;
             return model.Page == GameMenuPage.Presets ? _presets : _all;
         }
 
         if (_pasted is not { } shown || !ReferenceEquals(shown.Pasted, pasted))
         {
+            _pasted?.Leave();
             _pasted = shown = new PastedPresetPage(model, pasted);
         }
 

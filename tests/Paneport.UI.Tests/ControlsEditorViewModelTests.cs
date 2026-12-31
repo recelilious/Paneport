@@ -547,6 +547,39 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(ControlsPage.All, editor.Page);
     }
 
+    // The panel can lie over that button, as it does above a smaller picture, and then no finger finds it.
+    [AvaloniaFact]
+    public async Task TheFirstPageChoosesTheMenuButtonToo()
+    {
+        using var panel = await Panel.OpenAsync(preset: ShippedPresets.BesidePicture);
+        var editor = panel.Editor;
+        Assert.Equal("Menu button", editor.MenuButton.Text);
+
+        editor.MenuButton.Command.Execute(null);
+
+        Assert.Equal((ControlsPage.MenuButton, true), (editor.Page, editor.Controls.IsMenuButtonChosen));
+        Assert.False(editor.Undo.Command.CanExecute(null));
+    }
+
+    // 16:10 is the shape of a title and none of a preset's.
+    [AvaloniaTheory]
+    [InlineData(AspectRatio.Screen, false, PictureShape.Ratio16x9)]
+    [InlineData(AspectRatio.Ratio4x3, false, PictureShape.Ratio4x3)]
+    [InlineData(AspectRatio.Ratio16x10, true, PictureShape.OfTheTitle)]
+    public async Task ATitleWhoseShapeNoPresetNamesHasItAsAChoice(AspectRatio title, bool shows, PictureShape shape)
+    {
+        using var panel = await Panel.OpenAsync(preset: ShippedPresets.BesidePicture, shape: title);
+        var editor = panel.Editor;
+        editor.Picture.Command.Execute(null);
+        Assert.Equal((shows, shape, "16:10"), (editor.HasTitleShape, editor.Shape, editor.TitleShape.Name));
+
+        editor.Shapes[3].Command.Execute(null);
+        Assert.Equal((PictureShape.Square, shows), (editor.Shape, editor.TitleShape.Command.CanExecute(null)));
+        (shows ? editor.TitleShape : editor.Shapes.Single(choice => choice.Shape == shape)).Command.Execute(null);
+
+        Assert.Equal((shape, PictureShape.OfTheTitle), (editor.Shape, panel.Preset.Picture.Frame!.Shape));
+    }
+
     [AvaloniaFact]
     public async Task AMenuButtonThatWasPutGoesBackToItsUsualPlaceInAStepOfItsOwn()
     {
@@ -761,6 +794,19 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(PictureShape.OfTheTitle, panel.Preset.Picture.Frame!.Shape);
     }
 
+    // Beside the controls it began at 16:9, and over the whole screen it is drawn in the screen's shape.
+    [AvaloniaFact]
+    public async Task TheWholeScreenAfterASmallerPictureIsAnotherShapeAtTheNextStart()
+    {
+        using var panel = await Panel.OpenAsync(preset: ShippedPresets.BesidePicture);
+        var editor = panel.Editor;
+        editor.Picture.Command.Execute(null);
+
+        editor.PictureWay.Choose(0);
+
+        Assert.Equal("The game draws in this shape from its next start", editor.PictureNote);
+    }
+
     // The game's monitor was made for the picture of its start.
     [AvaloniaFact]
     public async Task ANoteSaysThatAnotherSizeCountsFromTheNextStart()
@@ -913,7 +959,7 @@ public sealed class ControlsEditorViewModelTests
         public ControlPreset Preset => overlay.Controls.Preset;
 
         public static async Task<Panel> OpenAsync(
-            ControlPresetKind kind = ControlPresetKind.Gamepad, string? preset = null)
+            ControlPresetKind kind = ControlPresetKind.Gamepad, string? preset = null, AspectRatio? shape = null)
         {
             var token = TestContext.Current.CancellationToken;
             var game = new GameFixture();
@@ -922,6 +968,7 @@ public sealed class ControlsEditorViewModelTests
                 id,
                 entry => entry! with
                 {
+                    Graphics = shape is null ? entry.Graphics : new() { AspectRatio = shape },
                     ControlPresets = kind == ControlPresetKind.Gamepad
                         ? new() { Kind = kind, Gamepad = new() { Preset = preset } }
                         : new() { Kind = kind, KeyboardMouse = new() { Preset = preset } },

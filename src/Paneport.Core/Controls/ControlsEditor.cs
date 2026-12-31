@@ -63,7 +63,9 @@ public sealed class ControlsEditor
     private ControlScreen _screen;
     private int _chosen = Nothing;
 
-    // The shape of the running title, and where its picture stood as it began.
+    // The shape that the settings of the running title name, the one that its start made of it, and where its picture
+    // stood then.
+    private AspectRatio _title = AspectRatio.Screen;
     private AspectRatio _shape = AspectRatio.Screen;
     private PresetPicture _started = new();
 
@@ -133,16 +135,20 @@ public sealed class ControlsEditor
     /// <summary>Gets whether the picture stands in the middle, where it usually stands.</summary>
     public bool IsPictureInItsPlace => Frame == PictureFrames.AtItsPlace(Pixels, _shape, Frame);
 
-    // The one of the shapes of a preset that the picture beside the controls has, or null for a shape of the title that
-    // no preset can name.
-    internal PictureShape? ShapeOfThePicture =>
-        Frame.Shape == PictureShape.OfTheTitle ? PictureFrames.ShapeOf(_shape) : Frame.Shape;
+    // The one of the shapes of a preset that the picture beside the controls has, which is the title's own only where no
+    // preset can name that.
+    internal PictureShape ShapeOfThePicture => Frame.Shape == PictureShape.OfTheTitle
+        ? PictureFrames.ShapeOf(_shape) ?? PictureShape.OfTheTitle
+        : Frame.Shape;
+
+    // Whether the title's own shape is one that no preset can name.
+    internal bool IsTitleShapeUnnamed => PictureFrames.ShapeOf(_shape) is null;
 
     // The size of the monitor that the running game has, and of the one that it would get at its next start.
     internal (PictureArea Now, PictureArea Next) Monitors => (
         PictureArea.OfTheMonitor(Pixels, _shape, _started),
         PictureArea.OfTheMonitor(
-            Pixels, PictureFrames.TitleBeside(_shape, Preset.Picture), Preset.Picture));
+            Pixels, PictureFrames.TitleBeside(_title, Preset.Picture), Preset.Picture));
 
     /// <summary>Gets where what is chosen stands, or null.</summary>
     public ControlPlace? ChosenPlace => _chosen switch
@@ -200,10 +206,11 @@ public sealed class ControlsEditor
         Place();
     });
 
-    // Takes what a game is running with, which says where its picture is.
-    internal void TakeGame(AspectRatio shape, PresetPicture started) => Tell(() =>
+    // Takes what a game is running with, which says where its picture is: the shape of the title's settings, and the
+    // picture of the preset that it started with.
+    internal void TakeGame(AspectRatio title, PresetPicture started) => Tell(() =>
     {
-        (_shape, _started) = (shape, started);
+        (_title, _shape, _started) = (title, PictureFrames.TitleBeside(title, started), started);
         Place();
     });
 
@@ -487,9 +494,6 @@ public sealed class ControlsEditor
     private static PadRect InPoints(PictureArea area) => new(
         area.X / PixelsOfAPoint, area.Y / PixelsOfAPoint, area.Width / PixelsOfAPoint, area.Height / PixelsOfAPoint);
 
-    private static ControlPreset With(ControlPreset preset, PictureFrame frame) =>
-        preset with { Picture = preset.Picture with { Size = 100, Frame = frame } };
-
     private ScreenPixels Pixels => ScreenPixels.Of(_screen.Width, _screen.Height, PixelsOfAPoint);
 
     private Finger? Find(long id) => _fingers.Find(finger => finger.Id == id);
@@ -512,8 +516,21 @@ public sealed class ControlsEditor
     {
         if (Picture is not null)
         {
-            Change(what, preset => change(Frame) is var next && next == Frame ? preset : With(preset, next));
+            Change(what, _ => InFrame(change(Frame), goesOn: what == _what));
         }
+    }
+
+    // The preset with its picture in that frame. A picture that is back where the step found it is written as it was then:
+    // without a frame it goes with the shape of every title, and an app from before can read the preset.
+    private ControlPreset InFrame(PictureFrame frame, bool goesOn)
+    {
+        var begun = goesOn ? _undo[^1].Preset.Picture : Preset.Picture;
+        return Preset with
+        {
+            Picture = frame == PictureFrames.Of(Pixels, _shape, begun)
+                ? begun
+                : Preset.Picture with { Size = 100, Frame = frame },
+        };
     }
 
     // Where the button would stand among the controls as they are.
@@ -676,11 +693,7 @@ public sealed class ControlsEditor
         {
             var sized = PictureFrames.Sized(
                 Pixels, _shape, Frame, within(ControlPresetRules.MinFrameSize, ControlPresetRules.MaxFrameSize));
-            if (sized != Frame)
-            {
-                ChangeByFinger(With(Preset, sized));
-            }
-
+            ChangeByFinger(InFrame(sized, _hasStepped));
             return;
         }
 
@@ -787,7 +800,7 @@ public sealed class ControlsEditor
             .. isAcross ? [new ControlGuide(true, middleX)] : Array.Empty<ControlGuide>(),
             .. isDown ? [new ControlGuide(false, middleY)] : Array.Empty<ControlGuide>(),
         ];
-        ChangeByFinger(moved == frame ? finger.Preset : With(Preset, moved));
+        ChangeByFinger(InFrame(moved, _hasStepped));
     }
 
     private static double? Nearest(double at, IEnumerable<double> lines) => lines

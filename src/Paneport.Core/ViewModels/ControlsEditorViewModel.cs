@@ -4,6 +4,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
 using Paneport.Core.ViewModels.Shelf;
@@ -57,6 +58,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
                 or ControlsPage.Sends or ControlsPage.Macro or ControlsPage.MacroKeys));
         Picture = new(ControlPresetTexts.Picture, command(OpenThePicture, () => true));
         Mouse = new(ControlPresetTexts.Mouse, command(() => Turn(ControlsPage.Mouse), () => true));
+        MenuButton = new(ControlPresetTexts.ButtonOfTheMenuInShort, command(Controls.ChooseMenuButton, () => true));
         NoMouse = new(OverlayTexts.DisableTouchMouse, DisableTouchMouse);
         Movement = new(
             ControlPresetTexts.Mouse,
@@ -98,6 +100,10 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
                 NameOf(shape),
                 command(() => ChooseShape(shape), () => IsPictureSmaller))),
         ];
+        TitleShape = new(
+            PictureShape.OfTheTitle,
+            GameGraphicsViewModel.ShapeName(AspectRatio.Ratio16x10),
+            command(() => ChooseShape(PictureShape.OfTheTitle), () => IsPictureSmaller && HasTitleShape));
         PutPictureBack = new(
             ControlPresetTexts.PutInTheMiddle,
             command(Controls.PutPictureBack, () => IsPictureSmaller && !Controls.IsPictureInItsPlace));
@@ -268,11 +274,21 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     public IReadOnlyList<PictureShapeChoice> Shapes { get; }
 
     /// <summary>
-    /// Gets the shape that it has, also where the preset leaves it to the title, or null for one of the title that is
-    /// none of <see cref="Shapes"/>.
+    /// Gets the title's own shape as one more choice, for a title whose shape is none of <see cref="Shapes"/>. That is
+    /// 16:10 alone.
+    /// </summary>
+    public PictureShapeChoice TitleShape { get; }
+
+    /// <summary>Gets whether <see cref="TitleShape"/> shows.</summary>
+    [ObservableProperty]
+    public partial bool HasTitleShape { get; private set; }
+
+    /// <summary>
+    /// Gets the shape that it has: one of <see cref="Shapes"/>, also where the preset leaves it to the title, or else
+    /// that of <see cref="TitleShape"/>.
     /// </summary>
     [ObservableProperty]
-    public partial PictureShape? Shape { get; private set; }
+    public partial PictureShape Shape { get; private set; }
 
     /// <summary>Gets its size, in percent of the largest one of its shape.</summary>
     public StepperRowViewModel PictureSize { get; }
@@ -419,6 +435,12 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
 
     /// <summary>Gets the button that takes the own strength away.</summary>
     public ShelfMenuItem FollowOpacity { get; }
+
+    /// <summary>
+    /// Gets the button that chooses the button of the menu, which the panel itself may cover, so that a finger does not
+    /// find it.
+    /// </summary>
+    public ShelfMenuItem MenuButton { get; }
 
     /// <summary>Gets the size of the button of the menu, in percent.</summary>
     public StepperRowViewModel MenuButtonSize { get; }
@@ -1074,6 +1096,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         PictureWay.Chosen = picture.IsBesideControls ? 1 : 0;
         IsPictureSmaller = picture.IsBesideControls;
         PictureSize.Number = Controls.Frame.Size;
+        HasTitleShape = Controls.IsTitleShapeUnnamed;
         Shape = Controls.ShapeOfThePicture;
         Border = picture.Border;
         PictureNote = NoteOfThePicture();

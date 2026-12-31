@@ -67,10 +67,10 @@ Back to the [development plan](../development-plan.md).
 | S8.5.22 | The check program | Small | In progress | `feat/s8-5-22-game-check` | 2026-12-30 |
 | S8.5.23 | The check program's place in the library | Small | In progress | `feat/m8-5-game-check-entry` | 2026-12-30 |
 | M8.6 | Games from Steam without Steam | Medium | In progress | `feat/m8-6-without-steam` | 2026-12-31 |
-| S8.6.1 | What Steam says of a game is kept | Small | In progress | `feat/s8-6-1-steam-facts` | 2026-12-31 |
-| S8.6.2 | The program files compared with what Steam sent | Small | In progress | `feat/s8-6-2-program-files` | 2026-12-31 |
-| S8.6.3 | The phone decides about CEG and the program | Small | Planned | | |
-| S8.6.4 | The choice and the start without Steam | Small | Planned | | |
+| S8.6.1 | What Steam says of a game is kept | Small | In progress: only the look at Steam's own words on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
+| S8.6.2 | The program files compared with what Steam sent | Small | Done | `feat/m8-6-without-steam` | 2026-12-31 |
+| S8.6.3 | The phone decides about CEG and the program | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
+| S8.6.4 | The choice and the start without Steam | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.6.5 | The page of such a game | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
@@ -1463,3 +1463,10 @@ Back to the [development plan](../development-plan.md).
 - **2026-12-31 (UTC), branch `feat/m8-6-without-steam`: the design and the contracts.** Claude Sonnet 5.6 read the code, Steam's data and the rules, and Claude Opus 5.6 wrote the design and the contract words and had them checked.
   - **Done.** [start-without-steam.md](../start-without-steam.md), C-0007 1.8 and C-0008 1.9. recelilious read the Chinese text of all fourteen changed rules and accepted them with four points as they were recommended: only games that the account's list still holds; no added, missing or changed program file; games without a Steam file start directly without a question; the remaining risk stands in C-0007 section 8.
   - **Corrected on the way.** A start without Steam is like one on a PC that never had Steam, not like one on a PC where Steam is closed: there a game may start Steam by itself. recelilious was told so before they decided.
+- **2026-12-31 (UTC), branch `feat/m8-6-without-steam`: S8.6.1 to S8.6.4.** Claude Sonnet 5.6 wrote, reviewed and repaired the four stages, each writer with a reviewer of its own. Claude Opus 5.6 checked S8.6.3 and S8.6.4 together, with one question first: can a protected or uncertain game start?
+  - **Done.** What Steam says of a game is kept beside its manifests, and three lines of the log show Steam's own words with counts. The program files are compared with the manifests by the hash of each chunk. The phone decides about CEG and finds the program, so a game without a Steam file starts without a reviewed entry. The choice, the checks before each start and the sentence after a quick end are built. The page has no switch yet (S8.6.5).
+  - **Found by the reviews and repaired.** Wine keeps a link to a folder as an empty folder whose name ends in a question mark, which the comparison did not see. A reviewed `steamStub` of false hid a wrapper that the scan of the same start had found. The list of the library was not asked again after the comparison.
+  - **Stricter than the design was.** A program file that cannot be read counts as one with a possible wrapper. The scan's own answer on SteamStub has to be clean for such a start, whatever a reviewed entry says.
+  - **Left.** A start that waits for a download to end cannot be given up from the page (S8.6.5).
+  - **Verification.** Unit tests with synthetic manifests, app information and program files, on Windows and Linux; every combination of the decision; twelve rules broken on purpose, each caught by a test. No real game was read.
+  - **Not yet verified on device.** Everything: Steam's own words, the time of the comparison, and what a game does without Steam.

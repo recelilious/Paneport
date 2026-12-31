@@ -43,6 +43,8 @@ First, as today: not installed, an update is pending, the folder could not be re
 | The program | The entry's | With an entry that names none: none. Without an entry: the one that Steam names (section 3) |
 | The player's choice | Never | The device entry. It is off until the player turns it on |
 
+- A reviewed `steamStub` of false does not open a start without Steam by itself: the scan of the phone has to have found no sign either, and to have no doubt about the main program (C-0007 section 5). An entry may come from an older build, and an update can bring a wrapper.
+- A program file that cannot be opened, or that is a Windows program whose sections cannot be read, counts as one in which SteamStub could not be ruled out, because its section names are not known.
 - A reviewed `steamApi` of true does not close the choice. It says that the file is there, and that is what the choice is about.
 - An added program (`local-`) stays refused as soon as it shows a Steam file. Valve's library and a replaced one have the same name, and for such a program there is no manifest to compare with, no sign that the player owns it, and nothing that Steam says.
 

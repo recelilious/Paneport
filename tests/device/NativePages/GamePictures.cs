@@ -31,6 +31,12 @@ internal static class GamePictures
     // The menu as the developer mode has it.
     public const string Developer = "game-menu-developer";
 
+    // The menu on its page of the presets, with one of the title's own and a shared one among them.
+    private const string Presets = "game-menu-presets";
+
+    // What the player pasted there, before it is taken.
+    private const string Pasted = "game-menu-pasted";
+
     // The check program, which starts with a notice over it.
     private const string Check = "game-check";
 
@@ -43,10 +49,11 @@ internal static class GamePictures
     // the harbour differs less from place to place.
     private const double LeastContrastOfAControl = 1.8;
 
-    public static bool Has(string name) => name is Walk or Developer or Old or Check
+    public static bool Has(string name) => name is Walk or Developer or Old or Check or Presets or Pasted
         or "game" or "game-bright" or "game-held" or "game-beside" or "game-keys"
         or "game-adjust" or "game-adjust-one" or "game-adjust-crowd" or "game-adjust-stick"
         or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
+        or "game-adjust-shape" or "game-adjust-button" or "game-tall"
         or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller"
         or "game-menu-keyboard" or "game-question" or "game-keyboard" or "game-keyboard-more" or "game-keyboard-top"
         or "game-adjust-keys" or "game-adjust-sends" or "game-adjust-macro" or "game-adjust-record" or "game-point";
@@ -67,12 +74,32 @@ internal static class GamePictures
             await UseAsync(games.Compat, preset);
         }
 
+        if (name == "game-tall")
+        {
+            // As high as the screen, for a program that draws upright.
+            var beside = ShippedPresets.Find(ShippedPresets.BesidePicture)!;
+            var library = new ControlPresetLibrary(games.Compat, phone.Presets!, services.Log);
+            await library.AddAsync(
+                SampleTitles.AddedId,
+                beside with { Picture = beside.Picture with { Frame = new(PictureShape.Ratio3x4, 100, 500, 500) } },
+                choose: true);
+        }
+
+        if (name is Presets or Pasted)
+        {
+            // iOS's paste button is gray without a text to paste.
+            UIPasteboard.General.String = ControlPresetCode.Write(PresetPictures.Friends);
+            var library = new ControlPresetLibrary(games.Compat, phone.Presets!, services.Log);
+            await library.AddAsync(SampleTitles.AddedId, PresetPictures.Own, choose: false);
+            await library.AddAsync(null, PresetPictures.Shared, choose: false);
+        }
+
         var over = await StartAsync(
             services, root, day: name is "game-bright" or "game-menu-bright", isTheCheck: name == Check);
         var menu = over.Model.Menu;
         switch (name)
         {
-            case "game" or "game-bright" or "game-point" or "game-beside" or "game-starting":
+            case "game" or "game-bright" or "game-point" or "game-beside" or "game-starting" or "game-tall":
                 return;
             case Check:
                 await NativePageShow.UntilAsync(
@@ -118,6 +145,18 @@ internal static class GamePictures
                 over.Model.Controls.Editor.Picture.Command.Run();
                 over.Model.Controls.Editor.PictureWay.Choose(1);
                 over.Model.Controls.Editor.Borders[3].Command.Execute(null);
+                return;
+            case "game-adjust-shape":
+                // The game goes on in the shape that it began with, and black stands above and below it.
+                await OpenThePanelAsync(over);
+                over.Model.Controls.Editor.Picture.Command.Run();
+                over.Model.Controls.Editor.PictureWay.Choose(1);
+                ((PicturePage)over.Panel.Shown).ButtonOf(PictureShape.Square).PerformPrimaryAction();
+                return;
+            case "game-adjust-button":
+                await OpenThePanelAsync(over);
+                DragFrom(over, over.Button.Center.X, over.Button.Center.Y, across: -330, down: 250);
+                Set(((MenuButtonPage)over.Panel.Shown).Size, 130);
                 return;
             case "game-adjust-mouse":
                 await OpenThePanelAsync(over);
@@ -177,6 +216,22 @@ internal static class GamePictures
 
         over.Button.PerformPrimaryAction();
         await NativePageShow.UntilAsync(() => over.Model.IsMenuOpen, "The menu");
+        if (name is Presets or Pasted)
+        {
+            var row = menu.Rows.OfType<ButtonRowViewModel>().Single(row => row.OpensPage);
+            await NativePageShow.UntilAsync(() => row.IsEnabled, "The list of the presets");
+            row.Command.Run();
+            await NativePageShow.UntilAsync(
+                () => over.Menu.Presets.Cards.Any(card => card.Row.Name == PresetPictures.SharedName),
+                "The page of the presets");
+        }
+
+        if (name == Pasted)
+        {
+            menu.Paste(ControlPresetCode.Write(PresetPictures.Friends));
+            await NativePageShow.UntilAsync(() => over.Menu.Pasted?.Window is not null, "The pasted preset");
+        }
+
         if (name == "game-question")
         {
             menu.End.Command.Run();
@@ -286,12 +341,20 @@ internal static class GamePictures
     // A finger goes down in the middle of a control, which chooses it, and takes it along.
     public static void Drag(OverGameView over, ControlFace face, double across, double down, bool letsGo = true)
     {
-        const long Finger = 1;
         var editor = over.Model.Controls.Editor.Controls;
         var place = editor.Places.All[editor.Preset.Controls.ToList().FindIndex(control => control.Face == face)];
-        editor.Began(Finger, place.X, place.Y);
-        editor.Moved(Finger, place.X + (across / 2), place.Y + (down / 2));
-        editor.Moved(Finger, place.X + across, place.Y + down);
+        DragFrom(over, place.X, place.Y, across, down, letsGo);
+    }
+
+    // The same for a finger anywhere on the screen.
+    public static void DragFrom(
+        OverGameView over, double x, double y, double across, double down, bool letsGo = true)
+    {
+        const long Finger = 1;
+        var editor = over.Model.Controls.Editor.Controls;
+        editor.Began(Finger, x, y);
+        editor.Moved(Finger, x + (across / 2), y + (down / 2));
+        editor.Moved(Finger, x + across, y + down);
         if (letsGo)
         {
             editor.Ended(Finger);

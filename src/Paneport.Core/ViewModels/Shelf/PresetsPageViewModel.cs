@@ -315,9 +315,11 @@ public sealed partial class PresetsPageViewModel : RowsPageViewModel, IRefusalSo
         }));
     }
 
+    // The clipboard is for a game, whose menu pastes from there.
     private void Copy(ListedControlPreset listed)
     {
         _desk.Copied = listed.Preset;
+        _clipboard?.Copy(ControlPresetCode.Write(listed.Preset));
         _note = ControlPresetTexts.CopiedForPasting;
         ShowList();
     }

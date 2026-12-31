@@ -162,14 +162,16 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         List<(string, List<string>)> sections = [(TitlePageContents.HeadSection, [TitlePageContents.HeadItem])];
         if (_model is { HasSettings: true, Settings: { } settings })
         {
-            // The rows of the settings come first, because a row's place says which one it is.
+            // The rows of the settings stand alone, because a row's place says which one it is.
             sections.Add((
                 TitlePageContents.SettingsSection,
-                [
-                    .. Enumerable.Range(0, settings.Rows.Count).Select(row => $"{TitlePageContents.SettingItem}{row}"),
-                    .. settings.Presets is null ? Array.Empty<string>() : [TitlePageContents.PresetsItem],
-                    TitlePageContents.AdvancedItem,
-                ]));
+                [.. Enumerable.Range(0, settings.Rows.Count).Select(row => $"{TitlePageContents.SettingItem}{row}")]));
+            if (settings.Presets is not null)
+            {
+                sections.Add((TitlePageContents.PresetsSection, [TitlePageContents.PresetsItem]));
+            }
+
+            sections.Add((TitlePageContents.AdvancedSection, [TitlePageContents.AdvancedItem]));
             if (settings.CanReset)
             {
                 sections.Add((TitlePageContents.ResetSection, [TitlePageContents.ResetItem]));

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia;
-using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Paneport.Core.Input;
@@ -46,8 +45,7 @@ internal sealed class GameKeyboardView : UIView
         Hidden = true;
         TranslatesAutoresizingMaskIntoConstraints = false;
         MaximumContentSizeCategory = UIContentSizeCategory.Large;
-        // What iOS's paste button gives to this view.
-        PasteConfiguration = new UIPasteConfiguration(typeof(NSString));
+        PasteConfiguration = Pasting.Texts();
 
         var keys = model.Keys;
         _board = new BoardView(
@@ -81,7 +79,9 @@ internal sealed class GameKeyboardView : UIView
         _move = Words(() => model.Move);
         var close = Words(() => model.Close);
         Name(close, model.Close);
-        var bar = new UIStackView([close, Gap(), _opacity, PasteButton(), _move, _turn])
+        // Its height is its own: iOS leaves the word out of one that is lower, and draws only its ground.
+        var paste = Pasting.ButtonOverAGame(this, UIPasteControlDisplayMode.LabelOnly);
+        var bar = new UIStackView([close, Gap(), _opacity, paste, _move, _turn])
         {
             Alignment = UIStackViewAlignment.Center,
             Spacing = 8,
@@ -172,22 +172,7 @@ internal sealed class GameKeyboardView : UIView
     {
     }
 
-    public override void Paste(NSItemProvider[] itemProviders)
-    {
-        if (itemProviders.FirstOrDefault(one => one.CanLoadObject(typeof(NSString))) is { } provider)
-        {
-            var model = _model;
-            provider.LoadObject<NSString>((text, _) =>
-            {
-                var pasted = text?.ToString();
-                DispatchQueue.MainQueue.DispatchAsync(() => model.Paste(pasted));
-            });
-        }
-        else
-        {
-            _model.Paste(null);
-        }
-    }
+    public override void Paste(NSItemProvider[] itemProviders) => Pasting.Read(itemProviders, _model.Paste);
 
     // A key lights with the finger, so this does not wait for the follower.
     private void OnKeysChanged(object? sender, EventArgs e) => _board.Light();
@@ -242,21 +227,6 @@ internal sealed class GameKeyboardView : UIView
             button.Configuration = configuration;
         }
     }
-
-    // iOS shows this button itself, so that it asks nothing before the app gets what was copied. It works only while it
-    // can be read, so its ground does not let the game through. Its height is its own: iOS leaves the word out of one
-    // that is lower, and draws only its ground.
-    private UIPasteControl PasteButton() =>
-        new(new UIPasteControlConfiguration
-        {
-            DisplayMode = UIPasteControlDisplayMode.LabelOnly,
-            CornerStyle = UIButtonConfigurationCornerStyle.Capsule,
-            BaseBackgroundColor = UIColor.FromWhiteAlpha(0.28f, 1),
-            BaseForegroundColor = UIColor.White,
-        })
-        {
-            Target = this,
-        };
 
     private static UIView Gap()
     {

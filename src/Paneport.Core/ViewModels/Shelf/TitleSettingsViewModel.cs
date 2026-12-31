@@ -27,6 +27,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private readonly TitleId _id;
     private readonly PresetPages? _presetPages;
     private int _presetsRound;
+    private bool _presetHasShape;
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
     private readonly SettingRowViewModel _whenHot = new(TitlePageTexts.FrameRateWhenHot);
@@ -51,7 +52,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         _id = id;
         _presetPages = presets;
         IsBuiltIn = isBuiltIn;
-        Presets = presets is null ? null : new(ControlPresetTexts.Presets, RowKind.Page, new AsyncRelayCommand(
+        Presets = presets is null ? null : new(new AsyncRelayCommand(
             token => navigator.PushAsync(presets.Open(id, name, log), token)));
         Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _controls, _locale];
         Advanced = new(DefaultsTexts.AdvancedSettings, RowKind.Page, new AsyncRelayCommand(
@@ -71,10 +72,10 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     public IReadOnlyList<SettingRowViewModel> Rows { get; }
 
     /// <summary>
-    /// Gets the row that opens the page of the control presets, with the name of the preset in use, or null where
-    /// no presets are kept.
+    /// Gets the card of the preset in use, which stands on its own below the rows and opens the page of the control
+    /// presets, or null where no presets are kept.
     /// </summary>
-    public PlainRowViewModel? Presets { get; }
+    public PresetCardViewModel? Presets { get; }
 
     // The latest reading of the preset in use, which does not fail; tests await it.
     internal Task PresetsRead { get; private set; } = Task.CompletedTask;
@@ -215,15 +216,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
             OfGraphics<MetalFxMode?>((graphics, value) => graphics with { MetalFx = value }),
             mode => mode == MetalFxMode.Spatial ? TitlePageTexts.SharperHelps : string.Empty);
 
-        ShowRow(
-            _shape,
-            own.AspectRatio,
-            recommended.AspectRatio,
-            user.AspectRatio ?? AspectRatio.Screen,
-            Enum.GetValues<AspectRatio>(),
-            GameGraphicsViewModel.ShapeName,
-            OfGraphics<AspectRatio?>((graphics, value) => graphics with { AspectRatio = value }),
-            GameGraphicsViewModel.ShapeDetail);
+        ShowTheShape(own, recommended, user);
 
         // The controls and the language are preferences, so the user's default goes before the reviewed value.
         var ownPlay = title.Device.Entry?.Play ?? new PlaySettings();
@@ -269,6 +262,26 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
                 fixedRate > 0 ? TitlePageTexts.RateIsFixed(fixedRate) : string.Empty);
     }
 
+    // A preset that gives the picture a shape of its own goes before the title's, so there is nothing to choose here.
+    private void ShowTheShape(GraphicsSettings own, GraphicsSettings recommended, GraphicsSettings user)
+    {
+        ShowRow(
+            _shape,
+            own.AspectRatio,
+            recommended.AspectRatio,
+            user.AspectRatio ?? AspectRatio.Screen,
+            Enum.GetValues<AspectRatio>(),
+            GameGraphicsViewModel.ShapeName,
+            OfGraphics<AspectRatio?>((graphics, value) => graphics with { AspectRatio = value }),
+            GameGraphicsViewModel.ShapeDetail);
+        if (_presetHasShape)
+        {
+            _shape.Value = ControlPresetTexts.SetByThePreset;
+            _shape.Mark = SettingMark.None;
+            _shape.CanChange = false;
+        }
+    }
+
     private void ShowNothing()
     {
         foreach (var row in Rows)
@@ -280,11 +293,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         }
 
         _presetsRound++;
-        if (Presets is { } presets)
-        {
-            presets.Value = string.Empty;
-        }
-
+        Presets?.Show(null);
         CanReset = false;
         Note = _graphics.LoadError ?? string.Empty;
     }
@@ -293,11 +302,17 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private async Task ReadPresetsAsync()
     {
         var round = ++_presetsRound;
-        if (_presetPages is { } pages && Presets is { } row
+        if (_presetPages is { } pages && Presets is { } card
             && await pages.Library.ListAsync(_id, CancellationToken.None) is { } list
             && round == _presetsRound)
         {
-            row.Value = list.Of(list.Kind).InForce.Preset.Name;
+            var preset = list.Of(list.Kind).InForce.Preset;
+            card.Show(preset);
+            if (preset.Picture.HasOwnShape != _presetHasShape)
+            {
+                _presetHasShape = preset.Picture.HasOwnShape;
+                Show();
+            }
         }
     }
 

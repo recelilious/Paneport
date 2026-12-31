@@ -522,7 +522,7 @@ public sealed class SessionRecorder : IDisposable
         writer.WriteStartObject("graphics");
         writer.WriteNumber("renderScale", header.Graphics.RenderScale);
         writer.WriteString("metalFx", NameOf(header.Graphics.MetalFx));
-        writer.WriteString("aspectRatio", CompatNames.AspectRatio.NameOf(header.Graphics.AspectRatio));
+        writer.WriteString("aspectRatio", header.Graphics.NameOfTheShape);
         writer.WriteString("heatPreset", HeatPresetNames.NameOf(header.HeatPreset));
         if (header.Graphics.FrameRateCap is { } cap)
         {

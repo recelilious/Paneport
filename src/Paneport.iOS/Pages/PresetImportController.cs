@@ -41,7 +41,7 @@ internal sealed class PresetImportController : UIViewController
         NavigationItem.LeftBarButtonItem = PresetParts.CloseButton(model.Close);
 
         // What iOS's paste button gives to this page.
-        PasteConfiguration = new UIPasteConfiguration(typeof(NSString));
+        PasteConfiguration = Pasting.Texts();
     }
 
     public override void ViewDidLoad()
@@ -99,18 +99,9 @@ internal sealed class PresetImportController : UIViewController
     }
 
     // What was pasted takes the place of what the field held, which may be another code.
-    public override void Paste(NSItemProvider[] itemProviders)
-    {
-        if (itemProviders.FirstOrDefault(one => one.CanLoadObject(typeof(NSString))) is { } provider)
-        {
-            var model = _model;
-            provider.LoadObject<NSString>((text, _) =>
-            {
-                var pasted = text?.ToString();
-                CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => model.Text = pasted ?? string.Empty);
-            });
-        }
-    }
+    public override void Paste(NSItemProvider[] itemProviders) =>
+        Pasting.Read(itemProviders, text => _model.Text = text ?? _model.Text);
+
 
     private void Draw()
     {

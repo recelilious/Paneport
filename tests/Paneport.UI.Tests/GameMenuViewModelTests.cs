@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Avalonia.Headless.XUnit;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
@@ -17,11 +18,12 @@ using Xunit;
 namespace Paneport.UI.Tests;
 
 // docs/design/native-pages.md section 26: the menu over a running game, whose rules the view models hold.
+// The view models work on one thread, as in the app, and so these tests run on that of the headless app.
 public sealed class GameMenuViewModelTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -51,7 +53,7 @@ public sealed class GameMenuViewModelTests
         Assert.Equal(("Resume", "End", true), (overlay.Menu.Resume.Text, overlay.Menu.End.Text, overlay.Menu.End.IsDestructive));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheSwitchOfTheControlsChangesTheInputAndIsKeptForTheTitle()
     {
         using var game = new GameFixture();
@@ -75,7 +77,7 @@ public sealed class GameMenuViewModelTests
         Assert.Empty(overlay.Menu.Note);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheControlsCannotBeChangedWhileAControllerIsConnected()
     {
         using var game = new GameFixture();
@@ -106,7 +108,7 @@ public sealed class GameMenuViewModelTests
         Assert.Equal((true, string.Empty), (controls.CanChange, controls.Detail));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheButtonOfTheAdjustingIsThereWhileTheControlsAreVisible()
     {
         using var game = new GameFixture();
@@ -124,7 +126,7 @@ public sealed class GameMenuViewModelTests
         Assert.True(overlay.IsMenuOpen);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheSwitchOfTheNumbersShowsAndHidesThem()
     {
         using var game = new GameFixture();
@@ -151,7 +153,7 @@ public sealed class GameMenuViewModelTests
         Assert.Empty(overlay.HudText);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AChangeThatCannotBeSavedIsSaidUntilTheMenuCloses()
     {
         using var game = new GameFixture();
@@ -173,7 +175,7 @@ public sealed class GameMenuViewModelTests
         Assert.Empty(overlay.Menu.Note);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheEndAsksFirstAndNoKeepsTheGameRunning()
     {
         using var game = new GameFixture();
@@ -203,7 +205,7 @@ public sealed class GameMenuViewModelTests
 
     // session-flow.md section 3, Quit: the menu closes before the game is asked, so that the keys pass, and
     // while the game is asked the menu can be opened to end it at once, without a second question.
-    [Fact]
+    [AvaloniaFact]
     public async Task ASecondEndFromTheMenuEndsAGameThatWasAskedToClose()
     {
         var closer = new FakeCloseRequest();
@@ -233,7 +235,7 @@ public sealed class GameMenuViewModelTests
         Assert.False(game.Input.IsBlocked);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheQuestionGoesWhenTheGameEndsByItself()
     {
         using var game = new GameFixture();
@@ -250,7 +252,7 @@ public sealed class GameMenuViewModelTests
         Assert.False(game.Input.IsBlocked);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheControllersChordOpensAndClosesTheMenu()
     {
         using var game = new GameFixture();
@@ -269,7 +271,7 @@ public sealed class GameMenuViewModelTests
     }
 
     // The title's setting decides at the launch, whatever the input showed before.
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(null, false, true)]
     [InlineData(ControlsMode.Auto, false, true)]
     [InlineData(ControlsMode.OnScreen, false, true)]
@@ -296,7 +298,7 @@ public sealed class GameMenuViewModelTests
         Assert.Equal(!shown, game.Input.ShowsOnScreenGamepad);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheMeasurementRowStartsAndStopsTheMeasurement()
     {
         using var game = new GameFixture();

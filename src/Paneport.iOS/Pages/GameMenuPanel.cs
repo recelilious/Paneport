@@ -9,10 +9,14 @@ using UIKit;
 namespace Paneport.IOS.Pages;
 
 // The menu in a game: the way back and the end, below them what opens the panel of the on-screen controls and the
-// app's keyboard, and then the rows, on a sheet of Apple's glass (native-pages.md section 26).
+// app's keyboard, and then the rows, on a sheet of Apple's glass (native-pages.md section 26). The presets with their
+// pictures are a second page of the same sheet, which is wider, and what the player pastes there is a third.
 internal sealed class GameMenuPanel : OverGameSheet
 {
     private const int Edge = 16;
+    public const int WidthOfTheMenu = 384;
+    private const int WidthOfThePresets = 680;
+    private const double SecondsToTurn = 0.2;
     private const int WidthOfTheEnd = 112;
     private const int LeastHeightOfATool = 44;
 
@@ -32,7 +36,14 @@ internal sealed class GameMenuPanel : OverGameSheet
     private readonly UIButton? _keys;
     private readonly NSLayoutConstraint _widthOfTheEnd;
     private readonly UIStackView _all;
+    private readonly PresetsMenuPage _presets;
+    private readonly UIStackView _pages = new() { TranslatesAutoresizingMaskIntoConstraints = false };
+    private readonly NSLayoutConstraint _width;
+    private readonly NSLayoutConstraint _aboveThePage;
     private readonly UILabel _note = GameMenuRow.SmallText();
+    private UIView? _page;
+    private PastedPresetPage? _pasted;
+    private UIView? _added;
     private IReadOnlyList<RowViewModel> _shown = [];
     private GameMenuRow[] _rows = [];
 
@@ -54,33 +65,33 @@ internal sealed class GameMenuPanel : OverGameSheet
             Distribution = UIStackViewDistribution.FillEqually,
             Spacing = 8,
         };
-        _all = new UIStackView([_buttons, _tools])
-        {
-            Axis = UILayoutConstraintAxis.Vertical,
-            TranslatesAutoresizingMaskIntoConstraints = false,
-        };
+        _all = new UIStackView([_buttons, _tools]) { Axis = UILayoutConstraintAxis.Vertical };
         _all.SetCustomSpacing(Edge / 2, _buttons);
         _all.SetCustomSpacing(Edge / 2, _tools);
         _all.AddArrangedSubview(_note);
+        _presets = new PresetsMenuPage(model);
 
         // The rows scroll where the largest texts leave them no room, so the sheet's wish to be as high as they are is
         // weaker than what keeps them from being squeezed.
         _scroll.Layer.CornerRadius = Radius;
         _scroll.ClipsToBounds = true;
-        _scroll.AddSubview(_all);
+        _scroll.AddSubview(_pages);
         Content.AddSubview(_scroll);
         var (content, frame) = (_scroll.ContentLayoutGuide, _scroll.FrameLayoutGuide);
         var height = frame.HeightAnchor.ConstraintEqualTo(content.HeightAnchor);
         height.Priority = (float)UILayoutPriority.DefaultLow;
+        _width = WidthAnchor.ConstraintEqualTo(WidthOfTheMenu).Yielding();
+        _aboveThePage = _pages.TopAnchor.ConstraintEqualTo(content.TopAnchor, Edge);
         NSLayoutConstraint.ActivateConstraints(
         [
             .. Fill(_scroll, Content),
             height,
+            _width,
             content.WidthAnchor.ConstraintEqualTo(frame.WidthAnchor),
-            _all.TopAnchor.ConstraintEqualTo(content.TopAnchor, Edge),
-            _all.LeadingAnchor.ConstraintEqualTo(content.LeadingAnchor, Edge),
-            _all.TrailingAnchor.ConstraintEqualTo(content.TrailingAnchor, -Edge),
-            _all.BottomAnchor.ConstraintEqualTo(content.BottomAnchor, -Edge / 2),
+            _aboveThePage,
+            _pages.LeadingAnchor.ConstraintEqualTo(content.LeadingAnchor, Edge),
+            _pages.TrailingAnchor.ConstraintEqualTo(content.TrailingAnchor, -Edge),
+            _pages.BottomAnchor.ConstraintEqualTo(content.BottomAnchor, -Edge / 2),
         ]);
         _follower.Start(model);
         if (model.Keys is { } typing)
@@ -89,8 +100,14 @@ internal sealed class GameMenuPanel : OverGameSheet
         }
     }
 
+    // What the walk looks at and works, because it cannot tap.
+    public PresetsMenuPage Presets => _presets;
+
+    public PastedPresetPage? Pasted => _pasted;
+
     public override void Open()
     {
+        ShowThePage(isOpening: true);
         _scroll.ContentOffset = CGPoint.Empty;
         Arrange();
         base.Open();
@@ -107,6 +124,7 @@ internal sealed class GameMenuPanel : OverGameSheet
             row.Leave();
         }
 
+        _presets.Leave();
         _question.Show();
     }
 
@@ -126,6 +144,78 @@ internal sealed class GameMenuPanel : OverGameSheet
         {
             row.Arrange();
         }
+
+        _presets.Arrange();
+        _pasted?.Arrange();
+    }
+
+    // Only one page is there at a time, because a hidden one would still ask for its width. The sheet has its new size
+    // at once, and what stands on it fades in. While the sheet goes, it stays as it is.
+    private void ShowThePage(bool isOpening = false)
+    {
+        if (!isOpening && !IsOpen && !Hidden)
+        {
+            return;
+        }
+
+        var page = PageOf(_model);
+        if (ReferenceEquals(page, _presets))
+        {
+            _presets.Draw();
+        }
+
+        if (ReferenceEquals(page, _page))
+        {
+            ShowTheAdded();
+            return;
+        }
+
+        _page?.RemoveFromSuperview();
+        _page = page;
+        _pages.AddArrangedSubview(page);
+        var isTheMenu = ReferenceEquals(page, _all);
+        _width.Constant = isTheMenu ? WidthOfTheMenu : WidthOfThePresets;
+        _aboveThePage.Constant = isTheMenu ? Edge : Edge / 2;
+        _scroll.ContentOffset = CGPoint.Empty;
+        if (Hidden)
+        {
+            return;
+        }
+
+        page.Alpha = 0;
+        Superview?.LayoutIfNeeded();
+        Animate(SecondsToTurn, () => page.Alpha = 1);
+        _scroll.FlashScrollIndicators();
+        UIAccessibility.PostNotification(UIAccessibilityPostNotification.ScreenChanged, page);
+    }
+
+    private UIView PageOf(GameMenuViewModel model)
+    {
+        if (model.Pasted is not { } pasted)
+        {
+            _pasted = null;
+            return model.Page == GameMenuPage.Presets ? _presets : _all;
+        }
+
+        if (_pasted is not { } shown || !ReferenceEquals(shown.Pasted, pasted))
+        {
+            _pasted = shown = new PastedPresetPage(model, pasted);
+        }
+
+        return shown;
+    }
+
+    // The player sees what was pasted, also where its line is below the edge of the sheet.
+    private void ShowTheAdded()
+    {
+        var added = _presets.Added;
+        if (added is not null && !ReferenceEquals(added, _added))
+        {
+            Superview?.LayoutIfNeeded();
+            _scroll.ScrollRectToVisible(added.ConvertRectToView(added.Bounds, _scroll), true);
+        }
+
+        _added = added;
     }
 
     private void Draw()
@@ -163,6 +253,7 @@ internal sealed class GameMenuPanel : OverGameSheet
 
         _note.Text = _model.Note;
         _note.Hidden = _model.Note.Length == 0;
+        ShowThePage();
         _question.Show();
     }
 

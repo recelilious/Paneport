@@ -113,6 +113,9 @@ public sealed class TitleAdvancedTests : IDisposable
 
         Assert.Equal([Programs, Memory], Assert.Single(page.Groups).Rows.Select(row => row.Name));
         Assert.Equal(TitlePageTexts.AllFollow, _title!.Note);
+
+        // The note of the title's page says "all of them" by this number.
+        Assert.Equal(2, TitleAdvancedViewModel.RowsOf(isBuiltIn: true));
     }
 
     [Fact]

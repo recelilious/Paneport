@@ -63,6 +63,9 @@ public sealed class GameCheckShelfTests : IDisposable
         Assert.Equal("Nothing here yet", _fixture.Shelf.Empty!.Title);
         Assert.Equal(["Sign in to Steam", "Add a program from a file"], _fixture.Shelf.Empty.Buttons.Select(button => button.Text));
 
+        // The row can be started, so the line on the preparation stands above it.
+        Assert.Equal("The first start takes a few seconds to prepare", _fixture.Shelf.Subtitle);
+
         await _fixture.SelectAsync(FrameTabKind.Downloads);
         _fixture.Added.Add(ShelfFixture.Program("orchard", "Orchard"));
         await _fixture.SelectAsync(FrameTabKind.Library);

@@ -121,6 +121,10 @@ public sealed class GameOverlayViewModelTests
         Assert.NotEmpty(overlay.NoticeText);
         Read(game);
         Assert.Empty(overlay.NoticeText);
+
+        // The request to end the program keeps the game running, and says no second time what it is for.
+        game.Controller.Quit();
+        Assert.Empty(overlay.NoticeText);
     }
 
     // S8.5.23: a program that the user added under that name, to an app without the check program, starts like any

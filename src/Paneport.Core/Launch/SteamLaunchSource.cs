@@ -81,7 +81,11 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
             var comparison = await _files.CompareAsync(install, cancellationToken).ConfigureAwait(false);
             if (comparison.Verdict != ProgramFilesVerdict.Same)
             {
-                return look with { Refusal = new(SteamStartRefusalKind.FilesNotAsSent, comparison.FilePath) };
+                return look with
+                {
+                    Refusal = new(SteamStartRefusalKind.FilesNotAsSent, comparison.FilePath),
+                    Compared = comparison,
+                };
             }
 
             // While a large game is compared, Steam can announce an update, and the list can lose
@@ -89,12 +93,12 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
             if (_library.IsUpdatePending(appId))
             {
                 var pending = SteamLaunchDecision.Decide(installed: true, updatePending: true, look.Title, scan: null);
-                return look with { Decision = pending };
+                return look with { Decision = pending, Compared = comparison };
             }
 
             if (!ListHolds(appId))
             {
-                return notInLibrary;
+                return notInLibrary with { Compared = comparison };
             }
 
             kept = true;

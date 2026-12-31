@@ -79,7 +79,7 @@ internal sealed partial class NativePageWalk
             control.SendActionForControlEvents(UIControlEvent.ValueChanged);
             await AnswerAsync(TitlePage(), yes);
             await UntilAsync(
-                () => TitlePage().IsDeclared != yes ? "the view model says otherwise"
+                () => TitlePage().IsSwitchOn != yes ? "the view model says otherwise"
                     : Switch().On != yes ? "the switch shows otherwise"
                     : TitleDiffers(),
                 $"The switch after the answer {(yes ? "yes" : "no")}");
@@ -285,10 +285,10 @@ internal sealed partial class NativePageWalk
             ]);
         }
 
-        if (page.HasProgram)
+        if (page.HasSection)
         {
-            wanted.AddRange([page.ProgramHeader, page.OffersPrograms ? page.Program.Value : string.Empty]);
-            wanted.Add(page.OffersDeclaration ? page.DeclarationText : string.Empty);
+            wanted.AddRange([page.SectionHeader, page.OffersPrograms ? page.Program.Value : string.Empty]);
+            wanted.Add(page.OffersSwitch ? page.SwitchText : string.Empty);
         }
 
         wanted.AddRange([page.Facts.Count > 0 ? page.FactsHeader : string.Empty, .. page.Facts.SelectMany(TextsOf)]);

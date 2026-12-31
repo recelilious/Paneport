@@ -132,6 +132,11 @@ public static class LaunchTexts
         "Paneport does not know which program starts this game, so it cannot start it yet.",
         "Paneport 还不知道该启动这个游戏的哪个程序，所以启动不了它。");
 
+    /// <summary>The page's line where only the Steam files stand in the way of a start.</summary>
+    public static string CanBeTriedWithoutSteam => UiLanguage.Pick(
+        "This game may need Steam. You can try it without.",
+        "这个游戏可能要靠 Steam，不过可以直接试试。");
+
     /// <summary>A start without Steam of a game that the account's list does not hold.</summary>
     public static string NotInSteamLibrary => UiLanguage.Pick(
         "Paneport does not find this game in your Steam library, so it cannot start now. Sign in to Steam, go online, and open this page again.",

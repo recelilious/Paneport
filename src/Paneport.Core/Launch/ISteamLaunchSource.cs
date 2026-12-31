@@ -44,4 +44,10 @@ public sealed record SteamLaunchPreparation(SteamLaunchDecision Decision, Compat
 
     /// <summary>Gets why the checks of a start without Steam refused it, or null.</summary>
     public SteamStartRefusal? Refusal { get; init; }
+
+    /// <summary>
+    /// Gets the comparison of the program files that a start without Steam made before it was
+    /// refused, for the log line of the refusal, or null where it made none.
+    /// </summary>
+    public ProgramFilesComparison? Compared { get; init; }
 }

@@ -611,12 +611,18 @@ public sealed partial class GameSessionController : ObservableObject
             }
             else if (prepared.Refusal is { } refusal)
             {
+                LogRefusedWithoutSteam(refusal.Kind.ToString(), prepared.Compared);
                 StartRefusal = refusal;
                 Set(GameLaunchPhase.Refused, () => refusal.Text);
                 return null;
             }
             else if (!prepared.Decision.CanLaunch || prepared.Install is null || isUnchecked)
             {
+                if (title.Effective.WithoutSteam)
+                {
+                    LogRefusedWithoutSteam(prepared.Decision.Verdict.ToString(), prepared.Compared);
+                }
+
                 Set(GameLaunchPhase.Refused, () => string.Join(Environment.NewLine, LaunchRefusal.Reasons(prepared.Decision)));
                 return null;
             }
@@ -653,6 +659,13 @@ public sealed partial class GameSessionController : ObservableObject
 
         if (config is null)
         {
+            // Its checks passed, and the settings of the start refuse it, such as one that names a
+            // variable of Steam's.
+            if (_withoutSteam is { } unstarted)
+            {
+                LogRefusedWithoutSteam("LaunchSettings", unstarted.Files);
+            }
+
             Set(GameLaunchPhase.Refused, () => problem!);
             return null;
         }
@@ -1002,6 +1015,18 @@ public sealed partial class GameSessionController : ObservableObject
             _log.Write(LogLevel.Warning, LogSource, $"Clearing the token failed with {exception.GetType().Name}.");
         }
     }
+
+    // A refused start without Steam, for the log: the check that refused it and what the comparison
+    // of the program files said and cost, where it ran. No path or name of the game
+    // (start-without-steam.md section 5).
+    private void LogRefusedWithoutSteam(string check, ProgramFilesComparison? compared) => _log.Write(
+        LogLevel.Information,
+        LogSource,
+        compared is null
+            ? $"A start without Steam was refused by the check {check}, before its program files were compared."
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"A start without Steam was refused by the check {check}. Comparing its program files said {compared.Verdict} and took {compared.Milliseconds} ms, {compared.Files} files, {compared.BytesRead} bytes read."));
 
     private async Task StartAsync(GameSessionConfig config, string prefixFolder)
     {

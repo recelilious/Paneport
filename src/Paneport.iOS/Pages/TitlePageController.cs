@@ -14,7 +14,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     private readonly TitlePageContents _contents;
     private readonly ModelFollower _follower;
     private readonly ModelFollower _settingsFollower;
-    private readonly ModelFollower _declaringFollower;
+    private readonly ModelFollower _switchFollower;
     private readonly UIBarButtonItem _more;
     private readonly QuestionAlert _question;
     private UICollectionView? _list;
@@ -30,7 +30,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         _contents = new TitlePageContents(model);
         _follower = new ModelFollower(Draw);
         _settingsFollower = new ModelFollower(Draw);
-        _declaringFollower = new ModelFollower(_contents.DrawSwitch);
+        _switchFollower = new ModelFollower(_contents.DrawSwitch);
         _question = new QuestionAlert(this, model);
 
         NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
@@ -80,7 +80,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             _settingsFollower.Start(settings);
         }
 
-        _declaringFollower.Start(_model.DeclareCommand);
+        _switchFollower.Start(_model.SwitchCommand);
     }
 
     public override void ViewDidAppear(bool animated)
@@ -94,7 +94,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         base.ViewDidDisappear(animated);
         _follower.Stop();
         _settingsFollower.Stop();
-        _declaringFollower.Stop();
+        _switchFollower.Stop();
         _cells?.RestAll();
     }
 
@@ -178,7 +178,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             }
         }
 
-        if (_model.HasProgram)
+        if (_model.HasSection)
         {
             List<string> items = [];
             if (_model.OffersPrograms)
@@ -186,9 +186,9 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
                 items.Add(TitlePageContents.ProgramItem);
             }
 
-            if (_model.OffersDeclaration)
+            if (_model.OffersSwitch)
             {
-                items.Add(TitlePageContents.DeclareItem);
+                items.Add(TitlePageContents.SwitchItem);
             }
 
             sections.Add((TitlePageContents.ProgramSection, items));

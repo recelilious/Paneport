@@ -61,7 +61,7 @@ internal sealed class AddedTitleSide : TitleSide
         OffersPrograms = false,
         Program = string.Empty,
         ProgramMenu = [],
-        OffersDeclaration = false,
+        OffersSwitch = false,
     };
 
     private TitleState ReadAdded()
@@ -77,8 +77,11 @@ internal sealed class AddedTitleSide : TitleSide
             OffersPrograms = _model.OffersPrograms,
             Program = _model.ProgramInForce is { } program ? FileOf(program) : string.Empty,
             ProgramMenu = _model.Programs.Count > 0 ? [[.. _model.Programs.Select(Choice)]] : [],
-            OffersDeclaration = _model.CanDeclare || _model.IsDeclared,
-            IsDeclared = _model.IsDeclared,
+            SectionHeader = TitlePageTexts.Program,
+            OffersSwitch = _model.CanDeclare || _model.IsDeclared,
+            IsSwitchOn = _model.IsDeclared,
+            SwitchText = TitleTexts.NoCopyProtection,
+            SwitchNote = TitlePageTexts.DeclarationExplained,
             CanChange = CanChange,
             IsRemoved = _model.IsRemoved,
             Facts =
@@ -104,16 +107,17 @@ internal sealed class AddedTitleSide : TitleSide
         return _model.LaunchCommand.ExecuteAsync(null);
     }
 
-    public override async Task DeclareAsync(bool declared)
+    // The switch declares that the program has no copy protection, which is asked first.
+    public override async Task SwitchAsync(bool on)
     {
-        if (declared && !_model.IsDeclared)
+        if (on && !_model.IsDeclared)
         {
             _asksToStart = false;
             RaiseChanged(redrawSwitch: false);
             return;
         }
 
-        if (!declared)
+        if (!on)
         {
             await _model.RevokeCommand.ExecuteAsync(null);
         }

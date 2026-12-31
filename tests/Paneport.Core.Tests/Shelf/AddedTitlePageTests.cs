@@ -89,7 +89,7 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Equal(GameCheckTexts.Explained, page.Line);
         Assert.Null(page.Rating);
         Assert.Empty(page.Menu);
-        Assert.False(page.HasProgram || page.OffersPrograms || page.OffersDeclaration);
+        Assert.False(page.HasSection || page.OffersPrograms || page.OffersSwitch);
 
         await page.ActCommand.ExecuteAsync(null);
         Assert.Equal((GameCheck.Id, GameLaunchPhase.Running), (_games.Controller.Title, _games.Controller.Phase));
@@ -114,7 +114,7 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.False(page.CanAct);
         Assert.Contains(
             what == "session used" ? TitleTexts.SessionUsed : LaunchTexts.RecordOfOtherBuild, page.Line, StringComparison.Ordinal);
-        Assert.False(page.OffersDeclaration);
+        Assert.False(page.OffersSwitch);
     }
 
     [Fact]
@@ -165,13 +165,13 @@ public sealed class AddedTitlePageTests : IDisposable
             (TitlePageTexts.DeclarationQuestion, TitleTexts.Declaration, TitlePageTexts.HasNoneStart, false),
             (question.Title, question.Text, question.YesText, question.IsDestructive));
         question.No.Execute(null);
-        Assert.Equal((null, false, GameLaunchPhase.Idle), (page.Question, page.IsDeclared, _games.Controller.Phase));
+        Assert.Equal((null, false, GameLaunchPhase.Idle), (page.Question, page.IsSwitchOn, _games.Controller.Phase));
 
         await page.ActCommand.ExecuteAsync(null);
         await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
 
-        Assert.Equal((null, true, GameLaunchPhase.Running), (page.Question, page.IsDeclared, _games.Controller.Phase));
-        Assert.Equal((false, true, false), (page.CanAct, page.IsBusy, page.CanDeclare));
+        Assert.Equal((null, true, GameLaunchPhase.Running), (page.Question, page.IsSwitchOn, _games.Controller.Phase));
+        Assert.Equal((false, true, false), (page.CanAct, page.IsBusy, page.CanSwitch));
         Assert.Empty(page.Menu);
     }
 
@@ -180,20 +180,20 @@ public sealed class AddedTitlePageTests : IDisposable
     {
         var page = await OpenAsync(await _games.Workspace.ImportAsync(Name, "clean"));
         var redrawn = 0;
-        page.PropertyChanged += (_, change) => redrawn += change.PropertyName == nameof(page.IsDeclared) ? 1 : 0;
-        Assert.Equal((true, true, true, false), (page.HasProgram, page.OffersDeclaration, page.CanDeclare, page.IsDeclared));
+        page.PropertyChanged += (_, change) => redrawn += change.PropertyName == nameof(page.IsSwitchOn) ? 1 : 0;
+        Assert.Equal((true, true, true, false), (page.HasSection, page.OffersSwitch, page.CanSwitch, page.IsSwitchOn));
 
-        await page.DeclareCommand.ExecuteAsync(true);
+        await page.SwitchCommand.ExecuteAsync(true);
         Assert.Equal(TitlePageTexts.HasNone, page.Question!.YesText);
         page.Question.No.Execute(null);
-        Assert.Equal((false, 1), (page.IsDeclared, redrawn));
+        Assert.Equal((false, 1), (page.IsSwitchOn, redrawn));
 
-        await page.DeclareCommand.ExecuteAsync(true);
+        await page.SwitchCommand.ExecuteAsync(true);
         await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
-        Assert.Equal((true, GameLaunchPhase.Idle), (page.IsDeclared, _games.Controller.Phase));
+        Assert.Equal((true, GameLaunchPhase.Idle), (page.IsSwitchOn, _games.Controller.Phase));
 
-        await page.DeclareCommand.ExecuteAsync(false);
-        Assert.Equal((null, false, true), (page.Question, page.IsDeclared, page.OffersDeclaration));
+        await page.SwitchCommand.ExecuteAsync(false);
+        Assert.Equal((null, false, true), (page.Question, page.IsSwitchOn, page.OffersSwitch));
     }
 
     [Fact]
@@ -332,7 +332,7 @@ public sealed class AddedTitlePageTests : IDisposable
 
         var removal = RunAsync(page.Question!.Yes);
 
-        Assert.Equal((true, false, false, TitleTexts.Removing), (page.IsBusy, page.CanAct, page.CanDeclare, page.Line));
+        Assert.Equal((true, false, false, TitleTexts.Removing), (page.IsBusy, page.CanAct, page.CanSwitch, page.Line));
         Assert.Empty(page.Menu);
         var start = _games.Controller.LaunchAsync(id, Token);
         Assert.Equal((GameLaunchPhase.Idle, true), (_games.Controller.Phase, start.IsCompleted));
@@ -453,7 +453,7 @@ public sealed class AddedTitlePageTests : IDisposable
         await (tap switch
         {
             "start" => page.ActCommand.ExecuteAsync(null),
-            "take back" => page.DeclareCommand.ExecuteAsync(false),
+            "take back" => page.SwitchCommand.ExecuteAsync(false),
             _ => ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Program.Menu[0][1].Command).ExecuteAsync(null),
         });
 
@@ -508,7 +508,7 @@ public sealed class AddedTitlePageTests : IDisposable
         await fixture.SelectAsync(FrameTabKind.Library);
         await first.Reload;
 
-        Assert.Equal(("other.exe", false), (first.Program.Value, first.IsDeclared));
+        Assert.Equal(("other.exe", false), (first.Program.Value, first.IsSwitchOn));
         await first.ActCommand.ExecuteAsync(null);
         Assert.NotNull(first.Question);
     }

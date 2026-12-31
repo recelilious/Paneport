@@ -370,6 +370,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
     internal bool IsOnDevice { get; private set; }
 
+    internal bool IsShown => _shown;
+
+    // What the page offers a title that may be tried without Steam, or null: while nothing is
+    // offered, while a start of the title runs, and while its files are removed or checked.
+    [ObservableProperty]
+    internal partial WithoutSteamOffer? WithoutSteam { get; private set; }
+
     [ObservableProperty]
     internal partial CompatTitle? Entries { get; private set; }
 
@@ -605,6 +612,36 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         ShowLaunch();
     }
 
+    // Keeps the player's choice to start the title without Steam, or takes it back, and reads the
+    // entries again. False where it could not be saved, which the page then says.
+    internal async Task<bool> ChooseWithoutSteamAsync(bool chosen)
+    {
+        if (_steam.Compat is not { } compat)
+        {
+            return false;
+        }
+
+        AnswerText = string.Empty;
+        _answerFromCheck = false;
+        var saved = false;
+        try
+        {
+            saved = await compat.ChooseWithoutSteamAsync(TitleId.Steam(_appId), chosen, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Saving the choice to start without Steam failed with {exception.GetType().Name}.");
+        }
+
+        if (!saved)
+        {
+            AnswerText = SettingsTexts.SaveFailed;
+        }
+
+        await ReloadCompatAsync();
+        return saved;
+    }
+
     [RelayCommand]
     private Task OpenJitSetupAsync(CancellationToken cancellationToken) =>
         _navigator is not null && _jitSetup is not null
@@ -692,6 +729,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var showsPlay = false;
         var showsCheckAgain = false;
         var checksForLine = false;
+        var offers = false;
+        var inLibrary = _title?.IsOwned == true;
         DockReadiness? dockReadiness = null;
         if (_compat is null)
         {
@@ -773,11 +812,21 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             checksForLine = restsOnStored && latest is null && classifies && !scanning && _shown && !_checkedForLine;
             scanning |= checksForLine;
 
+            // Where only the Steam files stand in the way and this build cannot start the title
+            // through Steam's software, the player may try it without. With a build that could,
+            // the page offers nothing new, and keeps the switch only while it is on. A 32-bit
+            // title never goes through Steam's software, whatever the build.
+            offers = starts && !scanning && decision.OffersWithoutSteam
+                && (decision.Verdict == SteamLaunchVerdict.WithoutSteam
+                    || refusal is DockRefusal.NoSupportedBuild or DockRefusal.ThirtyBit or DockRefusal.ThirtyBitSteam);
+
             LaunchText = decision.Verdict switch
             {
                 SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam or SteamLaunchVerdict.Dock
                     or SteamLaunchVerdict.NotClassified when scanning => Checking,
+                _ when offers && !inLibrary => LaunchTexts.NotInSteamLibrary,
                 SteamLaunchVerdict.Direct => StartsDirectly,
+                SteamLaunchVerdict.Dock when offers => LaunchTexts.CanBeTriedWithoutSteam,
                 SteamLaunchVerdict.Dock => why ?? dockReadiness?.Text ?? Checking,
                 SteamLaunchVerdict.NotClassified => NotClassifiedYet,
 
@@ -802,7 +851,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         DockRefused = scanning ? null : dockReadiness?.Refusal;
         CanCheckAgain = showsCheckAgain && !scanning;
         ShowDockDownload(scanning ? null : dockReadiness);
-        ShowController(scanning, lines);
+        ShowController(scanning, offers, lines);
+        WithoutSteam = offers && !IsLaunchLive && !IsRemovingWindowsFiles
+            ? new(Decision!.Verdict == SteamLaunchVerdict.WithoutSteam, inLibrary, _steam.Games!.Controller.CanLaunch)
+            : null;
 
         // Last, because the check shows the state again at once.
         if (checksForLine)
@@ -834,7 +886,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     }
 
     // What the launch flow allows and says, and the controls that a launch of this title locks.
-    private void ShowController(bool scanning, List<string> shown)
+    private void ShowController(bool scanning, bool offers, List<string> shown)
     {
         if (_steam.Games is not { } games)
         {
@@ -887,11 +939,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             LaunchText = controller.Message.Length > 0 ? controller.Message : LaunchText;
             LaunchStatus = string.Empty;
         }
-        else if ((ShowsPlay || ShowsDockDownload) && controller.Unavailable is { } unavailable)
+        else if ((ShowsPlay || ShowsDockDownload || offers) && controller.Unavailable is { } unavailable)
         {
             LaunchStatus = unavailable;
         }
-        else if (ShowsPlay && controller.SessionUsed)
+        else if ((ShowsPlay || offers) && controller.SessionUsed)
         {
             LaunchStatus = SessionUsedText;
         }

@@ -124,12 +124,16 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     /// <summary>Gets the rows of the settings, or null where the app has no compatibility database.</summary>
     public TitleSettingsViewModel? Settings { get; }
 
-    /// <summary>Gets whether the section of an added program shows.</summary>
+    /// <summary>
+    /// Gets whether the section under the settings shows: an added program's, or that of a Steam
+    /// game which may be started without Steam.
+    /// </summary>
     [ObservableProperty]
-    public partial bool HasProgram { get; private set; }
+    public partial bool HasSection { get; private set; }
 
     /// <summary>Gets the heading of that section.</summary>
-    public string ProgramHeader { get; } = TitlePageTexts.Program;
+    [ObservableProperty]
+    public partial string SectionHeader { get; private set; } = string.Empty;
 
     /// <summary>Gets whether the row of the program that starts shows.</summary>
     [ObservableProperty]
@@ -138,23 +142,25 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     /// <summary>Gets the row of the program that starts.</summary>
     public SettingRowViewModel Program { get; } = new(TitlePageTexts.WhichStarts);
 
-    /// <summary>Gets whether the switch of the declaration shows.</summary>
+    /// <summary>Gets whether the section has its switch.</summary>
     [ObservableProperty]
-    public partial bool OffersDeclaration { get; private set; }
+    public partial bool OffersSwitch { get; private set; }
 
-    /// <summary>Gets what the switch says.</summary>
-    public string DeclarationText { get; } = TitleTexts.NoCopyProtection;
+    /// <summary>Gets what the switch says, which a screen reader says for it too.</summary>
+    [ObservableProperty]
+    public partial string SwitchText { get; private set; } = string.Empty;
 
-    /// <summary>Gets the note under the section.</summary>
-    public string DeclarationNote { get; } = TitlePageTexts.DeclarationExplained;
+    /// <summary>Gets the note under the section, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string SwitchNote { get; private set; } = string.Empty;
 
     /// <summary>Gets whether the switch is on.</summary>
     [ObservableProperty]
-    public partial bool IsDeclared { get; private set; }
+    public partial bool IsSwitchOn { get; private set; }
 
     /// <summary>Gets whether the switch can be touched.</summary>
     [ObservableProperty]
-    public partial bool CanDeclare { get; private set; }
+    public partial bool CanSwitch { get; private set; }
 
     /// <summary>Gets the heading of what the developer mode adds.</summary>
     public string FactsHeader { get; } = DeveloperTexts.OnATitle;
@@ -255,6 +261,7 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         _shown = false;
         GiveUpTheStart();
         _side.Model.PropertyChanged -= OnModelChanged;
+        _side.Leave();
         _side.Model.NotifyHidden();
     }
 
@@ -284,7 +291,7 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         Update();
         if (redrawSwitch)
         {
-            OnPropertyChanged(nameof(IsDeclared));
+            OnPropertyChanged(nameof(IsSwitchOn));
         }
     }
 
@@ -316,10 +323,13 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
 
         HasSettings = state.HasSettings && Settings is not null;
         OffersPrograms = state.OffersPrograms;
-        OffersDeclaration = state.OffersDeclaration;
-        HasProgram = OffersPrograms || OffersDeclaration;
-        IsDeclared = state.IsDeclared;
-        CanDeclare = state.CanChange;
+        SectionHeader = state.SectionHeader;
+        SwitchText = state.SwitchText;
+        SwitchNote = state.SwitchNote;
+        OffersSwitch = state.OffersSwitch;
+        HasSection = OffersPrograms || OffersSwitch;
+        IsSwitchOn = state.IsSwitchOn;
+        CanSwitch = state.CanChange;
         Program.Value = state.Program;
         Program.CanChange = state.CanChange;
         if (!SameEntries(Program.Menu, state.ProgramMenu))
@@ -380,5 +390,5 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     }
 
     [RelayCommand]
-    private Task DeclareAsync(bool declared) => CanDeclare ? _side.DeclareAsync(declared) : Task.CompletedTask;
+    private Task SwitchAsync(bool on) => CanSwitch ? _side.SwitchAsync(on) : Task.CompletedTask;
 }

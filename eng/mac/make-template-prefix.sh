@@ -33,8 +33,11 @@
 # 2. The registry gets what the harness's template has: FEX's module as the x86-64 emulator and
 #    the null display driver; and a fixed computer name, PANEPORT, in place of the machine's host
 #    name, which Wine writes at its boot.
-#    Wine's fonts that have outlines go into C:\windows\Fonts, with their names in the registry's
+#    Wine's fonts that have outlines, and the font for Chinese, Japanese and Korean letters that
+#    build-wine.sh puts beside them, go into C:\windows\Fonts, with their names in the registry's
 #    list of fonts, which is where DirectWrite looks for the system's fonts (docs/design/fonts.md).
+#    The Windows names under which programs ask for a font of those languages go into the user's
+#    registry from eng/fonts/windows-font-names.reg.
 # 3. What only a session of one process leaves out: dosdevices/ is removed (the session makes
 #    dosdevices/c: itself and maps no drive to the host's root, so the template holds none, and
 #    the app's bundle has no use for links), and .update-timestamp says disable, as M4.3 needs.
@@ -51,7 +54,8 @@
 # 4. paneport-template.json: schema 1, the version that eng/template-version.txt holds, the Wine
 #    fork's commit that this repository records; what an update of an installed prefix takes from
 #    a newer template: replaceOnUpdate, the folders of Wine's own files, and registry, the keys
-#    that a prefix from before 32-bit programs lacks (S7.3.6); and
+#    that a prefix from before 32-bit programs lacks (S7.3.6), and the list of fonts and the
+#    names above, whose values an older prefix may lack (S8.4.8); and
 #    materialize: the files that the installer copies, each as a path in the prefix and its
 #    source relative to the bundle's wine folder.
 # 5. tools/CheckBundle.cs --template checks the result against eng/bundle-layout.json, with the
@@ -384,9 +388,27 @@ add_font marlett.ttf Marlett
 add_font symbol.ttf Symbol
 add_font webdings.ttf Webdings
 add_font wingding.ttf Wingdings
+# One file with every face of Noto Sans CJK; DirectWrite and GDI take them all from it.
+add_font NotoSansCJK-Regular.ttc 'Noto Sans CJK'
+# The names of Windows fonts and the family that stands for each (docs/design/fonts.md), from one
+# file of the repository. reg import reads the native names right from UTF-16 with a byte order
+# mark, whatever the code page of this shell.
+names=eng/fonts/windows-font-names.reg
+{ printf '\377\376'; iconv -f UTF-8 -t UTF-16LE "$names"; } > "$out/drive_c/paneport-font-names.reg" ||
+    fail "$names cannot be turned into UTF-16."
+with_timeout 120 "$loader" reg import 'C:\paneport-font-names.reg' >> "$log" 2>&1 ||
+    fail "reg import of $names failed."
+rm -f "$out/drive_c/paneport-font-names.reg"
 with_timeout 120 "$server" -w >> "$log" 2>&1 || true
 WINEPREFIX="$out" "$server" -k > /dev/null 2>&1 || true
 prefix_for_server=
+# reg import reports success although it could not set a value, so the registry that the server
+# saved must hold a value for each name of the file.
+wanted=$(grep -c '^"' "$names")
+found=$(awk 'index($0, "[") == 1 { inside = index($0, "[Software\\\\Wine\\\\Fonts\\\\Replacements]") == 1 }
+    inside && index($0, "\"") == 1 { count++ } END { print count + 0 }' "$out/user.reg")
+[ "$wanted" -gt 0 ] && [ "$found" -ge "$wanted" ] ||
+    fail "the registry of the prefix holds $found of the $wanted names of $names."
 
 # A session of one process runs no wineboot and makes the drive links itself, so the template
 # holds none, and the bundle holds no link; .update-timestamp says disable, which keeps any later
@@ -463,7 +485,7 @@ for folder in aarch64-windows i386-windows; do
         fail "no file of the template is identical to a module of the bundle's $folder; the comparison is wrong, or the stripping differs."
     say "$count of them come from wine/$folder"
 done
-for font in tahoma.ttf tahomabd.ttf; do
+for font in tahoma.ttf tahomabd.ttf NotoSansCJK-Regular.ttc; do
     awk -F'\t' -v from="fonts/$font" '$2 == from { found = 1 } END { exit !found }' \
         "$scratch/materialize.tsv" || fail "the marker does not list $font."
 done
@@ -488,7 +510,9 @@ say "$empty empty folders hold a .paneport-keep file"
 registry_json='[
   { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
   { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
-  { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+  { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" },
+  { "file": "system.reg", "key": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "existing": "keep" },
+  { "file": "user.reg", "key": "Software\\Wine\\Fonts\\Replacements", "existing": "keep" }
 ]'
 printf '{ "schema": 1, "version": %s, "wineRevision": "%s", "replaceOnUpdate": ["drive_c/windows/", "drive_c/Program Files (x86)/"], "registry": %s, "materialize": %s }\n' \
     "$version" "$revision" "$registry_json" "$materialize_json" > "$out/paneport-template.json"

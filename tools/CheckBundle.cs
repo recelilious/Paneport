@@ -1673,7 +1673,9 @@ internal static class SelfTest
               "registry": [
                 { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
                 { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
-                { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+                { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" },
+                { "file": "system.reg", "key": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "existing": "keep" },
+                { "file": "user.reg", "key": "Software\\Wine\\Fonts\\Replacements", "existing": "keep" }
               ]
             }
           },
@@ -1910,7 +1912,7 @@ internal static class SelfTest
             app => Directory.Delete(P(app, "wine/prefix-template"), true),
             ("wine/prefix-template", Rules.MissingFolder));
         addCase("a planted absolute path in the template fails, and the finding holds no value", Flavor.Main,
-            app => Text(app, "wine/prefix-template/user.reg", $"\"Path\"=\"/Users/{Secret}/Library\"\n"),
+            app => Text(app, "wine/prefix-template/user.reg", UserKeys + $"\"Path\"=\"/Users/{Secret}/Library\"\n"),
             ("wine/prefix-template/user.reg", Rules.TemplateHostPath));
         addCase("a host path in a UTF-16 file fails", Flavor.Main,
             app => Put(app, "wine/prefix-template/drive_c/settings.ini", Encoding.Unicode.GetBytes($"x=/home/{Secret}/a\n")),
@@ -1925,7 +1927,7 @@ internal static class SelfTest
             app => Text(app, "wine/prefix-template/system.reg", RegistryKeys + $"\"ComputerName\"=\"{Secret}\"\n"),
             ("wine/prefix-template/system.reg", Rules.TemplateHostName));
         addCase("another user name in the registry fails", Flavor.Main,
-            app => Text(app, "wine/prefix-template/user.reg", $"\"Profile\"=\"C:{Doubled}users{Doubled}{Secret}{Doubled}Desktop\"\n"),
+            app => Text(app, "wine/prefix-template/user.reg", UserKeys + $"\"Profile\"=\"C:{Doubled}users{Doubled}{Secret}{Doubled}Desktop\"\n"),
             ("wine/prefix-template/user.reg", Rules.TemplateUser));
         addCase("another user folder in the template fails", Flavor.Main,
             app => Put(app, $"wine/prefix-template/drive_c/users/{Secret}/Desktop/readme.txt", [1, 2, 3, 4, 5, 6, 7, 8]),
@@ -1957,6 +1959,9 @@ internal static class SelfTest
             (Marker, Rules.TemplateMarker));
         addCase("a template that lacks a key of the registry list fails", Flavor.Main,
             app => Text(app, "wine/prefix-template/system.reg", RegistryKeys.Replace("Classes", "Classes2", StringComparison.Ordinal)),
+            (Marker, Rules.TemplateMarker));
+        addCase("a template without the key of font names fails", Flavor.Main,
+            app => Text(app, "wine/prefix-template/user.reg", UserKeys.Replace("Replacements", "Substitutes", StringComparison.Ordinal)),
             (Marker, Rules.TemplateMarker));
         addCase("a marker that is not JSON fails", Flavor.Main,
             app => Text(app, Marker, "not json"),
@@ -2370,12 +2375,14 @@ internal static class SelfTest
     // The registry list of the repository's layout, as eng/mac/make-template-prefix.sh writes it.
     private const string Registry =
         """
-        { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" }, { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" }, { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+        { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" }, { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" }, { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }, { "file": "system.reg", "key": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "existing": "keep" }, { "file": "user.reg", "key": "Software\\Wine\\Fonts\\Replacements", "existing": "keep" }
         """;
 
-    // A key at or under each key of that list.
+    // A key at or under each key of that list, those of system.reg and that of user.reg.
     private const string RegistryKeys =
-        "[Software\\\\Microsoft\\\\Wow64\\\\x86] 1700000000\n\n[Software\\\\Wow6432Node] 1700000000\n\n[Software\\\\Classes\\\\Wow6432Node\\\\CLSID] 1700000000\n";
+        "[Software\\\\Microsoft\\\\Wow64\\\\x86] 1700000000\n\n[Software\\\\Wow6432Node] 1700000000\n\n[Software\\\\Classes\\\\Wow6432Node\\\\CLSID] 1700000000\n\n[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Fonts] 1700000000\n";
+
+    private const string UserKeys = "[Software\\\\Wine\\\\Fonts\\\\Replacements] 1700000000\n";
 
     private static string MarkerText(int version = 1, string revision = Revision, string replace = Replaced, int schema = 1, string materialize = Materialized, string registry = Registry) =>
         $"{{ \"schema\": {schema}, \"version\": {version}, \"wineRevision\": \"{revision}\", \"replaceOnUpdate\": [{replace}], \"registry\": [{registry}], \"materialize\": [{materialize}] }}\n";
@@ -2385,7 +2392,7 @@ internal static class SelfTest
     {
         const string Template = "wine/prefix-template/";
         Text(app, Template + "system.reg", RegistryKeys + $"\"ComputerName\"=\"PANEPORT\"\n\"Path\"=\"C:{Doubled}users{Doubled}paneport\"\n");
-        Put(app, Template + "user.reg", Encoding.Unicode.GetBytes($"\"Profile\"=\"C:{Doubled}users{Doubled}Public\"\n"));
+        Text(app, Template + "user.reg", UserKeys + $"\"Profile\"=\"C:{Doubled}users{Doubled}Public\"\n");
         Text(app, Template + ".update-timestamp", "disable\n");
         Text(app, Template + "paneport-template.json", MarkerText(version));
         Text(app, Template + "drive_c/users/paneport/Desktop/readme.txt", "hello\n");

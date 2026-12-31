@@ -52,6 +52,9 @@ internal sealed partial class NativePageWalk
             : !TitlePage().OffersSwitch ? "the page has no switch"
             : TitlePage().IsSwitchOn != on ? "the view model says otherwise"
             : Switch().On != on ? "the switch shows otherwise"
+
+            // SwitchTo sends its event also to a switch that the player cannot touch.
+            : !Switch().Enabled ? "the switch cannot be touched"
             : Switch().AccessibilityLabel != TitlePage().SwitchText ? "the switch has another label"
             : TitleDiffers());
 }

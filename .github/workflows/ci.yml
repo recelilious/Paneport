@@ -645,6 +645,9 @@ jobs:
       # The logs of what this job built, also when a step failed.
       - name: Upload the logs
         if: ${{ always() }}
+        # What a job says about the code does not hang on them: once GitHub could not be reached for a
+        # moment, and a whole job had to run again (run 52913979154). The same holds for the other two.
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: builds-logs-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
@@ -1107,6 +1110,7 @@ jobs:
       # The cases' logs and the symbols.
       - name: Upload the logs
         if: ${{ always() }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-logs-${{ matrix.part }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
@@ -2234,6 +2238,7 @@ jobs:
       # Invented titles only (tests/device/NativePages), so the pictures show nobody's library.
       - name: Upload the pictures of the native pages
         if: ${{ !cancelled() && steps.native-pictures.outcome != 'skipped' }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-page-pictures-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}

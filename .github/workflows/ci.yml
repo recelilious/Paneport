@@ -2147,9 +2147,8 @@ jobs:
       # runner too starved for that. Of both attempts: the worst end is 1987 + 100 (the end of the
       # simulator between them) + 1987 = 4074 s. The step's 76 minutes (4560 s) leave 486 s (8.1 min)
       # of margin above that, which must stay at least 8 minutes. A walk that passes takes about 8
-      # minutes, and one that passes at its second attempt
-      # after a first that used its whole budget about 36. A walk that uses the whole step has failed
-      # anyway.
+      # minutes, and one that passes at its second attempt after a first that used its whole budget
+      # about 36. A walk that uses the whole step has failed anyway.
       - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
         id: walk
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
@@ -2167,7 +2166,7 @@ jobs:
       # both is 2 * (1300 + 100 + 100) = 3000 s, and the step's 58 minutes must stay 8 minutes above it, for
       # the reason given at the walk. It runs only after a first part that passed, and one that passes ends
       # within 62 minutes, even at its second attempt (1987 and 100 s for the first, 1620 s for the second).
-      # With the 50 minutes of the steps before that, 170 minutes, the job's limit of 175 holds.
+      # With the 10 minutes of the steps before it, 130 minutes, the job's limit of 155 holds.
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
         id: native-pictures
         if: ${{ !cancelled() && steps.walk.outcome == 'success' }}

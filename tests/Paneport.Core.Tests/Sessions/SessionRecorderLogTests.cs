@@ -121,7 +121,7 @@ public sealed class SessionRecorderLogTests : IDisposable
             [
                 $"log guestOutput line {SessionRecorder.MaxGuestLines - 1}",
                 "log host The heat cap limits the frame rate to 40 in thermal state 1.",
-                $"end {SessionRecorder.MaxLogLines + 501 - SessionRecorder.MaxGuestLines}",
+                $"end {SessionRecorder.MaxLogLines + 507 - SessionRecorder.MaxGuestLines}",
             ],
             lines[^3..]);
     }

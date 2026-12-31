@@ -326,6 +326,20 @@ public sealed class PrefixInstallerTests
 
         var line = Assert.Single(workspace.Log.Lines, line => line.Message.StartsWith("Materialized 1 files", StringComparison.Ordinal));
         Assert.EndsWith(" ms." + expected, line.Message, StringComparison.Ordinal);
+
+        // An update reads another way, because the old copies go meanwhile, so its line says that it is one.
+        workspace.MakeMaterializedTemplate(
+            2,
+            s_version2,
+            new Dictionary<string, string> { ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/kernel32.dll" },
+            new Dictionary<string, string> { ["aarch64-windows/kernel32.dll"] = "kernel32 v2" },
+            Windows);
+        files = new FlakyPrefixFiles();
+
+        await workspace.Install(files);
+
+        line = workspace.Log.Lines.Last(line => line.Message.StartsWith("Materialized 1 files", StringComparison.Ordinal));
+        Assert.EndsWith(" ms, in place of the old ones." + expected, line.Message, StringComparison.Ordinal);
     }
 
     [Fact]

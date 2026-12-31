@@ -313,7 +313,8 @@ public sealed class SessionRecorder : IDisposable
             var guest = entry.Source is HostLineSource.GuestOutput or HostLineSource.GuestErrors;
             if (guest && _guestLines >= MaxGuestLines)
             {
-                _logLeftOut++;
+                // A report of lines that the host dropped stands for all of them.
+                _logLeftOut += (long)Math.Max(1UL, entry.DroppedLines);
                 continue;
             }
 

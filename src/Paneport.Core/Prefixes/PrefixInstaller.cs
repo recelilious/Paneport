@@ -545,7 +545,9 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             return (0, TimeSpan.Zero);
         }
 
-        // Whether the copies are clones shows in the free space only: a clone takes next to none.
+        // Whether the copies are clones shows in the free space only. In a new prefix clones take next to
+        // none of it. In an update each old copy goes as its new one comes, so copies that take space
+        // leave it about as it was, and clones give back what the old ones held.
         var free = _freeBytes?.Invoke(root);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         foreach (var file in files)
@@ -573,7 +575,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         _log.Write(
             LogLevel.Information,
             LogSource,
-            $"Materialized {files.Count} files from the bundle in {(long)time.TotalMilliseconds} ms.{space}");
+            $"Materialized {files.Count} files from the bundle in {(long)time.TotalMilliseconds} ms{(replaceFiles ? ", in place of the old ones" : string.Empty)}.{space}");
         return (files.Count, time);
     }
 

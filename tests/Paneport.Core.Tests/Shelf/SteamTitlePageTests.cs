@@ -459,6 +459,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
     [InlineData("leaves", false)]
     [InlineData("comes back", false)]
     [InlineData("is asked", false)]
+    [InlineData("was asked", false)]
     [InlineData("is elsewhere", false)]
     public async Task AStartOnTheShelfWaitsForTheCheckAndIsGivenUpByAnythingElse(string player, bool starts)
     {
@@ -485,6 +486,11 @@ public sealed partial class SteamTitlePageTests : IDisposable
             case "is asked":
                 page.Menu[^1].Single().Command.Execute(null);
                 Assert.NotNull(page.Question);
+                break;
+            case "was asked":
+                page.Menu[^1].Single().Command.Execute(null);
+                page.Question!.No.Execute(null);
+                Assert.Null(page.Question);
                 break;
             default:
                 break;

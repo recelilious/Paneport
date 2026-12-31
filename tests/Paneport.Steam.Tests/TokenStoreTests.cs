@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using Paneport.Core.Security;
 using Paneport.Core.Steam;
 using Paneport.Steam.Tests.Fakes;
@@ -69,6 +70,46 @@ public sealed class TokenStoreTests : IDisposable
         Assert.Equal(0, _kit.Authenticator.CredentialSessions);
         Assert.Equal(["read"], _kit.Store.Calls);
         Assert.Equal(true, _kit.Service.Status.SignInSaved);
+    }
+
+    // A page that saw it would ask the player to sign in again, although the app is about to connect.
+    [Fact]
+    public async Task AResumeNeverSaysThatTheSavedSignInLiesUnused()
+    {
+        _kit.Store.SignIn = _kit.SampleSignIn();
+        var seen = new ConcurrentQueue<(SteamSessionState State, bool? SignInSaved)>();
+        _kit.Service.StatusChanged += (_, _) => seen.Enqueue((_kit.Service.Status.State, _kit.Service.Status.SignInSaved));
+
+        var resume = _kit.Service.ResumeAsync(TestContext.Current.CancellationToken);
+        await _kit.UntilRequested(FakeConnection.Connect, 1);
+        _kit.Connection.Listener.OnConnected();
+        await _kit.UntilRequested(FakeConnection.LogOn, 1);
+        _kit.Connection.Listener.OnLoggedOn(SteamResult.OK);
+        await resume.WaitAsync(SteamTestKit.Patience, TestContext.Current.CancellationToken);
+
+        Assert.Contains((SteamSessionState.LoggedOn, true), seen);
+        Assert.DoesNotContain((SteamSessionState.SignedOut, true), seen);
+    }
+
+    // Until the service has looked, the pages wait for its answer.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(true, true)]
+    public async Task AStoreThatCannotBeReadCountsAsOneWithoutASignInWhereNothingWasKnown(bool? known, bool saved)
+    {
+        if (known is { } earlier)
+        {
+            _kit.Session.SetSignInSaved(earlier);
+            await SteamTestKit.Until(() => _kit.Service.Status.SignInSaved == earlier, "the session to see the answer");
+        }
+
+        _kit.Store.ReadGate = new TaskCompletionSource();
+        _kit.Store.ReadGate.SetException(new IOException("Made up."));
+
+        await Assert.ThrowsAsync<IOException>(() => _kit.Service.ResumeAsync(TestContext.Current.CancellationToken));
+
+        await SteamTestKit.Until(() => _kit.Service.Status.SignInSaved == saved, "the status to say what is known");
+        Assert.Empty(_kit.Connection.Requests);
     }
 
     [Fact]

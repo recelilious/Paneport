@@ -174,6 +174,7 @@ public sealed class SteamSessionTests : IDisposable
 
         _kit.Connection.Listener.OnLoggedOn((SteamResult)result);
         Assert.Equal([FakeConnection.Connect, FakeConnection.LogOn, FakeConnection.AvoidServer, FakeConnection.Disconnect], _kit.Connection.Requests);
+        Assert.Equal(SteamSessionState.Connecting, _kit.Service.Status.State);
         _kit.Connection.Listener.OnDisconnected(userInitiated: true);
         Assert.Equal(2, _kit.Connection.Count(FakeConnection.Connect));
         _kit.Connection.Listener.OnConnected();

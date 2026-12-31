@@ -24,7 +24,7 @@ internal enum ListAnswer
     // No sign-in is kept, so only the player can bring the list.
     SignedOut,
 
-    // The app connects by itself with the sign-in that is kept.
+    // The app connects by itself with the sign-in that is kept, or has yet to look for one.
     Connecting,
 
     // The list is on its way, as after a sign-in.

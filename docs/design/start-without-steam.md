@@ -125,7 +125,7 @@ It has a section with a row from which the player chooses the program, as the pa
 | No program is known, and the folder holds one | Choose a program, which opens the menu of the row | T3 | Hidden |
 | No program is known, and the folder holds none | Start, grey | T4 | Hidden |
 | No list, because no sign-in is kept | Sign in to Steam, which opens the sign-in | T11 | Only while the choice is on, so that it can be taken back |
-| No list yet, because the app connects with the sign-in that is kept, or reads the list | Start, grey, with the waiting sign | "Connecting to Steam", or "Reading your library from Steam" | The same |
+| No list yet, because the app starts, connects with the sign-in that is kept, or reads the list | Start, grey, with the waiting sign | "Connecting to Steam", or "Reading your library from Steam" | The same |
 | No list, because Steam is out of reach with the sign-in that is kept, or the reading failed | Try again, which connects or reads again | T12 | The same |
 | The list was read, and the game is not in it | Start, grey | T5 | The same |
 | The choice is off | Start, which asks | T1 where a protection was found, T2 where one could not be ruled out, otherwise T6 | Shown, off |
@@ -135,7 +135,7 @@ The row of programs shows where no program is known and the folder holds one, wh
 
 Where no program is known, nothing else on the page helps the player, and the row stands at its end, more than a screen further down. So the main button opens the same menu. While none is in force and the folder holds more than one, the menu marks the likely one as the sheet that adds a program does ([native-pages.md](native-pages.md) section 12). The app takes none by itself.
 
-**Without the list.** The game starts only while the player's list has it (section 5), so the main button does what brings the list. It asks for a sign-in only where none is kept, or where the app could not look for one. A kept sign-in connects by itself, and the page asks for no new one while it does, or while there is no network. The end of the sign-in leads back to the same page. That page reads the list and then shows what the game may do, and only a tap starts it. A start that the player asked for on the shelf goes on by itself after the waiting sign, as after a check of the files.
+**Without the list.** The game starts only while the player's list has it (section 5), so the main button does what brings the list. It asks for a sign-in only where none is kept. A kept sign-in connects by itself, and the page asks for no new one while the app starts and has yet to look for it, while it connects, or while there is no network. The end of the sign-in leads back to the same page. That page reads the list and then shows what the game may do, and only a tap starts it. A start that the player asked for on the shelf goes on by itself after the waiting sign, as after a check of the files, unless they turned to a question of the page meanwhile.
 
 Before the page says why a game does not start, or offers the row or the switch, it has the files checked once, if this run of the app has not done so. An old stored result would otherwise keep a wrong line, for example when iOS ended the app between an update and its scan.
 

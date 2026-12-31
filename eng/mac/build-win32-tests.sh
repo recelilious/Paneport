@@ -235,8 +235,11 @@ printf '\n]\n' >> "$database"
 for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}"; do
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
-    cat "$object.txt" >&2
-    [ ! -e "$object.failed" ] || problem "the compile of $relative failed."
+    [ ! -f "$object.txt" ] || cat "$object.txt" >&2
+    # Without the object it failed too, whatever ended it before it could say so.
+    if [ -e "$object.failed" ] || [ ! -f "$object" ]; then
+        problem "the compile of $relative failed."
+    fi
     rm -f "$object.txt" "$object.failed"
 done
 

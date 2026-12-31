@@ -178,7 +178,7 @@ C-0009 section 2 pins every tool that the fork builds need, in `eng/toolchain.js
 
 From stage M4.1 until 2026-12-31 every `ios` job ran the first targets of the forks, which need the pinned tools and nothing else, and logged every version it used. They showed that the tools work before the forks were built for real. The `builds` job now builds all three forks whenever a fork, a tool or a script changes, so of these targets the `ios` job runs only the first and the second, and the second only when it has to build the Unix side of Wine for iOS:
 
-1. Fetch the three forks at depth 1, and of their own submodules only those that these targets need: FEX's `fmt`, `xxhash`, `range-v3`, `unordered_dense`, `rpmalloc` and `cpp-optparse`, and DXMT's `include/native/directx`.
+1. Fetch the three forks at depth 1, and of their own submodules only those that the job reads: FEX's `fmt`, `xxhash`, `range-v3`, `unordered_dense`, `rpmalloc` and `cpp-optparse`, whose license texts the notices take, and DXMT's `include/native/directx`, which DXMT's build includes.
 2. Wine's `configure` for the macOS host with the PE architectures that the FEX wiki gives, `--enable-archs=arm64ec,aarch64,i386`, with llvm-mingw as the PE compiler, then Wine's build tools (`make __tooldeps__`).
 3. From the same Wine build, the i386 import libraries and `winecrt0` that DXMT's build looks for.
 4. FEX's CMake configuration for `arm64ec-w64-mingw32`, with FEX's MinGW toolchain file.

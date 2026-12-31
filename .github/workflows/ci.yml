@@ -378,7 +378,7 @@ jobs:
       # and LLVM 15 for macOS, and LLVM 15 for iOS is built with a tool of the macOS build. So the
       # entries that decide are looked up first. No step here needs the template prefix itself,
       # whose key follows the keys of the Wine, FEX and DXMT builds, the template's version in
-      # eng/template-version.txt and the script (eng/mac/cache-keys.sh).
+      # eng/template-version.txt, the script and eng/mac/strip-modules.sh (eng/mac/cache-keys.sh).
       - name: Look up the template prefix in the cache
         id: template-cache
         if: ${{ !cancelled() }}
@@ -1411,7 +1411,7 @@ jobs:
 
       # Each fork at the commit this repository records, at depth 1, and of their own submodules
       # those whose license texts the notices take and the one that DXMT's build includes. The Unix
-      # sides for iOS, the source archives and the notices of the apps come from these sources.
+      # sides for iOS and the notices of the apps come from these sources.
       - name: Fetch the forks, and the submodules of theirs that this job reads
         if: ${{ !cancelled() }}
         run: |

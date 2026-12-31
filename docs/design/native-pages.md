@@ -206,11 +206,10 @@ One page for every title, a Steam game or an added program. It offers what Panep
 | Settings | Resolution, frame rate limit, frame rate when hot, upscaling, aspect ratio and program language, one row each. While the on-screen controls show and the preset in force gives the picture beside them a shape of its own, the row of the aspect ratio says "Set by the control preset" (由操作预设决定) and has no menu ([control-presets.md](control-presets.md) section 12). Only for a title that is on the phone |
 | Presets | A section of its own with a card: the picture of the preset in use with the words on its controls, its name and its kind. A tap opens the page of section 27. Only for a title that is on the phone, and where presets are kept |
 | Advanced settings | A row in a section of its own, which opens them. Only for a title that is on the phone |
-| Program | Only for an added program whose folder holds more than one: which file starts |
-| Steam | Only for a Steam game: the switch "Start it without Steam" and a note under it where the game may be tried without Steam, and the row of the program when none is known, when the player chose one, or when a game that may be tried has more than one |
+| How it starts | For an added program whose folder holds more than one: which file starts. For a Steam game: the switch "Start it without Steam" and a note under it where the game may be tried without Steam, and the row of the program when none is known, when the player chose one, or when a game that may be tried has more than one |
 | ⋯ | What is needed rarely: pause or cancel a download, and remove the title. Without an entry there is no button |
 
-**The check program** has the grey line "Comes with Paneport", its settings and its presets, and no rating, no program section and no ⋯. Under the button stands what it is for: "Shows what arrives inside Windows: gamepad, keys, mouse and touch, the picture and the sound. To play a game afterwards, close Paneport and open it again." Why it does not start, or what became of a start, takes the place of these words.
+**The check program** has the grey line "Comes with Paneport", its settings and its presets, and no rating, no row for the program and no ⋯. Under the button stands what it is for: "Shows what arrives inside Windows: gamepad, keys, mouse and touch, the picture and the sound. To play a game afterwards, close Paneport and open it again." Why it does not start, or what became of a start, takes the place of these words.
 
 The rating shows only when a report counts for what this phone runs. "Untested" shows nothing, and neither does the rating of another build or another program. A green circle stands for "Perfect", an amber square for "Playable" and a red diamond for the three below, always with the words.
 
@@ -229,6 +228,7 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 | Needs Steam's own software, which is not there | Download, with the size, and then the percentage | What it is for |
 | Needs Steam's own software, and nobody is signed in | Sign in to Steam | Says so |
 | The check of its files came to nothing | Check again | Why |
+| Nobody knows its program, and its folder holds one | Choose a program. A tap opens the menu of the program's row, which stands at the end of the page | That Paneport does not know which one, and that it can be changed later |
 | Can start | Start | None, how the last start ended, or that the game will most likely not open |
 | Cannot start | Start, grey | Why |
 

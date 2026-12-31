@@ -35,7 +35,7 @@ public sealed class AddedTitlePageTests : IDisposable
     [InlineData("clean", TitleAction.Start, true)]
     [InlineData("steam", TitleAction.Start, false)]
     [InlineData("wrapper", TitleAction.Start, true)]
-    [InlineData("no program", TitleAction.Start, false)]
+    [InlineData("no program", TitleAction.ChooseProgram, true)]
     [InlineData("folder gone", TitleAction.Start, false)]
     [InlineData("no games", TitleAction.Start, false)]
     [InlineData("session used", TitleAction.Start, false)]
@@ -54,7 +54,7 @@ public sealed class AddedTitlePageTests : IDisposable
                 break;
             case "no program":
                 await _games.Workspace.Device.UpdateAsync(id, entry => entry! with { Executable = null }, Token);
-                line = TitlePageTexts.ChooseProgramBelow;
+                line = TitlePageTexts.ProgramNotKnown;
                 break;
             case "folder gone":
                 Directory.Delete(_games.Workspace.Importer.InstallFolderOf(id), recursive: true);

@@ -122,6 +122,12 @@ internal sealed class AddedTitleSide : TitleSide
             return Start(canAct: false, string.Empty);
         }
 
+        // The menu of the row can be opened whatever the launch flow does, and so can the button's.
+        if (_model.Entries.Effective.Executable is null && _model.OffersPrograms)
+        {
+            return ChooseProgram(Lines(_model.Status, TitlePageTexts.ProgramNotKnown));
+        }
+
         if (_model.CanLaunch)
         {
             return Start(canAct: true, Lines(_model.Status, Warns ? TitlePageTexts.ProtectedCanBeTried : string.Empty));
@@ -132,11 +138,6 @@ internal sealed class AddedTitleSide : TitleSide
             // This title's own launch was answered above, so a busy launch flow is at another's.
             var waits = _model.Status.Length == 0 && _model.IsLaunchBusy;
             return Start(canAct: false, waits ? TitlePageTexts.AnotherIsStarting : _model.Status);
-        }
-
-        if (_model.Entries.Effective.Executable is null && _model.OffersPrograms)
-        {
-            return ChooseProgram(Lines(_model.Status, TitlePageTexts.ProgramNotKnown));
         }
 
         var why = WhyRefused();

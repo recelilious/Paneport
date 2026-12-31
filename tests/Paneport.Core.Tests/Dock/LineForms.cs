@@ -7,11 +7,16 @@ namespace Paneport.Core.Tests.Dock;
 
 // Lines that a simple regular expression takes: every alternative of each group, and for a character class
 // with a count one line of the fewest characters for each of its characters and one of the most. An
-// expression with anything else in it is refused, so that no part of a grammar is passed over unseen.
+// expression with anything else in it is refused, so that no part of a grammar is passed over unseen. Where
+// the parts of one line would come together in too many ways, each of them comes once instead.
 internal sealed class LineForms
 {
     // What stands for no upper bound: the digits of the largest 64-bit number.
     private const int Unbounded = 20;
+
+    // More ways than a part of a line has alone or with a few words. A fault's four fields would give tens of
+    // thousands of lines, and a test makes hundreds of almost right lines out of each.
+    private const int MostCombined = 500;
 
     private readonly string _pattern;
     private int _at;
@@ -57,10 +62,13 @@ internal sealed class LineForms
             {
                 '(' => Group(),
                 '[' => Class(),
+                '\\' when _at + 1 < _pattern.Length && _pattern[_at + 1] is '.' or '+' => Escaped(),
                 '\\' or '.' or '*' or '+' or '?' or '{' or '}' or ']' or '^' or '$' => throw Unknown(),
                 var literal => Literal(literal),
             };
-            lines = [.. lines.SelectMany(_ => next, (line, part) => line + part)];
+            lines = lines.Count == 1 || next.Count == 1 || (long)lines.Count * next.Count <= MostCombined
+                ? [.. lines.SelectMany(_ => next, (line, part) => line + part)]
+                : [.. lines.Select(line => line + next[0]), .. next.Skip(1).Select(part => lines[0] + part)];
         }
 
         return lines;
@@ -70,6 +78,13 @@ internal sealed class LineForms
     {
         _at++;
         return [literal.ToString()];
+    }
+
+    // A dot or a plus of a module's name.
+    private List<string> Escaped()
+    {
+        _at++;
+        return Literal(_pattern[_at]);
     }
 
     private List<string> Group()

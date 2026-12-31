@@ -5,9 +5,10 @@ using System.Buffers.Binary;
 
 namespace Paneport.Core.Dock;
 
-// Counts the entries of a zip file's central directory without keeping any. The zip reader of .NET
-// makes an object for every header that it finds, whatever number the end record states, so a file
-// with millions of tiny ones would cost much memory before anyone could count them.
+// Reads a zip file's central directory before the zip reader of .NET does. That one makes an object for
+// every header that it finds, whatever number the end record states, so a file with millions of tiny
+// ones would cost much memory before anyone could count them. It also does not say how an entry is
+// packed until the entry is read.
 internal static class ClientZipDirectory
 {
     private const uint EndSignature = 0x06054b50;
@@ -20,9 +21,10 @@ internal static class ClientZipDirectory
     private const int HeaderLength = 46;
     private const int MaxCommentLength = ushort.MaxValue;
 
-    // The number of entries, or one more than the limit when there are more. First the number that the
-    // end record states counts, and then the headers that are there. The stream's position moves.
-    internal static int CountEntries(Stream zip, int limit)
+    // The number of the compression method of each entry, in the order of the directory, or null when
+    // there are more entries than the limit. First the number that the end record states counts, and
+    // then the headers that are there. The stream's position moves.
+    internal static IReadOnlyList<ushort>? ReadMethods(Stream zip, int limit)
     {
         var tail = new byte[(int)Math.Min(zip.Length, EndLength + MaxCommentLength + Zip64LocatorLength)];
         zip.Position = zip.Length - tail.Length;
@@ -58,11 +60,11 @@ internal static class ClientZipDirectory
 
         if (stated > (ulong)limit)
         {
-            return limit + 1;
+            return null;
         }
 
-        var count = 0;
-        while (count <= limit && start <= (ulong)zip.Length && (ulong)zip.Length - start >= HeaderLength)
+        var methods = new List<ushort>();
+        while (methods.Count <= limit && start <= (ulong)zip.Length && (ulong)zip.Length - start >= HeaderLength)
         {
             var header = Read(zip, start, HeaderLength);
             if (BinaryPrimitives.ReadUInt32LittleEndian(header) != HeaderSignature)
@@ -70,14 +72,14 @@ internal static class ClientZipDirectory
                 break;
             }
 
-            count++;
+            methods.Add(BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(10)));
             start += HeaderLength
                 + (ulong)BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(28))
                 + BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(30))
                 + BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(32));
         }
 
-        return count;
+        return methods.Count > limit ? null : methods;
     }
 
     private static byte[] Read(Stream zip, ulong position, int length)

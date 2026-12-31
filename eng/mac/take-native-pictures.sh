@@ -13,7 +13,7 @@
 #               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own.
 #               The script takes over <file>.stopped, the list of the services that are stopped in it,
 #               ends them at the end and removes that file
-#   --budget    how long one attempt may take, 1300 seconds by default
+#   --budget    how long one attempt may take, 1420 seconds by default
 #   --pages     only the pictures of these pages, by their names with commas or spaces between them
 #
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
@@ -60,7 +60,7 @@ gone() {
 # The pages by name.
 shelf_pages="shelf scrolled covers covers-end empty search nothing-found"
 title_pages="title title-get title-busy title-added title-question title-question-own title-menu title-developer"
-title_pages="$title_pages title-advanced add add-program"
+title_pages="$title_pages title-advanced title-check add add-program"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-question defaults defaults-end defaults-menu licenses license developer"
 settings_pages="$settings_pages diagnostics heat heat-custom"
@@ -72,7 +72,7 @@ preset_pages="presets presets-menu presets-code presets-import presets-defaults"
 upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages $file_pages"
 upright_pages="$upright_pages $preset_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
-landscape_pages="shelf-landscape title-landscape downloads-landscape settings-landscape"
+landscape_pages="shelf-landscape empty-landscape title-landscape downloads-landscape settings-landscape"
 landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
 landscape_pages="$landscape_pages defaults-landscape heat-landscape folder-landscape"
 # A game turns the phone, so its pages come last.
@@ -85,12 +85,12 @@ game_pages="$game_pages game-beside-landscape game-adjust-picture-landscape game
 game_pages="$game_pages game-adjust-keys-landscape game-adjust-sends-landscape game-adjust-macro-landscape"
 game_pages="$game_pages game-adjust-record-landscape game-keyboard-landscape"
 game_pages="$game_pages game-keyboard-more-landscape game-keyboard-top-landscape game-point-landscape"
-game_pages="$game_pages game-old-landscape"
+game_pages="$game_pages game-check-landscape game-old-landscape"
 landscape_pages="$landscape_pages $game_pages"
 walks="walk first-start-walk play-walk files-walk presets-walk game-walk-landscape"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
-budget=1300
+budget=1420
 device_file=
 pages=
 arguments=("$@")
@@ -391,7 +391,8 @@ wait_for() {
             ! grep -q '^failed ' "$signal" || return 1
             ! grep -q "^$1" "$signal" || return 0
         fi
-        sleep 1
+        # Two hundred pages wait here, one after the other, so a whole second each would cost minutes.
+        sleep 0.2
     done
     return 1
 }
@@ -495,7 +496,8 @@ picture() {
         *" $1 "*) seconds=420 ;;
     esac
     shown "$1" "$2" "$3" "$seconds" || return 1
-    sleep 1
+    # The app has given the page a second and a half to come to rest before it said so (NativePageShow).
+    sleep 0.2
     capped 60 xcrun simctl io "$device" screenshot --type=png "$pictures/$file.png" > /dev/null 2>&1 ||
         gone "$file is on the screen, and the simulator gives no picture of it."
     echo "$file" >> "$state/taken"
@@ -568,7 +570,7 @@ pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-m
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
-pictures light zh -large-text shelf covers title add-program downloads settings defaults heat-custom first-start \
+pictures light zh -large-text shelf empty covers title add-program downloads settings defaults heat-custom first-start \
     sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape \
     game-adjust-landscape game-adjust-one-landscape
 

@@ -50,7 +50,8 @@
         "sign_in_exits_in_thread", "sign_in_exits_late", "sign_in_faults",                         \
         "sign_in_faults_in_thread", "close_faults", "output_filled", "output_filled_aside",        \
         "object_unreadable", "table_elsewhere", "entry_first_elsewhere", "entry_middle_elsewhere", \
-        "entry_last_elsewhere", "entry_in_data", "table_short",                                    \
+        "entry_last_elsewhere", "entry_in_data", "table_short", "load_faults", "load_refused",     \
+        "close_calls_nothing", "close_jumps_nowhere", "close_overflows", "close_faults_handled",   \
                                                                                                    \
         "end_never", "end_unusable", "end_at_once", "end_with_token", "end_in_load",               \
         "end_in_load_blocks", "end_in_open", "end_in_open_refused", "end_in_sign_in",              \

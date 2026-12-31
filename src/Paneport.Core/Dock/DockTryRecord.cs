@@ -20,10 +20,16 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
 
     public DockTryClient? Client { get; set; }
 
+    // How the packages write the names of their entries, and which of these refused the build.
+    public IReadOnlyList<string> Entries { get; set; } = [];
+
     public long? ExitCode { get; set; }
 
     // Whether the program was started.
     public bool Launched { get; set; }
+
+    // What Wine's loader said while the program ran. Null without a session, and in the third round.
+    public DockLoaderLines? Loader { get; set; }
 
     // Null when no session began.
     public DockReportReader? Output { get; set; }
@@ -157,6 +163,11 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
             line($"SHA-256 of the list of unpacked files: {client.ListSha256}");
         }
 
+        foreach (var said in Entries)
+        {
+            line(Clean(said));
+        }
+
         line($"Result: {Clean(result).ReplaceLineEndings(" ")}");
         var second = Output?.Read() as DockSecondRoundReport;
         var third = Output?.Read() as DockThirdRoundReport;
@@ -208,6 +219,15 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
         {
             line("Nothing of this report is an address, a path or a text of the library.");
             line($"Registry, SteamPID under HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam: {DockRegistryLook.Describe(SteamPidBefore)} before the session, {DockRegistryLook.Describe(SteamPidAfter)} after it. The value is not read.");
+        }
+
+        // Before a program is started, Wine's loader has nothing to say of it.
+        if (Launched && Loader is { } loader)
+        {
+            foreach (var said in loader.Describe())
+            {
+                line(said);
+            }
         }
 
         if (Leftovers is { } leftovers)

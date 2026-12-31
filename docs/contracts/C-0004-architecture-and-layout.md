@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.12 |
-| Date | 2026-12-28 |
+| Version | 1.13 |
+| Date | 2026-12-31 |
 | Owner | recelilious |
 
 This contract fixes how Paneport is split into components, who owns what at run time, and where every kind of file lives, both in the repository and on the device. Later contracts refine the individual interfaces. The reasoning behind these choices is in [the roadmap](../research/roadmap-2026-10.md).
@@ -42,6 +42,7 @@ This contract fixes how Paneport is split into components, who owns what at run 
 | Native host | C17, Objective-C | MIT | `src/native/host` | Process-wide setup, the single signal dispatcher, the JIT code pool (C-0006), the memory and thermal governor, Wine session and pseudo-process control, display and input bridging, logging. |
 | Host interface headers | C17 | MIT | `src/native/include/paneport` | The public C headers of the host interface and the Wine bridge (C-0005). |
 | Dock host | C17 | MIT | `src/guest/dockhost` | The headless host for Valve's Steam client library inside the Wine session (C-0007). A Windows x86-64 program built with llvm-mingw. |
+| Check program | C17 | MIT | `src/guest/gamecheck` | The program of the title that the app ships (C-0008 section 1). It shows the player what arrives inside Windows: gamepad, keys, mouse, picture and sound. A Windows x86-64 program built with llvm-mingw. |
 | Wine fork | C, Objective-C | LGPL-2.1-or-later | `external/Paneport-wine` | Single-process wineserver, pseudo-processes, the iOS display and input driver, RemoteIO audio, Darwin and iOS fixes. |
 | FEX fork | C++ | MIT | `external/Paneport-FEX` | The ARM64EC and WoW64 emulation modules, with iOS host hooks. |
 | DXMT fork | C++ | LGPL-2.1-or-later | `external/Paneport-dxmt` | Direct3D 10 and 11 on Metal. |
@@ -87,7 +88,8 @@ Paneport/
 │   │   ├── include/paneport/
 │   │   └── host/
 │   └── guest/
-│       └── dockhost/
+│       ├── dockhost/
+│       └── gamecheck/
 ├── tests/
 │   ├── Paneport.Core.Tests/
 │   ├── Paneport.Steam.Tests/
@@ -202,3 +204,4 @@ All paths are inside the app container.
 | 1.10 | 2026-12-26 | Accepted by recelilious, together with C-0008 1.4. Comes from recelilious's decisions of 2026-12-22 to 2026-12-24 on the interface. Section 4: the app gets a file manager, with the places it shows, what it never shows or changes, and how it writes. The table says that `settings/` also holds the user's defaults, that the staging folder also serves the file manager, and that the file manager shows the exports. |
 | 1.11 | 2026-12-27 | Accepted by recelilious. Comes from the review of the pull request that brought the three changes of 2026-12-26 (#280): these sentences no longer agreed with them. Section 4: the save export leaves out the data folders of Valve's client, as C-0007 section 3 already asked; the file manager neither copies nor moves a file of a Steam title into `Documents/`, and puts none of the three files by which a title could start without Steam into a Steam title's folder. The row of 1.10 names the days of its decisions rightly. What a work of the file manager writes or moves aside lies in a folder of its own that iOS never empties, and the app undoes an ended work at its next start; this comes from the review of stage S8.5.9. |
 | 1.12 | 2026-12-28 | Accepted by recelilious, together with C-0008 1.6. Comes from recelilious's request of 2026-12-28 for one system of control presets in a game. Section 2: Paneport.iOS also holds the on-screen controls, in UIKit. Section 4: a folder for the user's own control presets, which is part of the backups. |
+| 1.13 | 2026-12-31 | Accepted by recelilious, together with C-0008 1.8, C-0009 1.8, C-0010 1.6 and C-0011 1.15. Comes from recelilious's request of 2026-12-23 for a program inside Windows that shows which input arrives, and its plan of 2026-12-30. Section 2: a row for the check program. Section 3: its folder. |

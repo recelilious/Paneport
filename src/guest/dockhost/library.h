@@ -28,6 +28,8 @@ struct dock_library {
     uint8_t sha256[DOCK_SHA256_SIZE];
     bool has_size;
     bool has_sha256;
+    // The last error that Windows left when it refused the library, after DOCK_EXIT_CLIENT_LOAD.
+    uint32_t load_error;
     const struct dock_record *record;
 };
 

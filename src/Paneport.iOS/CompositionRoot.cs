@@ -171,7 +171,8 @@ internal static partial class CompositionRoot
             Path.Combine(NSBundle.MainBundle.BundlePath, "wine", "prefix-template"),
             new PhysicalPrefixFiles(),
             new BackupMarks(),
-            log);
+            log,
+            DeviceFreeSpace.Of);
         var prefixInstall = prefixes.InstallAsync(PrefixNames.Shared, CancellationToken.None);
 
         // Follows the governor's pressure and thermal events for the life of the app, which holds it
@@ -208,7 +209,8 @@ internal static partial class CompositionRoot
         // The user's own control presets (docs/design/control-presets.md).
         var controlPresets = new ControlPresetStore(storage.PathOf(StorageLayout.Controls), files, log);
         var importer = new GameImporter(
-            root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed, controlPresets);
+            root, storage, compat, DeviceFreeSpace.Of, log, copyHold, ownRates, lastUsed, controlPresets,
+            Path.Combine(NSBundle.MainBundle.BundlePath, GameCheck.FolderName));
         // Keeps the renames of the file manager and a launch apart, and what reads the games' files for
         // long from the deletion of a title's Windows files.
         var fileGate = new FileWorkGate();

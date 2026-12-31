@@ -10,13 +10,21 @@
 //                in, the outlines of the glyphs, and a glyph run on a bitmap render target
 //   gdi          GDI: a font, the extent of a text, and TextOutW into a DIB section; the smooth
 //                edges of small text, the list of fonts, what stands in for a font that is not
-//                there, and a font that the program brings. A number after it is the ANSI code
-//                page that the session must have, for a case that sets the session's locale
+//                there, and a font that the program brings
+//   cjk          Chinese, Japanese and Korean letters with GDI: no box, the names of Windows'
+//                fonts, two columns, the metrics, the outlines and a font of the program's own
+//                under one of the names (../text/cjk_gdi.c)
+//   cjk-directwrite, cjk-gdiplus
+//                the same letters laid out with DirectWrite and drawn with GDI+
 //
-// Without an argument it runs both, for a run by hand. Wine without a font library draws nothing
-// and still reports success from most of these calls, so every check looks at what came out: the
-// widths, the outlines and the pixels. The widths and counts depend on the font's version, so the
-// program prints them only when a check on them fails.
+// A number after gdi or a cjk mode is the ANSI code page that the session must have, for a case
+// that sets the session's locale. "cjk planted" expects U+E0FF, which no font has, not to be a box,
+// so that the planted case of the harness fails and shows that the check sees one.
+//
+// Without an argument it runs directwrite and gdi, for a run by hand. Wine without a font library
+// draws nothing and still reports success from most of these calls, so every check looks at what
+// came out: the widths, the outlines and the pixels. The widths and counts depend on the font's
+// version, so the program prints them only when a check on them fails.
 
 #include <limits.h>
 #include <stdbool.h>
@@ -34,6 +42,10 @@
 #include <d2d1.h>
 #include <dwrite.h>
 
+#include "../text/cjk.h"
+#include "../text/cjk_names.h"
+#include "../text/outline_sink.h"
+#include "../text/own_font.h"
 #include "test_output.h"
 
 #define FAMILY L"Tahoma"
@@ -101,88 +113,6 @@ static bool check_changed(struct pp_test_run *run, const char *area, unsigned ch
     }
     return pp_test_check(run, passed, "the text is in the image");
 }
-
-// A sink of outlines that counts what it gets. It lives on the stack of its user, who is the only
-// holder of a reference, so AddRef and Release count nothing.
-struct outline_counter {
-    ID2D1SimplifiedGeometrySink sink;
-    unsigned figures;
-    unsigned segments;
-};
-
-static struct outline_counter *counter_of(ID2D1SimplifiedGeometrySink *sink) {
-    return CONTAINING_RECORD(sink, struct outline_counter, sink);
-}
-
-static HRESULT STDMETHODCALLTYPE sink_query(IUnknown *sink, REFIID interface_id, void **object) {
-    if (IsEqualIID(interface_id, &IID_IUnknown) ||
-        IsEqualIID(interface_id, &IID_ID2D1SimplifiedGeometrySink)) {
-        *object = sink;
-        return S_OK;
-    }
-    *object = NULL;
-    return E_NOINTERFACE;
-}
-
-static ULONG STDMETHODCALLTYPE sink_reference(IUnknown *sink) {
-    (void)sink;
-    return 1U;
-}
-
-static void STDMETHODCALLTYPE sink_fill_mode(ID2D1SimplifiedGeometrySink *sink,
-                                             D2D1_FILL_MODE mode) {
-    (void)sink;
-    (void)mode;
-}
-
-static void STDMETHODCALLTYPE sink_segment_flags(ID2D1SimplifiedGeometrySink *sink,
-                                                 D2D1_PATH_SEGMENT flags) {
-    (void)sink;
-    (void)flags;
-}
-
-static void STDMETHODCALLTYPE sink_begin_figure(ID2D1SimplifiedGeometrySink *sink,
-                                                D2D1_POINT_2F start, D2D1_FIGURE_BEGIN begin) {
-    (void)start;
-    (void)begin;
-    counter_of(sink)->figures++;
-}
-
-static void STDMETHODCALLTYPE sink_lines(ID2D1SimplifiedGeometrySink *sink,
-                                         const D2D1_POINT_2F *points, UINT32 count) {
-    (void)points;
-    counter_of(sink)->segments += count;
-}
-
-static void STDMETHODCALLTYPE sink_beziers(ID2D1SimplifiedGeometrySink *sink,
-                                           const D2D1_BEZIER_SEGMENT *beziers, UINT32 count) {
-    (void)beziers;
-    counter_of(sink)->segments += count;
-}
-
-static void STDMETHODCALLTYPE sink_end_figure(ID2D1SimplifiedGeometrySink *sink,
-                                              D2D1_FIGURE_END end) {
-    (void)sink;
-    (void)end;
-}
-
-static HRESULT STDMETHODCALLTYPE sink_close(ID2D1SimplifiedGeometrySink *sink) {
-    (void)sink;
-    return S_OK;
-}
-
-static const ID2D1SimplifiedGeometrySinkVtbl k_sink_functions = {
-    .Base.QueryInterface = sink_query,
-    .Base.AddRef = sink_reference,
-    .Base.Release = sink_reference,
-    .SetFillMode = sink_fill_mode,
-    .SetSegmentFlags = sink_segment_flags,
-    .BeginFigure = sink_begin_figure,
-    .AddLines = sink_lines,
-    .AddBeziers = sink_beziers,
-    .EndFigure = sink_end_figure,
-    .Close = sink_close,
-};
 
 // The font of the family in the system's collection, or NULL with a failed check.
 static IDWriteFontFace *find_face(struct pp_test_run *run, IDWriteFactory *factory) {
@@ -283,7 +213,8 @@ static bool make_run(struct pp_test_run *run, IDWriteFontFace *face, UINT16 *gly
 }
 
 static bool outline_directwrite(struct pp_test_run *run, const DWRITE_GLYPH_RUN *glyph_run) {
-    struct outline_counter counter = {.sink = {.lpVtbl = &k_sink_functions}};
+    struct pp_outline_sink counter;
+    pp_outline_sink_init(&counter);
     if (!succeeded(run,
                    IDWriteFontFace_GetGlyphRunOutline(
                        glyph_run->fontFace, glyph_run->fontEmSize, glyph_run->glyphIndices, NULL,
@@ -401,11 +332,6 @@ static const WCHAR *const k_wine_families[] = {
     L"Courier", L"MS Sans Serif", L"Small Fonts", L"System",   L"Fixedsys",
 };
 
-static bool runs_under_wine(void) {
-    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    return (ntdll != NULL && GetProcAddress(ntdll, "wine_get_version") != NULL) != 0;
-}
-
 // How many pixels of the image are neither black nor white, after the sample was drawn in Tahoma
 // at the size of buttons with the quality. UINT_MAX when no font could be made.
 static unsigned mixed_pixels(HDC context, DWORD quality) {
@@ -440,7 +366,7 @@ static void check_smoothing(struct pp_test_run *run, HDC context) {
     BOOL enabled = FALSE;
     UINT type = 0U;
     const bool judged =
-        (runs_under_wine() ||
+        (pp_runs_under_wine() ||
          (SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0U, &enabled, 0U) != 0 && enabled &&
           SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0U, &type, 0U) != 0 &&
           type == FE_FONTSMOOTHINGCLEARTYPE)) != 0;
@@ -462,7 +388,7 @@ static void check_smoothing(struct pp_test_run *run, HDC context) {
 
 struct families {
     bool tahoma;
-    // A family that is none of Wine's, or empty.
+    // A family that is none of Wine's and none of the font for East Asian letters, or empty.
     WCHAR other[LF_FACESIZE];
 };
 
@@ -484,17 +410,20 @@ static int CALLBACK see_family(const LOGFONTW *font, const TEXTMETRICW *metrics,
             return 1;
         }
     }
-    (void)wcsncpy(families->other, name, LF_FACESIZE - 1);
+    if (!pp_is_cjk_family(name)) {
+        (void)wcsncpy(families->other, name, LF_FACESIZE - 1);
+    }
     return 1;
 }
 
-// GDI lists Tahoma, and under Wine no font of the system that Wine runs on.
+// GDI lists Tahoma, and under Wine no font of the system that Wine runs on: only Wine's own, those
+// of Noto Sans CJK and the names that stand for them.
 static void check_font_list(struct pp_test_run *run, HDC context) {
     LOGFONTW every = {.lfCharSet = DEFAULT_CHARSET};
     struct families families = {.tahoma = false, .other = L""};
     (void)EnumFontFamiliesExW(context, &every, see_family, (LPARAM)&families, 0U);
     const bool passed =
-        (families.tahoma && (!runs_under_wine() || families.other[0] == L'\0')) != 0;
+        (families.tahoma && (!pp_runs_under_wine() || families.other[0] == L'\0')) != 0;
     if (!passed) {
         pp_test_line(run, "text: Tahoma is %s, and the list has %ls",
                      families.tahoma ? "listed" : "not listed", families.other);
@@ -554,8 +483,9 @@ static bool is_symbol_family(const WCHAR *family) {
 
 // A face that is not there is replaced by one with letters, whatever the charset, and the font has
 // the charset that was asked for, by which the A functions read the text of the program. For the
-// default charset that is the session's. Under Wine the font is Tahoma, the only one for text that
-// the app carries with outlines.
+// default charset that is the session's. Under Wine the font is Tahoma, which links to the font for
+// East Asian letters; "MS Shell Dlg" alone stands for the dialog font of the session's country in a
+// session of East Asia.
 static void check_fallback(struct pp_test_run *run, HDC context) {
     CHARSETINFO session = {.ciCharset = ANSI_CHARSET};
     // NOLINTNEXTLINE(performance-no-int-to-ptr): the function takes the code page as a pointer.
@@ -583,18 +513,24 @@ static void check_fallback(struct pp_test_run *run, HDC context) {
         {L"Segoe UI", DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, -1},
         {L"MS Shell Dlg", DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, -1},
     };
-    const bool wine = runs_under_wine();
+    const bool wine = pp_runs_under_wine();
+    const unsigned page = GetACP();
+    const bool east_asian = (page == 932U || page == 936U || page == 949U || page == 950U) != 0;
     bool passed = true;
     for (size_t i = 0U; i < sizeof(wanted) / sizeof(wanted[0]); i++) {
         const struct chosen chosen =
             choose_font(context, wanted[i].face, wanted[i].charset, wanted[i].precision);
+        const WCHAR *family = east_asian && wcscmp(wanted[i].face, L"MS Shell Dlg") == 0
+                                  ? pp_session_dialog_font(page)
+                                  : FAMILY;
         const bool right = (chosen.has_letter && !is_symbol_family(chosen.family) &&
                             (wanted[i].expected < 0 || chosen.charset == wanted[i].expected) &&
-                            (!wine || _wcsicmp(chosen.family, FAMILY) == 0)) != 0;
+                            (!wine || _wcsicmp(chosen.family, family) == 0)) != 0;
         if (!right) {
-            pp_test_line(run, "text: %ls with charset %lu gives \"%ls\", charset %d, %s an H",
-                         wanted[i].face, wanted[i].charset, chosen.family, chosen.charset,
-                         chosen.has_letter ? "with" : "without");
+            pp_test_line(
+                run, "text: %ls with charset %lu gives \"%ls\", charset %d, %s an H, not %ls",
+                wanted[i].face, wanted[i].charset, chosen.family, chosen.charset,
+                chosen.has_letter ? "with" : "without", wine ? family : L"a font for text");
         }
         passed = (passed && right) != 0;
     }
@@ -603,135 +539,19 @@ static void check_fallback(struct pp_test_run *run, HDC context) {
         pp_test_verdict(pp_test_check(run, passed, "GDI replaces a missing font by one for text")));
 }
 
-// A font of the program's own, as a game brings letters that the system lacks: a TrueType file
-// that this program writes, with one glyph, a square, for the letter A. No system has its family,
-// so a pass shows that the file is what drew. The tables are in the units of the format, in big
-// endian words.
+// The family of the program's own font, which no system has, so a pass shows that the file is what
+// drew.
 #define OWN_FAMILY L"Paneport Square"
-#define OWN_FILE_SIZE 1024U
-#define OWN_TABLES 10U
-
-// OS/2, version 1: a regular font with the Latin 1 code page, 800 units above the baseline and
-// 200 below it.
-static const uint16_t k_os2[] = {
-    1,      1000,   400,    5,      0,   650,    600, 0,   75,  650, 600, 0, 350, 50, 260,
-    0,      0,      0,      0,      0,   0,      0,   1,   0,   0,   0,   0, 0,   0,  0x504E,
-    0x5054, 0x0040, 0x0041, 0x0041, 800, 0xFF38, 0,   800, 200, 0,   1,   0, 0,
-};
-// cmap: Unicode for Windows, format 4, which maps A to glyph 1.
-static const uint16_t k_cmap[] = {
-    0, 1, 3, 1, 0, 12, 4, 32, 0, 4, 4, 1, 0, 0x0041, 0xFFFF, 0, 0x0041, 0xFFFF, 0xFFC0, 1, 0, 0,
-};
-// glyf: glyph 1, one contour of four points from (100, 0) to (900, 800). Glyph 0 is empty.
-static const uint16_t k_glyf[] = {
-    1, 100, 0, 900, 800, 3, 0, 0x0101, 0x0101, 100, 0, 800, 0, 0, 800, 0, 0xFCE0, 0,
-};
-// head: 1000 units to the em, short offsets in loca. The third and fourth words are the checksum
-// of the file, which is written last.
-static const uint16_t k_head[] = {
-    1, 0, 1, 0, 0,   0, 0x5F0F, 0x3CF5, 0x000B, 1000, 0, 0, 0, 0,
-    0, 0, 0, 0, 100, 0, 900,    800,    0,      8,    2, 0, 0,
-};
-static const uint16_t k_hhea[] = {
-    1, 0, 800, 0xFF38, 0, 1000, 100, 100, 900, 1, 0, 0, 0, 0, 0, 0, 0, 2,
-};
-static const uint16_t k_hmtx[] = {1000, 0, 1000, 100};
-static const uint16_t k_loca[] = {0, 0, 18};
-static const uint16_t k_maxp[] = {1, 0, 2, 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0};
-static const uint16_t k_post[] = {3, 0, 0, 0, 0xFF9C, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-
-static void put_word(BYTE *at, unsigned value) {
-    at[0] = (BYTE)(value >> 8U);
-    at[1] = (BYTE)value;
-}
-
-static void put_long(BYTE *at, uint32_t value) {
-    put_word(at, value >> 16U);
-    put_word(at + 2, value);
-}
-
-static uint32_t checksum(const BYTE *data, size_t size) {
-    uint32_t sum = 0U;
-    for (size_t i = 0U; i < size; i++) {
-        sum += (uint32_t)data[i] << (24U - (8U * (i % 4U)));
-    }
-    return sum;
-}
-
-// The name table: family, style, unique name, full name, version and PostScript name.
-static size_t write_names(BYTE *table) {
-    static const WCHAR *const names[] = {
-        OWN_FAMILY, L"Regular", L"Paneport Square 1", OWN_FAMILY, L"Version 1.0", L"PaneportSquare",
-    };
-    const unsigned count = sizeof(names) / sizeof(names[0]);
-    const unsigned strings = 6U + (12U * count);
-    unsigned used = 0U;
-    put_word(table, 0U);
-    put_word(table + 2, count);
-    put_word(table + 4, strings);
-    for (unsigned i = 0U; i < count; i++) {
-        BYTE *record = table + 6U + ((size_t)i * 12U);
-        const unsigned length = (unsigned)wcslen(names[i]);
-        put_word(record, 3U);          // Windows
-        put_word(record + 2, 1U);      // Unicode
-        put_word(record + 4, 0x0409U); // English
-        put_word(record + 6, i + 1U);
-        put_word(record + 8, length * 2U);
-        put_word(record + 10, used);
-        for (unsigned c = 0U; c < length; c++) {
-            put_word(table + strings + used + ((size_t)c * 2U), names[i][c]);
-        }
-        used += length * 2U;
-    }
-    return (size_t)strings + used;
-}
-
-// Writes the font into a zeroed buffer of OWN_FILE_SIZE bytes and returns its size.
-static DWORD write_own_font(BYTE *file) {
-    // In the order of their tags, as the format wants them.
-    const struct {
-        const char *tag;
-        const uint16_t *words;
-        size_t count;
-    } tables[OWN_TABLES] = {
-#define TABLE(tag, words) {tag, words, sizeof(words) / sizeof((words)[0])}
-        TABLE("OS/2", k_os2),  TABLE("cmap", k_cmap), TABLE("glyf", k_glyf), TABLE("head", k_head),
-        TABLE("hhea", k_hhea), TABLE("hmtx", k_hmtx), TABLE("loca", k_loca), TABLE("maxp", k_maxp),
-        {"name", NULL, 0U},    TABLE("post", k_post),
-#undef TABLE
-    };
-    size_t offset = 12U + (16U * OWN_TABLES);
-    size_t head = 0U;
-    put_long(file, 0x00010000U);
-    put_word(file + 4, OWN_TABLES);
-    put_word(file + 6, 128U); // the three numbers of a binary search of ten entries
-    put_word(file + 8, 3U);
-    put_word(file + 10, 32U);
-    for (unsigned i = 0U; i < OWN_TABLES; i++) {
-        size_t length = tables[i].count * 2U;
-        for (size_t word = 0U; word < tables[i].count; word++) {
-            put_word(file + offset + (word * 2U), tables[i].words[word]);
-        }
-        if (tables[i].words == NULL) {
-            length = write_names(file + offset);
-        } else if (tables[i].words == k_head) {
-            head = offset;
-        }
-        BYTE *record = file + 12U + ((size_t)i * 16U);
-        memcpy(record, tables[i].tag, 4U);
-        put_long(record + 4, checksum(file + offset, length));
-        put_long(record + 8, (uint32_t)offset);
-        put_long(record + 12, (uint32_t)length);
-        offset += (length + 3U) & ~(size_t)3U;
-    }
-    put_long(file + head + 8U, 0xB1B0AFBAU - checksum(file, offset));
-    return (DWORD)offset;
-}
 
 // The program adds its font from memory, selects it and draws with it: four squares.
 static void check_own_font(struct pp_test_run *run, HDC context) {
-    BYTE file[OWN_FILE_SIZE] = {0};
-    const DWORD size = write_own_font(file);
+    const struct pp_own_font own = {
+        .family = OWN_FAMILY,
+        .native = NULL,
+        .code_pages = PP_OWN_LATIN,
+    };
+    BYTE file[PP_OWN_FILE_SIZE] = {0};
+    const DWORD size = pp_write_own_font(file, &own);
     DWORD added = 0U;
     HANDLE resource = AddFontMemResourceEx(file, size, NULL, &added);
     HFONT font = CreateFontW(-EM_SIZE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
@@ -821,25 +641,73 @@ static void check_gdi(struct pp_test_run *run) {
     }
 }
 
+// What the arguments ask for: the mode, and after it nothing, a code page, or "planted".
+struct request {
+    const char *mode;
+    unsigned long code_page;
+    bool planted;
+};
+
+static bool parse(int argc, char **argv, struct request *request) {
+    static const char *const modes[] = {
+        "directwrite", "gdi", "cjk", "cjk-directwrite", "cjk-gdiplus",
+    };
+    *request = (struct request){.mode = NULL, .code_page = 0U, .planted = false};
+    if (argc == 1) {
+        return true;
+    }
+    if (argc > 3) {
+        return false;
+    }
+    for (size_t i = 0U; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        if (strcmp(argv[1], modes[i]) == 0) {
+            request->mode = modes[i];
+        }
+    }
+    if (request->mode == NULL || (argc == 3 && strcmp(request->mode, "directwrite") == 0)) {
+        return false;
+    }
+    if (argc == 3 && strcmp(request->mode, "cjk") == 0 && strcmp(argv[2], "planted") == 0) {
+        request->planted = true;
+    } else if (argc == 3) {
+        request->code_page = strtoul(argv[2], NULL, 10);
+        return request->code_page != 0U;
+    }
+    return true;
+}
+
+// The line that a case with a locale of its own holds the session's code page to.
+static void check_code_page(struct pp_test_run *run, const struct request *request) {
+    const char *area =
+        request->mode != NULL && strncmp(request->mode, "cjk", 3U) == 0 ? request->mode : "gdi";
+    const bool passed =
+        pp_test_check(run, GetACP() == request->code_page, "the session has the code page");
+    pp_test_line(run, "%s: code page %u %s", area, GetACP(), pp_test_verdict(passed));
+}
+
 int main(int argc, char **argv) {
     struct pp_test_run run = {.program = "text", .failures = 0U, .output_failed = false};
-    const bool both = argc == 1;
-    const bool directwrite = (both || (argc == 2 && strcmp(argv[1], "directwrite") == 0)) != 0;
-    const bool gdi = (both || ((argc == 2 || argc == 3) && strcmp(argv[1], "gdi") == 0)) != 0;
+    struct request request;
+    const bool known = parse(argc, argv, &request);
     pp_test_line(&run, "text: an %s build", PP_TEST_ARCHITECTURE);
-    if (pp_test_check(&run, (directwrite || gdi) != 0, "the argument is directwrite or gdi")) {
-        if (directwrite) {
-            check_directwrite(&run);
-        }
-        if (argc == 3) {
-            const unsigned long page = strtoul(argv[2], NULL, 10);
-            const bool passed =
-                pp_test_check(&run, GetACP() == page, "the session has the code page");
-            pp_test_line(&run, "gdi: code page %u %s", GetACP(), pp_test_verdict(passed));
-        }
-        if (gdi) {
-            check_gdi(&run);
-        }
+    if (!pp_test_check(&run, known, "the arguments name a mode of text.exe")) {
+        return pp_test_finish(&run, 0);
+    }
+    const char *mode = request.mode;
+    if (mode == NULL || strcmp(mode, "directwrite") == 0) {
+        check_directwrite(&run);
+    }
+    if (request.code_page != 0U) {
+        check_code_page(&run, &request);
+    }
+    if (mode == NULL || strcmp(mode, "gdi") == 0) {
+        check_gdi(&run);
+    } else if (strcmp(mode, "cjk") == 0) {
+        pp_check_cjk(&run, request.planted);
+    } else if (strcmp(mode, "cjk-directwrite") == 0) {
+        pp_check_cjk_directwrite(&run);
+    } else if (strcmp(mode, "cjk-gdiplus") == 0) {
+        pp_check_cjk_gdiplus(&run);
     }
     return pp_test_finish(&run, 0);
 }

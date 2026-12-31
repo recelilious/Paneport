@@ -86,6 +86,9 @@ public sealed partial class ShelfRowViewModel : ObservableObject
 
     internal Title? Local { get; private set; }
 
+    // The check program, which stands after the player's own programs.
+    internal bool IsBuiltIn => Local is { IsBuiltIn: true };
+
     internal bool OnDevice { get; private set; }
 
     internal bool IsOther { get; private set; }
@@ -198,7 +201,8 @@ public sealed partial class ShelfRowViewModel : ObservableObject
         Rename(title.Name);
 
         var gone = title.InstallState.Status == InstallStatus.NotInstalled;
-        Offer(gone ? ShelfTexts.FilesMissing : PlayedLine(), gone ? ShelfAction.None : ShelfAction.Start);
+        var line = gone ? ShelfTexts.FilesMissing : title.IsBuiltIn ? GameCheckTexts.ComesWithPaneport : PlayedLine();
+        Offer(line, gone ? ShelfAction.None : ShelfAction.Start);
         return moved;
     }
 
@@ -235,7 +239,7 @@ public sealed partial class ShelfRowViewModel : ObservableObject
 
     private void Offer(string line, ShelfAction action, int percent = 0)
     {
-        Line = Id.Source == TitleSource.Local ? ShelfTexts.AddedLine(line) : line;
+        Line = Local is { IsBuiltIn: false } ? ShelfTexts.AddedLine(line) : line;
         ShortLine = line;
         Action = action;
         (ActionText, ActionLabel) = action switch

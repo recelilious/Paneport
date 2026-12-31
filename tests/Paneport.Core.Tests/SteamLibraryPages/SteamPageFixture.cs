@@ -40,11 +40,18 @@ internal sealed class SteamPageFixture
     public LibraryViewModel NewLibraryPage() => new(
         Fakes.Library, Navigator, Fakes.Log, steamLibrary: Services, steamService: Steam);
 
-    // Shows the page the way the shell does, then loads it, and runs what the dispatcher queued.
+    // Shows the page the way the shell does, then loads it, and runs what the dispatcher queued. The app
+    // reads a title's entries at both steps on its one UI thread. Without one the two reads would run side
+    // by side here, and the older could have the last word, so the first ends before the second begins.
     public async Task<T> ShowAsync<T>(T page)
         where T : PageViewModel
     {
         page.NotifyShown();
+        if (page is SteamTitleDetailsViewModel title)
+        {
+            await title.ShownRead.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
         await page.LoadAsync(CancellationToken.None);
         Dispatcher.RunPending();
         return page;

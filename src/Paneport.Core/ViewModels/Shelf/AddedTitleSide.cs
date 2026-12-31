@@ -7,7 +7,7 @@ using Paneport.Core.Sessions;
 
 namespace Paneport.Core.ViewModels.Shelf;
 
-// An added program on its page (docs/design/native-pages.md section 11).
+// An added program, or the check program of the app, on its page (docs/design/native-pages.md section 11).
 internal sealed class AddedTitleSide : TitleSide
 {
     private readonly TitleDetailsViewModel _model;
@@ -43,7 +43,28 @@ internal sealed class AddedTitleSide : TitleSide
     // Nothing but the declaration stands between the player and the start.
     private bool OnlyDeclarationMissing => _model is { CanDeclare: true, CouldStart: true };
 
-    public override TitleState Read()
+    public override TitleState Read() => _model.Title.Title.IsBuiltIn ? OfTheApp(ReadAdded()) : ReadAdded();
+
+    // Nothing of the check program can be changed but its settings, and nobody rates it. What the app says of a start
+    // goes before the words on what the program is for. A program that is not the reviewed one cannot be declared free
+    // of CEG here, so it does not start.
+    private TitleState OfTheApp(TitleState state) => state with
+    {
+        SourceLine = GameCheckTexts.ComesWithPaneport,
+        CanAct = state.CanAct && _model.CanLaunch,
+        Line = state.Line.Length > 0 ? state.Line
+            : _model.Refusal.Length > 0 ? _model.Refusal
+            : GameCheckTexts.Explained,
+        Rating = null,
+        Menu = [],
+        Question = null,
+        OffersPrograms = false,
+        Program = string.Empty,
+        ProgramMenu = [],
+        OffersDeclaration = false,
+    };
+
+    private TitleState ReadAdded()
     {
         var removable = _model.IsLocalGame && !_model.IsRemoved && _model.AskRemovalCommand.CanExecute(null);
         return Button() with

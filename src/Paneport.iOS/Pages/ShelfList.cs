@@ -35,6 +35,8 @@ internal sealed class ShelfList : UICollectionView
             typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Footer, ShelfListContents.Footer);
         RegisterClassForSupplementaryView(
             typeof(LastRunView), new NSString(LastRunView.Kind), LastRunView.Kind);
+        RegisterClassForSupplementaryView(
+            typeof(EmptyShelfView), new NSString(EmptyShelfView.Kind), EmptyShelfView.Kind);
         _source = new UICollectionViewDiffableDataSource<NSString, NSString>(this, contents.CreateCell)
         {
             SupplementaryViewProvider = contents.CreateSupplement,
@@ -121,6 +123,26 @@ internal sealed class ShelfList : UICollectionView
         }
     }
 
+    // What an empty shelf says stands below the rows, when there are any at all.
+    public void SetEmpty(ShelfEmptyState? empty)
+    {
+        if (ReferenceEquals(empty, _contents.Empty))
+        {
+            return;
+        }
+
+        var stood = _contents.Empty is not null;
+        _contents.Empty = empty;
+        if (stood && empty is not null)
+        {
+            EmptyPage()?.Show(empty);
+        }
+        else
+        {
+            ((UICollectionViewCompositionalLayout)CollectionViewLayout).Configuration = _contents.CreateConfiguration();
+        }
+    }
+
     public void SetLastRun(LastRunViewModel? run)
     {
         if (ReferenceEquals(run, _contents.LastRun))
@@ -165,6 +187,7 @@ internal sealed class ShelfList : UICollectionView
         }
 
         LastRunLine()?.Draw();
+        EmptyPage()?.Draw();
         CollectionViewLayout.InvalidateLayout();
     }
 
@@ -173,6 +196,13 @@ internal sealed class ShelfList : UICollectionView
     {
         using var kind = new NSString(LastRunView.Kind);
         return GetVisibleSupplementaryViews(kind).OfType<LastRunView>().FirstOrDefault();
+    }
+
+    // The page of an empty shelf below the rows, while it is on the screen.
+    public EmptyShelfView? EmptyPage()
+    {
+        using var kind = new NSString(EmptyShelfView.Kind);
+        return GetVisibleSupplementaryViews(kind).OfType<EmptyShelfView>().FirstOrDefault();
     }
 
     private void MakeCellsAnew(Action change)

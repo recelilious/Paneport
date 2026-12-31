@@ -70,6 +70,7 @@
     "macos-runner-image": "GitHub-hosted runner images (actions/runner-images)",
     "meson": "Meson, Ninja",
     "ninja": "Meson, Ninja",
+    "noto-sans-cjk": "Noto Sans CJK",
     "python": "Python (python-build-standalone)",
     "reuse": "REUSE tool",
     "xcode": "Xcode"

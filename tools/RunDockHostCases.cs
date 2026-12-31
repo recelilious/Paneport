@@ -8,7 +8,8 @@
 // holds the name, the tokens or the made-up account's ID of the tests, that the program that ships
 // writes nothing to either stream, how a run ends when the client's library faults, what overwrites
 // the token then, and that every line of the reports of --try, --second-round and --third-round has
-// the form of docs/design/dock-host.md sections 7.5 to 7.7.
+// the form of docs/design/dock-host.md sections 7.5 to 7.7. Of the faults that --try and
+// --second-round report it plays the ones that end a process, and more of them than a report takes.
 // src/guest/dockhost/README.md describes it.
 //
 //   dotnet run tools/RunDockHostCases.cs                    every case
@@ -200,17 +201,48 @@ if (ran > 1)
     playNatively("a fault in the sign-in call", "sign_in_faults", Fault, overwritten);
     playNatively("a fault in another thread during the sign-in call", "sign_in_faults_in_thread", Fault, overwritten);
     playNatively("a fault after the sign-in", "license_crashes", Fault, overwritten[1..]);
+    // The stub raises these itself, so the report has the function that raised them and not what was wanted.
+    const string Raised = @"~ dock-try: fault 3221225477 other KERNELBASE\.dll [0-9]+";
+    string[] first = ["--try", "--library", "stub"];
     playNatively("a fault in the last call of --try keeps the lines before it", "close_faults", Fault,
         ["dock-try: step close", "dock-try: guard passed", "stub: close, on the object: pass, with zeros: pass",
-            "test: the token is there when a fault arrives: fail", overwritten[1]], "--try", "--library", "stub");
-    // No code of ours runs after a fault, so what was called last is the last line of the report.
+            Raised, "test: the token is there when a fault arrives: fail", overwritten[1]], first);
+    // The last lines of a report without an end are what was called last and the fault of it.
     string[] second = ["--second-round", "--library", "stub", "--build", "1700000001"];
     playNatively("a fault in a call of the second round keeps the lines before it", "u22_faults", Fault,
         ["dock-try: call u22", "stub: u22, on the object: pass, with zeros: pass",
-            "test: the token is there when a fault arrives: fail", overwritten[1]], second);
+            Raised, "test: the token is there when a fault arrives: fail", overwritten[1]], second);
     playNatively("a fault in X2 of the second round", "x2_faults", Fault,
         ["dock-try: call x2", "stub: x2, on the object: pass, with zeros: pass",
-            "test: the token is there when a fault arrives: fail", overwritten[1]], second);
+            Raised, "test: the token is there when a fault arrives: fail", overwritten[1]], second);
+    const string CallOfNothing = @"~ dock-try: fault 3221225477 run-low dock_stub\.dll [0-9]+";
+    playNatively("a call through a null pointer in --try names the library that made it", "close_calls_nothing", Fault,
+        ["stub: close, on the object: pass, with zeros: pass",
+            CallOfNothing, "test: the token is there when a fault arrives: fail", overwritten[1]], first);
+    playNatively("a call through a null pointer in the second round", "close_calls_nothing", Fault,
+        ["dock-try: call c1", "stub: close, on the object: pass, with zeros: pass",
+            CallOfNothing, "test: the token is there when a fault arrives: fail", overwritten[1]], second);
+    // The library's function jumps away at once, so the address on the stack is the program's own.
+    playNatively("a call that ends nowhere names the program that made it", "close_jumps_nowhere", Fault,
+        ["dock-try: guard passed", @"~ dock-try: fault 3221225477 run-low dockhost_test\.exe [0-9]+",
+            "test: the token is there when a fault arrives: fail", overwritten[1]], first);
+    const int Overflow = unchecked((int)0xC00000FD);
+    playNatively("a stack overflow is reported on what is left of the stack", "close_overflows", Overflow,
+        ["stub: close, on the object: pass, with zeros: pass", @"~ dock-try: fault 3221225725 other dock_stub\.dll [0-9]+",
+            "test: the token is there when a fault arrives: fail", overwritten[1]], first);
+    // The stub handles ten faults itself, among exceptions that are none. The report takes the first eight, and one
+    // line for the first of them, which happens nine times.
+    playHandled("a report takes eight faults that the library handles, and the round goes on", "close_faults_handled",
+        [
+            @"3221225477 write-low dock_stub\.dll [0-9]+",
+            @"3221225477 read dock_stub\.dll [0-9]+",
+            @"3221225477 write dock_stub\.dll [0-9]+",
+            @"3221225477 run dock_stub\.dll [0-9]+",
+            @"3221225477 run-low dock_stub\.dll [0-9]+",
+            "3221225477 read-low none 0",
+            @"2147483651 other dock_stub\.dll [0-9]+",
+            @"2147483904 other KERNELBASE\.dll [0-9]+",
+        ], first);
     // The third round. Its hanging calls are cases, but a fault's status is none of their exit codes. The token is
     // in the buffer while U1 and U2 run, unless it was to be overwritten right after U1, and it is gone before U10
     // and U19.
@@ -251,9 +283,34 @@ void playNatively(string what, string scenario, int code, string[] last, params 
     {
         problems.Add($"the exit code is {run.ExitCode}");
     }
-    if (!linesOf(run.Output).TakeLast(last.Length).SequenceEqual(last, StringComparer.Ordinal))
+    var end = linesOf(run.Output).TakeLast(last.Length).ToArray();
+    if (end.Length != last.Length || !end.Zip(last).All(pair => matches(pair.First, pair.Second.StartsWith("~ ", StringComparison.Ordinal) ? pair.Second : "= " + pair.Second)))
     {
         problems.Add("the last lines differ");
+    }
+    report("native: " + what, run, problems);
+}
+
+// Plays a scenario whose faults the library handles itself, so that the round goes on to its end. The report
+// has to hold these faults in this order and no other one.
+void playHandled(string what, string scenario, string[] faults, string[] mode)
+{
+    var run = runProgram("dockhost_test.exe", [.. mode, "--client", HarnessFolder + @"\client"],
+        new() { ["PANEPORT_DOCK_SCENARIO"] = scenario }, 120);
+    var problems = new List<string>();
+    if (run.ExitCode != 81)
+    {
+        problems.Add($"the exit code is {run.ExitCode}");
+    }
+    var lines = linesOf(run.Output);
+    var found = lines.Where(line => line.StartsWith("dock-try: fault ", StringComparison.Ordinal)).ToArray();
+    if (found.Length != faults.Length || !found.Zip(faults).All(pair => matches(pair.First, "~ dock-try: fault " + pair.Second)))
+    {
+        problems.Add("the faults differ");
+    }
+    if (!lines.Contains("dock-try: exit 81"))
+    {
+        problems.Add("the report has no end");
     }
     report("native: " + what, run, problems);
 }
@@ -307,6 +364,13 @@ void report(string name, Result run, List<string> problems)
 // become patterns of the harness.
 static string expectationOf(string line)
 {
+    // The error of the loader is the system's, and the offset of a fault the build's.
+    var reason = Regex.Match(line, "^(dock-try: (?:loader-error|fault [0-9]+ [a-z-]+ ([A-Za-z0-9._+-]+))) ([0-9]+)$");
+    if (reason.Success && reason.Groups[2].Value != "none")
+    {
+        return $"~ {reason.Groups[1].Value.Replace(".", @"\.", StringComparison.Ordinal)} [0-9]+";
+    }
+
     var match = Regex.Match(line, "^(dock-try: (?:library-size|library-sha256|time-[a-z-]+|threads-[a-z]+|modules)) [0-9a-f]+$");
     if (!match.Success)
     {
@@ -380,6 +444,19 @@ List<string> problemsOfReport(string[] output, string[] arguments)
         problems.Add("the report's first line or its limits");
     }
 
+    // The two kinds of lines that are no facts: how often each may stand, and the ranges of its numbers.
+    var errors = lines.Where(line => line.StartsWith(Mark + "loader-error ", StringComparison.Ordinal)).ToArray();
+    var faults = lines.Where(line => line.StartsWith(Mark + "fault ", StringComparison.Ordinal)).ToArray();
+    if (errors.Length > 1 || faults.Length > 8)
+    {
+        problems.Add("too many errors of the loader or faults");
+    }
+    problems.AddRange(errors.Where(line => !isNumber(line.Split(' ')[^1])).Select(line => $"no number of 32 bits in \"{line}\""));
+    problems.AddRange(faults
+        .Where(line => line.Split(' ') is var words && words.Length == 6 &&
+            (!isNumber(words[2]) || !isNumber(words[5]) || (words[4] == "none" && words[5] != "0")))
+        .Select(line => $"a number out of its range in \"{line}\""));
+
     // A run that the library ended has no exit code and only the facts of before.
     var ended = lines[^1].StartsWith(Mark + "exit ", StringComparison.Ordinal);
     foreach (var fact in form.Facts)
@@ -393,6 +470,9 @@ List<string> problemsOfReport(string[] output, string[] arguments)
 
     return problems;
 }
+
+// A number of 32 bits without a sign or a leading zero.
+static bool isNumber(string text) => uint.TryParse(text, out var number) && $"{number}" == text;
 
 static string[] linesOf(string output) => output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
 

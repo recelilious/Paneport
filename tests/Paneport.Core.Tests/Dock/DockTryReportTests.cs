@@ -50,6 +50,25 @@ public sealed class DockTryReportTests
                 }
             }
 
+            foreach (var (line, shown) in new (string, string)[]
+            {
+                ("loader-error 0", "- error of Windows' loader: 0"),
+                ("loader-error 126", "- error of Windows' loader: 126"),
+                ("loader-error 4294967295", "- error of Windows' loader: 4294967295"),
+                ("fault 3221225477 read steamclient64.dll 16", "- fault: 0xC0000005, read, in steamclient64.dll at 0x10"),
+                ("fault 3221225477 read-low steamclient64.dll 1715004", "- fault: 0xC0000005, read near address 0, in steamclient64.dll at 0x1A2B3C"),
+                ("fault 3221225477 write a_b+c-1.dll 0", "- fault: 0xC0000005, write, in a_b+c-1.dll at 0x0"),
+                ("fault 3221225477 write-low x.dll 4294967295", "- fault: 0xC0000005, write near address 0, in x.dll at 0xFFFFFFFF"),
+                ("fault 3221225477 run x.dll 10", "- fault: 0xC0000005, call of an address that holds no code, called from x.dll at 0xA"),
+                ("fault 3221225477 run-low x.dll 10", "- fault: 0xC0000005, call of an address that holds no code near address 0, called from x.dll at 0xA"),
+                ("fault 3221225477 run none 0", "- fault: 0xC0000005, call of an address that holds no code, called from no module"),
+                ("fault 2147483651 other unknown 255", "- fault: 0x80000003, in an unnamed module at 0xFF"),
+                ("fault 4294967295 other none 0", "- fault: 0xFFFFFFFF, in no module"),
+            })
+            {
+                forms.Add(line, shown);
+            }
+
             return forms;
         }
     }
@@ -83,6 +102,19 @@ public sealed class DockTryReportTests
     [InlineData("dock-try: module folder\\robin")]
     [InlineData("dock-try: module ")]
     [InlineData("dock-try: account robin")]
+    [InlineData("dock-try: loader-error unknown")]
+    [InlineData("dock-try: loader-error 0126")]
+    [InlineData("dock-try: loader-error 4294967296")]
+    [InlineData("dock-try: fault 4294967296 read a.dll 0")]
+    [InlineData("dock-try: fault 5 read a.dll 4294967296")]
+    [InlineData("dock-try: fault 05 read a.dll 0")]
+    [InlineData("dock-try: fault 5 read a.dll 00")]
+    [InlineData("dock-try: fault 5 execute a.dll 0")]
+    [InlineData("dock-try: fault 5 other-low a.dll 0")]
+    [InlineData("dock-try: fault 5 read a.dll")]
+    [InlineData("dock-try: fault 5 read robin\\a.dll 0")]
+    [InlineData("dock-try: fault 5 read robin a.dll 0")]
+    [InlineData("dock-try: fault 0x5 read a.dll 0")]
     [InlineData("dock-try:object given")]
     [InlineData(" dock-try: object given")]
     [InlineData("dock-try: object given ")]
@@ -197,6 +229,9 @@ public sealed class DockTryReportTests
     [InlineData("a step twice", "dock-try: version 1", "dock-try: step close", "dock-try: step wait", "dock-try: step close")]
     [InlineData("a line after the last", "dock-try: version 1", "dock-try: exit 81", "dock-try: object given")]
     [InlineData("two last lines", "dock-try: version 1", "dock-try: exit 81", "dock-try: exit 81")]
+    [InlineData("the loader's error twice", "dock-try: version 1", "dock-try: loader-error 126", "dock-try: loader-error 127")]
+    [InlineData("a fault after the last line", "dock-try: version 1", "dock-try: exit 81", "dock-try: fault 5 read a.dll 0")]
+    [InlineData("what a fault left, then a fact twice", "dock-try: version 1", "dock-try: loader-error 1", "dock-try: fault 5 read a.dll 0", "dock-try: object given", "dock-try: object given")]
     public void AReportThatBreaksTheRulesIsNotShown(string rule, params string[] lines)
     {
         Lines([.. lines, "robin", Mark + "guard passed"]);
@@ -214,7 +249,42 @@ public sealed class DockTryReportTests
             report.Describe(81));
         Assert.Empty(report.Facts);
         Assert.Empty(report.Steps);
+        Assert.Empty(report.ProgramFaults);
+        Assert.Null(report.LoaderError);
         Assert.Null(report.ExitCode);
+    }
+
+    [Theory]
+    [InlineData(8, true)]
+    [InlineData(9, false)]
+    public void AReportNamesSoManyFaults(int faults, bool valid)
+    {
+        Lines([Version, .. Enumerable.Repeat(Mark + "fault 3221225477 write-low a.dll 1", faults)]);
+
+        var report = _reader.Read();
+
+        Assert.Equal(valid ? DockTryReportState.Valid : DockTryReportState.NotValid, report.State);
+        Assert.Equal(valid ? faults : 0, report.ProgramFaults.Count);
+    }
+
+    // The error and the faults stand between the steps and the facts, the faults in their order.
+    [Fact]
+    public void WhatARefusedLibraryLeftStandsBehindTheSteps()
+    {
+        Lines(
+            Version, Mark + "step arguments", Mark + "step library", Mark + "fault 3221225477 write-low b.dll 2",
+            Mark + "fault 3221225477 read a.dll 1", Mark + "library-size 1234", Mark + "loader-error 1114", Mark + "exit 68");
+
+        Assert.Equal(
+            [
+                "Report of the program: 8 lines",
+                "- steps: arguments, library",
+                "- error of Windows' loader: 1114",
+                "- fault: 0xC0000005, write near address 0, in b.dll at 0x2",
+                "- fault: 0xC0000005, read, in a.dll at 0x1",
+                "- library-size: 1234",
+            ],
+            _reader.Read().Describe(68).Take(6));
     }
 
     [Theory]
@@ -229,7 +299,8 @@ public sealed class DockTryReportTests
 
         Assert.Equal(valid ? DockTryReportState.Valid : DockTryReportState.NotValid, report.State);
         Assert.Equal(valid ? modules : 0, report.Modules.Count);
-        Assert.True(DockTryReport.StepNames.Count + DockTryReport.FactNames.Count + DockTryReportReader.MaxModules + 2 <= DockTryReportReader.MaxLines);
+        // The version, the exit code, the loader's error and the faults are the lines beside these.
+        Assert.True(DockTryReport.StepNames.Count + DockTryReport.FactNames.Count + DockTryReportReader.MaxModules + DockFault.Most + 3 <= DockTryReportReader.MaxLines);
     }
 
     [Fact]

@@ -101,6 +101,23 @@ public sealed class TitleAdvancedTests : IDisposable
         Assert.Equal(DefaultsTexts.ChangeOnlyWhenItFails, group.Footer);
     }
 
+    // S8.5.23: it always uses the shared ones, so the player's default is no choice for it either.
+    [Fact]
+    public async Task TheCheckProgramHasNoRowForItsWindowsFiles()
+    {
+        _workspace.ReviewGameCheck(_workspace.BringGameCheck());
+        await _workspace.Importer.PlaceGameCheckAsync();
+        _workspace.UserDefaults.Saved = new UserDefaults { Prefix = PrefixMode.Isolated };
+
+        var page = await OpenAsync(GameCheck.Id);
+
+        Assert.Equal([Programs, Memory], Assert.Single(page.Groups).Rows.Select(row => row.Name));
+        Assert.Equal(TitlePageTexts.AllFollow, _title!.Note);
+
+        // The note of the title's page says "all of them" by this number.
+        Assert.Equal(2, TitleAdvancedViewModel.RowsOf(isBuiltIn: true));
+    }
+
     [Fact]
     public async Task TheFooterExplainsTheRecommendedMark()
     {
@@ -391,9 +408,11 @@ public sealed class TitleAdvancedTests : IDisposable
     }
 
     // A title's page and the advanced page that its row opens.
-    private async Task<TitleAdvancedViewModel> OpenAsync()
+    private async Task<TitleAdvancedViewModel> OpenAsync(TitleId? id = null)
     {
-        _title = new TitleSettingsViewModel(_id, "Orchard", _workspace.Compat, 120, null, _navigator, _log);
+        var isBuiltIn = _workspace.Importer.IsGameCheck(id ?? _id);
+        _title = new TitleSettingsViewModel(
+            id ?? _id, "Orchard", _workspace.Compat, 120, null, _navigator, _log, isBuiltIn: isBuiltIn);
         await _title.LoadAsync(Token);
         var page = new TitleAdvancedViewModel(_title, _title.Graphics, null, _log);
         page.NotifyShown();

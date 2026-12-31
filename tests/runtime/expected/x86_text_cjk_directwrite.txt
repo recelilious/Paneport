@@ -1,0 +1,9 @@
+= text: an i686 build
+= cjk-directwrite: code page 936 pass
+= cjk-directwrite: names pass
+= cjk-directwrite: boxes pass
+= cjk-directwrite: signs pass
+= cjk-directwrite: region pass
+= cjk-directwrite: language pass
+= cjk-directwrite: apostrophe pass
+= result: pass

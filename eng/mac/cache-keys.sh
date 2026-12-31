@@ -23,7 +23,9 @@
 # eng/mac/check-unix-locks.sh, which it runs on the sources, and eng/mac/check-process-accessor.sh,
 # which it runs on the configured build, and build-dxmt.sh with eng/mac/check-entry-thunks.sh,
 # which it runs on what it built. Both builds of Wine's Unix side make the FreeType that they
-# link, so their keys cover its pin, eng/mac/build-freetype.sh and eng/freetype/.
+# link, so their keys cover its pin, eng/mac/build-freetype.sh and eng/freetype/. Wine's build for
+# macOS also fetches the font for Chinese, Japanese and Korean letters into its install, so its key
+# covers the pin noto-sans-cjk and eng/mac/fetch-cjk-font.sh.
 #
 # The key wine_ios is the Unix side of the Wine fork for iOS (eng/mac/build-wine-ios.sh): the
 # fork's commit, the pins of the forks' builds including the Xcode that holds the iPhoneOS SDK,
@@ -43,8 +45,9 @@
 # The key template is the template prefix of eng/mac/make-template-prefix.sh (S4.4.6), which the
 # builds job makes, the runtime job checks and runs its cases from and the ios job embeds: the Wine
 # fork's commit, the template's version in eng/template-version.txt, and a digest of the keys of
-# Wine, FEX and DXMT, whose modules system32 holds, and of the script. Raising the version by hand
-# makes a new template, as does any change of the script or of one of those builds.
+# Wine, FEX and DXMT, whose modules system32 holds, of the script, of eng/mac/strip-modules.sh, which
+# it runs, and of the list of the names of Windows fonts that it imports. Raising the version by hand
+# makes a new template, as does any change of either script, of that list or of one of those builds.
 
 set -euo pipefail
 
@@ -99,7 +102,9 @@ forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
     cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 # FreeType, which both builds of Wine's Unix side link and make themselves (docs/design/fonts.md).
 freetype=$({ pins freetype; cat eng/mac/build-freetype.sh eng/freetype/*.h; } | digest)
-wine=$({ echo "$forks $freetype"; cat eng/mac/build-wine.sh eng/release/texts/Wine-fonts.txt; } | digest)
+# The font that build-wine.sh fetches into Wine's install.
+cjk=$({ pins noto-sans-cjk; cat eng/mac/fetch-cjk-font.sh; } | digest)
+wine=$({ echo "$forks $freetype $cjk"; cat eng/mac/build-wine.sh eng/release/texts/Wine-fonts.txt; } | digest)
 fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
 wine_ios=$({ echo "$forks $freetype"; cat eng/mac/build-wine-ios.sh eng/mac/check-process-accessor.sh eng/mac/ios-unix-libraries.txt eng/mac/ios-unix-libraries.sh; echo "$bridge"; } | digest)
 llvm=$({ pins llvm-15 macos-runner-image xcode cmake ninja python
@@ -109,7 +114,7 @@ dxmt_commit=$(git rev-parse HEAD:external/Paneport-dxmt)
 dxmt=$({ echo "$llvm $wine_commit $wine"; pins llvm-mingw meson; cat eng/mac/build-dxmt.sh; } | digest)
 dxmt_ios=$({ echo "$llvm $wine_commit $wine_ios"; pins meson; cat eng/mac/build-dxmt.sh; } | digest)
 template_version=$(tr -d '[:space:]' < eng/template-version.txt)
-template=$({ echo "$wine"; echo "$fex"; echo "$dxmt_commit $dxmt"; git rev-parse HEAD:external/Paneport-FEX; cat eng/mac/make-template-prefix.sh; } | digest)
+template=$({ echo "$wine"; echo "$fex"; echo "$dxmt_commit $dxmt"; git rev-parse HEAD:external/Paneport-FEX; cat eng/mac/make-template-prefix.sh eng/mac/strip-modules.sh eng/fonts/windows-font-names.reg; } | digest)
 {
     echo "tools=runtime-tools-$tools"
     echo "wine=runtime-wine-$(git rev-parse HEAD:external/Paneport-wine)-$wine"

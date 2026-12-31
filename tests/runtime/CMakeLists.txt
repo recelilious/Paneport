@@ -151,6 +151,8 @@ if(PANEPORT_TESTS)
         log_wait_hands_time_to_idle log_keeps_what_it_can
         log_takes_lines_that_came_with_the_end
         close_is_well_formed close_matches_expected_output close_cases_match_script
+        gamecheck_is_well_formed gamecheck_presses_every_key gamecheck_matches_expected_output
+        product_matches_expected_output gamecheck_cases_match_script
         latency_summary)
     target_compile_definitions(test_input_script PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")

@@ -21,7 +21,7 @@ SPDX-License-Identifier: MIT
 
   <!--
   The simulator build (C-0011 section 4, docs/design/ios-app-head.md section 10): the same flavor
-  with -p:PaneportSimulator=true, for the page walk that the ios job runs in the iOS simulator. It
+  with -p:PaneportSimulator=true, for the page walk that the pages job runs in the iOS simulator. It
   has the host's simulator build and neither the Wine runtime nor the test programs, and it is never
   signed with an identity, packaged or uploaded. Mono has no just-in-time compiler in the simulator of
   a Mac with Apple silicon, so without ahead-of-time compilation, which takes minutes, its code runs

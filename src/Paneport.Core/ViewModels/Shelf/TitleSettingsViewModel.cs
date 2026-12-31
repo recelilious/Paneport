@@ -23,9 +23,6 @@ namespace Paneport.Core.ViewModels.Shelf;
 /// <remarks><see cref="GameGraphicsViewModel"/> keeps the rules on reading, saving and what is offered.</remarks>
 public sealed partial class TitleSettingsViewModel : ObservableObject
 {
-    // How many rows the page of the advanced settings has, which the note counts too.
-    private const int AdvancedRows = 3;
-
     private readonly GameGraphicsViewModel _graphics;
     private readonly TitleId _id;
     private readonly PresetPages? _presetPages;
@@ -46,18 +43,23 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         PlayedPrefixNotes? notes,
         INavigator navigator,
         ILog log,
-        PresetPages? presets = null)
+        PresetPages? presets = null,
+        bool isBuiltIn = false)
     {
         _graphics = new GameGraphicsViewModel(id, name, compat, refreshRate, log);
         _graphics.PropertyChanged += OnGraphicsChanged;
         _id = id;
         _presetPages = presets;
+        IsBuiltIn = isBuiltIn;
         Presets = presets is null ? null : new(ControlPresetTexts.Presets, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(presets.Open(id, name, log), token)));
         Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _controls, _locale];
         Advanced = new(DefaultsTexts.AdvancedSettings, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new TitleAdvancedViewModel(this, _graphics, notes, log), token)));
     }
+
+    // Whether the title is the check program that the app brings.
+    internal bool IsBuiltIn { get; }
 
     /// <summary>Gets the heading over the rows.</summary>
     public string Header { get; } = TitlePageTexts.Settings;
@@ -253,12 +255,12 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         var adjusted = title.Device.Entry?.ControlPresets is not null;
         CanReset = (owned > 0 || adjusted) && _graphics.CanChange;
         PresetsRead = ReadPresetsAsync();
-        owned += TitleAdvancedViewModel.HasOwnFiles(title) ? 1 : 0;
+        owned += !IsBuiltIn && TitleAdvancedViewModel.HasOwnFiles(title) ? 1 : 0;
         Note = _graphics.Problem.Length > 0
             ? _graphics.Problem
             : UiLanguage.Sentences(
                 owned == 0 ? TitlePageTexts.AllFollow
-                    : owned == Rows.Count + AdvancedRows ? TitlePageTexts.AllAreOwn
+                    : owned == Rows.Count + TitleAdvancedViewModel.RowsOf(IsBuiltIn) ? TitlePageTexts.AllAreOwn
                     : TitlePageTexts.SomeAreOwn(owned),
                 adjusted ? TitlePageTexts.ControlsAdjustedToo : string.Empty,
                 Rows.Any(row => row.Mark == SettingMark.Recommended) ? TitlePageTexts.RecommendedExplained : string.Empty,

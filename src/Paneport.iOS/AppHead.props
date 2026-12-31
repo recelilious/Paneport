@@ -53,6 +53,17 @@ SPDX-License-Identifier: MIT
   </PropertyGroup>
 
   <!--
+  How many assemblies the build compiles ahead of time at once. .NET for iOS takes half as many as
+  the machine has processors, which on the runner's three is one. One compile, that of
+  aot-instances.dll with the generic instances of all assemblies, takes about as long as all others
+  together, so two at once make the step as short as it gets, and a third only slows the long one
+  down. How many run changes nothing that they make.
+  -->
+  <PropertyGroup>
+    <AotCompileMaxDegreeOfParallelism>2</AotCompileMaxDegreeOfParallelism>
+  </PropertyGroup>
+
+  <!--
   extended-virtual-addressing is declared only when PaneportExtendedVirtualAddressing is true
   (C-0009 section 4); the default is false, as L1 and the release expect. A signing build adds it
   to Entitlements.plist's entitlements here. An unsigned build has no entitlements of its own: the
@@ -148,6 +159,25 @@ SPDX-License-Identifier: MIT
   <Target Name="PaneportRequireDockHost" BeforeTargets="BeforeBuild"
           Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And !Exists('$(PaneportDockHost)')">
     <Error Text="The app bundles the Dock host, and $(PaneportDockHost) does not exist. Run eng/mac/build-dockhost.sh --product --try first." />
+  </Target>
+
+  <!--
+  The check program, the program of the title that the app ships (compat/titles/local-paneport-check.json),
+  our own x86-64 Windows program, which eng/mac/build-gamecheck.sh builds before the app. Both
+  flavors hold the same file. Outside CI the app builds without it, as a developer may not have
+  llvm-mingw; in CI the build fails. The simulator build never holds it, as it has no Wine runtime.
+  -->
+  <PropertyGroup>
+    <PaneportGameCheck Condition="'$(PaneportGameCheck)' == ''">$(MSBuildThisFileDirectory)../../build/gamecheck/product/gamecheck.exe</PaneportGameCheck>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PaneportSimulator)' != 'true' And Exists('$(PaneportGameCheck)')">
+    <BundleResource Include="$(PaneportGameCheck)" Link="gamecheck/gamecheck.exe" />
+  </ItemGroup>
+
+  <Target Name="PaneportRequireGameCheck" BeforeTargets="BeforeBuild"
+          Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And !Exists('$(PaneportGameCheck)')">
+    <Error Text="The app bundles the check program, and $(PaneportGameCheck) does not exist. Run eng/mac/build-gamecheck.sh --product first." />
   </Target>
 
   <!--

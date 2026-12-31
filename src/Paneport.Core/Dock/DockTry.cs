@@ -39,6 +39,11 @@ public sealed partial class DockTry : ObservableObject
 
     private const string LogSource = nameof(DockTry);
 
+    private const string Stopping = "Stopping the Windows session.";
+
+    // Wine's loader then says which library is missing or did not start, for the record. Its errors stay on.
+    private const string LoaderChannels = "warn+module,trace+loaddll";
+
     private static readonly TimeSpan s_memoryInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly DockTryParts _parts;
@@ -252,6 +257,7 @@ public sealed partial class DockTry : ObservableObject
         var prefixFolder = _parts.Prefixes.PathOf(prefixName);
         var unpacking = await _parts.Unpacker.UnpackAsync(build, prefixFolder, cancellationToken);
         record.Unpacking = _parts.Time.GetElapsedTime(began);
+        record.Entries = unpacking.Details;
         if (unpacking.Client is not { } client)
         {
             return (null, prefixFolder, unpacking.Problem);
@@ -383,6 +389,14 @@ public sealed partial class DockTry : ObservableObject
                 };
                 _parts.Host.TakeProgramLines(output.Add, withRuntime: record.IsThird);
                 record.Output = output;
+
+                // Not in the third round, where the runtime's lines go to the report's reader and are only counted.
+                if (!record.IsThird)
+                {
+                    record.Loader = new DockLoaderLines();
+                    _parts.Host.LinesReceived += record.Loader.OnLines;
+                }
+
                 record.SessionStart = _parts.Time.GetElapsedTime(began);
                 Status = record.Round switch
                 {
@@ -412,6 +426,13 @@ public sealed partial class DockTry : ObservableObject
         finally
         {
             _parts.Host.EventReceived -= observe;
+            if (record.Loader is { } loader)
+            {
+                // The host hands its lines to this thread in the background, so some from before the stop can still be
+                // on their way.
+                await ShowQuietlyAsync(Stopping);
+                _parts.Host.LinesReceived -= loader.OnLines;
+            }
         }
 
         record.After = ReadMemory(peak);
@@ -499,7 +520,7 @@ public sealed partial class DockTry : ObservableObject
     // fails to say so must not keep the session from being stopped.
     private async Task<bool> StopSessionAsync()
     {
-        await ShowQuietlyAsync("Stopping the Windows session.");
+        await ShowQuietlyAsync(Stopping);
         try
         {
             _parts.Session.Stop();
@@ -581,7 +602,9 @@ public sealed partial class DockTry : ObservableObject
             TitleId.Local(name),
             TitleArchitecture.X64,
             name,
-            [new("LANG", locale), new("LC_ALL", locale)],
+            record.IsThird
+                ? [new("LANG", locale), new("LC_ALL", locale)]
+                : [new("LANG", locale), new("LC_ALL", locale), new("WINEDEBUG", LoaderChannels)],
             Path.Combine(_parts.ShaderCacheRoot, name),
             _parts.HostFolder,
             DockLaunchRequest.Program,

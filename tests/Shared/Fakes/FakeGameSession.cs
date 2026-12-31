@@ -39,6 +39,9 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     // Runs inside LaunchAsync before it returns or fails, such as to raise the process's exit first.
     public Action? DuringLaunch { get; set; }
 
+    // Runs inside Stop before it returns or fails, such as to hand out what the host captured by then.
+    public Action? DuringStop { get; set; }
+
     public GameSessionConfig? Config { get; private set; }
 
     public string? PrefixFolder { get; private set; }
@@ -92,6 +95,7 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     public void Stop()
     {
         _calls.Add("Stop");
+        DuringStop?.Invoke();
         Fail(StopFailure);
     }
 

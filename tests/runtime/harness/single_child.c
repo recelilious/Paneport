@@ -323,6 +323,9 @@ typedef struct child_t {
     // after the last step.
     bool input_wanted;
     bool input_transcript_only;
+    // The cases that play into gamecheck.exe as it ships collect its own lines, without the sums,
+    // whose rates differ from run to run.
+    bool input_check_program;
     pp_input_log_t input_log;
 } child_t;
 
@@ -762,6 +765,17 @@ static void note_result(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Whether a line of the program belongs in the log that the steps of its input wait on.
+static bool is_for_input_log(const child_t *child, const char *text) {
+    if (child->input_check_program) {
+        return (strncmp(text, PP_INPUT_CHECK_PREFIX, sizeof PP_INPUT_CHECK_PREFIX - 1U) == 0 &&
+                strncmp(text, PP_INPUT_CHECK_SUMS, sizeof PP_INPUT_CHECK_SUMS - 1U) != 0) != 0;
+    }
+    return (!child->input_transcript_only ||
+            strncmp(text, PP_INPUT_TRANSCRIPT_PREFIX, sizeof PP_INPUT_TRANSCRIPT_PREFIX - 1U) ==
+                0) != 0;
+}
+
 // The program's output goes to standard output, which the parent compares; everything else goes
 // to standard error, the run's error output, where the host's own lines are marked.
 static void on_log(const pp_log_line_t *line, void *user_data) {
@@ -786,9 +800,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_frames(child, text);
         note_stop_line(child, text);
         note_result(child, text);
-        if (child->input_wanted && (!child->input_transcript_only ||
-                                    strncmp(text, PP_INPUT_TRANSCRIPT_PREFIX,
-                                            sizeof PP_INPUT_TRANSCRIPT_PREFIX - 1U) == 0)) {
+        if (child->input_wanted && is_for_input_log(child, text)) {
             pp_input_log_add(&child->input_log, text);
         }
     } else if (source == PP_LOG_SOURCE_HOST) {
@@ -1989,14 +2001,18 @@ static size_t show_input_lines(run_t *run, size_t first) {
     return count;
 }
 
-// The script that a case plays: the number of its steps, one of them, and how long one step and all
-// of them may take, in seconds.
+// The script that a case plays: the number of its steps, one of them, how long one step and all of
+// them may take, in seconds, and the lines of the program that the first step waits for.
 typedef struct script_t {
     size_t (*count)(void);
     const pp_input_step_t *(*step)(size_t index);
     unsigned step_seconds;
     unsigned sequence_seconds;
+    const char *const *ready;
+    size_t ready_count;
 } script_t;
+
+static const char *const k_ready_lines[] = {PP_INPUT_READY_LINE};
 
 static script_t script_of(const pp_case_t *test) {
     script_t script = {
@@ -2004,6 +2020,8 @@ static script_t script_of(const pp_case_t *test) {
         .step = pp_input_script_step,
         .step_seconds = PP_INPUT_STEP_SECONDS,
         .sequence_seconds = PP_INPUT_SEQUENCE_SECONDS,
+        .ready = k_ready_lines,
+        .ready_count = 1U,
     };
     if (test->input == PP_CASE_INPUT_SMOKE) {
         script.count = pp_input_smoke_count;
@@ -2041,8 +2059,27 @@ static script_t script_of(const pp_case_t *test) {
         script.count = pp_input_close_count;
         script.step = pp_input_close_step;
         script.step_seconds = PP_INPUT_CLOSE_STEP_SECONDS;
+    } else if (test->input == PP_CASE_INPUT_GAMECHECK) {
+        script.count = pp_input_gamecheck_count;
+        script.step = pp_input_gamecheck_step;
+        script.sequence_seconds = PP_INPUT_GAMECHECK_SEQUENCE_SECONDS;
+    } else if (test->input == PP_CASE_INPUT_GAMECHECK_PRODUCT ||
+               test->input == PP_CASE_INPUT_GAMECHECK_QUIT) {
+        script.count = pp_input_quit_count;
+        script.step = pp_input_quit_step;
+        if (test->input == PP_CASE_INPUT_GAMECHECK_PRODUCT) {
+            script.count = pp_input_product_count;
+            script.step = pp_input_product_step;
+        }
+        script.ready = pp_input_check_ready;
+        script.ready_count = PP_INPUT_CHECK_READY_LINES;
     }
     return script;
+}
+
+// Whether the case plays into the check program as it ships, which prints its own lines.
+static bool is_for_shipped_check_program(pp_case_input_t input) {
+    return (input == PP_CASE_INPUT_GAMECHECK_PRODUCT || input == PP_CASE_INPUT_GAMECHECK_QUIT) != 0;
 }
 
 // Whether the program of the case prints other lines than those of its script.
@@ -2054,6 +2091,7 @@ static bool is_transcript_only(pp_case_input_t input) {
     case PP_CASE_INPUT_ONE_PAD:
     case PP_CASE_INPUT_JOYSTICKS:
     case PP_CASE_INPUT_CLOSE:
+    case PP_CASE_INPUT_GAMECHECK:
         return true;
     case PP_CASE_INPUT_NONE:
     case PP_CASE_INPUT_SEQUENCE:
@@ -2061,6 +2099,8 @@ static bool is_transcript_only(pp_case_input_t input) {
     case PP_CASE_INPUT_DRAIN:
     case PP_CASE_INPUT_TEXT:
     case PP_CASE_INPUT_WINDOW:
+    case PP_CASE_INPUT_GAMECHECK_PRODUCT:
+    case PP_CASE_INPUT_GAMECHECK_QUIT:
         break;
     }
     return false;
@@ -2300,13 +2340,13 @@ static bool play_step(playing_t *playing, size_t index) {
     return true;
 }
 
-// Waits for the program's first line, which says that it takes input.
-static bool wait_until_ready(run_t *run) {
-    const char *const ready[] = {PP_INPUT_READY_LINE};
+// Waits for the program's first lines, which say that it takes input.
+static bool wait_until_ready(run_t *run, const script_t *script) {
     const unsigned limit = run->test->timeout_seconds * 1000U;
     char message[PP_RESULT_TEXT_SIZE];
-    if (pp_input_log_wait(&run->child->input_log, 0U, ready, 1U, limit, input_cancelled, input_idle,
-                          run, NULL, message, sizeof message) != PP_INPUT_WAIT_OK) {
+    if (pp_input_log_wait(&run->child->input_log, 0U, script->ready, script->ready_count, limit,
+                          input_cancelled, input_idle, run, NULL, message,
+                          sizeof message) != PP_INPUT_WAIT_OK) {
         fail(run, "the program did not get ready: %s", message);
         return false;
     }
@@ -2318,15 +2358,16 @@ static bool wait_until_ready(run_t *run) {
 // the time that the script has. The delay from each lockstep submit to the program's first line is
 // summarized on the error output and judges nothing.
 static void play_script(run_t *run, pp_layer_host_t *layer) {
-    if (!wait_until_ready(run)) {
+    const script_t script = script_of(run->test);
+    if (!wait_until_ready(run, &script)) {
         return;
     }
     const uint64_t start = pp_input_now_nanoseconds();
     playing_t playing = {
         .run = run,
         .layer = layer,
-        .script = script_of(run->test),
-        .next_line = 1U,
+        .script = script,
+        .next_line = script.ready_count,
     };
     const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
     const uint64_t limit = (uint64_t)playing.script.sequence_seconds * UINT64_C(1000000000);
@@ -2590,7 +2631,9 @@ static bool prepare_capture(run_t *run) {
     if (run->test->audio == PP_CASE_AUDIO_NONE) {
         return true;
     }
-    const bool late = run->test->audio == PP_CASE_AUDIO_LATE;
+    // The capture file of the late and the never case lies in a folder that is not there.
+    const bool late =
+        (run->test->audio == PP_CASE_AUDIO_LATE || run->test->audio == PP_CASE_AUDIO_NEVER) != 0;
     const int length = snprintf(run->capture, sizeof run->capture, "%s/%s%s", run->paths->logs,
                                 late ? PP_AUDIO_LATE_FOLDER "/" : "", PP_AUDIO_CAPTURE_FILE);
     if (length <= 0 || (size_t)length >= sizeof run->capture ||
@@ -2720,6 +2763,17 @@ static void check_left(run_t *run) {
     }
 }
 
+// The never case, once the session has ended: there is no capture, and the driver must have said
+// that its output did not start, or the program had a working output and the case proved nothing.
+static void check_never(run_t *run) {
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool seen = run->child->output_failed_seen;
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    if (!seen) {
+        fail(run, "the driver never said that its output did not start");
+    }
+}
+
 // What a case with audio checks of the capture once the session has ended. A capture that passes
 // is deleted; one that fails stays with the case's logs.
 static void check_audio(run_t *run) {
@@ -2729,6 +2783,14 @@ static void check_audio(run_t *run) {
     }
     if (audio == PP_CASE_AUDIO_LEFT) {
         check_left(run);
+        return;
+    }
+    if (audio == PP_CASE_AUDIO_NEVER) {
+        check_never(run);
+        return;
+    }
+    if (audio == PP_CASE_AUDIO_UNCHECKED) {
+        (void)unlink(run->capture);
         return;
     }
     pp_audio_signal_t signal;
@@ -2773,7 +2835,10 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     // their window until the harness ends them, and closing.exe until it was asked to close.
     return (test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_SMOKE ||
             test->input == PP_CASE_INPUT_DRAIN || test->input == PP_CASE_INPUT_TEXT ||
-            test->input == PP_CASE_INPUT_WINDOW || test->input == PP_CASE_INPUT_CLOSE) != 0;
+            test->input == PP_CASE_INPUT_WINDOW || test->input == PP_CASE_INPUT_CLOSE ||
+            test->input == PP_CASE_INPUT_GAMECHECK ||
+            test->input == PP_CASE_INPUT_GAMECHECK_PRODUCT ||
+            test->input == PP_CASE_INPUT_GAMECHECK_QUIT) != 0;
 }
 
 // What a launch from a thread of its own works with.
@@ -3613,6 +3678,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
             child.stop_line = test.stop_at;
             child.input_wanted = test.input != PP_CASE_INPUT_NONE;
             child.input_transcript_only = is_transcript_only(test.input);
+            child.input_check_program = is_for_shipped_check_program(test.input);
             if (pp_input_log_init(&child.input_log)) {
                 run_case(&run);
                 pp_input_log_destroy(&child.input_log);

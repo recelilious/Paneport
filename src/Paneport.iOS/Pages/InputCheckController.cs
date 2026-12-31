@@ -142,7 +142,7 @@ internal sealed class InputCheckController : UIViewController
     private void DrawRows()
     {
         var pads = _model.Pads;
-        ListGroup[] groups =
+        List<ListGroup> groups =
         [
             new("introduction", string.Empty, [_introduction], string.Empty),
             new(
@@ -154,6 +154,11 @@ internal sealed class InputCheckController : UIViewController
             new("mouse", InputCheckTexts.Mouse, [_mouse], string.Empty),
             new("touch", InputCheckTexts.Touch, [_touch], string.Empty),
         ];
+        if (_model.GameCheckRow is { } gameCheck)
+        {
+            groups.Add(new("game-check", string.Empty, [gameCheck], InputCheckViewModel.GameCheckNote));
+        }
+
         _list.SetGroups(_model.IsReading ? groups : [], animated: false);
     }
 }

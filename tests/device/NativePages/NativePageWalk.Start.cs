@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using CoreGraphics;
+using Foundation;
 using Paneport.Core.Input;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
@@ -144,7 +145,7 @@ internal sealed partial class NativePageWalk
                 ? "the first start still shows"
                 : TabDiffers(FrameTabKind.Library, strip: false) ?? EmptyShelfDiffers(),
             "The shelf after the first start");
-        await EnlargeAsync(Page()!, "The shelf after the first start");
+        await EnlargeAsync(Page()!, "The shelf after the first start", () => List().EmptyPage());
         await LookForInTheSettingsAsync(FirstStartProgress.Done);
     }
 
@@ -207,6 +208,7 @@ internal sealed partial class NativePageWalk
                 ? "nothing is held"
                 : InputDiffers(),
             "The input check with much held");
+        await OpenTheGameCheckAsync();
         input.Send(InputEvent.GamepadGone(0));
         await UntilAsync(
             () => InputPage().LacksController ? InputDiffers() : "the controller is still there",
@@ -220,6 +222,17 @@ internal sealed partial class NativePageWalk
         await EnlargeAsync(Page()!, "The input check during a game");
         Navigation().PopViewController(true);
         await UntilAsync(() => RowsDiffer(pages: 1), "The settings after the input check");
+    }
+
+    // The last row of the page opens the page of the check program, and the way back leads to the input check.
+    private async Task OpenTheGameCheckAsync()
+    {
+        var last = ListOf(Page()!.View!)!.NumberOfSections() - 1;
+        var list = ScrollTheListTo(last, 0);
+        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(0, last));
+        await UntilAsync(GameCheckDiffers, "The page of the check program");
+        Navigation().PopViewController(true);
+        await UntilAsync(InputDiffers, "The input check after the check program");
     }
 
     // iOS's page for missing content, or another part of a page, in the largest text that iOS offers, which can need
@@ -301,9 +314,14 @@ internal sealed partial class NativePageWalk
     private UIImage? QrPicture() =>
         AllIn<QrCode>(Cover().TopViewController!.View!).SelectMany(AllIn<UIImageView>).FirstOrDefault()?.Image;
 
+    // The row of the check program is there from the start, and what an empty shelf says stands below it.
     private string? EmptyShelfDiffers() =>
-        frame.Shelf.Empty is not { } empty ? "the shelf is not empty"
-        : TextsDiffer(Page()!.View!, [empty.Title, empty.Detail])
+        ShelfDiffers() is { } wrong ? wrong
+        : frame.Shelf.Empty is not { } empty ? "the shelf is not empty"
+        : RowCount() != 1 ? $"there are {RowCount()} rows"
+        : List().EmptyPage() is not { } page ? "the page of the empty shelf does not show"
+        : page.Frame.Top < List().VisibleCells.Max(cell => (double)cell.Frame.Bottom) ? "the page covers the row"
+        : TextsDiffer(Page()!.View!, [GameCheckTexts.Name, GameCheckTexts.ComesWithPaneport, empty.Title, empty.Detail])
             ?? empty.Buttons.Select(button => ControlDiffers(Page()!.View!, button.Text))
                 .FirstOrDefault(difference => difference is not null);
 
@@ -405,6 +423,31 @@ internal sealed partial class NativePageWalk
         return shown.SequenceEqual(wanted) ? null : $"the buttons are \"{string.Join("\", \"", shown)}\"";
     }
 
+    // It says where the program comes from and what it is for. The app keeps it, so its page has no menu.
+    private string? GameCheckDiffers()
+    {
+        if (PagesDiffer(3) is { } difference)
+        {
+            return difference;
+        }
+
+        if (Page() is not TitlePageController { View: { } view } page)
+        {
+            return "another page shows";
+        }
+
+        var model = TitlePage();
+        return model.Rating is not null || model.HasProgram ? "it has more than its settings"
+            : page.NavigationItem.RightBarButtonItem is not null ? "it has a menu"
+            : TextsDiffer(
+                view,
+                [
+                    GameCheckTexts.Name, GameCheckTexts.ComesWithPaneport, GameCheckTexts.Explained, ShelfTexts.Start,
+                    model.Settings!.Header,
+                ])
+                ?? ButtonsDiffer(view);
+    }
+
     private string? InputDiffers()
     {
         if (PagesDiffer(2) is { } difference)
@@ -427,7 +470,8 @@ internal sealed partial class NativePageWalk
                 view,
                 [
                     InputCheckViewModel.Introduction, .. pads, InputCheckViewModel.MenuText,
-                    page.KeyboardText, page.MouseText, page.TouchText,
+                    page.KeyboardText, page.MouseText, page.TouchText, page.GameCheckRow?.Name ?? "Made up.",
+                    InputCheckViewModel.GameCheckNote,
                 ]);
     }
 }

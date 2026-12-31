@@ -84,10 +84,11 @@ public sealed class SteamLibrarySyncTests
         _ = library.SyncAsync(Token);
         gate.SetResult();
         await watcher.WhenAsync(state => state.SyncedAt is not null && !state.IsSyncing);
-        await watcher.WhenAsync(_ => workspace.Source.SyncCount == 2);
+
+        // The state can say that no sync runs between the two, so the second one's own end is waited for.
+        await watcher.WhenAsync(_ => workspace.Source is { SyncCount: >= 2, SyncsRunning: 0 }, "the second sync's end");
 
         Assert.Equal(2, workspace.Source.SyncCount);
-        Assert.Equal(0, workspace.Source.SyncsRunning);
     }
 
     [Theory]

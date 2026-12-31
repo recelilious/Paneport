@@ -93,6 +93,24 @@ internal sealed class ZipBuilder
         return bytes;
     }
 
+    // The zip with another compression method in the headers of its one entry.
+    public byte[] BuildWithStatedMethod(ushort method)
+    {
+        var bytes = Build();
+        foreach (var (signature, offset) in new[] { (0x04034b50u, 8), (0x02014b50u, 10) })
+        {
+            for (var i = 0; i + offset + 2 <= bytes.Length - 4; i++)
+            {
+                if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i)) == signature)
+                {
+                    BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(i + offset), method);
+                }
+            }
+        }
+
+        return bytes;
+    }
+
     // The zip as a program writes it that cannot go back in its output: each entry's size and checksum
     // follow its data, in a data descriptor.
     public byte[] BuildWithDataDescriptors()

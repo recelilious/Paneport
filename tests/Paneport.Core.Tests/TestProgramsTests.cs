@@ -31,6 +31,19 @@ public sealed class TestProgramsTests : IDisposable
         Assert.Equal("pool.exe", programs.Programs[2].File);
     }
 
+    // S8.4.8: a listed program is not shown again without its arguments, so its plain run has a row too.
+    [Fact]
+    public void TheLettersCanBeCheckedOnThePhone()
+    {
+        Put("console.exe", "text.exe");
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Equal(
+            ["console.exe", "text.exe", "text.exe cjk", "text.exe cjk-directwrite", "text.exe cjk-gdiplus"],
+            programs.Programs.Select(program => program.Name));
+    }
+
     // S5.0.1: the programs that draw to the display ask the console for the game screen.
     [Fact]
     public void OnlyTheProgramsThatDrawUseTheDisplayAndTheTriangleHasTheLongRuns()

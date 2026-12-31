@@ -1,0 +1,16 @@
+= text: an x86-64 build
+= cjk: code page 932 pass
+~ info: the first CJK letter was drawn [0-9]+ ms after the process started
+= cjk: letters pass
+= cjk: names pass
+= cjk: columns pass
+= cjk: metrics pass
+= cjk: outlines pass
+= cjk: tails pass
+= cjk: linked pass
+= cjk: region pass
+= cjk: bytes pass
+= cjk: own pass
+= cjk: walk pass
+= cjk: memory pass
+= result: pass

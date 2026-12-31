@@ -3,7 +3,7 @@
 
 // Checks a built app bundle against eng/bundle-layout.json (C-0009 section 4, S4.4.8) and reports
 // what each part of the bundle weighs. The checks, each of which names the file and the rule that
-// it breaks and never a value that it found:
+// it breaks and never a value that it found, but for the hash that a title entry must name:
 //
 // - every required framework, PE module and file is in place, and none is missing or in another folder:
 //   a framework only in Frameworks/, a PE module only in its folder under wine/, a Mach-O file
@@ -11,6 +11,8 @@
 // - every Mach-O file, thin or fat, is arm64 and built for iOS, and each PE module has the machine
 //   that its folder expects, or that of the test programs;
 // - a module that the two flavors build differently, the Dock host, is the build of the flavor;
+// - a program that is a title of the app's own has that title's entry in the bundle, which names it
+//   and its SHA-256;
 // - nothing that C-0009 section 4 excludes (C-0003 section 8) is in the bundle, by the name
 //   patterns of the layout file;
 // - the test programs are only in the device test flavor, and there each is listed in
@@ -238,6 +240,7 @@ internal static class Rules
     public const string PeLocation = "pe-location";
     public const string PeMachine = "pe-machine";
     public const string ModuleVariant = "module-variant";
+    public const string TitleProgram = "title-program";
     public const string Excluded = "excluded-content";
     public const string TestProgramInMain = "test-program-in-main";
     public const string TestProgramList = "test-program-list";
@@ -342,7 +345,9 @@ internal sealed class Layout
                 Texts(item, "machines", source).Select(machine => Machine(machine, source)).ToList(),
                 Flag(item, "required", source),
                 Texts(item, "requiredModules", source),
-                item.TryGetProperty("testFlavorText", out _) ? Text(item, "testFlavorText", source) : null))
+                item.TryGetProperty("testFlavorText", out _) ? Text(item, "testFlavorText", source) : null,
+                item.TryGetProperty("title", out _) ? Text(item, "title", source) : null,
+                item.TryGetProperty("onlyRequiredModules", out _) && Flag(item, "onlyRequiredModules", source)))
             .ToList();
         var requiredFiles = Texts(root, "requiredFiles", source);
 
@@ -460,9 +465,11 @@ internal sealed class Layout
 internal sealed record FrameworkRule(string Name, bool Required);
 
 // With TestFlavorText the flavors hold different builds of the folder's modules: the test flavor's hold
-// that text in UTF-16, and the main app's do not.
+// that text in UTF-16, and the main app's do not. Title is the entry, in the bundle, of the title whose
+// program is one of the required modules. A folder with a title, or with OnlyRequiredModules, holds its
+// required modules and no other file.
 internal sealed record PeFolderRule(string Path, IReadOnlyList<ushort> Machines, bool Required, IReadOnlyList<string> RequiredModules,
-    string? TestFlavorText = null);
+    string? TestFlavorText = null, string? Title = null, bool OnlyRequiredModules = false);
 
 internal sealed record TestProgramRule(string Folder, string Sums, IReadOnlyList<ushort> Machines, IReadOnlyList<string> Names);
 
@@ -973,7 +980,7 @@ internal static class Checker
             else
             {
                 findings.Add(new Finding(entry.Path, Rules.PeLocation,
-                    "a PE module belongs in its folder under wine/, a Windows program of ours in dockhost/ or test-programs/"));
+                    "a PE module belongs in its folder under wine/, a Windows program of ours in dockhost/, gamecheck/ or test-programs/"));
             }
         }
     }
@@ -1025,7 +1032,81 @@ internal static class Checker
                         : "the module is the device test flavor's build, which the main app never holds"));
                 }
             }
+
+            // What runs from a folder of our own programs is what the app was reviewed with: neither another build of
+            // one nor another program ships beside it.
+            if (rule.OnlyRequiredModules || rule.Title is not null)
+            {
+                foreach (var extra in entries.Where(entry => !entry.IsDirectory
+                    && entry.Path.StartsWith(rule.Path + "/", StringComparison.Ordinal)
+                    && !rule.RequiredModules.Contains(entry.Path[(rule.Path.Length + 1)..], StringComparer.OrdinalIgnoreCase)))
+                {
+                    findings.Add(new Finding(extra.Path, Rules.Excluded,
+                        $"{rule.Path}/ holds its required modules and no other file"));
+                }
+            }
+
+            if (rule.Title is { } title)
+            {
+                CheckTitle(entries, byPath, rule, title, findings);
+            }
         }
+    }
+
+    // The entry of a title of the app's own names the program that the bundle holds, by its path and
+    // by the one SHA-256 that it has (C-0008 section 2). A program that is missing is a finding of the
+    // required modules already.
+    private static void CheckTitle(List<Entry> entries, Dictionary<string, Entry> byPath, PeFolderRule rule, string title,
+        List<Finding> findings)
+    {
+        if (!byPath.TryGetValue(title, out var file) || file.IsDirectory)
+        {
+            findings.Add(new Finding(title, Rules.MissingFile, $"the title entry of the program in {rule.Path}/ is not in the bundle"));
+            return;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(File.ReadAllBytes(file.FullPath));
+        }
+        catch (JsonException)
+        {
+            findings.Add(new Finding(title, Rules.TitleProgram, "the title entry is not JSON"));
+            return;
+        }
+
+        using (document)
+        {
+            var name = member(member(document.RootElement, "executable"), "path");
+            var module = name.ValueKind == JsonValueKind.String
+                ? rule.RequiredModules.FirstOrDefault(required => required == name.GetString())
+                : null;
+            if (module is null)
+            {
+                findings.Add(new Finding(title, Rules.TitleProgram, $"executable.path does not name a required module of {rule.Path}/"));
+                return;
+            }
+
+            var program = entries.FirstOrDefault(entry => !entry.IsDirectory
+                && string.Equals(entry.Path, $"{rule.Path}/{module}", StringComparison.OrdinalIgnoreCase));
+            if (program is null)
+            {
+                return;
+            }
+
+            var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(program.FullPath)));
+            var named = member(member(document.RootElement, "id"), "exeSha256");
+            if (named.ValueKind != JsonValueKind.Array || named.GetArrayLength() != 1
+                || named[0].ValueKind != JsonValueKind.String || named[0].GetString() != hash)
+            {
+                findings.Add(new Finding(title, Rules.TitleProgram,
+                    $"id.exeSha256 is not the one hash of {program.Path}; it must be [\"{hash}\"]"));
+            }
+        }
+
+        static JsonElement member(JsonElement element, string name) =>
+            element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : default;
     }
 
     // Whether a file holds a text in UTF-16, as a Windows program holds its strings.
@@ -1607,7 +1688,9 @@ internal static class SelfTest
               "registry": [
                 { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
                 { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
-                { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+                { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" },
+                { "file": "system.reg", "key": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "existing": "keep" },
+                { "file": "user.reg", "key": "Software\\Wine\\Fonts\\Replacements", "existing": "keep" }
               ]
             }
           },
@@ -1844,7 +1927,7 @@ internal static class SelfTest
             app => Directory.Delete(P(app, "wine/prefix-template"), true),
             ("wine/prefix-template", Rules.MissingFolder));
         addCase("a planted absolute path in the template fails, and the finding holds no value", Flavor.Main,
-            app => Text(app, "wine/prefix-template/user.reg", $"\"Path\"=\"/Users/{Secret}/Library\"\n"),
+            app => Text(app, "wine/prefix-template/user.reg", UserKeys + $"\"Path\"=\"/Users/{Secret}/Library\"\n"),
             ("wine/prefix-template/user.reg", Rules.TemplateHostPath));
         addCase("a host path in a UTF-16 file fails", Flavor.Main,
             app => Put(app, "wine/prefix-template/drive_c/settings.ini", Encoding.Unicode.GetBytes($"x=/home/{Secret}/a\n")),
@@ -1859,7 +1942,7 @@ internal static class SelfTest
             app => Text(app, "wine/prefix-template/system.reg", RegistryKeys + $"\"ComputerName\"=\"{Secret}\"\n"),
             ("wine/prefix-template/system.reg", Rules.TemplateHostName));
         addCase("another user name in the registry fails", Flavor.Main,
-            app => Text(app, "wine/prefix-template/user.reg", $"\"Profile\"=\"C:{Doubled}users{Doubled}{Secret}{Doubled}Desktop\"\n"),
+            app => Text(app, "wine/prefix-template/user.reg", UserKeys + $"\"Profile\"=\"C:{Doubled}users{Doubled}{Secret}{Doubled}Desktop\"\n"),
             ("wine/prefix-template/user.reg", Rules.TemplateUser));
         addCase("another user folder in the template fails", Flavor.Main,
             app => Put(app, $"wine/prefix-template/drive_c/users/{Secret}/Desktop/readme.txt", [1, 2, 3, 4, 5, 6, 7, 8]),
@@ -1891,6 +1974,9 @@ internal static class SelfTest
             (Marker, Rules.TemplateMarker));
         addCase("a template that lacks a key of the registry list fails", Flavor.Main,
             app => Text(app, "wine/prefix-template/system.reg", RegistryKeys.Replace("Classes", "Classes2", StringComparison.Ordinal)),
+            (Marker, Rules.TemplateMarker));
+        addCase("a template without the key of font names fails", Flavor.Main,
+            app => Text(app, "wine/prefix-template/user.reg", UserKeys.Replace("Replacements", "Substitutes", StringComparison.Ordinal)),
             (Marker, Rules.TemplateMarker));
         addCase("a marker that is not JSON fails", Flavor.Main,
             app => Text(app, Marker, "not json"),
@@ -2044,6 +2130,8 @@ internal static class SelfTest
                 [(DockHost, Rules.ModuleVariant)]);
         }
 
+        GameCheckCases(root, layout);
+
         var missing = Path.Combine(root, "todayMissing", "Paneport.app");
         Directory.CreateDirectory(missing);
         Write(missing, Flavor.Main, true);
@@ -2052,13 +2140,15 @@ internal static class SelfTest
             [("Frameworks/paneport_host.framework", Rules.MissingFramework)]);
 
         // The runtime's pieces, in both flavors: a Unix library's framework, a PE module of the
-        // 64-bit folder and an NLS file; the list of verified iOS builds; and the Dock host.
+        // 64-bit folder, an NLS file and the font for Chinese, Japanese and Korean letters; the list
+        // of verified iOS builds; and the Dock host.
         var runtime = Path.Combine(root, "todayRuntime", "Paneport.app");
         Directory.CreateDirectory(runtime);
         Write(runtime, Flavor.Main, true);
         Directory.Delete(P(runtime, "Frameworks/wine_win32u.framework"), true);
         File.Delete(P(runtime, "wine/aarch64-windows/kernelbase.dll"));
         File.Delete(P(runtime, "wine/nls/sortdefault.nls"));
+        File.Delete(P(runtime, "wine/fonts/NotoSansCJK-Regular.ttc"));
         File.Delete(P(runtime, "compat/ios-builds.json"));
         File.Delete(P(runtime, "dockhost/dockhost.exe"));
         Expect("the layout file of the repository requires the runtime's pieces", runtime, Flavor.Main, layout,
@@ -2067,8 +2157,50 @@ internal static class SelfTest
                 ("dockhost/dockhost.exe", Rules.MissingModule),
                 ("Frameworks/wine_win32u.framework", Rules.MissingFramework),
                 ("wine/aarch64-windows/kernelbase.dll", Rules.MissingModule),
+                ("wine/fonts/NotoSansCJK-Regular.ttc", Rules.MissingFile),
                 ("wine/nls/sortdefault.nls", Rules.MissingFile),
             ]);
+    }
+
+    // The program of the app's own title and its entry, against the layout file of the repository.
+    private static void GameCheckCases(string root, Layout layout)
+    {
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Pe(0x8664)));
+        var wrong = (hash[0] == '0' ? "1" : "0") + hash[1..];
+        string appWith(string folder, Action<string> change)
+        {
+            var app = Path.Combine(root, folder, "Paneport.app");
+            Directory.CreateDirectory(app);
+            Write(app, Flavor.Main, true);
+            change(app);
+            return app;
+        }
+
+        Expect("a title that names the program's hash passes",
+            appWith("titleRight", app => Text(app, GameCheckTitle, TitleText(hash))), Flavor.Main, layout, []);
+
+        var other = appWith("titleWrong", app => Text(app, GameCheckTitle, TitleText(wrong)));
+        Expect("a title with a wrong hash fails", other, Flavor.Main, layout, [(GameCheckTitle, Rules.TitleProgram)]);
+        Check("the finding of a wrong hash names the right one",
+            Checker.Check(other, Flavor.Main, layout).Findings.Any(finding => finding.Text.Contains(hash, StringComparison.Ordinal)),
+            "the hash is not in the message");
+
+        Expect("a missing title entry fails", appWith("titleMissing", app => File.Delete(P(app, GameCheckTitle))),
+            Flavor.Main, layout, [(GameCheckTitle, Rules.MissingFile)]);
+        Expect("a missing program of a title fails", appWith("titleNoProgram", app => File.Delete(P(app, GameCheck))),
+            Flavor.Main, layout, [(GameCheck, Rules.MissingModule)]);
+        Expect("a title with two hashes fails", appWith("titleTwo", app => Text(app, GameCheckTitle, TitleText(hash, wrong))),
+            Flavor.Main, layout, [(GameCheckTitle, Rules.TitleProgram)]);
+        Expect("a title that names another program fails",
+            appWith("titleOther", app => Text(app, GameCheckTitle, TitleText(hash).Replace("gamecheck.exe", "other.exe", StringComparison.Ordinal))),
+            Flavor.Main, layout, [(GameCheckTitle, Rules.TitleProgram)]);
+
+        // A folder of our own programs holds the one that the app runs, and nothing beside it.
+        const string TestBuild = "gamecheck/gamecheck_test.exe", TryBuild = "dockhost/dockhost_try.exe";
+        Expect("the test build of the check program beside it fails",
+            appWith("titleMore", app => Put(app, TestBuild, Pe(0x8664))), Flavor.Main, layout, [(TestBuild, Rules.Excluded)]);
+        Expect("another build of the Dock host beside it fails",
+            appWith("dockHostMore", app => Put(app, TryBuild, Pe(0x8664))), Flavor.Main, layout, [(TryBuild, Rules.Excluded)]);
     }
 
     private static void Reports(string root, Layout layout)
@@ -2203,7 +2335,7 @@ internal static class SelfTest
                 Put(app, $"wine/nls/{file}", "nls"u8.ToArray());
             }
 
-            foreach (var file in new[] { "tahoma.ttf", "tahomabd.ttf" })
+            foreach (var file in new[] { "tahoma.ttf", "tahomabd.ttf", "NotoSansCJK-Regular.ttc" })
             {
                 Put(app, $"wine/fonts/{file}", "font"u8.ToArray());
             }
@@ -2213,6 +2345,10 @@ internal static class SelfTest
 
             // The Dock host, our own x86-64 program, which has one more mode in the test flavor.
             Put(app, DockHost, DockHostFile(flavor));
+
+            // The check program, with the entry of its title.
+            Put(app, GameCheck, Pe(0x8664));
+            Text(app, GameCheckTitle, TitleText(Convert.ToHexStringLower(SHA256.HashData(Pe(0x8664)))));
 
             WriteTemplate(app, RepositoryVersion());
         }
@@ -2235,6 +2371,13 @@ internal static class SelfTest
 
     private const string DockHost = "dockhost/dockhost.exe";
 
+    private const string GameCheck = "gamecheck/gamecheck.exe";
+
+    private const string GameCheckTitle = "compat/titles/local-paneport-check.json";
+
+    private static string TitleText(params string[] hashes) =>
+        $"{{ \"id\": {{ \"exeSha256\": [{string.Join(", ", hashes.Select(hash => $"\"{hash}\""))}] }}, \"executable\": {{ \"path\": \"gamecheck.exe\" }} }}\n";
+
     private static byte[] DockHostFile(Flavor flavor) =>
         flavor == Flavor.Test ? [.. Pe(0x8664), .. Encoding.Unicode.GetBytes("--try")] : Pe(0x8664);
 
@@ -2254,12 +2397,14 @@ internal static class SelfTest
     // The registry list of the repository's layout, as eng/mac/make-template-prefix.sh writes it.
     private const string Registry =
         """
-        { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" }, { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" }, { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+        { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" }, { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" }, { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }, { "file": "system.reg", "key": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "existing": "keep" }, { "file": "user.reg", "key": "Software\\Wine\\Fonts\\Replacements", "existing": "keep" }
         """;
 
-    // A key at or under each key of that list.
+    // A key at or under each key of that list, those of system.reg and that of user.reg.
     private const string RegistryKeys =
-        "[Software\\\\Microsoft\\\\Wow64\\\\x86] 1700000000\n\n[Software\\\\Wow6432Node] 1700000000\n\n[Software\\\\Classes\\\\Wow6432Node\\\\CLSID] 1700000000\n";
+        "[Software\\\\Microsoft\\\\Wow64\\\\x86] 1700000000\n\n[Software\\\\Wow6432Node] 1700000000\n\n[Software\\\\Classes\\\\Wow6432Node\\\\CLSID] 1700000000\n\n[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Fonts] 1700000000\n";
+
+    private const string UserKeys = "[Software\\\\Wine\\\\Fonts\\\\Replacements] 1700000000\n";
 
     private static string MarkerText(int version = 1, string revision = Revision, string replace = Replaced, int schema = 1, string materialize = Materialized, string registry = Registry) =>
         $"{{ \"schema\": {schema}, \"version\": {version}, \"wineRevision\": \"{revision}\", \"replaceOnUpdate\": [{replace}], \"registry\": [{registry}], \"materialize\": [{materialize}] }}\n";
@@ -2269,7 +2414,7 @@ internal static class SelfTest
     {
         const string Template = "wine/prefix-template/";
         Text(app, Template + "system.reg", RegistryKeys + $"\"ComputerName\"=\"PANEPORT\"\n\"Path\"=\"C:{Doubled}users{Doubled}paneport\"\n");
-        Put(app, Template + "user.reg", Encoding.Unicode.GetBytes($"\"Profile\"=\"C:{Doubled}users{Doubled}Public\"\n"));
+        Text(app, Template + "user.reg", UserKeys + $"\"Profile\"=\"C:{Doubled}users{Doubled}Public\"\n");
         Text(app, Template + ".update-timestamp", "disable\n");
         Text(app, Template + "paneport-template.json", MarkerText(version));
         Text(app, Template + "drive_c/users/paneport/Desktop/readme.txt", "hello\n");

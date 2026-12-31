@@ -25,7 +25,7 @@ internal sealed class ShelfController : UIViewController
     public ShelfController(ShelfViewModel model, ILog log)
     {
         _model = model;
-        _empty = new EmptyList(_list, "square.grid.2x2");
+        _empty = new EmptyList(_list, EmptyShelfView.Symbol);
         _list.Reads(model.RefreshCommand, log);
         _follower = new ModelFollower(Draw);
         _refusal = new RefusalAlert(this, model);
@@ -115,14 +115,17 @@ internal sealed class ShelfController : UIViewController
         _list.SetTrouble(_model.TroubleText);
 
         // Above rows only: an empty shelf has a page of its own there.
-        _list.SetLastRun(_model.Groups.Count > 0 ? _model.LastRun : null);
+        var hasRows = _model.Groups.Count > 0;
+        _list.SetLastRun(hasRows ? _model.LastRun : null);
+
+        // With the check program as its only row, that page stands below it.
+        _list.SetEmpty(hasRows ? _model.Empty : null);
         if (!ReferenceEquals(_model.Groups, _groups))
         {
             _groups = _model.Groups;
             _list.SetGroups(_groups, ViewIfLoaded?.Window is not null);
         }
 
-        var hasRows = _groups.Count > 0;
         _empty.Show(hasRows ? null : _model.LoadError, hasRows ? null : _model.Empty);
 
         // The sheet first: an alert that shows over a sheet goes away with it.

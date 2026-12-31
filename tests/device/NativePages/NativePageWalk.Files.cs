@@ -128,6 +128,8 @@ internal sealed partial class NativePageWalk
         var list = ListOf(Page()!.View!);
         return list is null || places.Groups.Count == 0 ? "there are no places"
             : list.NumberOfSections() != places.Groups.Count ? "the groups differ"
+            : places.Groups.SelectMany(group => group.Rows).Any(row => row.Name == GameCheckTexts.Name)
+                ? "the folder of the app is a place"
             : null;
     }
 

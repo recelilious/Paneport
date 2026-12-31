@@ -73,7 +73,8 @@ public sealed partial class FrameViewModel : ObservableObject
             services.SteamLibrary,
             services.About,
             services.SaveExporter,
-            services.InputCheck);
+            services.InputCheck,
+            () => catalog.OpenGameCheck);
         settings = new PageStack(
             new SettingsPageViewModel(
                 settingsPage,

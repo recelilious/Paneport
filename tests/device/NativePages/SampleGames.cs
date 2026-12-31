@@ -55,8 +55,11 @@ internal static class SampleGames
             storage.PathOf(StorageLayout.Controls), new PhysicalFileSystem(), running.Log);
         phone.Presets = presets;
         var importer = new GameImporter(
-            container, storage, compat, _ => FreeBytes, running.Log, presets: presets);
+            container, storage, compat, _ => FreeBytes, running.Log, presets: presets,
+            gameCheckFolder: Path.Combine(folder, GameCheck.FolderName));
 
+        SaveTheGameCheck(reviewed, Path.Combine(folder, GameCheck.FolderName));
+        _ = importer.PlaceGameCheckAsync();
         SaveTheSteamTitle(reviewed, own);
         SaveTheAddedProgram(importer, own);
         AddWaitingFolders(importer.ImportFolder);
@@ -149,6 +152,26 @@ internal static class SampleGames
             ]);
     }
 
+    // The title that the app brings. The simulator has no Windows program, so an invented file is in its place. It is
+    // not the file of the other programs: an import knows a reviewed program by its hash, and refuses this one.
+    private static void SaveTheGameCheck(string reviewed, string folder)
+    {
+        var bytes = AddProgram(folder, GameCheck.Program, behind: 1);
+        Save(reviewed, CompatLayer.Bundled, new TitleEntry
+        {
+            Id = new TitleEntryId
+            {
+                Slug = GameCheck.Id.Slug!,
+                ExeSha256 = [Convert.ToHexStringLower(SHA256.HashData(bytes))],
+            },
+            Name = "Game check",
+            Executable = new ExecutableSpec { Path = GameCheck.Program },
+            Architecture = TitleArchitecture.X64,
+            Drm = new DrmClassification { Ceg = CegStatus.No },
+            Rating = CompatRating.Untested,
+        });
+    }
+
     // It starts directly, with a resolution from its review and a limit that the player set. It has been started, so
     // that the Windows files that it used are noted.
     private static void SaveTheSteamTitle(string reviewed, string own)
@@ -211,11 +234,11 @@ internal static class SampleGames
         AddProgram(Path.Combine(importFolder, "Plum Engine"), "Plum.exe");
     }
 
-    private static byte[] AddProgram(string folder, string path)
+    private static byte[] AddProgram(string folder, string path, params byte[] behind)
     {
         var file = Path.Combine(folder, path);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var bytes = new SyntheticImage().Build();
+        byte[] bytes = [.. new SyntheticImage().Build(), .. behind];
         File.WriteAllBytes(file, bytes);
         return bytes;
     }

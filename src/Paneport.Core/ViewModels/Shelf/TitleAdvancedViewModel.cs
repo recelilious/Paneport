@@ -55,6 +55,10 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
     // The reading that the latest return to the page started, which nothing else awaits; tests do.
     internal Task Reload { get; private set; } = Task.CompletedTask;
 
+    // How many rows the page of a title has, which the note of the title's page counts too.
+    // The check program has none for its Windows files: it always uses the shared ones (session-flow.md section 2.4).
+    internal static int RowsOf(bool isBuiltIn) => isBuiltIn ? 2 : 3;
+
     // Whether the title's Windows files are ones that the player chose: the device layer also notes them at a
     // title's first start, which is no choice.
     internal static bool HasOwnFiles(CompatTitle title) =>
@@ -147,7 +151,10 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
         {
             ShowPrograms(title);
             ShowMemory(title);
-            ShowFiles(title);
+            if (!_settings.IsBuiltIn)
+            {
+                ShowFiles(title);
+            }
         }
 
         var recommended = _programs.Mark == SettingMark.Recommended || _memory.Mark == SettingMark.Recommended
@@ -167,7 +174,9 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
             CommonTexts.Cancel,
             KeepFilesCommand,
             IsDestructive: false);
-        Show([new("compatibility", DefaultsTexts.Compatibility, [_programs, _memory, _files], footer)], question);
+        IReadOnlyList<SettingRowViewModel> rows =
+            _settings.IsBuiltIn ? [_programs, _memory] : [_programs, _memory, _files];
+        Show([new("compatibility", DefaultsTexts.Compatibility, rows, footer)], question);
     }
 
     private void ShowPrograms(CompatTitle title)

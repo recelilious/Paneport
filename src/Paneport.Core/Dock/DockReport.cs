@@ -31,6 +31,12 @@ internal abstract class DockReport
 
     public IReadOnlyList<string> Modules { get; init; } = [];
 
+    // The last error of Windows' loader when it refused the library, or null.
+    public uint? LoaderError { get; init; }
+
+    // The faults that happened while the round ran, in their order.
+    public IReadOnlyList<DockFault> ProgramFaults { get; init; } = [];
+
     public int? ExitCode { get; init; }
 
     // The line that stands under the exit code of the process.
@@ -76,10 +82,20 @@ internal abstract class DockReport
 
     protected abstract IEnumerable<string> DescribeValid(long? process);
 
-    // The steps, each fact by its name, and the modules.
+    // The steps, what a refused library and a fault left, each fact by its name, and the modules.
     protected IEnumerable<string> DescribeFacts(IReadOnlyList<string> stepNames, IReadOnlyList<string> factNames)
     {
         yield return $"- steps: {(Steps.Count == 0 ? "none" : string.Join(", ", stepNames.Where(Steps.Contains)))}";
+        if (LoaderError is { } error)
+        {
+            yield return Text($"- error of Windows' loader: {error}");
+        }
+
+        foreach (var fault in ProgramFaults)
+        {
+            yield return fault.Describe();
+        }
+
         foreach (var name in factNames)
         {
             yield return $"- {name}: {Facts.GetValueOrDefault(name, "not reported")}";

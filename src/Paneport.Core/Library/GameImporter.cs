@@ -32,7 +32,7 @@ namespace Paneport.Core.Library;
 /// operation at a time, on worker threads.
 /// </para>
 /// </remarks>
-public sealed class GameImporter : IDisposable
+public sealed partial class GameImporter : IDisposable
 {
     /// <summary>The free space that an import leaves besides the copy.</summary>
     public const long SpaceMargin = 256L * 1024 * 1024;
@@ -66,6 +66,10 @@ public sealed class GameImporter : IDisposable
     /// <param name="ownRates">Where the games' own rates are kept, which a removal forgets; null where none are.</param>
     /// <param name="lastUsed">Where the times of use are kept, which an import and a removal write; null where none are.</param>
     /// <param name="presets">Where the user's control presets are kept, of which a removal deletes the title's own; null where none are.</param>
+    /// <param name="gameCheckFolder">
+    /// The app's folder that holds the check program; null where the app brings none. It is also taken as null while
+    /// the library has a folder under that program's identity, which is a title that the user added before.
+    /// </param>
     public GameImporter(
         string containerRoot,
         StorageBootstrap storage,
@@ -75,7 +79,8 @@ public sealed class GameImporter : IDisposable
         ICopyHold? copyHold = null,
         IOwnRateStore? ownRates = null,
         ILastUsedStore? lastUsed = null,
-        ControlPresetStore? presets = null)
+        ControlPresetStore? presets = null,
+        string? gameCheckFolder = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentNullException.ThrowIfNull(storage);
@@ -93,6 +98,20 @@ public sealed class GameImporter : IDisposable
         _ownRates = ownRates;
         _lastUsed = lastUsed;
         _presets = presets;
+
+        // An app without the check program gave a program that the user added under its name that identity. Such a
+        // title is the user's: it has a folder of that name in the library, which the check program never has.
+        if (gameCheckFolder is not null && Directory.Exists(Path.Combine(_libraryFolder, GameCheck.Id.ToString())))
+        {
+            _log.Write(
+                LogLevel.Information,
+                LogSource,
+                "A title that the user added has the check program's identity, so the app takes no check program.");
+        }
+        else
+        {
+            _gameCheckFolder = gameCheckFolder;
+        }
     }
 
     /// <summary>Gets the folder that the user fills through the Files app.</summary>
@@ -104,7 +123,7 @@ public sealed class GameImporter : IDisposable
     public string InstallFolderOf(TitleId id)
     {
         CheckLocal(id);
-        return Path.Combine(_libraryFolder, id.ToString());
+        return IsGameCheck(id) ? _gameCheckFolder! : Path.Combine(_libraryFolder, id.ToString());
     }
 
     /// <summary>
@@ -295,7 +314,7 @@ public sealed class GameImporter : IDisposable
     public Task<ClassificationResult> ChangeProgramAsync(
         TitleId id, string program, CancellationToken cancellationToken)
     {
-        CheckLocal(id);
+        CheckImported(id);
         ArgumentNullException.ThrowIfNull(program);
         return RunAsync(
             async () =>
@@ -347,7 +366,7 @@ public sealed class GameImporter : IDisposable
     /// </exception>
     public Task DeclareNoCegAsync(TitleId id, bool declared, string? program, CancellationToken cancellationToken)
     {
-        CheckLocal(id);
+        CheckImported(id);
         return RunAsync(
             async () =>
             {
@@ -415,7 +434,7 @@ public sealed class GameImporter : IDisposable
     private Task<bool> TakeAwayAsync(
         TitleId id, Func<CancellationToken, Task<bool>>? deleteWindowsFiles, CancellationToken cancellationToken)
     {
-        CheckLocal(id);
+        CheckImported(id);
         return RunAsync(
             async () =>
             {
@@ -786,7 +805,7 @@ public sealed class GameImporter : IDisposable
 
     private async Task<bool> IsTakenAsync(TitleId id, bool bundled, CancellationToken cancellationToken)
     {
-        if (Directory.Exists(InstallFolderOf(id)))
+        if (IsGameCheck(id) || Directory.Exists(InstallFolderOf(id)))
         {
             return true;
         }

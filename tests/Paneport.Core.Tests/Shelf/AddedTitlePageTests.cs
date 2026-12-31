@@ -76,6 +76,47 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Equal((TitlePageTexts.FromFile, state is not ("folder gone" or "no games")), (page.SourceLine, page.HasSettings));
     }
 
+    // S8.5.23: the check program of the app is no program of the player's.
+    [Fact]
+    public async Task TheCheckProgramHasItsSettingsAndNothingToRemoveRateOrChoose()
+    {
+        _games.Workspace.ReviewGameCheck(_games.Workspace.BringGameCheck());
+        await _games.Workspace.Importer.PlaceGameCheckAsync();
+
+        var page = await OpenAsync(GameCheck.Id);
+
+        Assert.Equal(("Comes with Paneport", true, true), (page.SourceLine, page.CanAct, page.HasSettings));
+        Assert.Equal(GameCheckTexts.Explained, page.Line);
+        Assert.Null(page.Rating);
+        Assert.Empty(page.Menu);
+        Assert.False(page.HasProgram || page.OffersPrograms || page.OffersDeclaration);
+
+        await page.ActCommand.ExecuteAsync(null);
+        Assert.Equal((GameCheck.Id, GameLaunchPhase.Running), (_games.Controller.Title, _games.Controller.Phase));
+    }
+
+    // What keeps the check program from starting goes before the words on what it is for, and nothing is asked.
+    [Theory]
+    [InlineData("session used")]
+    [InlineData("not the reviewed one")]
+    public async Task ACheckProgramThatDoesNotStartSaysWhy(string what)
+    {
+        var hash = _games.Workspace.BringGameCheck();
+        _games.Workspace.ReviewGameCheck(what == "session used" ? hash : new string('a', 64));
+        await _games.Workspace.Importer.PlaceGameCheckAsync();
+        if (what == "session used")
+        {
+            _games.Controller.LaunchSession.MarkUsed(SessionUser.Game);
+        }
+
+        var page = await OpenAsync(GameCheck.Id);
+
+        Assert.False(page.CanAct);
+        Assert.Contains(
+            what == "session used" ? TitleTexts.SessionUsed : LaunchTexts.RecordOfOtherBuild, page.Line, StringComparison.Ordinal);
+        Assert.False(page.OffersDeclaration);
+    }
+
     [Fact]
     public async Task WhileThePreparationIsMissingTheButtonStartsAgain()
     {
@@ -535,7 +576,10 @@ public sealed class AddedTitlePageTests : IDisposable
     {
         var log = _games.Fakes.Log;
         var title = new Title(
-            id, Name, installed ? InstallState.Installed : InstallState.NotInstalled, LaunchPath.Unclassified);
+            id, Name, installed ? InstallState.Installed : InstallState.NotInstalled, LaunchPath.Unclassified)
+        {
+            IsBuiltIn = id == GameCheck.Id,
+        };
         var side = new AddedTitleSide(new TitleDetailsViewModel(
             new TitleViewModel(title), log, games, _navigator));
         CompatDatabase? compat = games?.Compat;

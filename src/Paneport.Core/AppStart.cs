@@ -14,8 +14,9 @@ namespace Paneport.Core;
 
 /// <summary>
 /// Starts the app's run once per process: the first sample of the memory timeline, the timer that
-/// samples it from then on, the first load of the pages, the sweep of what an interrupted import left, the
-/// recovery of what an ended run of the file manager left, and the notes of played titles' Windows files
+/// samples it from then on, the place of the check program in the library, the first load of the pages, the sweep of
+/// what an interrupted import left, the recovery of what an ended run of the file manager left, and the notes of
+/// played titles' Windows files
 /// (docs/design/ios-app-head.md section 3).
 /// </summary>
 /// <remarks>
@@ -54,8 +55,8 @@ public sealed class AppStart
     /// cleanup; null where the head has no prefixes.
     /// </param>
     /// <param name="importer">
-    /// Deletes what an import left when the app ended in the middle of it; null where the head has no
-    /// games.
+    /// Deletes what an import left when the app ended in the middle of it, and gives the check program its place in the
+    /// library; null where the head has no games.
     /// </param>
     /// <param name="firstLoad">
     /// Loads the first page, such as <see cref="ShellViewModel.StartCommand"/>; null where the pages load
@@ -112,6 +113,9 @@ public sealed class AppStart
         _ = _files?.RecoverAsync();
         _memory.Sample();
         _timer = _runTimer(SampleMemory, MemoryMonitor.Interval);
+
+        // On a worker thread, before all other work of the importer, because the first list of the library waits for it.
+        _ = _importer?.PlaceGameCheckAsync();
         _firstLoad?.Invoke();
         _ = SweepImportsAsync();
 

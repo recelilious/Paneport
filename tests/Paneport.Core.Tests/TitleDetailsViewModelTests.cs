@@ -365,8 +365,17 @@ public sealed class TitleDetailsViewModelTests
         }
         else
         {
-            // The older reading has its entry, and now reads the folder.
+            // The older reading has its entry, and now reads the folder. What it reads can be there at once, and then
+            // it goes on without a turn of its own and is through already, so it begins again.
             held.RunOne();
+            for (var turns = 0; older.IsCompleted; turns++)
+            {
+                Assert.True(turns < 100, "The reading never waited for the folder.");
+                older = held.Start(() => details.LoadAsync(Token));
+                await held.AnswerAsync();
+                held.RunOne();
+            }
+
             await held.AnswerAsync();
             fixture.Workspace.AddProgram(id, "late.exe");
         }

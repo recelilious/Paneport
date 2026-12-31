@@ -7,8 +7,8 @@ using Paneport.Core.Logging;
 namespace Paneport.Core.Library;
 
 /// <summary>
-/// The library of the titles that the user imported: one for each local entry of the device layer,
-/// with the launch path that the compatibility database gives it. M7.1 adds the Steam titles.
+/// The library of the titles that the user imported, and of the one that the app brings: one for each local entry of
+/// the device layer, with the launch path that the compatibility database gives it. M7.1 adds the Steam titles.
 /// </summary>
 public sealed class ImportedLibrary : ILibraryService
 {
@@ -34,10 +34,11 @@ public sealed class ImportedLibrary : ILibraryService
     public async Task<IReadOnlyList<Title>> GetTitlesAsync(CancellationToken cancellationToken)
     {
         var titles = new List<Title>();
+        var hasGameCheck = await _importer.GameCheckPlaced.ConfigureAwait(false);
         var files = await _compat.Device.LoadAllAsync(cancellationToken).ConfigureAwait(false);
         foreach (var file in files)
         {
-            if (file.Id is not { Source: TitleSource.Local } id)
+            if (file.Id is not { Source: TitleSource.Local } id || (_importer.IsGameCheck(id) && !hasGameCheck))
             {
                 continue;
             }
@@ -67,19 +68,23 @@ public sealed class ImportedLibrary : ILibraryService
         return titles;
     }
 
-    // An imported title as the library lists it and as its own page shows it.
+    // A title as the library lists it and as its own page shows it.
     internal static Title TitleOf(CompatTitle title, string nameWithoutOne, GameImporter importer)
     {
         var id = title.Effective.Id;
         var installed = Directory.Exists(importer.InstallFolderOf(id));
         var direct = title.Effective.Launch == LaunchDecision.Direct;
+        var isGameCheck = importer.IsGameCheck(id);
         return new Title(
             id,
-            string.IsNullOrWhiteSpace(title.Effective.Name) ? nameWithoutOne : title.Effective.Name,
+            isGameCheck ? GameCheckTexts.Name
+                : string.IsNullOrWhiteSpace(title.Effective.Name) ? nameWithoutOne
+                : title.Effective.Name,
             installed ? InstallState.Installed : InstallState.NotInstalled,
             direct ? LaunchPath.Direct : LaunchPath.Unclassified)
         {
             Refused = !direct,
+            IsBuiltIn = isGameCheck,
         };
     }
 }

@@ -66,6 +66,21 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 - **Headers.** A new file in a fork starts with two comment lines, the copyright of recelilious and the Paneport contributors and the SPDX identifier of upstream's license (C-0003 section 4, C-0010 section 4).
 - **Commits.** Each follows its upstream's subject style: Wine's `area: Sentence.` (a root file has no area), FEX's `Area: Sentence` and DXMT's `type: sentence`. Its message says why Paneport needs the change. A cherry-pick keeps upstream's author and message and names its upstream commit. Like every commit Claude takes part in, each ends with the co-author line of C-0002 section 4, which is never removed (C-0003 section 10).
 
+**The Wine fork for East Asian letters (S8.4.8).** Ten commits on `paneport/S8.4.8-cjk-text`, on `7c99e191`, change four files, 282 lines added and 38 removed; why, [fonts.md](fonts.md) section 4 says. The pointer `external/Paneport-wine` moves to `14de3239`, the branch's tip.
+
+| Commit | Subject |
+|---|---|
+| `7e789596` | win32u: Give the right shapes of CFF outlines in GGO_NATIVE and GGO_BEZIER. |
+| `3f5ab75b` | win32u: Give the Noto Sans Mono CJK faces the metrics of the classic families. |
+| `be7de011` | win32u: Let a font that a program adds take a name that is only a replacement. |
+| `46341d8c` | dwrite: Choose East Asian shapes by language and map past a letter no font has. |
+| `c9378414` | mlang: Map to the East Asian font of the session's language first. |
+| `5ae1e32d` | win32u: Keep the walk of EnumFontFamiliesEx whole while fonts come and go. |
+| `892d6cc0` | mlang: Leave a letter that other code pages have too to a font of theirs. |
+| `327452eb` | win32u: Make a linked Noto Sans Mono CJK face small enough for the base font. |
+| `4f9a81a1` | win32u: Keep two Latin letters as wide as a Chinese one under a requested width. |
+| `14de3239` | win32u: Report the own charset of a font that lacks the session's code page. |
+
 ## 4. Branches, pointers and rebases
 
 ### 4.1 Branches in a fork
@@ -176,15 +191,15 @@ C-0009 section 2 pins every tool that the fork builds need, in `eng/toolchain.js
 
 ## 7. First fork targets
 
-The `ios` job builds the forks (C-0011 section 4). In this stage it runs their first targets, which need the pinned tools and nothing else, and logs every version it uses:
+From stage M4.1 until 2026-12-31 every `ios` job ran the first targets of the forks, which need the pinned tools and nothing else, and logged every version it used. They showed that the tools work before the forks were built for real. The `builds` job now builds all three forks whenever a fork, a tool or a script changes, so of these targets the `ios` job runs only the first and the second, and the second only when it has to build the Unix side of Wine for iOS:
 
-1. Fetch the three forks at depth 1, and of their own submodules only those that these targets need: FEX's `fmt`, `xxhash`, `range-v3`, `unordered_dense`, `rpmalloc` and `cpp-optparse`, and DXMT's `include/native/directx`.
+1. Fetch the three forks at depth 1, and of their own submodules only those that the job reads: FEX's `fmt`, `xxhash`, `range-v3`, `unordered_dense`, `rpmalloc` and `cpp-optparse`, whose license texts the notices take, and DXMT's `include/native/directx`, which DXMT's build includes.
 2. Wine's `configure` for the macOS host with the PE architectures that the FEX wiki gives, `--enable-archs=arm64ec,aarch64,i386`, with llvm-mingw as the PE compiler, then Wine's build tools (`make __tooldeps__`).
 3. From the same Wine build, the i386 import libraries and `winecrt0` that DXMT's build looks for.
 4. FEX's CMake configuration for `arm64ec-w64-mingw32`, with FEX's MinGW toolchain file.
 5. DXMT's Meson setup for its 32-bit PE side, against that Wine build. The ARM64EC setup also compiles DXMT's shader converter for the Mac, which needs LLVM 15 with its headers and static libraries; M5.2 pinned that LLVM, whose libraries C-0003 1.12 registers (plan section 8), and `eng/mac/build-dxmt.sh` now builds both sides ([graphics-dxmt.md](graphics-dxmt.md)). Since S7.0.4 it builds the 32-bit PE side as well, in CI (the `builds` job since C-0011 1.12) and against Wine's install, and those modules ship.
 
-Each step passes when it exits with 0. None of them builds a module that ships; building the forks for real starts with M4.2.
+Each step passed when it exited with 0. None of them built a module that ships; building the forks for real started with M4.2.
 
 On 2026-11-10 every step passed in the `ios` job ([run](https://github.com/recelilious/Paneport/actions/runs/42792375947)): fetching the forks took 36 s, Wine's `configure` and tools 93 s, its i386 libraries 4 s, FEX's configuration 20 s and DXMT's setup 15 s, and `git submodule status` showed the three forks at their recorded commits. A fresh `git clone --recurse-submodules` on the workstation did too (section 5.2). On 2026-11-11, with the tools installed by M1.2's bootstrap, every step passed again ([run](https://github.com/recelilious/Paneport/actions/runs/42988046811)): the fetch in 26 s, Wine's `configure` and tools in 65 s, its i386 libraries in 3 s, FEX's configuration in 11 s and DXMT's setup in 9 s.
 

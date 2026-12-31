@@ -299,8 +299,8 @@ jobs:
 
   # C-0011 section 4: what the runtime and ios jobs share, so that both can start when this job
   # ends. These are the forks' builds, LLVM 15 and the template prefix, which it saves to the cache,
-  # and the Win32 test programs and the Dock host, which it uploads with the SHA-256 hashes of the
-  # files. It runs none of them.
+  # and the Win32 test programs, the Dock host and the check program, which it uploads with the
+  # SHA-256 hashes of the files. It runs none of them.
   builds:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
@@ -378,7 +378,7 @@ jobs:
       # and LLVM 15 for macOS, and LLVM 15 for iOS is built with a tool of the macOS build. So the
       # entries that decide are looked up first. No step here needs the template prefix itself,
       # whose key follows the keys of the Wine, FEX and DXMT builds, the template's version in
-      # eng/template-version.txt and the script (eng/mac/cache-keys.sh).
+      # eng/template-version.txt, the script and eng/mac/strip-modules.sh (eng/mac/cache-keys.sh).
       - name: Look up the template prefix in the cache
         id: template-cache
         if: ${{ !cancelled() }}
@@ -566,6 +566,15 @@ jobs:
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: eng/mac/build-dockhost.sh
 
+      # S8.5.22: the check program, which shows a player what arrives inside Windows, and its test
+      # build (docs/design/game-check.md). The script also checks that the program that ships holds
+      # no test mode, loads where a game does, imports only the libraries that it may and holds no
+      # path of the runner, and that our own code opens no file.
+      - name: Build the check program (eng/mac/build-gamecheck.sh)
+        id: gamecheck
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/build-gamecheck.sh
+
       # S4.0.3: the hashes of the programs that the ios job bundles into the device test flavor:
       # those of build/win32/x86_64 and, as x86_<name> in the list, some of build/win32/i686.
       - name: List the SHA-256 hashes of the test programs (eng/mac/stage-test-programs.sh)
@@ -593,11 +602,11 @@ jobs:
             echo 'PANEPORT_SUMS'
           } >> "$GITHUB_OUTPUT"
 
-      # A hash of every program and library that the two build scripts made, which the runtime job
+      # A hash of every program and library that the build scripts made, which the runtime job
       # compares with what it builds itself.
       - name: List the SHA-256 hashes of all programs and libraries (eng/mac/hash-programs.sh)
         id: file-hashes
-        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.gamecheck.outcome == 'success' }}
         run: |
           sums=$(eng/mac/hash-programs.sh)
           printf '%s\n' "$sums" | tee build/programs.sha256
@@ -617,7 +626,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: echo "name=builds-programs-$HEAD_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
-      - name: Upload the test programs and the Dock host
+      - name: Upload the test programs, the Dock host and the check program
         if: ${{ !cancelled() && steps.program-hashes.outcome == 'success' && steps.dockhost-hashes.outcome == 'success' && steps.file-hashes.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -628,6 +637,7 @@ jobs:
             build/win32/*/*.exe
             build/win32/*/*.dll
             build/dockhost/*/*.exe
+            build/gamecheck/*/*.exe
           if-no-files-found: error
           # Long enough to run the failed jobs of a run again; after that, all jobs run again.
           retention-days: 7
@@ -635,6 +645,9 @@ jobs:
       # The logs of what this job built, also when a step failed.
       - name: Upload the logs
         if: ${{ always() }}
+        # What a job says about the code does not hang on them: once GitHub could not be reached for a
+        # moment, and a whole job had to run again (run 52913979154). The same holds for the other two.
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: builds-logs-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
@@ -659,6 +672,15 @@ jobs:
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
+    # Two parts on two Macs (C-0011 section 4): "single" runs the cases of single-process mode, the
+    # planted cases and every check that belongs to no mode, and "pool" the cases with the JIT code pool
+    # and those of multi mode. Each part builds and restores what it runs.
+    # The checks are named "runtime (single)" and "runtime (pool)" by GitHub's own rule; a name of our
+    # own would show its expression where the job is skipped.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [single, pool]
     # D14: the job's steps other than the builds took 68 to 76 minutes with one case at a time
     # (runs 51425153265, 51445595027, 51450580823 and 51496334348) and 57 in a run with two cases
     # at once (run 51485746188). The limit has room for a runner that takes 40 percent longer than
@@ -667,7 +689,7 @@ jobs:
     # The job builds no fork, so a newer run of the same pull request cancels it, as in the ios job.
     # Each push to main has a group of its own, so that no run of main is cancelled.
     concurrency:
-      group: runtime-${{ github.event.pull_request.number || github.sha }}
+      group: runtime-${{ matrix.part }}-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - name: Check out
@@ -711,7 +733,7 @@ jobs:
       # one, with its name, and pass on a clean one. It runs on every run, because the builds
       # themselves, and so their checks, come from the cache on most.
       - name: Check that the PE module checks fail on planted modules (eng/mac/check-pe-modules.sh --self-test)
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' && matrix.part == 'single' }}
         run: eng/mac/check-pe-modules.sh --self-test
 
       # The forks' builds and the template prefix are those that the builds job saved or found. A
@@ -748,7 +770,7 @@ jobs:
       # pinned Xcode's clang under AddressSanitizer and UndefinedBehaviorSanitizer and runs it.
       # The job builds no fork, so the step fetches the fork itself.
       - name: Run the FEX fork's unit tests (unittests/Paneport/SharedUserData/run.sh)
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' && matrix.part == 'single' }}
         run: |
           git submodule update --init --depth 1 external/Paneport-FEX
           sh external/Paneport-FEX/unittests/Paneport/SharedUserData/run.sh
@@ -767,7 +789,7 @@ jobs:
       # checks first that it is of the LLVM release that the llvm pin names
       # (runtime-macos-harness.md section 8).
       - name: Analyze the Win32 test programs (llvm-mingw's clang-tidy)
-        if: ${{ !cancelled() && steps.win32.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.win32.outcome == 'success' && matrix.part == 'single' }}
         run: |
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/x86_64
@@ -783,7 +805,7 @@ jobs:
         run: eng/mac/build-win32-tests.sh i686
 
       - name: Analyze the i686 Win32 test programs (llvm-mingw's clang-tidy)
-        if: ${{ !cancelled() && steps.win32-i686.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.win32-i686.outcome == 'success' && matrix.part == 'single' }}
         run: |
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/i686
@@ -799,17 +821,29 @@ jobs:
         run: eng/mac/build-dockhost.sh
 
       - name: Analyze the Dock host (llvm-mingw's clang-tidy)
-        if: ${{ !cancelled() && steps.dockhost.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.dockhost.outcome == 'success' && matrix.part == 'single' }}
         run: |
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/dockhost/x86_64
 
+      # S8.5.22: the check program and its test build, which the cases gamecheck_* run.
+      - name: Build the check program (eng/mac/build-gamecheck.sh)
+        id: gamecheck
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/build-gamecheck.sh
+
+      - name: Analyze the check program (llvm-mingw's clang-tidy)
+        if: ${{ !cancelled() && steps.gamecheck.outcome == 'success' && matrix.part == 'single' }}
+        run: |
+          PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
+          PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/gamecheck/x86_64
+
       # C-0011 section 4: two machines build the same files. The cases below run the files that this
       # job built, and the apps of the ios job carry those of the builds job, so every program and
-      # library that either build script made is compared, hash by hash. Both jobs build from one
-      # commit with one llvm-mingw, and the link leaves the time out.
-      - name: Check that the programs and the Dock host are the files of the builds job (eng/mac/hash-programs.sh)
-        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' }}
+      # library that a build script made is compared, hash by hash. Both jobs build from one commit
+      # with one llvm-mingw, and the link leaves the time out.
+      - name: Check that the programs are the files of the builds job (eng/mac/hash-programs.sh)
+        if: ${{ !cancelled() && steps.win32.outcome == 'success' && steps.win32-i686.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.gamecheck.outcome == 'success' }}
         env:
           BUILDS_SUMS: ${{ needs.builds.outputs.programs }}
         run: |
@@ -871,16 +905,19 @@ jobs:
           echo "::error title=Missing build::A build of the builds job could not be restored from the cache. Run all jobs of this run again, not only the failed ones (gh run rerun $GITHUB_RUN_ID, without --failed): a rerun of the failed jobs does not run the builds job."
           exit 1
 
-      # The check runs on the template from the cache. Its self-test plants a host name of this
-      # runner, an absolute path of it, another user name and folder, a link that maps the host's
-      # root, a missing marker and a state file that lets wineboot update the prefix in copies of the
-      # template, and passes only if the check fails on each with its rule and names no value.
-      - name: Check the template prefix, and that the check fails on planted host values
+      # The check runs on the template from the cache, in both parts, since each runs its cases from it.
+      - name: Check the template prefix (eng/mac/make-template-prefix.sh --check)
         id: template-check
         if: ${{ !cancelled() && steps.template-cache.outputs.cache-hit == 'true' }}
-        run: |
-          eng/mac/make-template-prefix.sh --check build/prefix-template
-          eng/mac/make-template-prefix.sh --self-test build/prefix-template
+        run: eng/mac/make-template-prefix.sh --check build/prefix-template
+
+      # The self-test plants a host name of this runner, an absolute path of it, another user name and
+      # folder, a link that maps the host's root, a missing marker and a state file that lets wineboot
+      # update the prefix in copies of the template, and passes only if the check fails on each with its
+      # rule and names no value.
+      - name: Check that the check of the template fails on planted host values (--self-test)
+        if: ${{ !cancelled() && steps.template-check.outcome == 'success' && matrix.part == 'single' }}
+        run: eng/mac/make-template-prefix.sh --self-test build/prefix-template
 
       # S4.2.5 and S4.4.6: every case passes, each in a fresh harness process with a fresh
       # copy of the shippable template prefix above, so console.exe runs in a session started from a
@@ -891,7 +928,7 @@ jobs:
       # (docs/design/runtime-macos-harness.md section 6).
       - name: Run the harness's cases from a copy of the template prefix (eng/mac/run-harness.sh --mode single)
         id: cases
-        if: ${{ !cancelled() && steps.wine-cache.outputs.cache-hit == 'true' && steps.fex-cache.outputs.cache-hit == 'true' && steps.dxmt-cache.outputs.cache-hit == 'true' && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.wine-cache.outputs.cache-hit == 'true' && steps.fex-cache.outputs.cache-hit == 'true' && steps.dxmt-cache.outputs.cache-hit == 'true' && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.gamecheck.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' && matrix.part == 'single' }}
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template --jobs 2
 
       # Each run of the runner replaces its logs, so the cases' logs are kept before the next.
@@ -912,7 +949,7 @@ jobs:
       # and compile_threads and compile_l2, whose code buffers fill many times.
       - name: Run the harness's cases with the JIT code pool (eng/mac/run-harness.sh --mode pool)
         id: pool
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.wine-cache.outputs.cache-hit == 'true' && steps.fex-cache.outputs.cache-hit == 'true' && steps.dxmt-cache.outputs.cache-hit == 'true' && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.gamecheck.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' && matrix.part == 'pool' }}
         run: eng/mac/run-harness.sh --mode pool --no-build --template build/prefix-template --jobs 2
 
       - name: Keep the logs of the cases of pool mode
@@ -931,7 +968,7 @@ jobs:
       # compile_threads holds 80 idle threads, whose addresses for FEX must fit into what is left.
       - name: Run console, threads and compile_threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
         id: small-map
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.pool.outcome != 'skipped' }}
         run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads compile_threads
 
       - name: Keep the logs of the cases with the small address map
@@ -948,7 +985,7 @@ jobs:
       # with the refusal's status.
       - name: Run console with the planted unbounded reservation, which must fail and be named
         id: planted-map
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.pool.outcome != 'skipped' }}
         run: |
           status=0
           output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --mode pool --address-map small-unbounded --no-build --template build/prefix-template console 2>&1) || status=$?
@@ -971,12 +1008,12 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/planted-map
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all eight.
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all ten.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
         id: planted
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' && matrix.part == 'single' }}
         run: |
           status=0
           output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --planted --mode single --no-build --template build/prefix-template 2>&1) || status=$?
@@ -1023,6 +1060,18 @@ jobs:
             echo "::error title=Planted cases::The run did not name input_wrong_line and its wrong line."
             exit 1
           fi
+          # S8.5.22: the check program's line about a key that lights is another than the case
+          # expects, in line 4 of the expected output.
+          if ! grep -qxF "FAIL gamecheck_wrong_line: line 4 differs: expected = input: lit key 002, printed input: lit key 001" <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name gamecheck_wrong_line and its wrong line."
+            exit 1
+          fi
+          # S8.4.8: the program expects U+E0FF, which no font has, not to be the box of a missing
+          # letter, so the check of the letters must see the box, in line 3. The program then ends with 1.
+          if ! grep -qxF "FAIL text_cjk_box: line 3 differs: expected = cjk: letters pass, printed text: check failed: cjk letters: want U+E0FF of Tahoma to have a shape, found the box of a missing letter; exited with 1, not 0" <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name text_cjk_box and the box that its check found."
+            exit 1
+          fi
           # M8.1: an abort of the C library's own on a program's thread ends the app, with a record.
           if ! grep -qE "^FAIL abort_of_c_library: the harness child ended by signal 6; .*the crash record is " <<< "$output"; then
             echo "::error title=Planted cases::The run did not name abort_of_c_library, its signal and its crash record."
@@ -1046,7 +1095,7 @@ jobs:
       # limits of its cases add up to an hour.
       - name: Run the cases of multi mode (eng/mac/run-harness.sh --mode multi --cases-of-mode)
         id: multi
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.pool.outcome != 'skipped' }}
         timeout-minutes: 20
         run: eng/mac/run-harness.sh --mode multi --cases-of-mode --no-build --jobs 2
 
@@ -1061,9 +1110,10 @@ jobs:
       # The cases' logs and the symbols.
       - name: Upload the logs
         if: ${{ always() }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: runtime-logs-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          name: runtime-logs-${{ matrix.part }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
           path: build/runtime-logs/
           if-no-files-found: ignore
           retention-days: 14
@@ -1249,7 +1299,7 @@ jobs:
     # in 5 to 10 minutes, DXMT's in 1 min 30 s (run 47159853968, with LLVM's iOS libraries from
     # the cache that the builds job saves).
     # The job took 43 to 46 min on usual runners, 58 min 55 s on PR #97, over 60 on slow ones (2026-12-17).
-    timeout-minutes: 175
+    timeout-minutes: 110
     concurrency:
       group: ios-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -1409,11 +1459,10 @@ jobs:
           eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
             build/native/ios-device-test/paneport_host.framework
 
-      # The forks' first targets (docs/design/forks.md section 7), which use the build tools that
-      # the bootstrap installed. Each fork is fetched at the commit this repository records, at
-      # depth 1, and of their own submodules only those these targets need. Every step prints the
-      # versions it uses.
-      - name: Fetch the forks, and the submodules of theirs that the first targets need
+      # Each fork at the commit this repository records, at depth 1, and of their own submodules
+      # those whose license texts the notices take and the one that DXMT's build includes. The Unix
+      # sides for iOS and the notices of the apps come from these sources.
+      - name: Fetch the forks, and the submodules of theirs that this job reads
         if: ${{ !cancelled() }}
         run: |
           git submodule update --init --depth 1 external/Paneport-wine external/Paneport-FEX external/Paneport-dxmt
@@ -1422,40 +1471,11 @@ jobs:
           git -C external/Paneport-dxmt submodule update --init --depth 1 include/native/directx
           git submodule status
 
-      - name: Configure Wine for the macOS host with its PE architectures, and build its tools
-        if: ${{ !cancelled() }}
-        run: |
-          export PATH="$LLVM_MINGW/bin:$PATH"
-          x86_64-w64-mingw32-clang --version | head -n 1
-          bison --version | head -n 1
-          flex --version
-          mkdir -p "$RUNNER_TEMP/wine"
-          cd "$RUNNER_TEMP/wine"
-          if ! "$GITHUB_WORKSPACE/external/Paneport-wine/configure" --enable-archs=arm64ec,aarch64,i386 \
-              --with-mingw=clang --without-freetype --disable-tests > configure.out 2>&1; then
-            tail -n 60 configure.out
-            tail -n 120 config.log
-            exit 1
-          fi
-          tail -n 30 configure.out
-          if ! make -j"$(sysctl -n hw.ncpu)" __tooldeps__ > tools.out 2>&1; then
-            tail -n 80 tools.out
-            exit 1
-          fi
-          tools/winebuild/winebuild --version
-
-      - name: Build the i386 libraries of Wine that DXMT's build looks for
-        if: ${{ !cancelled() }}
-        run: |
-          export PATH="$LLVM_MINGW/bin:$PATH"
-          make -C "$RUNNER_TEMP/wine" -j"$(sysctl -n hw.ncpu)" libs/winecrt0/i386-windows/libwinecrt0.a \
-            dlls/ntdll/i386-windows/libntdll.a dlls/dbghelp/i386-windows/libdbghelp.a
-
       # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the builds
       # job saved or found, which the runtime job's cases run, and the Unix libraries of the Wine
       # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32, wineios,
-      # winecoreaudio, opengl32, crypt32, nsiproxy, secur32 and dwrite, by name, against the tools of
-      # the macOS build above. A missing entry fails the job: the builds job is its predecessor, so
+      # winecoreaudio, opengl32, crypt32, nsiproxy, secur32 and dwrite, by name, with the build tools of
+      # a Wine configured for the Mac. A missing entry fails the job: the builds job is its predecessor, so
       # it has saved or found them.
       - name: Restore Wine's build from the cache (the builds job's)
         id: wine-cache
@@ -1494,6 +1514,30 @@ jobs:
         with:
           path: build/wine-ios/unix
           key: ${{ steps.keys.outputs.wine_ios }}
+
+      # The build for iOS uses Wine's own build tools, which run on the Mac: nothing else in this job
+      # needs them, so a run that found the Unix side in the cache configures no Wine.
+      - name: Configure Wine for the macOS host with its PE architectures, and build its tools
+        if: ${{ !cancelled() && steps.wine-ios-cache.outputs.cache-hit != 'true' }}
+        run: |
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          x86_64-w64-mingw32-clang --version | head -n 1
+          bison --version | head -n 1
+          flex --version
+          mkdir -p "$RUNNER_TEMP/wine"
+          cd "$RUNNER_TEMP/wine"
+          if ! "$GITHUB_WORKSPACE/external/Paneport-wine/configure" --enable-archs=arm64ec,aarch64,i386 \
+              --with-mingw=clang --without-freetype --disable-tests > configure.out 2>&1; then
+            tail -n 60 configure.out
+            tail -n 120 config.log
+            exit 1
+          fi
+          tail -n 30 configure.out
+          if ! make -j"$(sysctl -n hw.ncpu)" __tooldeps__ > tools.out 2>&1; then
+            tail -n 80 tools.out
+            exit 1
+          fi
+          tools/winebuild/winebuild --version
 
       - name: Build the Unix side of Wine for iOS (eng/mac/build-wine-ios.sh)
         id: wine-ios
@@ -1584,30 +1628,6 @@ jobs:
           eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
             build/native/ios-device-test/paneport_host.framework build/wine-bundle/Frameworks
 
-      - name: Configure FEX for arm64ec-w64-mingw32
-        if: ${{ !cancelled() }}
-        run: |
-          export PATH="$LLVM_MINGW/bin:$PATH"
-          cmake --version | head -n 1
-          echo "ninja $(ninja --version)"
-          python3 --version
-          cmake -S external/Paneport-FEX -B "$RUNNER_TEMP/fex-arm64ec" -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/external/Paneport-FEX/Data/CMake/toolchain_mingw.cmake" \
-            -DMINGW_TRIPLE=arm64ec-w64-mingw32 -DCMAKE_BUILD_TYPE=Release -DENABLE_LTO=False \
-            -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DTUNE_CPU=none -DTUNE_ARCH=generic \
-            -DPython_EXECUTABLE="$(command -v python3)"
-
-      # A setup against Wine's build folder, which needs no installed Wine. The modules that ship,
-      # for both architectures, come from the builds job, where eng/mac/build-dxmt.sh builds them
-      # against Wine's install (docs/design/forks.md section 7).
-      - name: Set up DXMT's 32-bit PE side against that Wine build (Meson)
-        if: ${{ !cancelled() }}
-        run: |
-          export PATH="$LLVM_MINGW/bin:$PATH"
-          echo "meson $(meson --version)"
-          meson setup --cross-file external/Paneport-dxmt/build-win32.txt \
-            -Dwine_build_path="$RUNNER_TEMP/wine" "$RUNNER_TEMP/dxmt-i386" external/Paneport-dxmt
-
       # Both flavors of the app (M1.3): the main app in src/Paneport.iOS, and the device test flavor
       # in tests/device, which builds the same head with the developer menu and the host's test
       # build (docs/design/ios-app-head.md section 10).
@@ -1641,7 +1661,8 @@ jobs:
       # bundles as test-programs/ with their SHA-256 list, and the Dock host of each flavor, which
       # both bundle as dockhost/dockhost.exe (C-0009 section 4), as the builds job built them. The
       # main app holds the program that ships, and the device test flavor the variant with the mode
-      # --try (docs/design/dock-host.md section 10). The builds of the apps fail without them.
+      # --try (docs/design/dock-host.md section 10). Both bundle the same check program as
+      # gamecheck/gamecheck.exe. The builds of the apps fail without them.
       - name: Download the test programs and the Dock host (the builds job's)
         id: programs
         if: ${{ !cancelled() }}
@@ -1707,6 +1728,24 @@ jobs:
             exit 1
           fi
           cat "$RUNNER_TEMP/dockhost-sums"
+
+      # S8.5.23: the check program that the apps bundle is that of the builds job too, on whose list
+      # of all files it stands. The check of the bundle compares it with its title's entry besides.
+      - name: Check that the check program is the file that the builds job built
+        if: ${{ !cancelled() }}
+        env:
+          BUILDS_SUMS: ${{ needs.builds.outputs.programs }}
+        run: |
+          if [ -z "$BUILDS_SUMS" ]; then
+            echo "::error title=Check program::The builds job passed no list of hashes."
+            exit 1
+          fi
+          hash=$(shasum -a 256 build/gamecheck/product/gamecheck.exe | cut -d ' ' -f 1)
+          if ! grep -qxF "$hash  gamecheck/product/gamecheck.exe" <<< "$BUILDS_SUMS"; then
+            echo "::error title=Check program::The bundled check program is not the file that the builds job built."
+            exit 1
+          fi
+          echo "$hash  gamecheck/product/gamecheck.exe"
 
       # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job
@@ -1936,7 +1975,8 @@ jobs:
       # S4.4.8: each app against eng/bundle-layout.json, which holds only what the bundle holds so
       # far and gets stricter as the runtime lands: architectures and folders of frameworks and PE
       # modules, nothing that C-0009 section 4 excludes, test programs only in the device test
-      # flavor, each flavor's own build of the Dock host, and a clean template prefix. The size
+      # flavor, each flavor's own build of the Dock host, the entry of the app's own title with its
+      # program's hash, and a clean template prefix. The size
       # report of each app goes to the job summary. It goes on with the other flavor after a
       # failure, as the steps above do.
       - name: Check the layout and size of both apps (tools/CheckBundle.cs)
@@ -2085,13 +2125,50 @@ jobs:
           path: ${{ steps.packages.outputs.test }}
           if-no-files-found: error
 
-      # The simulator walk of C-0011 section 4 (M2.5): the device test flavor opens every page of its
-      # shell and its developer menu in the iOS simulator. Its steps come after all others, so that
-      # the simulator build cannot change the device builds. It is never signed with an identity,
-      # packaged or uploaded.
+  # The simulator walk of C-0011 section 4 (M2.5): the device test flavor opens every page of its shell
+  # and its developer menu in the iOS simulator, and a picture of each of the player's pages is taken.
+  # The simulator build holds nothing of the forks, so this job waits for no other. It runs on a Mac of
+  # its own, so that it cannot change the device builds. The build is never signed with an identity,
+  # packaged or uploaded.
+  pages:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
+    # fails when the two differ.
+    runs-on: xcode-27
+    # The two long steps have limits of their own, which add up to 138 minutes, and the steps before
+    # them take under 10.
+    timeout-minutes: 155
+    concurrency:
+      group: pages-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the SDK that global.json pins
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
+        run: eng/mac/select-xcode.sh
+
+      - name: Check the toolchain and install the iOS workload and CMake (eng/mac/bootstrap.sh --ios)
+        run: eng/mac/bootstrap.sh --ios
+
+      # The only header of Wine that the host includes (C-0005 section 3), at the commit that this
+      # repository records for the fork.
+      - name: Fetch the Wine fork's entry header (eng/fetch-wine-header.sh)
+        run: eng/fetch-wine-header.sh
+
+      # The ios job checks that no lock file was written.
+      - name: Restore the device test flavor from its lock file
+        run: dotnet restore tests/device/Paneport.DeviceTest.csproj --locked-mode
+
       - name: Build the host for the iOS simulator (preset ios-simulator-test)
         id: simulator-host
-        if: ${{ !cancelled() }}
         working-directory: src/native
         run: |
           cmake --preset ios-simulator-test
@@ -2129,11 +2206,8 @@ jobs:
       # runner too starved for that. Of both attempts: the worst end is 1987 + 100 (the end of the
       # simulator between them) + 1987 = 4074 s. The step's 76 minutes (4560 s) leave 486 s (8.1 min)
       # of margin above that, which must stay at least 8 minutes. A walk that passes takes about 8
-      # minutes, and one that passes at its second attempt
-      # after a first that used its whole budget about 36. The job's own limit of 175 minutes holds:
-      # the job took 43 to 59 minutes with a walk of under 11 minutes (2026-12-17), so the steps
-      # before this one take about 50 at most (a cold build), and 50 plus 76 is 126. A walk that uses
-      # the whole step has failed anyway.
+      # minutes, and one that passes at its second attempt after a first that used its whole budget
+      # about 36. A walk that uses the whole step has failed anyway.
       - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
         id: walk
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
@@ -2146,23 +2220,25 @@ jobs:
       # pages, and a walk through them, in the simulated iPhone that the first part left, which the script
       # deletes. A page that does not open fails the job. When the simulator or the Mac stops answering, the
       # script takes the pictures that are missing in a second attempt, in a simulated iPhone of its own. The
-      # 158 pictures and five walks took 973 s (run 52347900870), about 6 s a picture, and the on-screen
-      # controls and their presets bring 40 pictures and a walk more, so one attempt gets 1300 s. The worst end of
-      # both is 2 * (1300 + 100 + 100) = 3000 s, and the step's 58 minutes must stay 8 minutes above it, for
-      # the reason given at the walk. It runs only after a first part that passed, and one that passes ends
+      # 200 pictures and six walks of run 52850041565 needed a little more than 1300 s, five for a picture, and
+      # the last few came only with the second attempt, which is there for a simulator that is stuck. So the
+      # 205 pictures and six walks of today get 1420 s, and the script waits less at each. The worst end is
+      # 2 * (1420 + 100 + 100) = 3240 s, and the step's 62 minutes must stay 8 minutes above it, for the
+      # reason given at the walk. It runs only after a first part that passed, and one that passes ends
       # within 62 minutes, even at its second attempt (1987 and 100 s for the first, 1620 s for the second).
-      # With the 50 minutes of the steps before that, 170 minutes, the job's limit of 175 holds.
+      # With the 10 minutes of the steps before it, 134 minutes, the job's limit of 155 holds.
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
         id: native-pictures
         if: ${{ !cancelled() && steps.walk.outcome == 'success' }}
-        timeout-minutes: 58
+        timeout-minutes: 62
         run: |
-          eng/mac/take-native-pictures.sh --device "$RUNNER_TEMP/walk-device.txt" --budget 1300 \
+          eng/mac/take-native-pictures.sh --device "$RUNNER_TEMP/walk-device.txt" --budget 1420 \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app build/native-page-pictures
 
       # Invented titles only (tests/device/NativePages), so the pictures show nobody's library.
       - name: Upload the pictures of the native pages
         if: ${{ !cancelled() && steps.native-pictures.outcome != 'skipped' }}
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-page-pictures-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}

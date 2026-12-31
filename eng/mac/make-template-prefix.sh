@@ -33,8 +33,11 @@
 # 2. The registry gets what the harness's template has: FEX's module as the x86-64 emulator and
 #    the null display driver; and a fixed computer name, PANEPORT, in place of the machine's host
 #    name, which Wine writes at its boot.
-#    Wine's fonts that have outlines go into C:\windows\Fonts, with their names in the registry's
+#    Wine's fonts that have outlines, and the font for Chinese, Japanese and Korean letters that
+#    build-wine.sh puts beside them, go into C:\windows\Fonts, with their names in the registry's
 #    list of fonts, which is where DirectWrite looks for the system's fonts (docs/design/fonts.md).
+#    The Windows names under which programs ask for a font of those languages go into the user's
+#    registry from eng/fonts/windows-font-names.reg.
 # 3. What only a session of one process leaves out: dosdevices/ is removed (the session makes
 #    dosdevices/c: itself and maps no drive to the host's root, so the template holds none, and
 #    the app's bundle has no use for links), and .update-timestamp says disable, as M4.3 needs.
@@ -51,7 +54,8 @@
 # 4. paneport-template.json: schema 1, the version that eng/template-version.txt holds, the Wine
 #    fork's commit that this repository records; what an update of an installed prefix takes from
 #    a newer template: replaceOnUpdate, the folders of Wine's own files, and registry, the keys
-#    that a prefix from before 32-bit programs lacks (S7.3.6); and
+#    that a prefix from before 32-bit programs lacks (S7.3.6), and the list of fonts and the
+#    names above, whose values an older prefix may lack (S8.4.8); and
 #    materialize: the files that the installer copies, each as a path in the prefix and its
 #    source relative to the bundle's wine folder.
 # 5. tools/CheckBundle.cs --template checks the result against eng/bundle-layout.json, with the
@@ -177,34 +181,23 @@ prepare_modules() {
     [ -f "$wine_install/share/wine/fonts/tahoma.ttf" ] || fail "Wine's install has no fonts; run eng/mac/build-wine.sh."
     mkdir -p "$bundle_wine"
     cp -R "$wine_install/share/wine/fonts" "$bundle_wine/fonts"
-    # DXMT's modules come last and replace Wine's modules of the same names.
-    copy_modules aarch64-windows "$wine_install"/lib/wine/aarch64-windows/* "$fex" "$fex_wow64" "$dxmt"/*.dll
-    copy_modules i386-windows "$wine_install"/lib/wine/i386-windows/* "$dxmt_i386"/*.dll
-}
-
-# Takes the debug sections off the PE module $1, and off an i386 one (machine 0x014c) its symbol
-# table too, as package-wine-frameworks.sh does and for its reason: the copies must stay identical.
-strip_module() {
-    local file=$1 header option=--strip-debug
-    header=$(od -An -t u4 -j 60 -N 4 "$file" | tr -d " ")
-    if [ "$(od -An -t x1 -j "$((header + 4))" -N 2 "$file" 2> /dev/null | tr -d " ")" = 4c01 ]; then
-        option=--strip-all
-    fi
-    "$strip_tool" "$option" "$file" 2> /dev/null
-}
-
-# Copies PE modules into the folder $1 of $bundle_wine, without their debug sections.
-copy_modules() {
-    local folder="$bundle_wine/$1" module
-    shift
-    mkdir -p "$folder"
-    for module in "$@"; do
-        [ -f "$module" ] || continue
-        cp -f "$module" "$folder/"
-        if [ -n "$strip_tool" ]; then
-            strip_module "$folder/$(basename "$module")" || true
-        fi
+    local folder file
+    for folder in aarch64-windows i386-windows; do
+        local modules=()
+        for file in "$wine_install/lib/wine/$folder"/*; do
+            # The import libraries that lie beside the modules are not in the bundle.
+            [ ! -f "$file" ] || [ "$file" != "${file%.a}" ] || modules+=("$file")
+        done
+        [ ${#modules[@]} -gt 0 ] || fail "Wine's install has no modules in $folder; run eng/mac/build-wine.sh."
+        mkdir -p "$bundle_wine/$folder"
+        cp -c "${modules[@]}" "$bundle_wine/$folder/" 2> /dev/null || cp "${modules[@]}" "$bundle_wine/$folder/"
     done
+    # DXMT's modules replace Wine's modules of the same names.
+    cp -f "$fex" "$fex_wow64" "$dxmt"/*.dll "$bundle_wine/aarch64-windows/"
+    cp -f "$dxmt_i386"/*.dll "$bundle_wine/i386-windows/"
+    if [ -n "$strip_tool" ]; then
+        printf '%s\0' "$bundle_wine"/*-windows/* | eng/mac/strip-modules.sh "$strip_tool" > /dev/null
+    fi
 }
 
 # Runs the checker on a template folder, with the values of this machine and against the bundle's
@@ -384,9 +377,27 @@ add_font marlett.ttf Marlett
 add_font symbol.ttf Symbol
 add_font webdings.ttf Webdings
 add_font wingding.ttf Wingdings
+# One file with every face of Noto Sans CJK; DirectWrite and GDI take them all from it.
+add_font NotoSansCJK-Regular.ttc 'Noto Sans CJK'
+# The names of Windows fonts and the family that stands for each (docs/design/fonts.md), from one
+# file of the repository. reg import reads the native names right from UTF-16 with a byte order
+# mark, whatever the code page of this shell.
+names=eng/fonts/windows-font-names.reg
+{ printf '\377\376'; iconv -f UTF-8 -t UTF-16LE "$names"; } > "$out/drive_c/paneport-font-names.reg" ||
+    fail "$names cannot be turned into UTF-16."
+with_timeout 120 "$loader" reg import 'C:\paneport-font-names.reg' >> "$log" 2>&1 ||
+    fail "reg import of $names failed."
+rm -f "$out/drive_c/paneport-font-names.reg"
 with_timeout 120 "$server" -w >> "$log" 2>&1 || true
 WINEPREFIX="$out" "$server" -k > /dev/null 2>&1 || true
 prefix_for_server=
+# reg import reports success although it could not set a value, so the registry that the server
+# saved must hold a value for each name of the file.
+wanted=$(grep -c '^"' "$names")
+found=$(awk 'index($0, "[") == 1 { inside = index($0, "[Software\\\\Wine\\\\Fonts\\\\Replacements]") == 1 }
+    inside && index($0, "\"") == 1 { count++ } END { print count + 0 }' "$out/user.reg")
+[ "$wanted" -gt 0 ] && [ "$found" -ge "$wanted" ] ||
+    fail "the registry of the prefix holds $found of the $wanted names of $names."
 
 # A session of one process runs no wineboot and makes the drive links itself, so the template
 # holds none, and the bundle holds no link; .update-timestamp says disable, which keeps any later
@@ -404,18 +415,13 @@ rm -rf "$out/.paneport-server"
 # template keeps the sections and the step says so.
 if [ -n "$strip_tool" ]; then
     before=$(du -sk "$out" | cut -f 1)
-    stripped=0
-    kept=0
+    modules=()
     while IFS= read -r file; do
-        if [ "$(head -c 2 "$file")" = MZ ]; then
-            if strip_module "$file"; then
-                stripped=$((stripped + 1))
-            else
-                kept=$((kept + 1))
-            fi
-        fi
+        [ "$(head -c 2 "$file")" != MZ ] || modules+=("$file")
     done < <(find "$out/drive_c/windows" "$out/drive_c/Program Files (x86)" -type f)
-    say "stripped the debug sections of $stripped PE modules ($kept could not be), $before KiB to $(du -sk "$out" | cut -f 1) KiB"
+    [ ${#modules[@]} -gt 0 ] || fail "wineboot left no PE module in the prefix."
+    kept=$(printf '%s\0' "${modules[@]}" | eng/mac/strip-modules.sh "$strip_tool" | wc -l | tr -d ' ')
+    say "stripped the debug sections of $((${#modules[@]} - kept)) PE modules ($kept could not be), $before KiB to $(du -sk "$out" | cut -f 1) KiB"
 else
     say "note: llvm-strip is not available (LLVM_MINGW), so the PE modules keep their debug sections"
 fi
@@ -424,8 +430,8 @@ fi
 # already, so the template does not hold a second copy of one (S4.4.6): a file of the template that is byte-identical, by
 # SHA-256, to a module of the bundle, after both lost their debug sections the same way, is
 # removed and listed in the marker's materialize member, and the app's installer copies it from
-# the bundle into the prefix. The bundle's modules are the files of the clone's folders, FEX's
-# among them, stripped here as package-wine-frameworks.sh strips its copies. The fonts go
+# the bundle into the prefix. The bundle's modules are those of Wine's install, FEX's and DXMT's
+# among them, stripped by the script that package-wine-frameworks.sh uses. The fonts go
 # the same way, from the bundle's wine/fonts.
 prepare_modules
 (cd "$bundle_wine" && shasum -a 256 -- aarch64-windows/* i386-windows/* fonts/*) > "$scratch/bundle-hashes.txt"
@@ -463,7 +469,7 @@ for folder in aarch64-windows i386-windows; do
         fail "no file of the template is identical to a module of the bundle's $folder; the comparison is wrong, or the stripping differs."
     say "$count of them come from wine/$folder"
 done
-for font in tahoma.ttf tahomabd.ttf; do
+for font in tahoma.ttf tahomabd.ttf NotoSansCJK-Regular.ttc; do
     awk -F'\t' -v from="fonts/$font" '$2 == from { found = 1 } END { exit !found }' \
         "$scratch/materialize.tsv" || fail "the marker does not list $font."
 done
@@ -488,7 +494,9 @@ say "$empty empty folders hold a .paneport-keep file"
 registry_json='[
   { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
   { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
-  { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+  { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" },
+  { "file": "system.reg", "key": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "existing": "keep" },
+  { "file": "user.reg", "key": "Software\\Wine\\Fonts\\Replacements", "existing": "keep" }
 ]'
 printf '{ "schema": 1, "version": %s, "wineRevision": "%s", "replaceOnUpdate": ["drive_c/windows/", "drive_c/Program Files (x86)/"], "registry": %s, "materialize": %s }\n' \
     "$version" "$revision" "$registry_json" "$materialize_json" > "$out/paneport-template.json"

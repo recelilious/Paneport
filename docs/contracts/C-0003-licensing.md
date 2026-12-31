@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.15 |
-| Date | 2026-12-23 |
+| Version | 1.16 |
+| Date | 2026-12-31 |
 | Owner | recelilious |
 
 These are engineering rules for managing licenses, not legal advice. Before a formal public release, have a professional review them if possible. That review must cover the provenance of the AI-written code in the forks (section 10).
@@ -71,7 +71,7 @@ For dual-licensed components, choose the less restrictive option. For example, F
 
 ## 6. Component register
 
-Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 2026-10-31 for the rows that version 1.3 added, on 2026-11-10 for the rows that version 1.4 added or changed, on 2026-11-15 for the row that version 1.6 added, on 2026-11-21 for the rows that version 1.7 added or changed, on 2026-11-27 for the rows that version 1.11 adds, from the survey of M4.2 and the texts in the forks' sources, on 2026-12-03 for the rows that version 1.12 adds, on 2026-12-16 for the row that version 1.13 adds, and on 2026-12-22 for the row that version 1.15 adds. Licenses are taken from each repository's license file.
+Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 2026-10-31 for the rows that version 1.3 added, on 2026-11-10 for the rows that version 1.4 added or changed, on 2026-11-15 for the row that version 1.6 added, on 2026-11-21 for the rows that version 1.7 added or changed, on 2026-11-27 for the rows that version 1.11 adds, from the survey of M4.2 and the texts in the forks' sources, on 2026-12-03 for the rows that version 1.12 adds, on 2026-12-16 for the row that version 1.13 adds, on 2026-12-22 for the row that version 1.15 adds, and on 2026-12-31 for the row that version 1.16 adds. Licenses are taken from each repository's license file.
 
 | Component | Purpose | License | Category |
 |---|---|---|---|
@@ -107,6 +107,7 @@ Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 202
 | mingw-w64 runtime | Linked by llvm-mingw into Windows-side binaries that ship | Public domain for most files; ZPL-2.1 for the files without a notice of their own; the gdtoa notice of Lucent Technologies and David M. Gay; for other parts, the notices in its `COPYING.MinGW-w64-runtime.txt`: Sun's SunPro notice, MIT (musl), ISC and BSD-2-Clause (getopt); Cephes math code without a clear license | Allowed; reviewed on 2026-11-10 for llvm-mingw 20261104. Releases carry the "Overall copyright notice" and "gdtoa" sections of `COPYING.MinGW-w64-runtime.txt`, and the notice of any other part that a build links. The Cephes code is never linked into binaries that ship. A move of the llvm-mingw pin repeats the review. |
 | LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them | Runtime libraries of the PE modules, in Wine's `libs/c++`, `libs/c++abi`, `libs/unwind` and `libs/compiler-rt` | MIT OR NCSA, used under MIT | Allowed |
 | Bitstream Vera Sans (Wine's Tahoma) | The outlines that Wine's two Tahoma fonts, `fonts/tahoma.ttf` and `fonts/tahomabd.ttf`, are based on; the app carries both as fonts of the Windows side | Bitstream-Vera, with Wine's changes under LGPL-2.1-or-later | Allowed; Wine's part as in the row of Wine |
+| Noto Sans CJK | The Chinese, Japanese and Korean letters of the Windows side: `NotoSansCJK-Regular.ttc` of notofonts/noto-cjk, one weight with the faces of all five regions, which the app carries unchanged beside Wine's fonts | OFL-1.1. Its license file names no Reserved Font Name. The copyright line, Adobe's, is in the font's name table and is kept in the notices. Noto is a trademark of Google | Allowed |
 | Capstone | Disassembly library, in Wine's `libs/capstone` | BSD-3-Clause, and NCSA for 28 files that come from LLVM | Allowed |
 | FFmpeg 8.1.1 | Media decoding for Wine's quartz and related modules, in Wine's `libs/ffmpeg` | LGPL-2.1-or-later. Its file `libavutil/aarch64/crc.S` is GPL-2.0-or-later and must be left out of the build (section 4). A few other files keep the notices of their authors, which a release reproduces: MIT for `avsscanf.c` (musl), BSD-3-Clause for `fixed_dsp.c` and `fixed_dsp.h` (MIPS Technologies) and BSD-3-Clause-style terms for `uuid.c` (Theodore Ts'o), Zlib for `adler32.c`, ISC for `x86/x86inc.asm` and BSL-1.0 for the code in `libm.h` and `mathematics.c`. | Conditional, covered under section 3 like Wine's own LGPL code |
 | FluidSynth | MIDI synthesis, in Wine's `libs/fluidsynth` | LGPL-2.1-or-later | Conditional, covered under section 3 like Wine's own LGPL code |
@@ -253,6 +254,7 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 - ZstdSharp license: <https://github.com/oleg-st/ZstdSharp/blob/HEAD/LICENSE>
 - Zstandard licenses: <https://github.com/facebook/zstd/blob/HEAD/LICENSE> and <https://github.com/facebook/zstd/blob/HEAD/COPYING>
 - LZMA SDK license: <https://www.7-zip.org/sdk.html>
+- Noto Sans CJK license: <https://github.com/notofonts/noto-cjk/blob/523d033d6cb47f4a80c58a35753646f5c3608a78/LICENSE>
 - QR code generator license: <https://github.com/manuelbl/QrCodeGenerator/blob/HEAD/LICENSE>
 - Project Nayuki's QR Code generator: <https://github.com/nayuki/QR-Code-generator>
 - Madeira: <https://github.com/willfaust/Madeira>
@@ -328,3 +330,4 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 | 1.13 | 2026-12-17 | Accepted by recelilious, together with C-0011 1.8. Registers in section 6 actions/download-artifact, which the `publish` job of C-0011 section 4 uses to take the release's assets from the `release` job. |
 | 1.14 | 2026-12-22 | Accepted by recelilious, together with C-0007 1.5. Section 7 adds OpenSteamClient/OpenSteamworks, from which C-0007 section 6 lets one separate session read interface facts and from which Paneport takes no code. |
 | 1.15 | 2026-12-23 | Accepted by recelilious. Comes from the work that lets Windows programs draw text, the first that ships Wine's fonts. Section 5 allows Bitstream-Vera for fonts only. Section 6 registers the Bitstream Vera Sans outlines in Wine's two Tahoma fonts. Wine's other fonts fall under Wine's row, and FreeType has its row since version 1.0. |
+| 1.16 | 2026-12-31 | Accepted by recelilious, together with C-0009 1.9 and C-0011 1.16. Comes from stage S8.4.8, which gives Windows programs Chinese, Japanese and Korean letters. Section 6 registers Noto Sans CJK, the font with which Windows programs show Chinese, Japanese and Korean letters. Section 5 allows OFL-1.1 for fonts since version 1.2. Section 12 adds the source. |

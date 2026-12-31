@@ -22,8 +22,10 @@ internal sealed class SteamGameFixture : IDisposable
     private readonly TemporaryFolder _steamFolder = new();
 
     // With dock, the launch flow has the Dock path; without a pinned build it is as the app ships today.
-    public SteamGameFixture(bool dock = false, bool pinned = true)
+    // With workspace, the flow is that of an app over a container that a test has prepared.
+    public SteamGameFixture(bool dock = false, bool pinned = true, ImportWorkspace? workspace = null)
     {
+        Workspace = workspace ?? new();
         Fakes = new FakeServices { UserDefaults = Workspace.UserDefaults };
         Dock = dock ? new FakeDock(_steamFolder.Path, Dispatcher, Fakes.Log, pinned) : null;
         Prefixes.Files = Remover();
@@ -72,7 +74,7 @@ internal sealed class SteamGameFixture : IDisposable
         };
     }
 
-    public ImportWorkspace Workspace { get; } = new();
+    public ImportWorkspace Workspace { get; }
 
     public FakeServices Fakes { get; }
 

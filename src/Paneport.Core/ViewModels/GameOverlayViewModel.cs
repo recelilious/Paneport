@@ -10,6 +10,7 @@ using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
+using Paneport.Core.Library;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 
@@ -441,7 +442,13 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private void ShowPhase()
     {
         ShowLayout();
+        var wasRunning = IsRunning;
         IsRunning = _controller.Phase == GameLaunchPhase.Running;
+        if (IsRunning && !wasRunning && _config is { } running && _controller.IsBuiltIn(running.Id))
+        {
+            Say(GameCheckTexts.AtTheStart);
+        }
+
         Controls.Play(_controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching
             or GameLaunchPhase.Running or GameLaunchPhase.Stopping);
         if (!IsRunning)

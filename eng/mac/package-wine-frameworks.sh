@@ -4,7 +4,7 @@
 
 # Lays out the Wine runtime of an app bundle (C-0009 section 4, S4.4.2): each Unix library of
 # the Wine fork as a framework of its own, Wine's PE modules with FEX's module, Wine's NLS files and
-# Wine's fonts.
+# the fonts.
 #
 #   eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> \
 #       --fonts <folder> --identifier <bundle identifier> --out <folder> [--pe32 <folder>] [--fex <file>] \
@@ -17,7 +17,8 @@
 #   --pe32    the folder of the i386 PE modules, lib/wine/i386-windows of the same install, for
 #             32-bit programs (S7.3.6); without it the tree has none
 #   --nls     the folder of the NLS files, share/wine/nls of an install
-#   --fonts   the folder of Wine's own fonts, share/wine/fonts of an install
+#   --fonts   share/wine/fonts of an install: Wine's own fonts, and the font for Chinese, Japanese
+#             and Korean letters that eng/mac/build-wine.sh puts beside them
 #   --fex     FEX's libarm64ecfex.dll, which goes among the PE modules; its libwow64fex.dll, the
 #             module for 32-bit programs, must be beside it and goes with it
 #   --dxmt    the folder of DXMT's PE modules, build/dxmt/install/aarch64-windows, which replace
@@ -40,7 +41,7 @@
 #   <out>/wine/aarch64-windows/    the PE modules, ARM64 and ARM64X, with FEX's two and DXMT's
 #   <out>/wine/i386-windows/       the i386 PE modules, with --pe32, and DXMT's among them
 #   <out>/wine/nls/                the NLS files
-#   <out>/wine/fonts/              Wine's fonts (docs/design/fonts.md)
+#   <out>/wine/fonts/              Wine's fonts and NotoSansCJK-Regular.ttc (docs/design/fonts.md)
 #   <out>/wine/prefix-template/    the template prefix, with --template
 #
 # The Wine build links each library as @rpath/<module>.so with the run path @loader_path/. Here
@@ -259,21 +260,24 @@ done
 # modules go in. FEX's modules go beside the ARM64 ones, where Wine's loader finds them by name.
 pe_count=0
 skipped=0
-# Copies the PE modules of the folder $1 into the folder $2.
+# Copies the PE modules of the folder $1 into the folder $2, with one cp for all of them, which clones
+# each file where the volume can: with a cp for each, the 1,580 modules took 20 s.
 copy_modules() {
-    local from=$1 to=$2 file count=$pe_count
+    local from=$1 to=$2 file
+    local modules=()
     mkdir -p "$to"
     for file in "$from"/*; do
         [ -f "$file" ] || continue
         case "$file" in
             *.dll | *.exe | *.drv | *.sys | *.acm | *.cpl | *.ocx | *.tlb | *.ax | *.ds | *.com | *.msstyles | *.vxd | *.mod16 | *.dll16 | *.exe16 | *.drv16)
-                cp "$file" "$to/"
-                pe_count=$((pe_count + 1))
+                modules+=("$file")
                 ;;
             *) skipped=$((skipped + 1)) ;;
         esac
     done
-    [ "$pe_count" -gt "$count" ] || fail "$from holds no PE module."
+    [ ${#modules[@]} -gt 0 ] || fail "$from holds no PE module."
+    cp -c "${modules[@]}" "$to/" 2> /dev/null || cp "${modules[@]}" "$to/"
+    pe_count=$((pe_count + ${#modules[@]}))
 }
 folders=(aarch64-windows)
 copy_modules "$pe" "$out/wine/aarch64-windows"
@@ -298,30 +302,17 @@ replace_modules() {
 [ -z "$dxmt_i386" ] || replace_modules "$dxmt_i386" "$out/wine/i386-windows"
 say "$pe_count PE modules, with i386 ones: $([ -n "$pe32" ] && echo yes || echo no), with FEX's: $([ -n "$fex" ] && echo yes || echo no), with DXMT's: $([ -n "$dxmt" ] && echo yes || echo no); $skipped other files left out"
 
-# The debug sections of the PE modules, which hold DWARF, are most of their size (1.6 GB for the
-# 748 modules of a Wine build, which an app cannot carry). With --strip, the tool removes them
-# from the copies: no section that holds code or data, and no table that the loader reads, is
-# touched. An i386 module loses its symbol table too, which nothing reads at run time: there clang
-# names a variable of a function <function>@<bytes of arguments>.<variable>, which has the form of
-# an e-mail address, and tools/ScanPackage.cs found hundreds of them. strip_module of
-# make-template-prefix.sh does the same, since the template's copies must stay identical to these.
-# A module that the tool cannot strip stays whole, and is named.
+# With --strip, the copies of the PE modules lose their debug sections, which are most of their size,
+# as those of the template prefix do (strip-modules.sh). A module that the tool cannot strip stays
+# whole, and is named.
 if [ -n "$strip" ]; then
     for folder in "${folders[@]}"; do
         before=$(du -sk "$out/wine/$folder" | cut -f 1)
-        stripped=0
-        kept=""
-        option=--strip-debug
-        [ "$folder" != i386-windows ] || option=--strip-all
-        for file in "$out/wine/$folder"/*; do
-            if "$strip" "$option" "$file" 2> /dev/null; then
-                stripped=$((stripped + 1))
-            else
-                kept="$kept $(basename "$file")"
-            fi
-        done
+        modules=("$out/wine/$folder"/*)
+        kept=$(printf '%s\0' "${modules[@]}" | "$(dirname "$0")/strip-modules.sh" "$strip" | sed 's|.*/||')
+        stripped=$((${#modules[@]} - $(grep -c . <<< "$kept" || true)))
         say "stripped the debug sections of $stripped PE modules of $folder, $before KiB to $(du -sk "$out/wine/$folder" | cut -f 1) KiB"
-        [ -z "$kept" ] || say "note: the tool could not strip:$kept"
+        [ -z "$kept" ] || say "note: the tool could not strip: ${kept//$'\n'/ }"
     done
 fi
 for folder in "${folders[@]}"; do
@@ -337,14 +328,14 @@ for file in locale.nls l_intl.nls sortdefault.nls c_437.nls; do
 done
 say "$(find "$out/wine/nls" -type f | wc -l | tr -d ' ') NLS files"
 
-# Wine's own fonts, from which the installer puts the outline fonts into the prefix, where
-# DirectWrite finds them; win32u takes the bitmap fonts from this folder by their names
-# (docs/design/fonts.md section 4).
-for file in "$fonts"/*.ttf "$fonts"/*.fon; do
+# Wine's own fonts and the font for Chinese, Japanese and Korean letters, a collection, from which
+# the installer puts the outline fonts into the prefix, where DirectWrite finds them; win32u takes
+# the bitmap fonts from this folder by their names (docs/design/fonts.md section 4).
+for file in "$fonts"/*.ttf "$fonts"/*.ttc "$fonts"/*.fon; do
     [ -f "$file" ] || continue
     cp "$file" "$out/wine/fonts/"
 done
-for file in tahoma.ttf tahomabd.ttf; do
+for file in tahoma.ttf tahomabd.ttf NotoSansCJK-Regular.ttc; do
     [ -f "$out/wine/fonts/$file" ] || problem "the fonts lack $file."
 done
 say "$(find "$out/wine/fonts" -type f | wc -l | tr -d ' ') fonts"

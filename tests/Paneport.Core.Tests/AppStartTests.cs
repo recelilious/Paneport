@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Dock;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Tests.Files;
 using Paneport.Core.Tests.Library;
@@ -143,6 +144,25 @@ public sealed class AppStartTests
             Assert.True(DateTime.UtcNow < until, "The leftover was not deleted in time.");
             await Task.Delay(10, TestContext.Current.CancellationToken);
         }
+    }
+
+    // S8.5.23: the check program has its place before the pages list the library for the first time.
+    [Fact]
+    public async Task TheFirstListOfTheLibraryHasTheCheckProgram()
+    {
+        using var workspace = new ImportWorkspace();
+        workspace.BringGameCheck();
+        var fakes = new FakeServices();
+        Task<IReadOnlyList<Title>>? listed = null;
+        var start = new AppStart(
+            fakes.Memory,
+            (tick, interval) => new FakeTimer(tick, interval),
+            firstLoad: () => listed = workspace.Library.GetTitlesAsync(TestContext.Current.CancellationToken),
+            importer: workspace.Importer);
+
+        Assert.True(start.TryStart());
+
+        Assert.Equal(GameCheck.Id, Assert.Single(await listed!).Id);
     }
 
     // docs/design/file-manager.md section 4: what a work on files left goes back at the start, whoever asks for it.

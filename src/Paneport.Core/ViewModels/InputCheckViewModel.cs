@@ -3,9 +3,11 @@
 
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Paneport.Core.Input;
 using Paneport.Core.Logging;
+using Paneport.Core.ViewModels.Shelf;
 
 namespace Paneport.Core.ViewModels;
 
@@ -33,11 +35,13 @@ public sealed partial class InputCheckViewModel : PageViewModel
     /// <summary>Creates the page.</summary>
     /// <param name="source">What the page reads.</param>
     /// <param name="log">The log.</param>
-    public InputCheckViewModel(IInputCheckSource source, ILog log)
+    /// <param name="openGameCheck">Opens the page of the check program; null where the library does not have it.</param>
+    public InputCheckViewModel(IInputCheckSource source, ILog log, ICommand? openGameCheck = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(source);
         _source = source;
+        GameCheckRow = openGameCheck is null ? null : new(GameCheckTexts.Name, RowKind.Page, openGameCheck);
         _sink = new PageSink(this);
         _gate = new InputStartGate(
             source.PrepareAsync,
@@ -57,6 +61,12 @@ public sealed partial class InputCheckViewModel : PageViewModel
 
     /// <summary>Gets how a controller opens the in-game menu (<see cref="MenuChord"/>).</summary>
     public static string MenuText => InputCheckTexts.OpenMenu;
+
+    /// <summary>Gets the row that opens the page of the check program, or null where there is none.</summary>
+    public PlainRowViewModel? GameCheckRow { get; }
+
+    /// <summary>Gets the note under that row.</summary>
+    public static string GameCheckNote => GameCheckTexts.FromTheInputCheck;
 
     /// <summary>Gets the connected controllers in the order of their player slots.</summary>
     public ObservableCollection<InputCheckPadViewModel> Pads { get; } = [];

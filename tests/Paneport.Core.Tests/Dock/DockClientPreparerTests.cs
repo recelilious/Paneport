@@ -131,6 +131,7 @@ public sealed class DockClientPreparerTests : IDisposable
         var result = await unpacker.UnpackAsync(workspace.Table().Current!, workspace.Prefix, Token);
 
         var client = Assert.IsType<DockTryClient>(result.Client);
+        Assert.StartsWith("Entries of the packages: 2; ", Assert.Single(result.Details), StringComparison.Ordinal);
         Assert.Equal("package-1.zip", client.LibraryPackage);
         Assert.Equal(ClientWorkspace.LibraryContent.Length, client.LibrarySize);
         Assert.Equal(Hash(System.Text.Encoding.UTF8.GetBytes(ClientWorkspace.LibraryContent)), client.LibrarySha256);
@@ -146,13 +147,19 @@ public sealed class DockClientPreparerTests : IDisposable
     public async Task ACandidateThatCannotBeUnpackedGivesTheReason()
     {
         using var workspace = new ClientWorkspace();
-        workspace.AddCandidate("17", new ZipBuilder().Add("other.dll", "MZ other").Build());
+        workspace.AddCandidate("17", new ZipBuilder().Add("bin/steamclient64.dll", "MZ other").Build());
         using var installer = workspace.Installer();
 
         var result = await new DockTryUnpacker(installer).UnpackAsync(workspace.Table().Current!, workspace.Prefix, Token);
 
         Assert.Null(result.Client);
         Assert.Equal(ClientInstallTexts.Describe(ClientInstallRefusal.LibraryMissing), result.Problem);
+        Assert.Equal(
+            [
+                "Entries of the packages: 1; with a backslash in the name 0, in another spelling 0, the same file again 0",
+                "- a file with the library's name, in package-0.zip: bin/steamclient64.dll",
+            ],
+            result.Details);
     }
 
     private Task<DockClientOutcome> PrepareAsync(DockClientPreparer preparer) =>

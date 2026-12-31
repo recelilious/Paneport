@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
 using UIKit;
@@ -13,7 +14,7 @@ internal static class TitlePictures
 {
     public static bool Has(string name) => AsksAboutOwnFiles(name)
         || name is "title" or "title-menu" or "title-question" or "title-get" or "title-busy"
-        or "title-added" or "title-developer" or "title-advanced" or "add" or "add-program";
+        or "title-added" or "title-check" or "title-developer" or "title-advanced" or "add" or "add-program";
 
     // The question about a title that has Windows files of its own.
     public static bool AsksAboutOwnFiles(string name) => name == "title-question-own";
@@ -25,6 +26,7 @@ internal static class TitlePictures
         "title-get" => OpenAsync(frame, SampleTitles.NotDownloaded),
         "title-busy" => OpenAsync(frame, SampleTitles.Downloading),
         "title-added" => OpenAsync(frame, SampleTitles.AddedName),
+        "title-check" => OpenAsync(frame, GameCheckTexts.Name),
         "title-developer" => OpenAtTheEndAsync(frame, controller),
         "title-advanced" => OpenTheAdvancedAsync(frame),
         "title-question" or "title-question-own" => AskAsync(frame),

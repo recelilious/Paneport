@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.5 |
-| Date | 2026-12-24 |
+| Version | 1.6 |
+| Date | 2026-12-31 |
 | Owner | recelilious |
 
 This contract fixes which languages each part of Paneport uses and how code in them is written.
@@ -18,7 +18,7 @@ This contract fixes which languages each part of Paneport uses and how code in t
 | UI markup | AXAML | Avalonia 12 |
 | Player's pages on the iPhone | C# with UIKit | No storyboard, XIB or SwiftUI file |
 | Native host | C, with Objective-C where Apple APIs need it | C17; Objective-C with ARC |
-| Dock host | C | C17, built as a Windows program with llvm-mingw |
+| Dock host and check program | C | C17, built as Windows programs with llvm-mingw |
 | Code inside the forks | The upstream project's language and standard | As upstream |
 | Build steps that run only on macOS | Bash | Bash 3.2, which macOS ships |
 | Cross-platform tools | C# file-based apps, run with `dotnet run <file>.cs` | The .NET version of the pinned SDK (C-0009 section 2) |
@@ -110,3 +110,4 @@ SPDX-License-Identifier: MIT
 | 1.3 | 2026-11-27 | Accepted by recelilious, together with C-0005 1.1. Comes from stage M2.4 and from recelilious's decision of 2026-11-26 that the managed exception record is a stage of its own. Section 2 says what that record may hold: the type and method names of the exception and of its frames, but never its message. It also says what an unhandled exception is, and that nothing goes on after one. |
 | 1.4 | 2026-12-18 | Accepted by recelilious, together with C-0005 1.5, C-0009 1.7 and C-0012 1.2. Comes from stage M10.1: the survey of stage S10.1.1, `docs/design/coreclr-signals.md` sections 1 and 14 (pull request #136), and the proposal of stage S10.1.2. Section 1 names CoreCLR as the .NET runtime on iOS once the app targets `net11.0-ios`, and Mono until then; for C# code, the default C# version of the pinned SDK, which is C# 15 on .NET 11 once `global.json` pins a .NET 11 SDK; and, for the tools, the .NET version of the pinned SDK. |
 | 1.5 | 2026-12-24 | Accepted by recelilious, together with C-0001 1.3, C-0004 1.8 and C-0011 1.13. Comes from recelilious's decision of 2026-12-22 that the pages the player sees use Apple's own controls. Section 1: a row for them. They are C# with UIKit, without storyboard, XIB or SwiftUI files. |
+| 1.6 | 2026-12-31 | Accepted by recelilious, together with C-0004 1.13, C-0008 1.8, C-0009 1.8 and C-0011 1.15. Comes from recelilious's request of 2026-12-23 for a program inside Windows that shows which input arrives, and its plan of 2026-12-30. Section 1: the check program is C17, like the Dock host. |

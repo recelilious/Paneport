@@ -51,7 +51,7 @@ static void join(char *path, const char *folder, const char *name) {
 }
 
 // Checks that a program or library that a case names has its source in tests/win32, or in the Dock
-// host's build (eng/mac/build-dockhost.sh).
+// host's build (eng/mac/build-dockhost.sh) or the check program's (eng/mac/build-gamecheck.sh).
 static void check_source(const char *path, const char *name) {
     char source[256];
     char file[PP_PATH_SIZE];
@@ -64,6 +64,10 @@ static void check_source(const char *path, const char *name) {
         join(file, "src/guest/dockhost", "try.c");
     } else if (strncmp(source, "dockhost_", 9U) == 0) {
         join(file, "tests/win32/dockhost", source);
+    } else if (strcmp(source, "gamecheck.c") == 0) {
+        join(file, "src/guest/gamecheck", "main.c");
+    } else if (strcmp(source, "gamecheck_test.c") == 0) {
+        join(file, "tests/win32/gamecheck", source);
     } else {
         join(file, "tests/win32/programs", source);
     }
@@ -149,7 +153,7 @@ static void cases_are_valid(void) {
     PP_CHECK_EQUAL(kinds, every_kind);
     // The planted cases run a program, whose wrong line, wrong exit code and wrong colors the
     // runtime job looks for in their lines, or a second process with a wrong exit code.
-    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 8);
+    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 9);
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 
@@ -180,9 +184,10 @@ static bool check_failed_start(const char *name, const pp_expected_t *expected) 
     return false;
 }
 
-// Every program ends with its result line but those of check_failed_start and two builds of the
-// Dock host: the one that ships prints nothing at all, and the device test build ends its report
-// with the exit code. In the case whose child outlives the program, the child's one line follows
+// Every program ends with its result line but those of check_failed_start, two builds of the Dock
+// host and the check program that ships: of the Dock host's, the one that ships prints nothing at
+// all, and the device test build ends its report with the exit code; the check program ends with
+// the line of its sums. In the case whose child outlives the program, the child's one line follows
 // the result. A title that the harness stops gets no further than the line of its "stop_at"; the
 // Dock host does. The planted program that ends the app prints nothing before that.
 static void check_last_line(const char *name, const pp_expected_t *expected) {
@@ -200,6 +205,11 @@ static void check_last_line(const char *name, const pp_expected_t *expected) {
     const size_t after = strcmp(name, "launcher_exit_event_single.txt") == 0 ? 1U : 0U;
     PP_CHECK(expected->count >= 2U + after);
     const char *last = expected->lines[expected->count - 1U - after].text;
+    if (strcmp(name, "gamecheck_product.txt") == 0 ||
+        strcmp(name, "gamecheck_quit_only.txt") == 0) {
+        PP_CHECK(strncmp(last, "gamecheck: sums: ", 17U) == 0);
+        return;
+    }
     if (strcmp(name, "dockhost_device_try.txt") == 0 ||
         strcmp(name, "dockhost_device_second_round.txt") == 0) {
         PP_CHECK_TEXT(last, "dock-try: exit 66");

@@ -194,6 +194,9 @@ public sealed partial class FileManager : IDisposable
     private static bool IsPrefixName(string name) =>
         name.Length > 0 && name.All(character => char.IsAsciiLetterOrDigit(character) || character == '-');
 
+    private bool IsInTheLibrary(string path) => path.StartsWith(
+        StorageLayout.PathOf(_container, StorageLayout.Library) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+
     // Whether each folder from the container down to this one is a folder and no link.
     private bool IsOwnFolder(string path)
     {
@@ -236,8 +239,10 @@ public sealed partial class FileManager : IDisposable
             }
 
             titleNames[title.Id.ToString()] = title.Name;
+
+            // A title that the app brings has its files in the app, where the player has nothing to change.
             var root = Path.GetFullPath(_options.AddedFolderOf(title.Id));
-            if (IsOwnFolder(root))
+            if (IsInTheLibrary(root) && IsOwnFolder(root))
             {
                 titles.Add(new FilePlace(FilePlaceKind.AddedTitle, "added/" + title.Id, title.Name, root, []) { Title = title.Id });
             }

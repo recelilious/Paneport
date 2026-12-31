@@ -1064,7 +1064,9 @@ static int run_single(const options_t *options, const char *name, const pp_case_
     char capture[sizeof PP_AUDIO_CAPTURE_VARIABLE + PATH_MAX];
     char *added[] = {lock_check, NULL, NULL};
     if (test->audio != PP_CASE_AUDIO_NONE) {
-        const char *folder = test->audio == PP_CASE_AUDIO_LATE ? PP_AUDIO_LATE_FOLDER "/" : "";
+        const bool late =
+            (test->audio == PP_CASE_AUDIO_LATE || test->audio == PP_CASE_AUDIO_NEVER) != 0;
+        const char *folder = late ? PP_AUDIO_LATE_FOLDER "/" : "";
         (void)snprintf(capture, sizeof capture, "%s=%s/%s%s", PP_AUDIO_CAPTURE_VARIABLE,
                        single.logs, folder, PP_AUDIO_CAPTURE_FILE);
         added[1] = capture;

@@ -20,6 +20,9 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
 
     public DockTryClient? Client { get; set; }
 
+    // How the packages write the names of their entries, and which of these refused the build.
+    public IReadOnlyList<string> Entries { get; set; } = [];
+
     public long? ExitCode { get; set; }
 
     // Whether the program was started.
@@ -155,6 +158,11 @@ internal sealed class DockTryRecord(ClientBuildPin build, DockTryRound round)
             line($"Library: from {client.LibraryPackage}, {Number(client.LibrarySize)} bytes");
             line($"Library SHA-256: {client.LibrarySha256}");
             line($"SHA-256 of the list of unpacked files: {client.ListSha256}");
+        }
+
+        foreach (var said in Entries)
+        {
+            line(Clean(said));
         }
 
         line($"Result: {Clean(result).ReplaceLineEndings(" ")}");

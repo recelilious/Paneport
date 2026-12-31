@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.About;
@@ -29,6 +30,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly DiagnosticsSources _diagnostics;
     private readonly INavigator _navigator;
     private readonly IInputCheckSource? _inputCheck;
+    private readonly Func<ICommand?>? _openGameCheck;
     private readonly SteamLibraryServices? _steamLibrary;
     private readonly SteamFollower? _follower;
     private AppSettings _settings = AppSettings.Default;
@@ -55,6 +57,10 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <param name="about">What the About section reads; by default a version that is not known and no notices.</param>
     /// <param name="saveExporter">Makes the exports of the Game saves section, or null where the head has none.</param>
     /// <param name="inputCheck">What the Input check page reads, or null where the head has none.</param>
+    /// <param name="openGameCheck">
+    /// Gives what opens the page of the check program, or null while the library does not have it; null itself where
+    /// nothing opens it.
+    /// </param>
     public SettingsViewModel(
         ISettingsStore store,
         IUserDefaultsStore userDefaults,
@@ -66,7 +72,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         SteamLibraryServices? steamLibrary = null,
         AboutSources? about = null,
         ISaveExporter? saveExporter = null,
-        IInputCheckSource? inputCheck = null)
+        IInputCheckSource? inputCheck = null,
+        Func<ICommand?>? openGameCheck = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -83,6 +90,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         _navigator = navigator;
         _steamLibrary = steamLibrary;
         _inputCheck = inputCheck;
+        _openGameCheck = openGameCheck;
         if (steamLibrary is not null)
         {
             _follower = new SteamFollower(steamLibrary.Dispatcher, ShowSteamAccount);
@@ -316,7 +324,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private Task OpenInputCheckAsync(CancellationToken cancellationToken) =>
         _inputCheck is null
             ? Task.CompletedTask
-            : _navigator.PushAsync(new InputCheckViewModel(_inputCheck, Log), cancellationToken);
+            : _navigator.PushAsync(new InputCheckViewModel(_inputCheck, Log, _openGameCheck?.Invoke()), cancellationToken);
 
     [RelayCommand]
     private Task SignInToSteamAsync(CancellationToken cancellationToken) =>

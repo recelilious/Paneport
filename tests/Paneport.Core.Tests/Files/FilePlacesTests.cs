@@ -40,6 +40,19 @@ public sealed class FilePlacesTests
             places.Select(place => place.Name));
     }
 
+    // S8.5.23: what the app itself holds is not the player's to change.
+    [Fact]
+    public async Task ATitleWhoseFilesAreInTheAppIsNoPlace()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddAddedTitle();
+        workspace.AddGameCheck();
+
+        var places = await workspace.Manager().PlacesAsync(Token);
+
+        Assert.Equal(["Lantern", "Imported", "Exported"], places.Select(place => place.Name));
+    }
+
     [Fact]
     public async Task APlaceWhoseFolderIsNotThereIsLeftOut()
     {

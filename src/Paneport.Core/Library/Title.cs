@@ -56,4 +56,10 @@ public sealed record Title
     /// (C-0007 section 5). Its page says why.
     /// </summary>
     public bool Refused { get; init; }
+
+    /// <summary>
+    /// Gets whether the app brings the title itself (<see cref="GameCheck"/>), so that it is no game of the player's and
+    /// cannot be removed.
+    /// </summary>
+    public bool IsBuiltIn { get; init; }
 }

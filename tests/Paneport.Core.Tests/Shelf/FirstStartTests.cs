@@ -43,6 +43,18 @@ public sealed class FirstStartTests : IDisposable
         Assert.Same(_fixture.Shelf, _fixture.Frame.SelectedPages.Top);
     }
 
+    // S8.5.23: every phone has the check program, so it is no sign of a phone that was set up, and no first step done.
+    [Fact]
+    public async Task TheCheckProgramDoesNotCount()
+    {
+        _fixture.Added.Add(ShelfFixture.Check);
+        NothingSaved();
+
+        var page = await OpenAsync();
+
+        Assert.Equal("Sign in to Steam", page.MainButton.Text);
+    }
+
     [Theory]
     [InlineData(FirstStartProgress.Done, false)]
     [InlineData(FirstStartProgress.Begun, true)]

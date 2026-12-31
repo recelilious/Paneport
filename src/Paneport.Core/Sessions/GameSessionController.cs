@@ -318,6 +318,9 @@ public sealed partial class GameSessionController : ObservableObject
     // Whether the session that runs takes the Dock path.
     internal bool IsDockPath => _dockRun is not null;
 
+    // Whether the title is the check program that the app brings, and not one of the user's under its identity.
+    internal bool IsBuiltIn(TitleId id) => _importer.IsGameCheck(id);
+
     /// <summary>
     /// Gets what became of the cleanup of the session's prefix. It is set before the phase becomes
     /// <see cref="GameLaunchPhase.Ended"/>; the cleanup before a Dock session does not count.

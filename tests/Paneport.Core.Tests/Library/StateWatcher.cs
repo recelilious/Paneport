@@ -30,6 +30,11 @@ internal sealed class StateWatcher : IDisposable
     public Task<SteamLibraryState> WhenAsync(Func<SteamLibraryState, bool> predicate, string what = "the state") =>
         WaitAsync(() => _library.State, predicate, what);
 
+    // Waits until the account's list shows the title. The first sync brings the list, beside whatever the
+    // test does meanwhile, and until then a title that is not installed is not in the state at all.
+    public Task<SteamLibraryState> WhenListedAsync(uint appId) =>
+        WhenAsync(state => state.TitleOf(appId) is { IsOwned: true }, "the account's list");
+
     // Waits until the queue's entries show something, as they are at that moment.
     public Task<IReadOnlyList<EntryView>> WhenQueueAsync(Func<IReadOnlyList<EntryView>, bool> predicate, string what = "the queue") =>
         WaitAsync(_library.Queue.Snapshot, predicate, what);

@@ -252,6 +252,7 @@ public sealed partial class DockTry : ObservableObject
         var prefixFolder = _parts.Prefixes.PathOf(prefixName);
         var unpacking = await _parts.Unpacker.UnpackAsync(build, prefixFolder, cancellationToken);
         record.Unpacking = _parts.Time.GetElapsedTime(began);
+        record.Entries = unpacking.Details;
         if (unpacking.Client is not { } client)
         {
             return (null, prefixFolder, unpacking.Problem);

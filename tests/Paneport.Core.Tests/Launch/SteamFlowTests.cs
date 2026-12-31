@@ -290,8 +290,10 @@ public sealed class SteamFlowTests : IAsyncDisposable
     {
         var page = new SteamTitleDetailsViewModel(AppId, SteamFlow.Name, run.Services, _flow.Workspace.Log);
         page.NotifyShown();
-        await page.LoadAsync(Token);
+
+        // Without a UI thread the read that showing started and the load's own read would run side by side.
         await page.ShownRead.WaitAsync(Token);
+        await page.LoadAsync(Token);
         Pump();
         return page;
     }

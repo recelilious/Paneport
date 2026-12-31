@@ -151,6 +151,26 @@ const pp_input_step_t *pp_input_close_step(size_t index);
 size_t pp_input_window_count(void);
 const pp_input_step_t *pp_input_window_step(size_t index);
 
+// The steps of the check program, src/guest/gamecheck. "gamecheck" plays every key place, button,
+// end of an axis, trigger, slot and part of the mouse into gamecheck_test.exe --lit, which prints
+// what is lit; it takes longer than the other scripts. "product" and "quit" are those of the cases
+// gamecheck_product and gamecheck_quit_only, for gamecheck.exe as it ships.
+#define PP_INPUT_GAMECHECK_SEQUENCE_SECONDS 120U
+size_t pp_input_gamecheck_count(void);
+const pp_input_step_t *pp_input_gamecheck_step(size_t index);
+size_t pp_input_product_count(void);
+const pp_input_step_t *pp_input_product_step(size_t index);
+size_t pp_input_quit_count(void);
+const pp_input_step_t *pp_input_quit_step(size_t index);
+
+// What gamecheck.exe prints before the first step of "product" and "quit", the start of the lines
+// that the log of those cases collects, and of the line that it leaves out, whose frame rates
+// differ from run to run.
+#define PP_INPUT_CHECK_READY_LINES 2U
+extern const char *const pp_input_check_ready[PP_INPUT_CHECK_READY_LINES];
+#define PP_INPUT_CHECK_PREFIX "gamecheck: "
+#define PP_INPUT_CHECK_SUMS "gamecheck: sums: "
+
 // The colors of the border and of the box of small_window.exe.
 extern const uint8_t pp_input_window_border[3];
 extern const uint8_t pp_input_window_box[3];

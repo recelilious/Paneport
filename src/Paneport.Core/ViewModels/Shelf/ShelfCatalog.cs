@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.ObjectModel;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
 using Paneport.Core.Covers;
 using Paneport.Core.Hosting;
@@ -54,9 +56,15 @@ internal sealed class ShelfCatalog
     // Raised once, after the titles were read for the first time.
     public event EventHandler? FirstLoaded;
 
-    // Whether a title is on the phone or was added, as the sources say now, also while no page is attached.
+    // Whether a title is on the phone or was added, as the sources say now, also while no page is attached. The check
+    // program is there from the start, so it is none.
     public bool HasTitles =>
-        _local.Count > 0 || _services.SteamLibrary?.Library.State.Titles.Any(ShelfRowViewModel.IsOnDevice) == true;
+        _local.Any(title => !title.IsBuiltIn) || _services.SteamLibrary?.Library.State.Titles.Any(ShelfRowViewModel.IsOnDevice) == true;
+
+    // Opens the page of the check program, or null where the library does not have it.
+    public ICommand? OpenGameCheck => _local.FirstOrDefault(title => title.IsBuiltIn) is { } check
+        ? new AsyncRelayCommand(token => OpenAsync(check, token))
+        : null;
 
     // The stack of the tab that the user is on, which pages are pushed to.
     public Func<INavigator> Navigator { get; }
@@ -286,7 +294,7 @@ internal sealed class ShelfCatalog
             ? null
             : new TitleSettingsViewModel(
                 id, name, compat, games?.Controller.ScreenRefreshRate ?? 0, _services.PrefixNotes, navigator,
-                _services.Log, _services.PresetPages);
+                _services.Log, _services.PresetPages, games?.Importer.IsGameCheck(id) == true);
         return navigator.PushAsync(
             new TitlePageViewModel(
                 id, name, side, settings, _developer, navigator, _services.Log, starts ? IsInFront : null),

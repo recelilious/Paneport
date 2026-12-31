@@ -28,6 +28,9 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     private ShelfPreferences? _menuFor;
     private bool _sourceHidesAll;
 
+    // Whether no title of the player's shows. The check program is none, so it can stand above the empty shelf's page.
+    private bool _isEmpty = true;
+
     // The one look at what the last run left, or null before the shelf has a row.
     private Task? _lastRunLook;
 
@@ -59,8 +62,9 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     public override string Header => LibraryTexts.Header;
 
     /// <summary>
-    /// Gets the line under the heading on the preparation that a game needs, or an empty text for no line. An
-    /// empty shelf has nothing to start, so it has no line.
+    /// Gets the line under the heading on the preparation that a game needs, or an empty text for no line. A
+    /// shelf without any row has nothing to start, so it has no line. The row of the check program brings it, also
+    /// where that leaves the shelf empty (<see cref="Empty"/>).
     /// </summary>
     [ObservableProperty]
     public partial string Subtitle { get; private set; } = string.Empty;
@@ -77,7 +81,10 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     [ObservableProperty]
     public partial string TroubleText { get; private set; } = string.Empty;
 
-    /// <summary>Gets what stands in the place of an empty shelf; null while there are rows, and until the page has loaded.</summary>
+    /// <summary>
+    /// Gets what stands in the place of an empty shelf; null while there are rows, and until the page has loaded. The
+    /// check program alone (<see cref="GameCheck"/>) leaves the shelf empty, and this stands below its row.
+    /// </summary>
     [ObservableProperty]
     public partial ShelfEmptyState? Empty { get; private set; }
 
@@ -200,9 +207,16 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
         var preferences = _catalog.Preferences;
         List<ShelfRowViewModel> onDevice = [];
         List<ShelfRowViewModel> others = [];
+        ShelfRowViewModel? builtIn = null;
         var any = false;
         foreach (var row in _catalog.Rows)
         {
+            if (row.IsBuiltIn)
+            {
+                builtIn = row;
+                continue;
+            }
+
             if (row.IsOther && !preferences.ShowsTools)
             {
                 continue;
@@ -221,7 +235,8 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
             }
         }
 
-        _sourceHidesAll = any && onDevice.Count == 0 && others.Count == 0;
+        _isEmpty = onDevice.Count == 0 && others.Count == 0;
+        _sourceHidesAll = any && _isEmpty;
 
         // What was used last comes first, and what was never used follows by name.
         onDevice.Sort(static (left, right) =>
@@ -230,6 +245,12 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
         // The downloads come first, in the order in which they run.
         others.Sort(static (left, right) =>
             left.Place.CompareTo(right.Place) is var byPlace and not 0 ? byPlace : ByName(left, right));
+
+        // Last, also after it was used, so that it never stands before a game.
+        if (builtIn is not null && preferences.Source == ShelfSource.All)
+        {
+            onDevice.Add(builtIn);
+        }
 
         var groups = new List<ShelfGroup>(2);
         if (onDevice.Count > 0)
@@ -273,14 +294,14 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
         }
 
         // An empty shelf says it on its own page.
-        TroubleText = Groups.Count == 0
+        TroubleText = _isEmpty
             ? string.Empty
             : UiLanguage.Sentences(text, _catalog.MissesPrograms ? ShelfTexts.ProgramsNotListed : string.Empty);
     }
 
     private void ShowEmpty()
     {
-        if (Groups.Count > 0)
+        if (!_isEmpty)
         {
             Empty = null;
             return;

@@ -18,7 +18,7 @@ A mistake here deletes a player's saves. Where a rule left something open, the c
 | 2 | Drive C of the shared prefix, then of each own prefix with the title's name | `prefixes/<name>/drive_c` |
 | 3 | Imported, then Exported | `Documents/Import/`, `Documents/Saves/` |
 
-A place is left out when its folder is not there, or when a folder on the way from the container is a link. Two app manifests that name one folder give one place with the files of both.
+A place is left out when its folder is not there, or when a folder on the way from the container is a link. An added title whose folder is not below `library/` is no place: the app brings the check program, whose files are not the player's to change ([session-flow.md](session-flow.md) section 2.4). Two app manifests that name one folder give one place with the files of both.
 
 A location is a place and a path with `/`. Each name of the path has to pass `InstallPath.IsFolderName`, has to be on the disk exactly as written, and must not be a link. So nothing else of the container can be reached, and a path in another case finds nothing.
 

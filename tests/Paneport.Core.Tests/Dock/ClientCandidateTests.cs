@@ -105,18 +105,86 @@ public sealed class ClientCandidateTests
     }
 
     [Theory]
-    [InlineData("other.dll", "bin/other.dll", ClientInstallRefusal.LibraryMissing)]
-    [InlineData("other.dll", "bin/steamclient64.dll", ClientInstallRefusal.LibraryMissing)]
-    [InlineData("steamclient64.dll", "bin/SteamClient64.dll", ClientInstallRefusal.LibraryAmbiguous)]
-    [InlineData("bin/steamclient64.dll", "steamclient64.dll", ClientInstallRefusal.LibraryAmbiguous)]
-    public async Task ACandidateWithoutExactlyOneLibraryIsRefused(string first, string second, ClientInstallRefusal refusal)
+    [InlineData("other.dll", "bin/other.dll", null)]
+    [InlineData("other.dll", "bin/steamclient64.dll", "- a file with the library's name, in package-1.zip: bin/steamclient64.dll")]
+    [InlineData("bin/SteamClient64.dll", "steamclient64.dll/", "- a file with the library's name, in package-0.zip: bin/SteamClient64.dll")]
+    public async Task ACandidateWithoutTheLibraryAtTheTopIsRefusedAndSaysWhereItsNameIs(string first, string second, string? place)
     {
-        using var workspace = WithCandidate(new ZipBuilder().Add(first, "MZ 1").Build(), new ZipBuilder().Add(second, "MZ 2").Build());
+        using var workspace = WithCandidate(
+            new ZipBuilder().Add(first, "MZ 1").Build(), new ZipBuilder().Add(second, second.EndsWith('/') ? string.Empty : "MZ 2").Build());
 
         var result = await workspace.InstallAsync(token: Token);
 
-        Assert.Equal((refusal, null), (result.Refusal, result.Observed));
+        Assert.Equal((ClientInstallRefusal.LibraryMissing, null), (result.Refusal, result.Observed));
+        Assert.Equal(place is null ? [] : [place], result.Details.Skip(1));
         Assert.False(Directory.Exists(workspace.Client));
+    }
+
+    // Nobody knows the names in Valve's packages before the first try. A try that ends at the first name
+    // that the rules do not take would show nothing of the library.
+    [Fact]
+    public async Task ACandidateIsTriedWithoutTheEntriesThatRefuseAPinnedBuild()
+    {
+        byte[][] packages =
+        [
+            Package(),
+            new ZipBuilder().Add("BIN\\A.dll", "MZ another").Add("..\\up.dll", "x").Add("text.txt/", string.Empty).Add("bin\\b.dll", "MZ b").Build(),
+        ];
+        using var workspace = WithCandidate(packages);
+
+        var result = await workspace.InstallAsync(token: Token);
+
+        Assert.True(result.IsReady, result.Reason);
+        Assert.Equal((4, 3), (result.Files, result.LeftOut));
+        Assert.Equal(
+            ["bin/a.dll=MZ a", "bin/b.dll=MZ b", $"{ClientWorkspace.Library}={ClientWorkspace.LibraryContent}", "text.txt=text"], workspace.ClientTree());
+        string[] entries =
+        [
+            "- another file or folder has this name, in package-1.zip: BIN\\A.dll",
+            "- a name that is not allowed, in package-1.zip: ..\\up.dll",
+            "- another file or folder has this name, in package-1.zip: text.txt/",
+        ];
+        Assert.Equal(["Left out of this try. A build that is pinned is refused for each of these:", .. entries], result.Details.Skip(1));
+
+        // The same packages with pins.
+        using var pinned = new ClientWorkspace();
+        pinned.AddBuild(ClientWorkspace.Build, ClientWorkspace.LibraryContent, packages);
+        result = await pinned.InstallAsync(token: Token);
+        Assert.Equal(ClientInstallRefusal.NameClash, result.Refusal);
+        Assert.Equal(entries, result.Details.Skip(1));
+        Assert.False(Directory.Exists(pinned.Client));
+    }
+
+    [Fact]
+    public async Task ACandidateWhoseLibraryIsRefusedIsRefusedForThat()
+    {
+        const uint UnixLink = 0xA000u << 16;
+        using var workspace = WithCandidate(new ZipBuilder().Add("bin/a.dll", "MZ a").Add(ClientWorkspace.Library, "target", UnixLink).Build());
+
+        var result = await workspace.InstallAsync(token: Token);
+
+        Assert.Equal(ClientInstallRefusal.SpecialFile, result.Refusal);
+        Assert.Equal([$"- a link or another special file, in package-0.zip: {ClientWorkspace.Library}"], result.Details.Skip(1));
+        Assert.False(Directory.Exists(workspace.Client));
+    }
+
+    // Valve's packages may hold older copies of the library for other programs. The Dock host loads the
+    // one at the top by its path, so the others change nothing, and the record of the try names them.
+    [Theory]
+    [InlineData("steamclient64.dll", "bin/SteamClient64.dll", "package-0.zip")]
+    [InlineData("bin/SteamClient64.dll", "steamclient64.dll", "package-1.zip")]
+    public async Task ACandidateTakesTheLibraryAtTheTopWhereAnotherFileHasItsName(string first, string second, string package)
+    {
+        using var workspace = WithCandidate(new ZipBuilder().Add(first, "MZ " + first).Build(), new ZipBuilder().Add(second, "MZ " + second).Build());
+
+        var result = await workspace.InstallAsync(token: Token);
+
+        Assert.True(result.IsReady, result.Reason);
+        Assert.Equal(package, result.Observed!.LibraryPackage);
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("MZ steamclient64.dll"u8)), result.Observed.Unpacked.Library.Sha256);
+        Assert.Equal(
+            [$"- a file with the library's name, in {(package == "package-0.zip" ? "package-1.zip" : "package-0.zip")}: bin/SteamClient64.dll"],
+            result.Details.Skip(1));
     }
 
     [Fact]

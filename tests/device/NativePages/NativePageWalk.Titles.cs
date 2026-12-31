@@ -69,7 +69,8 @@ internal sealed partial class NativePageWalk
             () => SheetIsLeft() ?? TitleDiffers() ?? (TitlePage().Header == SampleTitles.WaitingFolder
                 ? null
                 : "the page of another title shows"),
-            "The page of the new program");
+            "The page of the new program",
+            SecondsOfAnImport);
         ScrollTheListTo(ListOf(Page()!.View!)!.NumberOfSections() - 1, 0);
         await UntilAsync(ValuesDiffer, "The values on the page of the new program");
         foreach (var yes in (bool[])[false, true])

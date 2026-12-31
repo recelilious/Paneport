@@ -155,7 +155,7 @@ internal static class NativePageShow
         var controller = page.Pages!;
 
         // For a game the app turns the phone itself.
-        if (root is not RootViewController || name == GamePictures.Walk)
+        if (root is not RootViewController)
         {
             await TurnAsync(controller.View!.Window!, onItsSide: name != fullName);
         }

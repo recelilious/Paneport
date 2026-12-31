@@ -96,8 +96,11 @@ internal sealed class PrefixWorkspace : IDisposable
             $"{{ \"schema\": 1, \"version\": {version}, \"wineRevision\": \"rev{version}\", \"replaceOnUpdate\": [{replace}], \"registry\": [{rules}] }}");
     }
 
+    // What the installer asks for the free space, or null for one that cannot ask.
+    public Func<string, long?>? FreeBytes { get; set; }
+
     public PrefixInstaller Installer(IPrefixFiles? files = null) =>
-        new(Container, Template, files ?? new PhysicalPrefixFiles(), Marks, Log);
+        new(Container, Template, files ?? new PhysicalPrefixFiles(), Marks, Log, FreeBytes);
 
     public Task<PrefixInstallResult> Install(IPrefixFiles? files = null) =>
         Installer(files).InstallAsync(PrefixNames.Shared, CancellationToken.None);

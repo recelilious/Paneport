@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 
+#include "stub_faults.h"
 #include "stub_part.h"
 #include "stub_scenario.h"
 #include "stub_session.h"
@@ -403,6 +404,22 @@ static DWORD WINAPI fill_output(void *parameter) {
 // How long the filling thread gets before this library answers, in milliseconds.
 #define FILL_TIME 1000U
 
+// The faults of a scenario in the last call of the modes of try.h.
+static void fault_in_close(const struct pp_stub_scenario *scenario) {
+    if (pp_stub_scenario_is(scenario, "close_faults")) {
+        RaiseException(EXCEPTION_ACCESS_VIOLATION, 0U, 0U, NULL);
+    }
+    if (pp_stub_scenario_is(scenario, "close_calls_nothing")) {
+        pp_stub_call_nothing();
+    }
+    if (pp_stub_scenario_is(scenario, "close_overflows")) {
+        pp_stub_overflow();
+    }
+    if (pp_stub_scenario_is(scenario, "close_faults_handled")) {
+        pp_stub_fault_often();
+    }
+}
+
 // The upper bytes of the answer are noise, as Windows allows for an answer of one byte.
 static uint64_t end_entry(const void *self, uint64_t first, uint64_t second, uint64_t third) {
     const uint64_t noise = 0xA5A5A5A5A5A5A500U;
@@ -419,9 +436,7 @@ static uint64_t end_entry(const void *self, uint64_t first, uint64_t second, uin
     if (pp_stub_scenario_is(&scenario, "close_blocks")) {
         block();
     }
-    if (pp_stub_scenario_is(&scenario, "close_faults")) {
-        RaiseException(EXCEPTION_ACCESS_VIOLATION, 0U, 0U, NULL);
-    }
+    fault_in_close(&scenario);
     if (pp_stub_scenario_is(&scenario, "output_filled")) {
         (void)fill_output(NULL);
     }
@@ -466,6 +481,10 @@ static void *make_object(const struct pp_stub_scenario *scenario) {
     }
     pp_stub_session_fill(table, (const void *)&object);
     table[PP_STUB_END_ENTRY] = (uintptr_t)end_entry;
+    if (pp_stub_scenario_is(scenario, "close_jumps_nowhere")) {
+        // The call of the last function itself goes nowhere, with the caller's address on top.
+        table[PP_STUB_END_ENTRY] = (uintptr_t)pp_stub_jump_nowhere;
+    }
     object = table;
     if (pp_stub_scenario_is(scenario, "object_unreadable")) {
         return VirtualAlloc(NULL, 1U, MEM_COMMIT | MEM_RESERVE, PAGE_NOACCESS);
@@ -556,6 +575,13 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
         }
         if (blocks) {
             block();
+        }
+        // Windows' loader catches the fault and only says that the load failed.
+        if (pp_stub_scenario_is(&scenario, "load_faults")) {
+            pp_stub_write_nowhere();
+        }
+        if (pp_stub_scenario_is(&scenario, "load_refused")) {
+            return FALSE;
         }
     } else if (reason != DLL_THREAD_ATTACH) {
         detach(reason);

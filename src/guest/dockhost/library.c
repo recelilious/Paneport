@@ -73,11 +73,14 @@ enum dock_exit dock_library_open(const wchar_t *folder, const struct dock_record
     // What the library needs comes only from its own folder and system32: at its load through the
     // flags, and at its own later loads through the folder that is added here.
     if (AddDllDirectory(folder) == NULL) {
+        library->load_error = GetLastError();
         return DOCK_EXIT_CLIENT_LOAD;
     }
     library->module =
         LoadLibraryExW(path, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (library->module == NULL) {
+        // Read at once, before another call can change it.
+        library->load_error = GetLastError();
         return DOCK_EXIT_CLIENT_LOAD;
     }
     library->record = record;

@@ -25,6 +25,7 @@ The Dock host (C-0007 section 6): the headless host that lets Valve's own client
 | `candidate.c`, `candidate.h` | The candidate port of the first round: find three exports, get the client object, check its table, shut it down |
 | `candidate_names.c` | The names that the rounds ask for, from the interface record. The device test build alone links it; the test program has names of our own |
 | `report.c`, `report.h` | The lines that a round writes, whose three forms sections 7.5 to 7.7 define |
+| `faults.c`, `faults.h` | The handler of the first and the second round that reports each fault of the process as it happens, with the module that it lies in (section 7.5). The third round sets none up |
 | `watch.c`, `watch.h` | The end of the program through `TerminateProcess`: by a thread of its own when a step takes too long, and by the main thread after the last step. The thread also overwrites the token when the session ends, and limits what follows |
 | `session_end.c`, `session_end.h` | The event that tells the program that the session ends: a call to the Wine fork's ntdll. ([dock-host.md](../../../docs/design/dock-host.md) section 7.4) |
 | `guard.c`, `guard.h` | The program's one token buffer, and the callbacks that overwrite it when the library ends the process by a fault or through `ExitProcess` |

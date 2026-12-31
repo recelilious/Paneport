@@ -135,13 +135,14 @@ public sealed class DockSecondRoundTests : IDisposable
             [
                 "Nothing of this report is an address, a path or a text of the library.",
                 @"Registry, SteamPID under HKLM\SOFTWARE\WOW6432Node\Valve\Steam: absent before the session, present after it. The value is not read.",
+                "What Wine's loader said: nothing",
                 "Files in the client folder that were not unpacked, before the cleanup:",
                 "- config/config.vdf",
                 "- ssfn<digits 1>",
                 "Windows files of the round: deleted.",
                 string.Empty,
             ],
-            lines[^7..]);
+            lines[^8..]);
         AssertNothingIsLeft();
 
         // It is still offered, and the next one needs a launch of its own.
@@ -164,7 +165,8 @@ public sealed class DockSecondRoundTests : IDisposable
             ["--second-round", "--client", @"C:\Program Files (x86)\Steam", "--library", "1234:" + new string('a', 64), "--build", "1700000000"],
             config.Arguments);
         Assert.True(config.CapturesOutput);
-        Assert.Equal(["LANG", "LC_ALL"], config.Environment.Select(pair => pair.Key));
+        Assert.Equal(["LANG", "LC_ALL", "WINEDEBUG"], config.Environment.Select(pair => pair.Key));
+        Assert.Equal("warn+module,trace+loaddll", config.Environment.Single(pair => pair.Key == "WINEDEBUG").Value);
         Assert.Equal((DockRoundPrefix.Name, _phone.Prefix), (Path.GetFileName(config.ShaderCacheFolder), _phone.Session.PrefixFolder));
         Assert.Equal(["dock-try", "dock-second-round"], _phone.Prefixes);
         Assert.False(TitleId.TryParse(DockRoundPrefix.Name, out _));

@@ -118,6 +118,35 @@ public sealed class DockSecondRoundReportTests
     public void AReportHasABoundedNumberOfLines(int calls, string fault) =>
         Assert.Equal(fault, Read([Version, .. Enumerable.Repeat(Mark + "call c9", calls)]).Fault);
 
+    // A fault that the program went on from is no fact, so the round is whole and passes with it.
+    [Fact]
+    public void ARoundWithAFaultThatItWentOnFromStillPasses()
+    {
+        var lines = Lines("dockhost_second_round").Where(own => own.StartsWith(Mark, StringComparison.Ordinal)).ToList();
+        lines.Insert(3, Mark + "fault 3221225477 read-low steamclient64.dll 16");
+
+        var report = Read(lines);
+
+        Assert.Equal((DockTryReportState.Valid, true), (report.State, DockSecondRoundTexts.SaysThatTheRoundPassed(report, 81)));
+        var shown = report.Describe(81).ToList();
+        Assert.Equal(
+            "- fault: 0xC0000005, read near address 0, in steamclient64.dll at 0x10",
+            shown[shown.FindIndex(said => said.StartsWith("- steps: ", StringComparison.Ordinal)) + 1]);
+    }
+
+    [Theory]
+    [InlineData("it names the error of Windows' loader twice", Mark + "loader-error 126", 2)]
+    [InlineData("it names too many faults", Mark + "fault 3221225477 run none 0", 9)]
+    public void ARefusedLoadAndFaultsAreBounded(string fault, string line, int times)
+    {
+        var report = Read([Version, .. Enumerable.Repeat(line, times)]);
+
+        Assert.Equal((DockTryReportState.NotValid, fault), (report.State, report.Fault));
+        Assert.Empty(report.ProgramFaults);
+        Assert.Null(report.LoaderError);
+        Assert.Equal(string.Empty, Read([Version, .. Enumerable.Repeat(line, times - 1)]).Fault);
+    }
+
     // What Valve's library writes is no line of the report, whatever it is, and only its number is known.
     [Fact]
     public void ForeignLinesAreCountedAndDoNotTouchTheReport()

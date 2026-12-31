@@ -30,7 +30,7 @@ namespace Paneport.DeviceTest;
 // tab, every page that a row of the settings leads to, and every page of the developer menu, waits until
 // each one is on the screen and laid out, and reports what went wrong. It runs only when the launch
 // asks for it with the argument --page-walk, which no launch from the home screen can pass, and the
-// ios job asks for it in the iOS simulator (eng/mac/walk-pages.sh). Pages of gates are opened, not
+// pages job asks for it in the iOS simulator (eng/mac/walk-pages.sh). Pages of gates are opened, not
 // started, except the Overlay gate's, which opening starts on a device too. What needs a game or an
 // account is in the walks over invented titles (NativePages/NativePageWalk.cs). A page is announced
 // before it opens, so that the last line names the page that ended the app. Each line goes to a file,

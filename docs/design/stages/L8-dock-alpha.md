@@ -1006,7 +1006,7 @@ Back to the [development plan](../development-plan.md).
 
 **Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.14. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9. The control presets come after the menu: S8.5.11 to S8.5.13 need no phone, S8.5.12 and S8.5.13 can run at the same time, and from S8.5.14 on each stage brings something that the player can try. S8.5.10 follows S8.5.15, because it needs no other stage. S8.5.21 needs none of them, and came before the presets for that reason.
 
-**Verification.** The `dotnet` job runs the unit tests and the headless tests. From S8.5.2 on, the `ios` job walks the native pages in the simulator and keeps their pictures, which hold sample data only. What only a phone shows is marked "not yet verified on device" (C-0012 section 1 item 9) until recelilious has run it there.
+**Verification.** The `dotnet` job runs the unit tests and the headless tests. From S8.5.2 on, the `ios` job, since C-0011 1.14 the `pages` job, walks the native pages in the simulator and keeps their pictures, which hold sample data only. What only a phone shows is marked "not yet verified on device" (C-0012 section 1 item 9) until recelilious has run it there.
 
 **Done when.** The twenty-one Small stages are merged, the main app opens with the native pages, the developer mode holds every tool that today's app has, and the change meets the definition of done in C-0012 section 1.
 

@@ -188,7 +188,7 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | M2.2 | Signal dispatcher | L2 | M1.2, M1.3 | L | Routing and Mach tests with CTest on macOS; the device gate |
 | M2.3 | SteamKit2 on the device | L2 | M1.3, M0.3; D13; merges after S9.1.1 | L | Unit tests with fakes; a desktop run; the device gate |
 | M2.4 | Managed exception record | L2 | M2.2, M1.3; starts after #24, #33, #37 and #44 | M | Unit tests of the record; headless UI tests of the dispatcher's entry point; CTest of the host's record of an abort; a device check |
-| M2.5 | Simulator walk | L2 | M1.3 | S | The `ios` job walks the pages of the device test flavor in the iOS simulator, with planted pages that must fail |
+| M2.5 | Simulator walk | L2 | M1.3 | S | The `ios` job, since C-0011 1.14 the `pages` job, walks the pages of the device test flavor in the iOS simulator, with planted pages that must fail |
 | M3.1 | JIT provider and broker script | L3 | M2.2, M1.3 | L | macOS tests with a simulated broker ([jit.md](jit.md) section 2); device acceptance |
 | M4.1 | Forks, submodules and toolchains | L4 | M1.1; D4, D5 | M | A fresh clone builds the first fork targets |
 | M4.2 | ARM64EC Wine with FEX on macOS | L4 | M4.1; D14 | XL | Win32 test programs pass on the macOS harness |

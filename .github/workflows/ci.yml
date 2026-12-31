@@ -659,6 +659,14 @@ jobs:
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
+    # Two parts on two Macs (C-0011 section 4): "single" runs the cases of single-process mode, the
+    # planted cases and every check that belongs to no mode, and "pool" the cases with the JIT code pool
+    # and those of multi mode. Each part builds and restores what it runs.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [single, pool]
+    name: runtime (${{ matrix.part }})
     # D14: the job's steps other than the builds took 68 to 76 minutes with one case at a time
     # (runs 51425153265, 51445595027, 51450580823 and 51496334348) and 57 in a run with two cases
     # at once (run 51485746188). The limit has room for a runner that takes 40 percent longer than
@@ -667,7 +675,7 @@ jobs:
     # The job builds no fork, so a newer run of the same pull request cancels it, as in the ios job.
     # Each push to main has a group of its own, so that no run of main is cancelled.
     concurrency:
-      group: runtime-${{ github.event.pull_request.number || github.sha }}
+      group: runtime-${{ matrix.part }}-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - name: Check out
@@ -711,7 +719,7 @@ jobs:
       # one, with its name, and pass on a clean one. It runs on every run, because the builds
       # themselves, and so their checks, come from the cache on most.
       - name: Check that the PE module checks fail on planted modules (eng/mac/check-pe-modules.sh --self-test)
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' && matrix.part == 'single' }}
         run: eng/mac/check-pe-modules.sh --self-test
 
       # The forks' builds and the template prefix are those that the builds job saved or found. A
@@ -748,7 +756,7 @@ jobs:
       # pinned Xcode's clang under AddressSanitizer and UndefinedBehaviorSanitizer and runs it.
       # The job builds no fork, so the step fetches the fork itself.
       - name: Run the FEX fork's unit tests (unittests/Paneport/SharedUserData/run.sh)
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' && matrix.part == 'single' }}
         run: |
           git submodule update --init --depth 1 external/Paneport-FEX
           sh external/Paneport-FEX/unittests/Paneport/SharedUserData/run.sh
@@ -767,7 +775,7 @@ jobs:
       # checks first that it is of the LLVM release that the llvm pin names
       # (runtime-macos-harness.md section 8).
       - name: Analyze the Win32 test programs (llvm-mingw's clang-tidy)
-        if: ${{ !cancelled() && steps.win32.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.win32.outcome == 'success' && matrix.part == 'single' }}
         run: |
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/x86_64
@@ -783,7 +791,7 @@ jobs:
         run: eng/mac/build-win32-tests.sh i686
 
       - name: Analyze the i686 Win32 test programs (llvm-mingw's clang-tidy)
-        if: ${{ !cancelled() && steps.win32-i686.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.win32-i686.outcome == 'success' && matrix.part == 'single' }}
         run: |
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/i686
@@ -799,7 +807,7 @@ jobs:
         run: eng/mac/build-dockhost.sh
 
       - name: Analyze the Dock host (llvm-mingw's clang-tidy)
-        if: ${{ !cancelled() && steps.dockhost.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.dockhost.outcome == 'success' && matrix.part == 'single' }}
         run: |
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/dockhost/x86_64
@@ -871,16 +879,19 @@ jobs:
           echo "::error title=Missing build::A build of the builds job could not be restored from the cache. Run all jobs of this run again, not only the failed ones (gh run rerun $GITHUB_RUN_ID, without --failed): a rerun of the failed jobs does not run the builds job."
           exit 1
 
-      # The check runs on the template from the cache. Its self-test plants a host name of this
-      # runner, an absolute path of it, another user name and folder, a link that maps the host's
-      # root, a missing marker and a state file that lets wineboot update the prefix in copies of the
-      # template, and passes only if the check fails on each with its rule and names no value.
-      - name: Check the template prefix, and that the check fails on planted host values
+      # The check runs on the template from the cache, in both parts, since each runs its cases from it.
+      - name: Check the template prefix (eng/mac/make-template-prefix.sh --check)
         id: template-check
         if: ${{ !cancelled() && steps.template-cache.outputs.cache-hit == 'true' }}
-        run: |
-          eng/mac/make-template-prefix.sh --check build/prefix-template
-          eng/mac/make-template-prefix.sh --self-test build/prefix-template
+        run: eng/mac/make-template-prefix.sh --check build/prefix-template
+
+      # The self-test plants a host name of this runner, an absolute path of it, another user name and
+      # folder, a link that maps the host's root, a missing marker and a state file that lets wineboot
+      # update the prefix in copies of the template, and passes only if the check fails on each with its
+      # rule and names no value.
+      - name: Check that the check of the template fails on planted host values (--self-test)
+        if: ${{ !cancelled() && steps.template-check.outcome == 'success' && matrix.part == 'single' }}
+        run: eng/mac/make-template-prefix.sh --self-test build/prefix-template
 
       # S4.2.5 and S4.4.6: every case passes, each in a fresh harness process with a fresh
       # copy of the shippable template prefix above, so console.exe runs in a session started from a
@@ -891,7 +902,7 @@ jobs:
       # (docs/design/runtime-macos-harness.md section 6).
       - name: Run the harness's cases from a copy of the template prefix (eng/mac/run-harness.sh --mode single)
         id: cases
-        if: ${{ !cancelled() && steps.wine-cache.outputs.cache-hit == 'true' && steps.fex-cache.outputs.cache-hit == 'true' && steps.dxmt-cache.outputs.cache-hit == 'true' && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.wine-cache.outputs.cache-hit == 'true' && steps.fex-cache.outputs.cache-hit == 'true' && steps.dxmt-cache.outputs.cache-hit == 'true' && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' && matrix.part == 'single' }}
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template --jobs 2
 
       # Each run of the runner replaces its logs, so the cases' logs are kept before the next.
@@ -912,7 +923,7 @@ jobs:
       # and compile_threads and compile_l2, whose code buffers fill many times.
       - name: Run the harness's cases with the JIT code pool (eng/mac/run-harness.sh --mode pool)
         id: pool
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.wine-cache.outputs.cache-hit == 'true' && steps.fex-cache.outputs.cache-hit == 'true' && steps.dxmt-cache.outputs.cache-hit == 'true' && steps.win32.outcome == 'success' && steps.dockhost.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' && matrix.part == 'pool' }}
         run: eng/mac/run-harness.sh --mode pool --no-build --template build/prefix-template --jobs 2
 
       - name: Keep the logs of the cases of pool mode
@@ -931,7 +942,7 @@ jobs:
       # compile_threads holds 80 idle threads, whose addresses for FEX must fit into what is left.
       - name: Run console, threads and compile_threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
         id: small-map
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.pool.outcome != 'skipped' }}
         run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads compile_threads
 
       - name: Keep the logs of the cases with the small address map
@@ -948,7 +959,7 @@ jobs:
       # with the refusal's status.
       - name: Run console with the planted unbounded reservation, which must fail and be named
         id: planted-map
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.pool.outcome != 'skipped' }}
         run: |
           status=0
           output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --mode pool --address-map small-unbounded --no-build --template build/prefix-template console 2>&1) || status=$?
@@ -976,7 +987,7 @@ jobs:
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
         id: planted
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' && matrix.part == 'single' }}
         run: |
           status=0
           output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --planted --mode single --no-build --template build/prefix-template 2>&1) || status=$?
@@ -1046,7 +1057,7 @@ jobs:
       # limits of its cases add up to an hour.
       - name: Run the cases of multi mode (eng/mac/run-harness.sh --mode multi --cases-of-mode)
         id: multi
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.pool.outcome != 'skipped' }}
         timeout-minutes: 20
         run: eng/mac/run-harness.sh --mode multi --cases-of-mode --no-build --jobs 2
 
@@ -1063,7 +1074,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: runtime-logs-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          name: runtime-logs-${{ matrix.part }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
           path: build/runtime-logs/
           if-no-files-found: ignore
           retention-days: 14
@@ -1249,7 +1260,7 @@ jobs:
     # in 5 to 10 minutes, DXMT's in 1 min 30 s (run 47159853968, with LLVM's iOS libraries from
     # the cache that the builds job saves).
     # The job took 43 to 46 min on usual runners, 58 min 55 s on PR #97, over 60 on slow ones (2026-12-17).
-    timeout-minutes: 175
+    timeout-minutes: 110
     concurrency:
       group: ios-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -2055,13 +2066,50 @@ jobs:
           path: ${{ steps.packages.outputs.test }}
           if-no-files-found: error
 
-      # The simulator walk of C-0011 section 4 (M2.5): the device test flavor opens every page of its
-      # shell and its developer menu in the iOS simulator. Its steps come after all others, so that
-      # the simulator build cannot change the device builds. It is never signed with an identity,
-      # packaged or uploaded.
+  # The simulator walk of C-0011 section 4 (M2.5): the device test flavor opens every page of its shell
+  # and its developer menu in the iOS simulator, and a picture of each of the player's pages is taken.
+  # The simulator build holds nothing of the forks, so this job waits for no other. It runs on a Mac of
+  # its own, so that it cannot change the device builds. The build is never signed with an identity,
+  # packaged or uploaded.
+  pages:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
+    # fails when the two differ.
+    runs-on: xcode-27
+    # The two long steps have limits of their own, which add up to 134 minutes, and the steps before
+    # them take under 10.
+    timeout-minutes: 155
+    concurrency:
+      group: pages-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the SDK that global.json pins
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
+        run: eng/mac/select-xcode.sh
+
+      - name: Check the toolchain and install the iOS workload and CMake (eng/mac/bootstrap.sh --ios)
+        run: eng/mac/bootstrap.sh --ios
+
+      # The only header of Wine that the host includes (C-0005 section 3), at the commit that this
+      # repository records for the fork.
+      - name: Fetch the Wine fork's entry header (eng/fetch-wine-header.sh)
+        run: eng/fetch-wine-header.sh
+
+      # The ios job checks that no lock file was written.
+      - name: Restore the device test flavor from its lock file
+        run: dotnet restore tests/device/Paneport.DeviceTest.csproj --locked-mode
+
       - name: Build the host for the iOS simulator (preset ios-simulator-test)
         id: simulator-host
-        if: ${{ !cancelled() }}
         working-directory: src/native
         run: |
           cmake --preset ios-simulator-test
@@ -2100,10 +2148,8 @@ jobs:
       # simulator between them) + 1987 = 4074 s. The step's 76 minutes (4560 s) leave 486 s (8.1 min)
       # of margin above that, which must stay at least 8 minutes. A walk that passes takes about 8
       # minutes, and one that passes at its second attempt
-      # after a first that used its whole budget about 36. The job's own limit of 175 minutes holds:
-      # the job took 43 to 59 minutes with a walk of under 11 minutes (2026-12-17), so the steps
-      # before this one take about 50 at most (a cold build), and 50 plus 76 is 126. A walk that uses
-      # the whole step has failed anyway.
+      # after a first that used its whole budget about 36. A walk that uses the whole step has failed
+      # anyway.
       - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
         id: walk
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}

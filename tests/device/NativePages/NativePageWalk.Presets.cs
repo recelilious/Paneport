@@ -261,6 +261,75 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => GameDiffers(root, over), "The game after the presets");
     }
 
+    // A preset leaves the game as a code in the clipboard. What is pasted there shows on a page of its own first, and
+    // counts at once after a yes.
+    private async Task CarryAPresetAsync(RootViewController root, OverGameView over)
+    {
+        await OpenTheMenuAsync(over);
+        await OpenThePresetsInTheMenuAsync(over);
+        var page = over.Menu.Presets;
+        var card = page.Cards.First(found => !found.Row.IsChosen);
+        card.Row.Menu[0][0].Command.Run();
+        await UntilAsync(
+            () => UIPasteboard.General.String != ControlPresetCode.Write(card.Row.Preset)
+                    ? "the clipboard holds something else"
+                : card.Row.Said.Length == 0 ? "its card says nothing of it"
+                : PresetsDiffer(over),
+            "The copied preset of a card");
+
+        await PasteInTheMenuAsync(over, "No code of a preset.");
+        await UntilAsync(
+            () => PastedDiffers(over, [over.Model.Menu.Pasted?.Problem ?? string.Empty], buttons: 0),
+            "A pasted text without a preset");
+        PressInTheMenu(over, over.Model.Menu.Back);
+        await UntilAsync(() => PresetsDiffer(over), "The presets after a text without one");
+
+        await PasteInTheMenuAsync(over, ControlPresetCode.Write(PresetPictures.Friends));
+        var pasted = over.Model.Menu.Pasted!;
+        await UntilAsync(
+            () => PastedDiffers(over, [pasted.Name, pasted.About, string.Join('\n', pasted.Macros)], buttons: 2),
+            "A pasted preset");
+        PressInTheMenu(over, pasted.Use!);
+        await UntilAsync(
+            () => page.Added is not { } added ? "it has no card"
+                : over.Model.Menu.Added is not { IsChosen: true } ? "its card has no ring"
+                : over.Controls.Touches.Places.Preset.Name != PresetPictures.FriendsName
+                    ? "the controls are those of another one"
+                : !over.Menu.Bounds.Inset(-1, -1).Contains(added.ConvertRectToView(added.Bounds, over.Menu))
+                    ? "its card is out of sight"
+                : PresetsDiffer(over),
+            "The pasted preset in the game");
+        PressInTheMenu(over, over.Model.Menu.Back);
+        await UntilAsync(() => MenuDiffers(over), "The menu after a pasted preset");
+        await ChooseInTheMenuAsync(over, ShippedPresets.Find(ShippedPresets.FullScreen)!.Name, () => null);
+        Tap(over.Beside);
+        await UntilAsync(() => GameDiffers(root, over), "The game after a pasted preset");
+    }
+
+    // As iOS's own button hands it over, which only a finger can press.
+    private async Task PasteInTheMenuAsync(OverGameView over, string text)
+    {
+        using var pasted = new NSString(text);
+        over.Menu.Presets.Paste([new NSItemProvider(pasted)]);
+        await UntilAsync(
+            () => over.Model.Menu.Pasted is null ? "the menu shows nothing of it" : null, "The page of a pasted text");
+    }
+
+    // The page has the words, and as many buttons for the preset beside those of its head.
+    private static string? PastedDiffers(OverGameView over, string[] words, int buttons)
+    {
+        var (menu, model) = (over.Menu, over.Model.Menu);
+        return menu.Hidden || model.Page != GameMenuPage.Pasted || menu.Pasted is not { Window: not null } page
+                ? "its page does not show"
+            : IsElsewhere(over) is { } elsewhere ? elsewhere
+            : !NearlySame(menu.Frame.Width, WidthOfThePresets) ? $"the sheet is {menu.Frame.Width} wide"
+            : ButtonsIn(page).Count() != buttons + 2 ? $"it has {ButtonsIn(page).Count()} buttons"
+            : TextsDiffer(menu, [model.PastedTitle, model.Resume.Text, .. words])
+                ?? ButtonsDiffer(menu)
+                ?? OutOfReach(over, LabelsIn(page))
+                ?? TitlesAreFaint(menu, LeastContrastOnGlass);
+    }
+
     // A change of a preset that another program uses too: once the panel has closed, the player says whom it is for.
     private async Task ChangeASharedPresetAsync(RootViewController root, OverGameView over)
     {

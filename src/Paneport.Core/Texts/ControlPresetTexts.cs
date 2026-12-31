@@ -472,7 +472,8 @@ public static class ControlPresetTexts
 
     /// <summary>Said after a preset was copied.</summary>
     public static string CopiedForPasting => UiLanguage.Pick(
-        "Copied. You can paste it on the page of another title.", "复制好了，可以到别的游戏的页面里粘贴。");
+        "Copied. You can paste it on the page of another title, or in a game.",
+        "复制好了，可以到别的游戏的页面里粘贴，也可以在游戏里粘贴。");
 
     /// <summary>A change of the presets that could not be written.</summary>
     public static string NotSaved => UiLanguage.Pick("The change could not be saved.", "这个改动没能存下来。");
@@ -529,6 +530,19 @@ public static class ControlPresetTexts
 
     /// <summary>Takes an imported preset in and uses it.</summary>
     public static string UseFor(string title) => UiLanguage.Pick($"Use for “{title}”", $"给“{title}”用");
+
+    /// <summary>What copying a preset in a game is for.</summary>
+    public static string CopyExplained => UiLanguage.Pick(
+        "Paste it in another title, or send it to somebody.", "在别的游戏里粘贴，或者发给别人。");
+
+    /// <summary>Above what was pasted in a game.</summary>
+    public static string PastedPreset => UiLanguage.Pick("Pasted preset", "粘贴的预设");
+
+    /// <summary>Takes a pasted preset in and plays with it.</summary>
+    public static string UseThis => UiLanguage.Pick("Use this one", "用这份");
+
+    /// <summary>What VoiceOver says for the menu of a preset's card.</summary>
+    public static string MoreOf(string name) => UiLanguage.Pick($"More for “{name}”", $"“{name}”的更多操作");
 
     /// <summary>Takes an imported preset in.</summary>
     public static string OnlyKeep => UiLanguage.Pick("Only keep it", "只存起来");

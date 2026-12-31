@@ -136,7 +136,7 @@ jobs:
         # The output also goes beside the pictures: GitHub loses the log of a job whose Mac hangs.
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
-          eng/mac/take-native-pictures.sh --budget 1500 --pages game-adjust-button-landscape,game-adjust-picture-landscape,game-adjust-shape-landscape,game-adjust-landscape,game-beside-landscape,game-tall-landscape,game-menu-presets-landscape,game-walk-landscape \
+          eng/mac/take-native-pictures.sh --budget 1500 --pages game-menu-presets-landscape,game-menu-pasted-landscape,game-beside-landscape,game-walk-landscape,presets-walk \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 

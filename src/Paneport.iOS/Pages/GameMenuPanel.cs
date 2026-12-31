@@ -10,7 +10,7 @@ namespace Paneport.IOS.Pages;
 
 // The menu in a game: the way back and the end, below them what opens the panel of the on-screen controls and the
 // app's keyboard, and then the rows, on a sheet of Apple's glass (native-pages.md section 26). The presets with their
-// pictures are a second page of the same sheet, which is wider.
+// pictures are a second page of the same sheet, which is wider, and what the player pastes there is a third.
 internal sealed class GameMenuPanel : OverGameSheet
 {
     private const int Edge = 16;
@@ -42,6 +42,8 @@ internal sealed class GameMenuPanel : OverGameSheet
     private readonly NSLayoutConstraint _aboveThePage;
     private readonly UILabel _note = GameMenuRow.SmallText();
     private UIView? _page;
+    private PastedPresetPage? _pasted;
+    private UIView? _added;
     private IReadOnlyList<RowViewModel> _shown = [];
     private GameMenuRow[] _rows = [];
 
@@ -101,6 +103,8 @@ internal sealed class GameMenuPanel : OverGameSheet
     // What the walk looks at and works, because it cannot tap.
     public PresetsMenuPage Presets => _presets;
 
+    public PastedPresetPage? Pasted => _pasted;
+
     public override void Open()
     {
         ShowThePage(isOpening: true);
@@ -142,6 +146,7 @@ internal sealed class GameMenuPanel : OverGameSheet
         }
 
         _presets.Arrange();
+        _pasted?.Arrange();
     }
 
     // Only one page is there at a time, because a hidden one would still ask for its width. The sheet has its new size
@@ -153,23 +158,24 @@ internal sealed class GameMenuPanel : OverGameSheet
             return;
         }
 
-        var isOfThePresets = _model.Page == GameMenuPage.Presets;
-        if (isOfThePresets)
+        var page = PageOf(_model);
+        if (ReferenceEquals(page, _presets))
         {
             _presets.Draw();
         }
 
-        UIView page = isOfThePresets ? _presets : _all;
         if (ReferenceEquals(page, _page))
         {
+            ShowTheAdded();
             return;
         }
 
         _page?.RemoveFromSuperview();
         _page = page;
         _pages.AddArrangedSubview(page);
-        _width.Constant = isOfThePresets ? WidthOfThePresets : WidthOfTheMenu;
-        _aboveThePage.Constant = isOfThePresets ? Edge / 2 : Edge;
+        var isTheMenu = ReferenceEquals(page, _all);
+        _width.Constant = isTheMenu ? WidthOfTheMenu : WidthOfThePresets;
+        _aboveThePage.Constant = isTheMenu ? Edge : Edge / 2;
         _scroll.ContentOffset = CGPoint.Empty;
         if (Hidden)
         {
@@ -181,6 +187,35 @@ internal sealed class GameMenuPanel : OverGameSheet
         Animate(SecondsToTurn, () => page.Alpha = 1);
         _scroll.FlashScrollIndicators();
         UIAccessibility.PostNotification(UIAccessibilityPostNotification.ScreenChanged, page);
+    }
+
+    private UIView PageOf(GameMenuViewModel model)
+    {
+        if (model.Pasted is not { } pasted)
+        {
+            _pasted = null;
+            return model.Page == GameMenuPage.Presets ? _presets : _all;
+        }
+
+        if (_pasted is not { } shown || !ReferenceEquals(shown.Pasted, pasted))
+        {
+            _pasted = shown = new PastedPresetPage(model, pasted);
+        }
+
+        return shown;
+    }
+
+    // The player sees what was pasted, also where its line is below the edge of the sheet.
+    private void ShowTheAdded()
+    {
+        var added = _presets.Added;
+        if (added is not null && !ReferenceEquals(added, _added))
+        {
+            Superview?.LayoutIfNeeded();
+            _scroll.ScrollRectToVisible(added.ConvertRectToView(added.Bounds, _scroll), true);
+        }
+
+        _added = added;
     }
 
     private void Draw()

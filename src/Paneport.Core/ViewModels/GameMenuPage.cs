@@ -11,4 +11,7 @@ public enum GameMenuPage
 
     /// <summary>The control presets with their pictures, of which one is chosen.</summary>
     Presets,
+
+    /// <summary>What the player pasted: a preset that can be taken in, or why there is none.</summary>
+    Pasted,
 }

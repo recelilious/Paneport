@@ -83,7 +83,8 @@ public sealed class PresetsPageTests : IDisposable
         var kite = await _library.AddAsync(_id, Gamepad("Kite"), choose: false);
         var page = await OpenAsync(_id);
         Tap(Rows(page, "gamepad")[0].Menu, "Copy");
-        Assert.Equal("Copied. You can paste it on the page of another title.", page.Groups[^1].Footer);
+        Assert.Equal("Copied. You can paste it on the page of another title, or in a game.", page.Groups[^1].Footer);
+        Assert.Equal(ControlPresetCode.Write(Gamepad("Kite")), _clipboard.Text);
         await _library.DeleteAsync(_id, kite!);
 
         var there = await OpenAsync(_other);

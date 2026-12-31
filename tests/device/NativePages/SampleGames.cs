@@ -109,7 +109,8 @@ internal static class SampleGames
             runtime.Ready = Task.Run(capture.Prepare);
             runtime.Screen = new DeviceGameScreen(
                 screen,
-                () => new GameOverlayViewModel(controller, monitor, router, keyboard, kept),
+                () => new GameOverlayViewModel(
+                    controller, monitor, router, keyboard, kept, clipboard: new DeviceClipboard()),
                 () => monitor,
                 new DeviceGameInput(router, capture, new AppLifecycle()),
                 running.Log);

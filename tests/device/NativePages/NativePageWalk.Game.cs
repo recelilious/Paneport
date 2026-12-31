@@ -46,6 +46,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => GameDiffers(root, over), "The game after a touch beside the menu");
         await AdjustTheControlsAsync(root, over);
         await ChangeThePresetAsync(root, over);
+        await CarryAPresetAsync(root, over);
         await ChangeASharedPresetAsync(root, over);
         await TypeOnTheKeyboardAsync(root, over);
         await UseAControllerAsync(root, over);
@@ -686,15 +687,12 @@ internal sealed partial class NativePageWalk
         var switches = model.Rows.OfType<SwitchRowViewModel>();
         var wrong = switches.FirstOrDefault(row => SwitchOf(over, row).On != row.IsOn);
         var rows = AllIn<GameMenuRow>(menu).ToList();
-        var right = over.Bounds.Width - (nfloat)OverGamePlaces.RightOfTheMenu((double)over.SafeAreaInsets.Right);
         string[] texts =
         [
             model.Resume.Text, model.End.Text, model.Note, model.CanAdjust ? model.Adjust.ButtonText : string.Empty,
             model.Keys!.ButtonText, .. model.Rows.SelectMany(TextsOf),
         ];
-        return !NearlySame(menu.Frame.Right, right) || !NearlySame(menu.Frame.Top, button.Frame.Top)
-                ? $"the menu is at {menu.Frame}, and should end at {right}, as high as its button at {button.Frame}"
-            : !over.SafeAreaLayoutGuide.LayoutFrame.Inset(-1, -1).Contains(menu.Frame) ? $"it is at {menu.Frame}"
+        return IsElsewhere(over) is { } elsewhere ? elsewhere
             : !ReferenceEquals(over.HitTest(new CGPoint(30, 200), null), over.Beside)
                 ? "a touch beside the menu goes through"
             : rows.Count != model.Rows.Count ? $"it has {rows.Count} rows"
@@ -727,18 +725,18 @@ internal sealed partial class NativePageWalk
         var selected = cards.Where(
             card => card.Button.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Selected));
         var places = cards.Select(card => card.ConvertRectToView(card.Bounds, page)).ToList();
-        var right = over.Bounds.Width - (nfloat)OverGamePlaces.RightOfTheMenu((double)over.SafeAreaInsets.Right);
         string[] texts =
         [
             model.PresetsTitle, model.Resume.Text, model.CanAdjust ? model.AdjustThis.Text : string.Empty, model.Note,
             .. model.PresetGroups.SelectMany(group => (string[])[group.Header, group.Footer]),
-            .. rows.SelectMany(row => (string[])[row.Name, row.Detail]),
+            .. rows.SelectMany(row => (string[])[row.Name, row.Said.Length > 0 ? row.Said : row.Detail]),
         ];
-        return !NearlySame(menu.Frame.Right, right) || !NearlySame(menu.Frame.Top, button.Frame.Top)
-                ? $"the sheet is at {menu.Frame}, and should end at {right}, as high as its button at {button.Frame}"
+        return IsElsewhere(over) is { } elsewhere ? elsewhere
             : !NearlySame(menu.Frame.Width, WidthOfThePresets) ? $"the sheet is {menu.Frame.Width} wide"
-            : !over.SafeAreaLayoutGuide.LayoutFrame.Inset(-1, -1).Contains(menu.Frame) ? $"it is at {menu.Frame}"
             : !over.Texts.Hidden ? "the texts still show"
+            : PasteOf(page) is not { } paste || paste.Bounds.Height < Smallest ? "no button to paste shows"
+            : cards.FirstOrDefault(card => card.More.Hidden || card.More.Menu is null) is { } bare
+                ? $"{bare.Row.Name} has no menu"
             : cards.Count != rows.Count || !rows.All(row => cards.Any(card => ReferenceEquals(card.Row, row)))
                 ? $"it has {cards.Count} cards for {rows.Count} presets"
             : chosen.Count != 1 ? $"{chosen.Count} presets are in use"
@@ -751,6 +749,17 @@ internal sealed partial class NativePageWalk
                 ?? ButtonsDiffer(menu)
                 ?? OutOfReach(over, LabelsIn(page))
                 ?? TitlesAreFaint(menu, LeastContrastOnGlass);
+    }
+
+    // The sheet of the menu hangs from the upper edge, whatever its button's own place is.
+    private static string? IsElsewhere(OverGameView over)
+    {
+        var (sheet, safe) = (over.Menu.Frame, over.SafeAreaLayoutGuide.LayoutFrame);
+        var right = over.Bounds.Width - (nfloat)OverGamePlaces.RightOfTheMenu((double)over.SafeAreaInsets.Right);
+        return !NearlySame(sheet.Right, right) || !NearlySame(sheet.Top, safe.Top + 8)
+            || !safe.Inset(-1, -1).Contains(sheet)
+                ? $"the sheet is at {sheet}, and should end at {right}, 8 points below the edge of {safe}"
+                : null;
     }
 
     // The row of the preset in the menu, whose button opens the page of the presets.

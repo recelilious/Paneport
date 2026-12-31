@@ -3456,8 +3456,9 @@ static void an_incomplete_triangle(struct stages *stages) {
 static void a_buffer_too_small(struct stages *stages) {
     static const unsigned triangle[3] = {0U, 1U, 2U};
     static const UINT wide_stride[1] = {16U};
-    const struct output wide = {position_entries, 1U, wide_stride, 1U,
-                                D3D11_SO_NO_RASTERIZED_STREAM};
+    const struct output wide = {
+        position_entries, 1U, wide_stride, 1U, D3D11_SO_NO_RASTERIZED_STREAM,
+    };
     struct positions narrow;
     struct writer writer;
     const bool made_narrow = make_positions(stages, &narrow, SMALL_WORDS * 4U);
@@ -3525,8 +3526,9 @@ static void two_layouts_of_one_shader(struct stages *stages) {
     static const D3D11_SO_DECLARATION_ENTRY color_entries[1] = {
         {0U, "COLOR", 0U, 0U, 2U, 0U},
     };
-    const struct output colors = {color_entries, 1U, position_stride, 1U,
-                                  D3D11_SO_NO_RASTERIZED_STREAM};
+    const struct output colors = {
+        color_entries, 1U, position_stride, 1U, D3D11_SO_NO_RASTERIZED_STREAM,
+    };
     struct positions positions;
     ID3D11GeometryShader *layout = NULL;
     ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);

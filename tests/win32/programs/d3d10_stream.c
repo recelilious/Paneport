@@ -62,6 +62,15 @@ static const char hlsl[] =
     "    result.data = float2(10 + vertex, 20 + vertex);\n"
     "    return result;\n"
     "}\n"
+    // No position, so nothing can be drawn and only the buffer is written.
+    "struct unplaced {\n"
+    "    float2 data : DATA;\n"
+    "};\n"
+    "unplaced vs_unplaced(uint vertex : SV_VertexID) {\n"
+    "    unplaced result;\n"
+    "    result.data = float2(10 + vertex, 20 + vertex);\n"
+    "    return result;\n"
+    "}\n"
     "float4 ps_green() : SV_TARGET {\n"
     "    return float4(0.0, 1.0, 0.0, 1.0);\n"
     "}\n";
@@ -178,7 +187,7 @@ static void expect_buffer(struct scene *scene, const char *part, ID3D10Buffer *b
     RELEASE(staging);
 }
 
-static void expect_pixels(struct scene *scene, const char *part) {
+static void expect_pixels(struct scene *scene, const char *part, uint32_t wanted) {
     ID3D10Device_CopyResource(scene->device, (ID3D10Resource *)scene->readback,
                               (ID3D10Resource *)scene->target);
     D3D10_MAPPED_TEXTURE2D mapped = {NULL, 0U};
@@ -189,12 +198,13 @@ static void expect_pixels(struct scene *scene, const char *part) {
     for (unsigned at = 0U; at < SIDE * SIDE; at++) {
         uint32_t is = 0U;
         const size_t row = at / SIDE;
-        memcpy(&is, (const uint8_t *)mapped.pData + (row * mapped.RowPitch) + ((at % SIDE) * 4U),
+        memcpy(&is,
+               (const uint8_t *)mapped.pData + (row * mapped.RowPitch) + ((size_t)(at % SIDE) * 4U),
                sizeof is);
-        if (is != GREEN) {
+        if (is != wanted) {
             char what[160];
-            (void)snprintf(what, sizeof what, "%s: pixel %u is 0x%08X, not green", part, at,
-                           (unsigned)is);
+            (void)snprintf(what, sizeof what, "%s: pixel %u is 0x%08X, not 0x%08X", part, at,
+                           (unsigned)is, (unsigned)wanted);
             (void)pp_test_check(scene->run, false, what);
             break;
         }
@@ -223,14 +233,14 @@ static void draw_into(struct scene *scene, UINT count, ID3D10Buffer *const *buff
     ID3D10Device_SOSetTargets(scene->device, 0U, NULL, NULL);
 }
 
-static ID3D10GeometryShader *make_layout(struct scene *scene,
+static ID3D10GeometryShader *make_layout(struct scene *scene, ID3D10Blob *code,
                                          const D3D10_SO_DECLARATION_ENTRY *entries, UINT count,
                                          UINT stride) {
     ID3D10GeometryShader *layout = NULL;
     (void)made(scene, "CreateGeometryShaderWithStreamOutput",
                ID3D10Device_CreateGeometryShaderWithStreamOutput(
-                   scene->device, ID3D10Blob_GetBufferPointer(scene->code),
-                   ID3D10Blob_GetBufferSize(scene->code), entries, count, stride, &layout));
+                   scene->device, ID3D10Blob_GetBufferPointer(code), ID3D10Blob_GetBufferSize(code),
+                   entries, count, stride, &layout));
     return layout;
 }
 
@@ -251,12 +261,12 @@ static void expected_data(uint32_t wanted[WORDS]) {
 
 // One buffer, with a stride that leaves a gap after each record.
 static void one_slot(struct scene *scene) {
-    ID3D10GeometryShader *layout = make_layout(scene, data_entries, 1U, DATA_STRIDE);
+    ID3D10GeometryShader *layout = make_layout(scene, scene->code, data_entries, 1U, DATA_STRIDE);
     ID3D10Buffer *buffer = make_buffer(scene, WORDS * 4U);
     if (layout != NULL && buffer != NULL) {
         start_triangle(scene, layout);
         draw_into(scene, 1U, &buffer);
-        expect_pixels(scene, "the triangle of one slot");
+        expect_pixels(scene, "the triangle of one slot", GREEN);
         uint32_t wanted[WORDS];
         expected_data(wanted);
         expect_buffer(scene, "the buffer of one slot", buffer, wanted, WORDS);
@@ -273,12 +283,12 @@ static void two_slots(struct scene *scene) {
         {"SV_POSITION", 0U, 0U, 2U, 1U},
     };
     static const float positions[6] = {-1.0F, -1.0F, -1.0F, 3.0F, 3.0F, -1.0F};
-    ID3D10GeometryShader *layout = make_layout(scene, entries, 2U, 0U);
+    ID3D10GeometryShader *layout = make_layout(scene, scene->code, entries, 2U, 0U);
     ID3D10Buffer *buffers[2] = {make_buffer(scene, 32U), make_buffer(scene, 32U)};
     if (layout != NULL && buffers[0] != NULL && buffers[1] != NULL) {
         start_triangle(scene, layout);
         draw_into(scene, 2U, buffers);
-        expect_pixels(scene, "the triangle of two slots");
+        expect_pixels(scene, "the triangle of two slots", GREEN);
         uint32_t data[8] = {0U, 0U, 0U, 0U, 0U, 0U, FILL, FILL};
         uint32_t places[8] = {0U, 0U, 0U, 0U, 0U, 0U, FILL, FILL};
         for (unsigned word = 0U; word < 6U; word++) {
@@ -292,6 +302,34 @@ static void two_slots(struct scene *scene) {
     RELEASE(buffers[1]);
     RELEASE(buffers[0]);
     RELEASE(layout);
+}
+
+// A vertex shader without a position, with the target, the pixel shader and the depth test of
+// Direct3D's default state all there: the buffer is written and nothing is drawn.
+static void without_position(struct scene *scene) {
+    ID3D10Blob *code = compile(scene, "vs_unplaced", "vs_4_0");
+    if (code == NULL) {
+        return;
+    }
+    ID3D10VertexShader *vertices = NULL;
+    ID3D10GeometryShader *layout = make_layout(scene, code, data_entries, 1U, DATA_STRIDE);
+    ID3D10Buffer *buffer = make_buffer(scene, WORDS * 4U);
+    if (made(scene, "CreateVertexShader (without a position)",
+             ID3D10Device_CreateVertexShader(scene->device, ID3D10Blob_GetBufferPointer(code),
+                                             ID3D10Blob_GetBufferSize(code), &vertices)) &&
+        layout != NULL && buffer != NULL) {
+        start_triangle(scene, layout);
+        ID3D10Device_VSSetShader(scene->device, vertices);
+        draw_into(scene, 1U, &buffer);
+        expect_pixels(scene, "no triangle without a position", BLACK);
+        uint32_t wanted[WORDS];
+        expected_data(wanted);
+        expect_buffer(scene, "the buffer without a position", buffer, wanted, WORDS);
+    }
+    RELEASE(buffer);
+    RELEASE(layout);
+    RELEASE(vertices);
+    RELEASE(code);
 }
 
 static void expect_predicate(struct scene *scene, const char *part, ID3D10Predicate *predicate,
@@ -328,14 +366,14 @@ static ID3D10Predicate *make_predicate(struct scene *scene, D3D10_QUERY kind) {
 
 // A triangle into a buffer of bytes, between Begin and End of a predicate.
 static void predicated(struct scene *scene, ID3D10Predicate *predicate, UINT bytes) {
-    ID3D10GeometryShader *layout = make_layout(scene, data_entries, 1U, DATA_STRIDE);
+    ID3D10GeometryShader *layout = make_layout(scene, scene->code, data_entries, 1U, DATA_STRIDE);
     ID3D10Buffer *buffer = make_buffer(scene, bytes);
     if (layout != NULL && buffer != NULL && predicate != NULL) {
         start_triangle(scene, layout);
         ID3D10Asynchronous_Begin((ID3D10Asynchronous *)predicate);
         draw_into(scene, 1U, &buffer);
         ID3D10Asynchronous_End((ID3D10Asynchronous *)predicate);
-        expect_pixels(scene, "the triangle of a predicate");
+        expect_pixels(scene, "the triangle of a predicate", GREEN);
     }
     RELEASE(buffer);
     RELEASE(layout);
@@ -395,7 +433,7 @@ static void run_step(struct scene *scene, const char *name, void (*step)(struct 
 }
 
 int main(int argc, char **argv) {
-    const bool warp = argc == 2 && strcmp(argv[1], "--warp") == 0;
+    const bool warp = (argc == 2 && strcmp(argv[1], "--warp") == 0) != 0;
     if (argc > 1 && !warp) {
         (void)fprintf(stderr, "d3d10_stream: unknown argument: %s\n", argv[1]);
         return 2;
@@ -409,6 +447,7 @@ int main(int argc, char **argv) {
         make_scene(&scene)) {
         run_step(&scene, "one slot", one_slot);
         run_step(&scene, "two slots", two_slots);
+        run_step(&scene, "without a position", without_position);
         run_step(&scene, "predicates", predicates);
         run_step(&scene, "a view's references", view_references);
         (void)made(&scene, "the device", ID3D10Device_GetDeviceRemovedReason(scene.device));

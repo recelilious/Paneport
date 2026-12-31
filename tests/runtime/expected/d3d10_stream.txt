@@ -3,6 +3,8 @@
 = d3d10: one slot: pass
 = d3d10: two slots: drawing
 = d3d10: two slots: pass
+= d3d10: without a position: drawing
+= d3d10: without a position: pass
 = d3d10: predicates: drawing
 = d3d10: predicates: pass
 = d3d10: a view's references: drawing

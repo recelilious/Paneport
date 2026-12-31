@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.8 |
+| Version | 1.9 |
 | Date | 2026-12-31 |
 | Owner | recelilious |
 
@@ -59,6 +59,7 @@ Development builds may come from a local Mac. Release builds always come from th
 | `Frameworks/` | The native host and the Mach-O sides of the Wine and DXMT forks, as dynamic frameworks that a user can replace (C-0003 section 3). Each Unix module of the Wine fork is a framework of its own, named `wine_<module>.framework`, such as `wine_ntdll.framework`. |
 | `wine/aarch64-windows/`, `wine/i386-windows/` | The PE modules of Wine, FEX and DXMT, as plain files that Wine's loader maps. The 64-bit modules are hybrid ARM64X files, which hold their ARM64 and ARM64EC code together, so there is no folder for ARM64EC alone. A user can replace them in the same way. |
 | `wine/nls/` | Wine's NLS files: code pages, sort tables and normalization tables, which ntdll and the in-process wineserver read by name. |
+| `wine/fonts/` | The fonts of the Windows side, as plain files: Wine's own, and Noto Sans CJK for Chinese, Japanese and Korean letters, which the build fetches by a pinned URL and SHA-256 (C-0003 section 6). The installer copies those with outlines into each prefix. |
 | `wine/prefix-template/` | The template prefix: a folder tree that CI generates on the macOS harness for the same Wine revision as the bundled PE modules, with a fixed generic user name and no host name or absolute host path, and a version marker. The app copies it into `Library/Application Support/Paneport/prefixes/` (C-0004 section 4) on first launch, and again in part when a newer template ships. |
 | `test-programs/` | Only in the device test flavor: the Windows test programs of `tests/win32/` and a list of their SHA-256 hashes. The main app holds none. |
 | `dockhost/` | The Dock host. |
@@ -128,3 +129,4 @@ The bundle identifier is chosen by recelilious.
 | 1.6 | 2026-12-15 | Accepted by recelilious. Comes from stage M7.1. Section 4 sets the value of `BGTaskSchedulerPermittedIdentifiers` to the bundle identifier followed by `.*` instead of one fixed identifier, because a sideloading tool may add to the bundle identifier when it installs the app, the app builds the background download task's identifier from the installed bundle identifier, and Apple asks for an entry that ends with `.*` to cover the identifier of a continued processing task. |
 | 1.7 | 2026-12-18 | Accepted by recelilious, together with C-0005 1.5, C-0010 1.4 and C-0012 1.2. Comes from stage M10.1: the survey of stage S10.1.1, `docs/design/coreclr-signals.md` sections 9 and 14 (pull request #136), and the proposal of stage S10.1.2. Section 2 pins a .NET 10 SDK while the app runs on Mono and a .NET 11 SDK from the change that moves it to CoreCLR. Section 3 says what stage 3 produces on each runtime. Section 4 has the Runtime migration gate check the native host import under CoreCLR, and says that the executable links the host framework so that it is loaded before the runtime starts. |
 | 1.8 | 2026-12-31 | Accepted by recelilious, together with C-0004 1.13, C-0008 1.8, C-0010 1.6 and C-0011 1.15. Comes from recelilious's request of 2026-12-23 for a program inside Windows that shows which input arrives, and its plan of 2026-12-30. Section 3: stage 2 builds the check program. Section 4: its folder in the app bundle. |
+| 1.9 | 2026-12-31 | Accepted by recelilious, together with C-0003 1.16 and C-0011 1.16. Comes from stage S8.4.8, which gives Windows programs Chinese, Japanese and Korean letters. Section 4 names `wine/fonts/`, which the app has carried since Windows programs draw text, and says that it holds Noto Sans CJK too. |

@@ -122,8 +122,15 @@ internal static class PresetPictures
     public static ControlPreset Own =>
         ShippedPresets.Find(ShippedPresets.FullScreen)! with { Name = OwnName, Size = 120 };
 
-    public static ControlPreset Shared =>
-        ShippedPresets.Find(ShippedPresets.BesidePicture)! with { Name = SharedName };
+    public static ControlPreset Shared
+    {
+        get
+        {
+            var editor = new ControlsEditor(ShippedPresets.Find(ShippedPresets.BesidePicture)!);
+            editor.Mirror();
+            return editor.Preset with { Name = SharedName };
+        }
+    }
 
     private static async Task<PresetsPageViewModel> OpenTheDefaultsAsync(FrameViewModel frame)
     {

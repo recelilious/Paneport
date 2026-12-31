@@ -824,9 +824,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             {
                 SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam or SteamLaunchVerdict.Dock
                     or SteamLaunchVerdict.NotClassified when scanning => Checking,
-                _ when offers && !inLibrary => LaunchTexts.NotInSteamLibrary,
                 SteamLaunchVerdict.Direct => StartsDirectly,
-                SteamLaunchVerdict.Dock when offers => LaunchTexts.CanBeTriedWithoutSteam,
                 SteamLaunchVerdict.Dock => why ?? dockReadiness?.Text ?? Checking,
                 SteamLaunchVerdict.NotClassified => NotClassifiedYet,
 

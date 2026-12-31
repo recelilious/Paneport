@@ -287,7 +287,9 @@ internal sealed class SteamTitleSide : TitleSide
             // The button asks first. While the flow is not free, the line says why.
             if (!offer.IsOn)
             {
-                return offer.CanStart ? Start(canAct: true, _model.LaunchText) : Start(canAct: false, WhyNotTried());
+                return offer.CanStart
+                    ? Start(canAct: true, LaunchTexts.CanBeTriedWithoutSteam)
+                    : Start(canAct: false, WhyNotTried());
             }
         }
 
@@ -345,11 +347,12 @@ internal sealed class SteamTitleSide : TitleSide
     private TitleState Start(bool canAct, string line) =>
         new(TitleAction.Start, ShelfTexts.Start, canAct) { ActionLabel = ShelfTexts.StartOf(Name), Line = line };
 
-    // Why a game that may be tried cannot start now.
+    // Why a game that may be tried cannot start now. The model's headline is that of a start
+    // through Steam's software, which says nothing of this one.
     private string WhyNotTried() =>
         _steam.Games?.Controller is { IsBusy: true, SessionUsed: false } ? TitlePageTexts.AnotherIsStarting
         : _model.LaunchStatus.Length > 0 ? _model.LaunchStatus
-        : _model.LaunchText;
+        : LaunchTexts.CanBeTriedWithoutSteam;
 
     // The line under a button that says why the title does not start.
     private string WhyNot()

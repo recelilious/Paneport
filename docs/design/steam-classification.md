@@ -256,7 +256,7 @@ The page of a Steam title shows its launch state where a local title has its Pla
 |---|---|---|
 | Direct | "Starts directly." | Play |
 | Without Steam | No line of its own; the launch path reads "Without Steam", and the reason of the Steam API stays in the list | Play |
-| Dock, no build of Valve's client is supported, which is so today, and the title may be tried without Steam | "This game may need Steam. You can try it without.", the decision's reasons, and the switch (below) | Play, which asks first |
+| Dock, no build of Valve's client is supported, which is so today, and the title may be tried without Steam | On the iPhone's page "This game may need Steam. You can try it without.", the decision's reasons, and the switch (below) | Play, which asks first |
 | Dock, and no build of Valve's client is supported | Why the title does not start (below), and the decision's reasons | None |
 | Dock, and something else is missing | The refusal of [dock-host.md](dock-host.md) section 6, and the decision's reasons | For missing packages Download with their size; while they download, their progress and Cancel |
 | Dock, and nothing is missing | "Starts with Steam's own software.", and the decision's reasons | Play |
@@ -276,7 +276,7 @@ Before one of T1 to T3 or the line of a 32-bit game shows, the page has the file
 - Turning it on asks first, from Play or from the switch, and only the yes saves (`CompatDatabase.ChooseWithoutSteamAsync`). A yes after Play also starts the title, if the page is still shown and the flow is free. Turning it off asks nothing.
 - A choice that cannot be saved puts "The settings could not be saved." under the button, and nothing starts. The log gets the type of the error only.
 - With a build of Valve's client the page offers no new choice. It keeps the switch only while the choice is on. The second way of [start-without-steam.md](start-without-steam.md) section 9 beside a start through Steam is not built.
-- The desktop starts no games, so it offers nothing.
+- Only the iPhone's page draws the offer. The model's own headline stays that of the Dock path, and the Avalonia page, whose desktop head starts no games, shows it as before.
 
 Each reason is its own item in a list. The "Launch path" row of the facts follows the decision (Direct, Dock, Not classified yet) and is hidden for a title that is not installed or waits for an update.
 

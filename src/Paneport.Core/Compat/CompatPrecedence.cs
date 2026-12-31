@@ -11,10 +11,10 @@ namespace Paneport.Core.Compat;
 /// <summary>
 /// The precedence rules of C-0008 section 1: the effective settings are the schema defaults, then
 /// the bundled entry, then the device layer, with two exceptions. A <c>drm</c> value set in the
-/// bundled entry wins over a computed one, and over the user's declaration of <c>ceg</c>, while the
-/// device runs the reviewed program (but a reviewed <c>ceg</c> of <c>no</c> never wins over the
-/// file flag <c>CustomExecutable</c> of an installed manifest), and the device layer can never turn
-/// the launch path into Direct for a title whose classification requires the Dock path.
+/// bundled entry wins over a computed one while the device runs the reviewed program (but a
+/// reviewed <c>ceg</c> of <c>no</c> never wins over the file flag <c>CustomExecutable</c> of an
+/// installed manifest), and the device layer can never turn the launch path into Direct for a title
+/// whose classification requires the Dock path.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -235,15 +235,15 @@ public static class CompatPrecedence
     }
 
     // The device layer's ceg counts only as unknown, or, for a local title whose device entry lists
-    // exactly one hash, as the user's declaration of no; a reviewed value wins over both, and the
-    // markers of the other members still block the Direct path (LaunchRule). For a Steam title, a
-    // yes or no from Steam's facts stands below a reviewed value, and the flag of an installed file
-    // above it, because the entry may come from an older build.
+    // exactly one hash, as the no that an older version stored, which opens and closes nothing; a
+    // reviewed value wins over both. For a Steam title, a yes or no from Steam's facts stands below a
+    // reviewed value, and the flag of an installed file above it, because the entry may come from an
+    // older build.
     private static DrmClassification? MergeDrm(
         TitleSource source, DrmClassification? bundled, TitleEntry? entry, SteamFactsLayer? steam)
     {
         var device = entry?.Drm;
-        CegStatus? declared = device?.Ceg switch
+        CegStatus? stored = device?.Ceg switch
         {
             CegStatus.Unknown => CegStatus.Unknown,
             CegStatus.No when source == TitleSource.Local && entry?.Id.ExeSha256 is { Count: 1 } => CegStatus.No,
@@ -256,7 +256,7 @@ public static class CompatPrecedence
             SteamAppIdFile = bundled?.SteamAppIdFile ?? device?.SteamAppIdFile,
             Ceg = steam is { FileFlag: true }
                 ? CegStatus.Yes
-                : bundled?.Ceg ?? (steam is { Ceg: not CegStatus.Unknown } ? steam.Ceg : declared),
+                : bundled?.Ceg ?? (steam is { Ceg: not CegStatus.Unknown } ? steam.Ceg : stored),
         };
 
         return merged is { SteamApi: null, SteamStub: null, SteamAppIdFile: null, Ceg: null } ? null : merged;

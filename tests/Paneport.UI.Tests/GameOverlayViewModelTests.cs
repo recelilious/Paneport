@@ -12,6 +12,7 @@ using Paneport.Core.Settings;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.UI.Tests;
@@ -315,6 +316,34 @@ public sealed class GameOverlayViewModelTests
         game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Normal, 0, 0));
         Read(game);
         Assert.Empty(overlay.NoticeText);
+    }
+
+    // S8.6.6: a game that names an API that Paneport cannot show yet says so while it shows nothing.
+    [AvaloniaFact]
+    public async Task AMissingPictureNamesTheApiThatIsNotSupportedYet()
+    {
+        using var game = new GameFixture();
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        var id = await game.PlayableAsync();
+        var image = new SyntheticImage();
+        image.Imports.Add("d3d9.dll");
+        await File.WriteAllBytesAsync(
+            Path.Combine(game.Workspace.Importer.InstallFolderOf(id), SyntheticFolder.MainProgram),
+            image.Build(),
+            TestContext.Current.CancellationToken);
+        await game.Controller.LaunchAsync(id, CancellationToken.None);
+
+        game.Fakes.Time.Advance(SessionMonitor.PictureWait);
+        Read(game);
+
+        Assert.Equal(
+            "Paneport has not seen a picture from the game yet. It may use DirectX 9, which Paneport does not support yet.",
+            overlay.NoticeText);
+        using (EnglishTexts.Chinese())
+        {
+            Read(game);
+            Assert.Equal("还没看到游戏的画面。它可能用的是 DirectX 9，Paneport 现在还不支持。", overlay.NoticeText);
+        }
     }
 
     // session-flow.md section 6: a game without a picture is said for some seconds, after the warnings.

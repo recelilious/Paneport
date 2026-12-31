@@ -720,7 +720,7 @@ public sealed class SessionEndTests : IDisposable
         Assert.Equal(GameEndTexts.FilesMayBeIncomplete, _controller.MayBeIncompleteNote);
         var changes = 0;
         _controller.PropertyChanged += (_, change) =>
-            changes += change.PropertyName == nameof(GameSessionController.MayBeIncompleteNote) ? 1 : 0;
+            changes += change.PropertyName == nameof(GameSessionController.Guess) ? 1 : 0;
 
         Lines(Library);
         Lines(Library);
@@ -760,6 +760,97 @@ public sealed class SessionEndTests : IDisposable
         Assert.Equal(GameEndTexts.CopyProtectionMayHaveStopped, _controller.MayBeIncompleteNote);
     }
 
+    // S8.6.6: a game that names a graphics API that Paneport cannot show yet. It is said only where nothing
+    // was seen, however long the game ran, and then nobody guesses that its files are incomplete.
+    [Theory]
+    [InlineData(0, 5, false, "This game may use DirectX 9, which Paneport does not support yet.")]
+    [InlineData(1, 5, false, "This game may use DirectX 9, which Paneport does not support yet.")]
+    [InlineData(0xC0000005, 5, false, "This game may use DirectX 9, which Paneport does not support yet.")]
+    [InlineData(1, 600, false, "This game may use DirectX 9, which Paneport does not support yet.")]
+    [InlineData(1, 5, true, "The game's files may be incomplete. You can add it again from a complete copy.")]
+    [InlineData(1, 600, true, null)]
+    [InlineData(0, 5, true, null)]
+    public async Task AGameThatNamesDirectX9AndShowsNothingMayUseIt(long code, int seconds, bool presented, string? guess)
+    {
+        await RunAsync("d3d9.dll");
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+
+        await EndAsync(code);
+
+        Assert.Equal("DirectX 9", _controller.UnsupportedGraphics);
+        Assert.Equal(guess, _controller.Guess);
+    }
+
+    [Theory]
+    [InlineData("d3d8.dll", "DirectX 8")]
+    [InlineData("d3d12.dll", "DirectX 12")]
+    [InlineData("vulkan-1.dll", "Vulkan")]
+    [InlineData("d3d11.dll", null)]
+    public async Task TheApiIsNamedAsPlayersKnowIt(string library, string? name)
+    {
+        await RunAsync(library);
+        await EndAsync(1);
+
+        Assert.Equal(name, _controller.UnsupportedGraphics);
+        Assert.Equal(name is null ? GameEndTexts.FilesMayBeIncomplete : GameEndTexts.MayUse(name), _controller.Guess);
+        Assert.Equal(
+            name is null ? 0 : 1,
+            _workspace.Log.Lines.Count(line => line.Message == $"The program names {name}, which Paneport cannot show yet."));
+    }
+
+    // A player gives up a game that shows nothing, and then wants to know why.
+    [Fact]
+    public async Task AGameWithoutAPictureThatThePlayerQuitSaysItToo()
+    {
+        await RunAsync("d3d9.dll");
+        _time.Advance(TimeSpan.FromMinutes(3));
+
+        _controller.Quit();
+        _controller.Quit();
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(GameEndKind.Ended, null), _controller.End);
+        Assert.Equal(GameEndTexts.MayUse("DirectX 9"), _controller.Guess);
+        using (EnglishTexts.Chinese())
+        {
+            Assert.Equal("这个游戏可能用的是 DirectX 9，Paneport 现在还不支持。", _controller.Guess);
+        }
+    }
+
+    [Fact]
+    public async Task AMissingFileIsSaidBesideTheApiAndAnExactCauseAlone()
+    {
+        await RunAsync("d3d9.dll");
+        Lines(Library);
+        await EndAsync(1);
+        Assert.Equal(
+            GameEndTexts.MayUse("DirectX 9") + " " + GameEndTexts.FileMayBeMissing("example.dll"), _controller.Guess);
+
+        // The exact cause comes with a line after the end.
+        using var other = new SessionEndTests();
+        await other.RunAsync("d3d9.dll");
+        await other.EndAsync(NotFound);
+        Assert.Equal(GameEndTexts.MayUse("DirectX 9"), other._controller.Guess);
+        other.Lines(Library);
+        Assert.Null(other._controller.Guess);
+    }
+
+    [Fact]
+    public async Task AProgramThatNeverRanSaysNothingOfItsPicture()
+    {
+        _session.LaunchFailure = "SystemFailure";
+
+        await _controller.LaunchAsync(await PlayableAsync("d3d9.dll"), Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameEndTexts.FilesMayBeIncomplete, _controller.Guess);
+    }
+
     [Fact]
     public async Task TheCheckProgramIsNoGameOfThePlayers()
     {
@@ -788,15 +879,25 @@ public sealed class SessionEndTests : IDisposable
         frames: frames,
         closer: closer);
 
-    private async Task<TitleId> PlayableAsync()
+    // An added game whose program also imports a library, or none.
+    private async Task<TitleId> PlayableAsync(string? library = null)
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
+        if (library is not null)
+        {
+            var image = new SyntheticImage();
+            image.Imports.Add("KERNEL32.dll");
+            image.Imports.Add(library);
+            await File.WriteAllBytesAsync(
+                Path.Combine(_workspace.Importer.InstallFolderOf(id), SyntheticFolder.MainProgram), image.Build(), Token);
+        }
+
         return id;
     }
 
-    private async Task RunAsync()
+    private async Task RunAsync(string? library = null)
     {
-        await _controller.LaunchAsync(await PlayableAsync(), Token);
+        await _controller.LaunchAsync(await PlayableAsync(library), Token);
         Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
     }
 

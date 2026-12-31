@@ -24,7 +24,7 @@ public sealed partial class FrameViewModel
         games.Controller.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Notice)
-                or nameof(GameSessionController.MayBeIncompleteNote))
+                or nameof(GameSessionController.Guess))
             {
                 ShowGameEnd(games);
             }
@@ -38,11 +38,9 @@ public sealed partial class FrameViewModel
             return;
         }
 
-        // At most one of the two is set: the first is a Steam game's, the other an added one's.
-        var guess = controller.MayNeedSteamNote ?? controller.MayBeIncompleteNote;
         if (GameEnd is { } page)
         {
-            page.Update(games.Monitor.PlayedFor, controller.Notice, guess);
+            page.Update(games.Monitor.PlayedFor, controller.Notice, controller.Guess);
             return;
         }
 
@@ -54,6 +52,6 @@ public sealed partial class FrameViewModel
         GameEnd = new GameEndViewModel(
             controller.Title, row?.Name, end, games.Monitor.PlayedFor, controller.Notice, games.CloseApp,
             title is null ? null : _catalog.CoverOf(title),
-            guess);
+            controller.Guess);
     }
 }

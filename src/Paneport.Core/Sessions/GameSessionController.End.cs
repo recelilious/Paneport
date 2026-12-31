@@ -35,14 +35,14 @@ public sealed partial class GameSessionController
     /// Gets what may have stopped a game that was started without Steam, or null: it ended within a
     /// minute, was not quit, and no other cause is known (start-without-steam.md section 7). It
     /// names a copy protection that was found, and Steam otherwise, and says where another program
-    /// can be chosen. A crash is no such cause, so the words follow those about it. A cause that
-    /// becomes known after the end takes them away, with a change of <see cref="Notice"/>.
+    /// can be chosen. A crash is no such cause, so the words follow those about it. It is a part of
+    /// <see cref="Guess"/>.
     /// </summary>
     public string? MayNeedSteamNote =>
-        _endedSoonWithoutSteam && _withoutSteam is { } start && Cause is null or { Cause: EndCause.Crash }
+        _endedSoonWithoutSteam && _withoutSteam is { } start && NoExactCause
             ? UiLanguage.Sentences(
-                start.Protection == SteamProtection.Found ? LaunchTexts.ProtectionMayHaveStopped : GameEndTexts.MayNeedSteam,
-                start.HasOtherPrograms ? LaunchTexts.ChooseAnotherProgram : string.Empty)
+                start.Protection == SteamProtection.Found ? GameEndTexts.MayBeProtected : GameEndTexts.MayNeedSteam,
+                start.HasOtherPrograms ? GameEndTexts.AnotherProgram : string.Empty)
             : null;
 
     // Asked at the end. A program that never ran says nothing of Steam, and neither does a session
@@ -91,9 +91,7 @@ public sealed partial class GameSessionController
 
     // Whether the program ended soon and no picture of it was seen. A program that draws with GDI alone reports no
     // present either, so without a picture only the time tells one that was played from one that showed nothing.
-    // Without a count of the presents, as on the Dock path, nobody knows whether there was a picture.
     private bool IsUnseen() =>
-        _dockRun is null
-        && _presentsAtStart is { } start && ReadPresents() is { } now && now <= start
+        SawNoPicture()
         && (_runningSince is not { } since || _time.GetElapsedTime(since) < s_surelyRan);
 }

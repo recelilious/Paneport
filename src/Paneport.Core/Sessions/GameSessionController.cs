@@ -378,9 +378,7 @@ public sealed partial class GameSessionController : ObservableObject
         Title = id;
         StartRefusal = null;
         _withoutSteam = null;
-        _mayBeIncomplete = false;
-        _isWrapped = false;
-        _hasOtherPrograms = false;
+        ForgetGuess();
         Set(GameLaunchPhase.Checking, () => LaunchTexts.CheckingGame);
         try
         {
@@ -631,6 +629,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
             else
             {
+                _choseProgram = _withoutSteam is null && title.Device.Entry?.Executable is not null;
                 (config, problem) = DirectLaunchRequest.Create(
                     prepared.Decision, title, prepared.Install, LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
             }
@@ -676,6 +675,11 @@ public sealed partial class GameSessionController : ObservableObject
 
             Set(GameLaunchPhase.Refused, () => problem!);
             return null;
+        }
+
+        if (dockPlan is null)
+        {
+            await ReadGraphicsAsync(config, cancellationToken);
         }
 
         // The session leaves out a cap that does not divide the screen's refresh rate, and one that cannot
@@ -1277,12 +1281,12 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void OnLines(object? sender, IReadOnlyList<HostLogEntry> entries)
     {
-        var note = MayBeIncompleteNote;
+        var guess = Guess;
         _reasons?.Add(entries);
         TellLateCause();
-        if (MayBeIncompleteNote != note)
+        if (Guess != guess)
         {
-            OnPropertyChanged(nameof(MayBeIncompleteNote));
+            OnPropertyChanged(nameof(Guess));
         }
     }
 
@@ -1368,8 +1372,7 @@ public sealed partial class GameSessionController : ObservableObject
     private void FinishStop(Func<string> message)
     {
         var end = Judge();
-        _endedSoonWithoutSteam = EndedSoonWithoutSteam();
-        _mayBeIncomplete = AddedGameFailedOrEndedSoon();
+        NoteForGuess();
         var closeNow = false;
         var stopped = false;
         try

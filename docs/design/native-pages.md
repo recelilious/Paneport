@@ -442,6 +442,7 @@ One run of Paneport can hold one session (C-0005 section 2), so after a game the
 - A cause can be found after the end (session-flow.md section 8). The text then changes on the page.
 - A game that was started without Steam and ended within a minute, without the player quitting it, may need Steam. Where no cause is known but a crash, the text says so behind what is known of the end ([start-without-steam.md](start-without-steam.md) section 7).
 - An added program whose start failed, or that ended within a minute without the player quitting it and not with a code of 0 after a picture, gets a guess behind what is known of the end, where no exact cause is known: that its copy protection may have stopped it, or else that a file may be missing, by name where the log says one. Where its folder holds more than one program, the text adds that another can be chosen on its page (session-flow.md section 3.3).
+- A game of which nothing was seen, and whose program names a graphics API that Paneport cannot show yet, such as DirectX 9, gets that as a guess, also after the player's own quit. A game from Steam that started directly with a program that the player chose, and failed or ended soon, gets the hint that it may be the wrong one (the same section).
 - The cover stands above the text, and beside it on a phone that is held sideways, as it is after most games.
 
 ## 22. The line about the last run

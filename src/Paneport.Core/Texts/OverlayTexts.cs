@@ -116,6 +116,13 @@ public static class OverlayTexts
         "Paneport has not seen a picture from the game yet. Some games take longer to start.",
         "还没看到游戏的画面。有些游戏启动得慢一些。");
 
+    /// <summary>The same for a game that names a graphics API that Paneport cannot show yet.</summary>
+    /// <param name="graphics">The API, by the name that players know.</param>
+    /// <returns>The text.</returns>
+    public static string NoPictureWith(string graphics) => UiLanguage.Pick(
+        $"Paneport has not seen a picture from the game yet. It may use {graphics}, which Paneport does not support yet.",
+        $"还没看到游戏的画面。它可能用的是 {graphics}，Paneport 现在还不支持。");
+
     /// <summary>The memory in the one line of numbers.</summary>
     public static string MemoryInUse(double used, double limit) => UiLanguage.Pick(
         string.Create(CultureInfo.InvariantCulture, $"Memory {used:0.0} of {limit:0.0} GB"),

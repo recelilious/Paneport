@@ -35,6 +35,26 @@ public static class GameEndTexts
         "It was started without Steam, and may need it.",
         "这次没有通过 Steam 启动。这个游戏可能离不开 Steam。");
 
+    /// <summary>The same for a game in which Steam's copy protection was found.</summary>
+    public static string MayBeProtected => UiLanguage.Pick(
+        "It was started without Steam. The game's copy protection may have stopped it.",
+        "这次没有通过 Steam 启动，可能是游戏的防拷贝保护拦住了。");
+
+    /// <summary>
+    /// Nothing of the game was seen, and its program names a graphics API that Paneport cannot show yet.
+    /// It is a guess and says so.
+    /// </summary>
+    /// <param name="graphics">The API, by the name that players know.</param>
+    /// <returns>The text.</returns>
+    public static string MayUse(string graphics) => UiLanguage.Pick(
+        $"This game may use {graphics}, which Paneport does not support yet.",
+        $"这个游戏可能用的是 {graphics}，Paneport 现在还不支持。");
+
+    /// <summary>A game did not go well with a program of its folder that the player chose.</summary>
+    public static string MayBeWrongProgram => UiLanguage.Pick(
+        "It may be the wrong program. You can choose another one on the game's page.",
+        "可能是选错了程序，可以在游戏页面换一个试试。");
+
     /// <summary>
     /// An added game did not start or ended within a minute, its log named a library that was not found,
     /// and no exact cause is known. It is a guess and says so.

@@ -171,11 +171,12 @@ When a game that was started without Steam ends within a minute, the page after 
 | | English | 中文 |
 |---|---|---|
 | T8 | It was started without Steam, and may need it. | 这次没有通过 Steam 启动。这个游戏可能离不开 Steam。 |
-| T9, where a protection was found, in place of T8 | This start was without Steam. The game's copy protection may have stopped it. | 这次没有通过 Steam 启动，可能是游戏的防拷贝保护拦住了。 |
+| T9, where a protection was found, in place of T8 | It was started without Steam. The game's copy protection may have stopped it. | 这次没有通过 Steam 启动，可能是游戏的防拷贝保护拦住了。 |
 | T10, after T8 or T9, where the player chose a program or the folder holds more than one | You can also choose another program on the game's page. | 也可以在游戏页面换一个程序试试。 |
 
 - Only when the player did not quit it, and only when no other cause is known, such as a missing runtime. A known cause stands alone. A crash is no such cause: the sentence stands behind the words about the crash.
 - What is named is what was known of the protection when the game started.
+- Where nothing of the game was seen and its program names a graphics API that Paneport cannot show yet, the page says that first, as for every game ([session-flow.md](session-flow.md) section 3.3).
 - It is a guess and says so. A crash, a missing part, a protection and a game that wants Steam look alike from outside. So the app concludes nothing from it: it turns no switch off, tries nothing else and marks no game.
 - A game that shows a message and waits longer than a minute does not get the sentence. The player reads the game's own message and quits from the menu.
 - A test report on a game that was started this way says so in its `notes`.

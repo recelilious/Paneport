@@ -123,19 +123,6 @@ public static class LaunchTexts
         "It may have Steam's copy protection, so it may not open.",
         "它可能带 Steam 的防拷贝保护，不一定打得开。");
 
-    /// <summary>
-    /// A protected game that was started without Steam ended soon, and no other cause is known. It
-    /// is a guess and says so.
-    /// </summary>
-    public static string ProtectionMayHaveStopped => UiLanguage.Pick(
-        "This start was without Steam. The game's copy protection may have stopped it.",
-        "这次没有通过 Steam 启动，可能是游戏的防拷贝保护拦住了。");
-
-    /// <summary>What follows where the game has another program to choose.</summary>
-    public static string ChooseAnotherProgram => UiLanguage.Pick(
-        "You can also choose another program on the game's page.",
-        "也可以在游戏页面换一个程序试试。");
-
     /// <summary>A start without Steam of a game that the account's list does not hold.</summary>
     public static string NotInSteamLibrary => UiLanguage.Pick(
         "Paneport does not find this game in your Steam library, so it cannot start now. Sign in to Steam, go online, and open this page again.",

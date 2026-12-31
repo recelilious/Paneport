@@ -68,3 +68,13 @@ Because the writer and the reader are both ours, the tests show that they agree 
 - [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5 on the case-sensitive file system.
 
 The reader was written from the author's knowledge of the two Microsoft pages; they were not fetched during this stage.
+
+## 7. The graphics API of a program
+
+`GraphicsFinder` (S8.6.6) is no part of the classification. It answers one question for the words after a game that showed nothing ([session-flow.md](session-flow.md) section 3.3): does the program draw with a graphics API that Paneport cannot show yet?
+
+- It reads the import tables of the title's program and of the libraries beside it that the program or one of them names, at most 64 files, and follows no link. A name is looked up in any letter case.
+- `d3d9.dll` and the `d3dx9_` libraries stand for DirectX 9, `d3d8.dll` for DirectX 8, `d3d12.dll` for DirectX 12 and `vulkan-1.dll` for Vulkan. Where several are named, the newest counts.
+- A program that also names Direct3D 10 or 11 gives no answer, since it most likely draws with that. A library beside the program that is itself named like an API speaks for itself: it can hand the calls on to another one.
+- `opengl32.dll` gives no answer. Engines name it that draw with Direct3D 11, and load what they draw with by themselves.
+- The answer is likely and not certain, and changes no start. A program that loads its graphics API by hand names none, so no answer means nothing. Not yet verified on device.

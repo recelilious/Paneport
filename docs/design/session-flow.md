@@ -158,6 +158,12 @@ Once the session has ended, whether the game quit, exited or crashed, a prompt c
 
 Where the folder holds more than one program, "You can also choose another program on the game's page." follows. There is no note when the player quit, when the host ended the session with a status of its own, when the program ended with 0 and a picture of it was seen, nor for the check program or a Steam game. Where the presents cannot be read, an end with 0 counts as one with a picture. A line that names a library after the end changes the note, and an exact cause that is found then takes it away.
 
+**A game that shows nothing** (S8.6.6). Before a Direct launch the flow looks which graphics API the program names ([pe-classifier.md](pe-classifier.md) section 7). When that is one that Paneport cannot show yet and the session had no present at all, the page adds "This game may use DirectX 9, which Paneport does not support yet." It does so however long the game ran, and after the player's own quit too, because a game without a picture is one that they give up. The sentence goes before those above, and takes the place of the one that the files may be incomplete, unless a line named a library. It is not said when an exact cause is known or when the program never ran. The log names the API once, before the start, without the name of a file.
+
+**A game from Steam that starts directly with a program that the player chose** (C-0008 section 5) gets "It may be the wrong program. You can choose another one on the game's page." when it fails or ends as an added game does above.
+
+`GameSessionController.Guess` puts these sentences together for the page.
+
 **The notice of a process left behind.** When the session-ended event says that a thread of a program did not end (C-0005 section 2, "Processes left behind"), the prompt says below the message: "A program of this game did not end cleanly. Restarting Paneport frees its memory." The log gets a warning with the number of such processes. When the app stops the session, the event arrives after the stop has returned, so the prompt can show first and the notice a moment later (`GameSessionController.Notice`). It holds for both paths.
 
 **The crash notice.** When the previous launch left a crash record (C-0005 section 2), the host's record or the [managed exception record](managed-exception-record.md), the Library says so once. `crash-record.noticed` beside the records holds the SHA-256 of the announced records' bytes, so a later launch does not repeat it. The records stay on Diagnostics until the user dismisses them.
@@ -246,7 +252,7 @@ UIKit draws the menu with its button, the numbers, the notices and a status text
 
 **What is not counted.** A present without a drawable, as while no layer is attached, reports nothing. The images that the driver composes of windows are not frames: a program that draws with GDI alone reports no present, and the HUD and the measurements say "no frames reported" for it.
 
-**No picture yet.** On the Direct path, when a game has run for 30 seconds with the app active (`SessionMonitor.PictureWait`) and the session has had no present, the record gets a `picture` line (section 8) and the overlay says for ten seconds: "Paneport has not seen a picture from the game yet. Some games take longer to start." The warnings about memory and heat go before it, and it goes at the first present. A reading that fails is not taken as "no present". This happens once a session.
+**No picture yet.** On the Direct path, when a game has run for 30 seconds with the app active (`SessionMonitor.PictureWait`) and the session has had no present, the record gets a `picture` line (section 8) and the overlay says for ten seconds: "Paneport has not seen a picture from the game yet. Some games take longer to start." Where the program names a graphics API that Paneport cannot show yet (section 3.3), the second sentence is "It may use DirectX 9, which Paneport does not support yet." The warnings about memory and heat go before it, and it goes at the first present. A reading that fails is not taken as "no present". This happens once a session.
 
 **The check.** The harness case `d3d11_triangle` compares the presents counted while the program ran with the frames that the program says it drew, within 1 (`present_count`, [tests/runtime/README.md](../../tests/runtime/README.md)).
 

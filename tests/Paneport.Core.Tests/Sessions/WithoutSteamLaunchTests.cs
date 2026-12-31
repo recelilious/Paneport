@@ -243,7 +243,7 @@ public sealed class WithoutSteamLaunchTests : IDisposable
     [InlineData("None", false, "It was started without Steam, and may need it.")]
     [InlineData("NotRuledOut", false, "It was started without Steam, and may need it.")]
     [InlineData(
-        "Found", false, "This start was without Steam. The game's copy protection may have stopped it.")]
+        "Found", false, "It was started without Steam. The game's copy protection may have stopped it.")]
     [InlineData(
         "None",
         true,
@@ -255,7 +255,7 @@ public sealed class WithoutSteamLaunchTests : IDisposable
     [InlineData(
         "Found",
         true,
-        "This start was without Steam. The game's copy protection may have stopped it. You can also choose another program on the game's page.")]
+        "It was started without Steam. The game's copy protection may have stopped it. You can also choose another program on the game's page.")]
     public async Task TheSentenceNamesWhatWasKnownAtTheStart(string protection, bool others, string sentence)
     {
         await ChosenAsync();
@@ -286,8 +286,8 @@ public sealed class WithoutSteamLaunchTests : IDisposable
         Assert.Equal("它带 Steam 的防拷贝保护，多半打不开。", Paneport.Core.Texts.LaunchTexts.ProtectedQuestion);
         Assert.Equal("它可能带 Steam 的防拷贝保护，不一定打得开。", Paneport.Core.Texts.LaunchTexts.MaybeProtectedQuestion);
         Assert.Equal(
-            "这次没有通过 Steam 启动，可能是游戏的防拷贝保护拦住了。", Paneport.Core.Texts.LaunchTexts.ProtectionMayHaveStopped);
-        Assert.Equal("也可以在游戏页面换一个程序试试。", Paneport.Core.Texts.LaunchTexts.ChooseAnotherProgram);
+            "这次没有通过 Steam 启动，可能是游戏的防拷贝保护拦住了。", Paneport.Core.Texts.GameEndTexts.MayBeProtected);
+        Assert.Equal("也可以在游戏页面换一个程序试试。", Paneport.Core.Texts.GameEndTexts.AnotherProgram);
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public sealed class WithoutSteamLaunchTests : IDisposable
         Assert.Equal(Sentence, _controller.MayNeedSteamNote);
         var page = new GameEndViewModel(
             TitleId.Steam(AppId), "Orchard", _controller.End!, null, _controller.Notice, () => { },
-            mayNeedSteam: _controller.MayNeedSteamNote);
+            guess: _controller.MayNeedSteamNote);
         var crash = page.Text.IndexOf("The game crashed", StringComparison.Ordinal);
         var sentence = page.Text.IndexOf(Sentence, StringComparison.Ordinal);
         Assert.InRange(crash, 0, sentence - 1);
@@ -398,6 +398,37 @@ public sealed class WithoutSteamLaunchTests : IDisposable
         End(0);
 
         Assert.Null(_controller.MayNeedSteamNote);
+        Assert.Null(_controller.Guess);
+    }
+
+    // S8.6.6: a game without any sign of Steam that started with the program that the player chose. Only
+    // where it did not go well may the program be the wrong one.
+    [Theory]
+    [InlineData(1, 5, false, true)]
+    [InlineData(0, 5, false, true)]
+    [InlineData(0, 5, true, false)]
+    [InlineData(1, 60, false, false)]
+    public async Task ACleanGameWithAChosenProgramThatEndedSoonNamesThatChoice(
+        long code, int seconds, bool presented, bool told)
+    {
+        Assert.True(await _workspace.Compat.ChooseProgramAsync(TitleId.Steam(AppId), "bin/Other.exe", Token));
+        await _steam.SetDirectAsync(AppId, _workspace.Compat, _install.Path);
+        await _controller.LaunchAsync(TitleId.Steam(AppId), Token);
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+
+        End(code);
+
+        Assert.Equal(
+            told ? "It may be the wrong program. You can choose another one on the game's page." : null, _controller.Guess);
+        using (EnglishTexts.Chinese())
+        {
+            Assert.Equal(told ? "可能是选错了程序，可以在游戏页面换一个试试。" : null, _controller.Guess);
+        }
     }
 
     private Task<FakeDownloadsHold> ChosenAsync() => _steam.SetWithoutSteamAsync(AppId, _workspace.Compat, _install.Path);

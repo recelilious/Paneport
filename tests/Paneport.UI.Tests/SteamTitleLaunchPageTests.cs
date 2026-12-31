@@ -50,7 +50,21 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
         // check below turns a shell that stopped waiting into a failure here, not into a flaky one later.
         await SteamPageKit.PushAsync(harness, viewModel);
         Assert.False(viewModel.IsLoading, "The page should have loaded before a test looks at it.");
+        await EndOfLookAsync(viewModel);
+        harness.Flush();
         return (harness, harness.Page<SteamTitleDetailsPage>());
+    }
+
+    // The page of a title that cannot start has the files looked at by itself before it says why, and
+    // reads the entries again through real file IO. Its load does not wait for that.
+    private static async Task EndOfLookAsync(SteamTitleDetailsViewModel page)
+    {
+        for (var attempt = 0; attempt < 1000 && page.LaunchText == SteamTitleDetailsViewModel.Checking; attempt++)
+        {
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        Assert.NotEqual(SteamTitleDetailsViewModel.Checking, page.LaunchText);
     }
 
     private static SteamTitleDetailsViewModel ViewModelOf(SteamTitleDetailsPage page) =>

@@ -1,0 +1,320 @@
+/* SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+   SPDX-License-Identifier: MIT */
+
+/* The rules behind this file, with their sources, are in README.md beside it. In short: one grid for every page,
+   seven sizes of type, distances in steps of 8, and straight edges. Only two things are round, each for a reason:
+   a button is a capsule as in the app, and a picture of the phone has the phone's own corners. */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#fff, #000);
+  --ink: light-dark(#000, #fff);
+  --second: light-dark(#66666b, #a1a1a8);
+  --line: light-dark(#dcdce0, #333336);
+  --fill: light-dark(#ededf0, #2a2a2d);
+  --fill-over: light-dark(#dfdfe4, #3a3a3e);
+  --works: light-dark(#249c46, #30d158);
+  --building: light-dark(#c77700, #ffb340);
+  --warn: light-dark(#fff4de, #261b08);
+  --tap: #ff7a00;
+  --side: 232px;
+  --gap: 48px;
+  --edge: 24px;
+  --out: cubic-bezier(.2, 0, 0, 1);
+}
+
+* { box-sizing: border-box; min-width: 0; }
+
+html { scroll-padding-top: 92px; -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 17px/1.55 -apple-system, system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  overflow-wrap: break-word;
+  overflow-x: clip;
+  text-wrap: pretty;
+}
+/* Chinese needs more air between its lines than Latin letters do. */
+body:lang(zh) { line-height: 1.7; }
+
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+img { display: block; max-width: 100%; height: auto; }
+h1, h2, h3 { font-weight: 700; text-wrap: balance; }
+/* A Chinese title with spaces breaks there and not in the middle of a word. */
+.spaced { word-break: keep-all; overflow-wrap: anywhere; }
+h1 { font-size: 40px; line-height: 1.2; }
+h1:lang(en) { letter-spacing: -.02em; }
+/* A line holds 38 Chinese characters or about 78 letters at most. */
+p, li { max-width: 38em; }
+:where(p, li):lang(en) { max-width: 35em; }
+
+a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-decoration-thickness: 1px; text-underline-offset: .22em; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 3px solid light-dark(#0a6fff, #5aa9ff); outline-offset: 3px; }
+
+.wrap { max-width: calc(1040px + 2 * var(--edge)); margin-inline: auto; padding-inline: max(var(--edge), env(safe-area-inset-left)) max(var(--edge), env(safe-area-inset-right)); }
+.skip { position: absolute; left: var(--edge); top: -80px; z-index: 9; padding: 12px 20px; background: var(--ink); color: var(--ground); }
+.skip:focus { top: 8px; }
+
+/* The bar */
+.bar {
+  position: sticky; top: 0; z-index: 5; border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ground) 84%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8); backdrop-filter: blur(20px) saturate(1.8);
+}
+.bar nav, .bar .pages { display: flex; }
+.bar a { position: relative; display: flex; align-items: center; min-height: 60px; padding-inline: 16px; font-size: 15px; color: var(--second); text-decoration: none; white-space: nowrap; }
+.bar a:hover, .bar [aria-current] { color: var(--ink); }
+.bar .name { margin-right: auto; padding-left: 0; font-size: 21px; font-weight: 700; color: var(--ink); }
+.bar .language { margin-left: 16px; padding-right: 0; }
+.bar [aria-current]::after { content: ""; position: absolute; inset: auto 16px 0; height: 2px; background: var(--ink); }
+
+/* Buttons: the app's capsule, in one height */
+.button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 8px 24px;
+  border-radius: 999px; background: var(--fill); font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.button:hover { background: var(--fill-over); }
+.button.main { background: var(--ink); color: var(--ground); }
+.button.main:hover { background: color-mix(in srgb, var(--ink) 80%, var(--ground)); }
+.actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; max-width: none; }
+.actions small { display: block; margin-top: 8px; font-size: 13px; color: var(--second); text-align: center; }
+.actions span { align-self: center; font-size: 15px; color: var(--second); }
+.actions span a, .download a + a { margin-left: 12px; white-space: nowrap; }
+
+/* A picture of the whole screen: the corners of an iPhone's display are 15.4 % of its short side, and the frame
+   follows them at the same distance all round. */
+.screen {
+  --frame: clamp(5px, .9vw, 9px);
+  width: calc(100% - 2 * var(--frame)); margin: var(--frame); border-radius: 7.1% / 15.4%;
+  box-shadow: 0 0 0 calc(var(--frame) * .8) #0a0a0c, 0 0 0 var(--frame) #5b5b62;
+}
+.screen.upright { border-radius: 15.4% / 7.1%; }
+
+/* The first screen */
+.first { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: center; padding-block: 64px 72px; }
+.first h1 { font-size: clamp(34px, 4.6vw, 52px); line-height: 1.18; }
+:is(h1, h2) span { display: inline-block; }
+.lead { font-size: 21px; line-height: 1.55; color: var(--second); }
+.first .lead { margin-top: 24px; }
+.first .notice { margin-top: 16px; font-weight: 600; }
+.first .actions { margin-top: 32px; }
+.stage { position: relative; aspect-ratio: 100 / 82; container-type: inline-size; }
+.stage .screen { --frame: 1.2cqi; position: absolute; margin: 0; }
+.stage .upright { right: 1.2cqi; top: 1.2cqi; width: 36cqi; }
+.stage .flat { left: 1.2cqi; bottom: 12cqi; width: 80cqi; box-shadow: 0 0 0 calc(var(--frame) * .8) #0a0a0c, 0 0 0 var(--frame) #5b5b62, 0 3cqi 8cqi #0000003d; }
+.about-picture { margin-top: 16px; font-size: 13px; color: var(--second); }
+
+/* The grid that posts and the parts of a page share: what it is on the left, the text on the right */
+article, .part { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); gap: 0 var(--gap); border-top: 1px solid var(--line); }
+article { padding-block: 48px 64px; }
+.part { padding-block: 40px 48px; }
+article > header, .part > h2 { position: sticky; top: 100px; align-self: start; }
+.text > * + *, .part > div > * + * { margin-top: 16px; }
+
+/* Posts */
+time { display: block; font-weight: 600; }
+.version { font-size: 15px; color: var(--second); }
+.text :is(h1, h2) { font-size: 28px; line-height: 1.3; }
+.text :is(h1, h2) a { text-decoration-color: transparent; text-decoration-thickness: 2px; }
+.text :is(h1, h2) a:hover { text-decoration-color: currentColor; }
+.text h3 { padding-top: 16px; font-size: 21px; line-height: 1.4; }
+.text > img { margin-block: 24px; }
+.text > .screen { margin: calc(24px + var(--frame)) var(--frame); }
+.text > .screen.upright { width: 280px; }
+.text :is(ul, ol), .dots { padding-left: 1.2em; list-style: disc; }
+.text ol { list-style: decimal; }
+.text li + li, .dots li + li { margin-top: 8px; }
+.note { display: flex; gap: 12px; }
+.note::before { content: ""; flex: none; width: 12px; height: 12px; margin-top: .52em; background: var(--building); }
+.download { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; padding-top: 24px; }
+.text > .download { margin-top: 32px; border-top: 1px solid var(--line); }
+.download :is(span, a:not(.button)) { font-size: 15px; color: var(--second); }
+.download :is(strong, span) { display: block; }
+/* The build has a small letter inside a sentence and a capital at the start of a line. */
+.download strong::first-letter, .actions small::first-letter { text-transform: uppercase; }
+.download a:not(.button), .actions span a { display: inline-block; padding-block: 3px; }
+.download .button { flex: none; }
+.download .gone { flex: none; }
+.turn { display: flex; flex-wrap: wrap; gap: 12px; margin-left: calc(var(--side) + var(--gap)); padding-bottom: 72px; }
+
+/* The other pages */
+.page { padding-block: 64px 48px; }
+.page > .lead { margin-top: 16px; }
+.page > :is(h1, .lead):has(+ .part) { margin-bottom: 48px; }
+.part > h2 { font-size: 21px; line-height: 1.38; }
+.part > h2 b { display: block; margin-bottom: 8px; font-size: 40px; line-height: 1; }
+/* What to know before installing: a band behind the part, whose text stays on the grid */
+.part:has(> .warn) { margin-inline: calc(-1 * var(--edge)); padding-inline: var(--edge); border-top: 0; background: var(--warn); }
+.part:has(> .warn) + .part { border-top: 0; }
+
+/* Rows between lines */
+.rows > li, .rows details, .plain td { border-top: 1px solid var(--line); }
+.rows > li { max-width: none; padding-block: 20px; }
+.rows strong { display: block; font-weight: 600; }
+.rows span { display: block; font-size: 15px; color: var(--second); }
+.rows.pairs li { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 0 24px; padding-block: 16px; }
+.rows.pairs span { font-size: 17px; }
+.rows > li:first-child, .rows.pairs > li:first-child, .rows > details:first-child, .plain > tbody:first-child > tr:first-child > td { border-top: 0; padding-top: 0; }
+.rows.games li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 32px; }
+.rows .state { display: flex; align-items: baseline; gap: 8px; color: var(--ink); font-size: 17px; font-weight: 600; }
+.counted { padding-left: 1.6em; list-style: decimal; }
+.counted li { padding-left: 4px; }
+.counted li::marker { font-weight: 600; }
+
+/* Marks as in the app: a circle for good, a square for trouble, a ring for not known, a dash for never */
+.mark { display: inline-block; flex: none; width: 12px; height: 12px; }
+.mark.works { border-radius: 50%; background: var(--works); }
+.mark.building { background: var(--building); }
+.mark.later { border: 2px solid var(--second); border-radius: 50%; }
+.mark.never { height: 3px; background: var(--second); vertical-align: middle; }
+.states .mark { margin-right: 12px; }
+.states td:last-child { padding-left: 24px; text-indent: -24px; }
+
+.plain { width: 100%; border-collapse: collapse; text-align: left; }
+.plain th { padding: 0 24px 12px 0; font-size: 15px; font-weight: 400; color: var(--second); }
+.plain td { padding: 16px 24px 16px 0; vertical-align: top; }
+.plain :is(th, td):last-child { padding-right: 0; }
+.plain td:first-child { font-weight: 600; }
+.plain small { display: block; font-size: 15px; font-weight: 400; color: var(--second); }
+
+/* A step: the words on the left, the part of the screen that counts on the right */
+.way { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 32px; align-items: start; }
+.part .way + .way { margin-top: 32px; padding-top: 32px; border-top: 1px solid var(--line); }
+.way p + p { margin-top: 16px; }
+.way strong { display: block; margin-bottom: 4px; font-weight: 600; }
+:is(.way, .rows) ol { padding-left: 1.3em; list-style: decimal; }
+:is(.way, .rows ol) li + li, .rows ol, .rows ol + p { margin-top: 8px; }
+.cut { position: relative; border: 1px solid var(--line); overflow: clip; }
+.cut img { width: 100%; }
+.tap { position: absolute; border: 3px solid var(--tap); border-radius: 999px; }
+.tap.steam { left: 29.6%; top: 46.6%; width: 40.8%; height: 29.8%; }
+.tap.tick { left: 84%; top: 5.4%; width: 13.6%; height: 13.4%; }
+.tap.continue { left: 5.4%; top: 50%; width: 89.2%; height: 19%; }
+:lang(en) > body .tap.steam { left: 24.1%; width: 51.8%; }
+:lang(en) > body .tap.continue { top: 55.5%; height: 17%; }
+
+/* Questions that open with a tap */
+.asks summary { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 56px; padding-block: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+.asks summary::-webkit-details-marker { display: none; }
+.asks summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: -5px 4px 0 0; border: solid var(--second); border-width: 0 2px 2px 0; rotate: 45deg; }
+.asks [open]:not([data-closing]) > summary::after { margin-top: 5px; rotate: 225deg; }
+.asks > :first-child summary { min-height: 44px; padding-top: 0; }
+.asks details { overflow: clip; }
+.asks p { color: var(--second); }
+.asks p + p { margin-top: 12px; }
+.asks p:last-child { padding-bottom: 20px; }
+
+/* Three ways to answer us */
+.choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); margin-block: 40px 24px; }
+.choices li { display: flex; flex-direction: column; align-items: flex-start; padding-top: 20px; border-top: 1px solid var(--line); }
+.choices strong { font-size: 21px; line-height: 1.4; }
+.choices span { margin-block: 4px 20px; color: var(--second); }
+.choices .button { margin-top: auto; }
+.choices + p { margin-bottom: 56px; }
+
+footer { border-top: 1px solid var(--line); padding-block: 24px 48px; font-size: 13px; color: var(--second); }
+footer .links { display: flex; flex-wrap: wrap; gap: 0 24px; font-size: 15px; }
+footer .links a { display: flex; align-items: center; min-height: 44px; color: var(--ink); }
+footer p { max-width: 40em; }
+footer p:lang(en) { max-width: 38em; }
+
+@media (max-width: 900px) {
+  :root { --side: 176px; --gap: 32px; }
+  .bar a { padding-inline: 12px; }
+  .bar [aria-current]::after { inset-inline: 12px; }
+  .way { grid-template-columns: minmax(0, 1fr) 260px; }
+}
+
+@media (max-width: 760px) {
+  :root { --edge: 20px; }
+  html { scroll-padding-top: 20px; }
+  h1 { font-size: 34px; }
+  .lead { font-size: 17px; }
+  /* The pages get a row of their own. It scrolls sideways in English, whose names are longer. */
+  .bar { position: static; }
+  .bar nav { flex-wrap: wrap; }
+  .bar a { min-height: 52px; }
+  .bar .pages { order: 3; flex: 1 0 calc(100% + 2 * var(--edge)); justify-content: space-between; margin-inline: calc(-1 * var(--edge)); padding-inline: calc(var(--edge) - 8px); overflow-x: auto; scrollbar-width: none; }
+  .bar .pages a { flex: none; min-height: 44px; padding-inline: 8px; }
+  .bar [aria-current]::after { inset-inline: 8px; }
+  .first { grid-template-columns: minmax(0, 1fr); gap: 40px; padding-block: 40px 48px; }
+  article, .part { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  article { padding-block: 32px 40px; }
+  .part { padding-block: 32px 40px; }
+  article > header, .part > h2 { position: static; }
+  article > header { display: flex; justify-content: space-between; align-items: baseline; }
+  .part > h2 { font-size: 24px; }
+  .part > h2 b { display: inline; margin-right: 12px; font-size: inherit; }
+  .text :is(h1, h2) { font-size: 24px; }
+  .page { padding-block: 40px 24px; }
+  .page > :is(h1, .lead):has(+ .part) { margin-bottom: 32px; }
+  .way { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .rows.pairs li { grid-template-columns: minmax(0, 1fr); }
+  .rows.games li { gap: 0 16px; }
+  .rows.games li > div { display: contents; }
+  .rows.games .state { grid-area: 1 / 2; }
+  .rows.games :is(p, span:not(.state)) { grid-column: 1 / -1; }
+  .plain :is(th, td) { padding-right: 12px; }
+  .plain td { font-size: 15px; }
+  .plain small { font-size: 13px; }
+  .choices { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .download { flex-direction: column; align-items: stretch; }
+  .turn { margin-left: 0; padding-bottom: 40px; }
+}
+
+@media (max-width: 360px) {
+  h1, .first h1 { font-size: 28px; }
+}
+
+@media (prefers-contrast: more) {
+  :root { --second: light-dark(#3c3c43, #d6d6db); --line: light-dark(#85858b, #8e8e93); }
+}
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .bar { background: var(--ground); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Motion. It answers a tap or shows where something went. It takes 100 to 300 ms, starts fast and ends slowly, and
+   no text waits for it. Whoever asks the system for less motion gets none. */
+@view-transition { navigation: auto; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+  a { transition: color 150ms, text-decoration-color 150ms; }
+  .button { transition: background-color 150ms, scale 100ms var(--out); }
+  .button:active { scale: .97; }
+  .asks summary::after { transition: rotate 200ms var(--out), margin 200ms var(--out); }
+
+  /* From page to page the bar stays and its line moves to the new entry. The old text goes before the new one comes,
+     so that the two never lie over each other. A post that opens from the stream moves to its place at the top
+     (site.js names it). */
+  .bar { view-transition-name: bar; }
+  .bar [aria-current]::after { view-transition-name: here; }
+  ::view-transition-group(*) { animation-duration: 200ms; animation-timing-function: var(--out); }
+  ::view-transition-group(here), ::view-transition-group(post) { animation-duration: 300ms; }
+  ::view-transition-old(root) { animation: leave 90ms linear both; }
+  ::view-transition-new(root) { animation: enter 200ms 70ms var(--out) both; }
+
+  /* The phones at the top come in once, on the first page of a visit. */
+  [data-fresh] .stage .screen { animation: arrive 400ms var(--out) backwards; }
+  [data-fresh] .stage .flat { animation-delay: 100ms; }
+
+  /* A link into a page shows for a moment where it led. */
+  .part > h2:target, li:target { animation: found 1.4s ease-out; }
+
+  /* The ring closes on the button while its picture scrolls into view. */
+  @supports (animation-timeline: view()) {
+    .tap { animation: close-in linear both; animation-timeline: view(); animation-range: entry 100% cover 40%; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+}
+
+@keyframes leave { to { opacity: 0; } }
+@keyframes enter { from { opacity: 0; } }
+@keyframes arrive { from { opacity: 0; translate: 0 16px; } }
+@keyframes found { from, 30% { background: var(--fill); box-shadow: 0 0 0 8px var(--fill); } }
+@keyframes close-in { from { opacity: 0; scale: 1.35; } }

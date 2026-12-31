@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+# SPDX-License-Identifier: MIT
+
+name: A game I tried
+description: Whether it works or not
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [中文](https://github.com/recelilious/Paneport/issues/new?template=game_zh_CN.yml)
+
+        Everyone can read what you write here. Don't post your Steam account, e-mail address, passwords or pairing file, and cover them up in screenshots.
+  - type: input
+    id: game
+    attributes:
+      label: Which game, and where is it from?
+      placeholder: Gunbrella, GOG version
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does it work?
+      options:
+        - It works
+        - It opens, but has problems
+        - It doesn't open
+    validations:
+      required: true
+  - type: textarea
+    id: play
+    attributes:
+      label: How does it play?
+      description: Such as how long you played, the frame rate and any problems. You can leave this empty.
+  - type: upload
+    id: files
+    attributes:
+      label: Problem report and screenshots
+      description: In Paneport, open Settings, then Help, tap Send a problem report and save it to Files. Hold it in Files, tap Compress, and upload the zip here. The report has your iPhone's model and iOS version, which game you played and when, and a log. Account names and e-mail addresses are taken out, but we can't promise that nothing slips through.
+    validations:
+      accept: ".zip,.png,.jpg,.jpeg,.mp4,.mov"
+  - type: input
+    id: versions
+    attributes:
+      label: Paneport version, iPhone and iOS version
+      description: The version is at the bottom of Settings in Paneport, under About.
+      placeholder: 0.1.0 (2543), iPhone 17 Pro, iOS 27.4
+    validations:
+      required: true

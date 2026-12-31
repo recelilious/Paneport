@@ -1,0 +1,23 @@
+---
+title: 怎么在 iPhone 上跑 Windows 游戏
+---
+<p class="lead">游戏直接在手机上运行，不是串流，手机里也没有装 Windows。</p>
+<h2><span>主要靠三个</span><span>开源项目</span></h2>
+<table class="plain">
+<thead><tr><th>游戏需要的</th><th>在电脑上</th><th>在 iPhone 上</th></tr></thead>
+<tbody>
+<tr><td>系统<small>读存档、放声音、收按键</small></td><td>Windows</td><td><a href="https://gitlab.winehq.org/wine/wine">Wine</a> 代替 Windows</td></tr>
+<tr><td>处理器<small>运行游戏的代码</small></td><td>Intel、AMD</td><td><a href="https://github.com/FEX-Emu/FEX">FEX</a> 把代码转换成 iPhone 能运行的</td></tr>
+<tr><td>画面</td><td>DirectX</td><td><a href="https://github.com/3Shain/dxmt">DXMT</a> 转换成苹果的 Metal</td></tr>
+</tbody>
+</table>
+<p>它们本来都不是给手机做的。我们把它们改到能在 iPhone 上一起用，然后做了书架、Steam 下载、屏幕按键之类的。</p>
+<p>现在支持 DirectX 11 的游戏，之后会做 Vulkan、DirectX 9 这些。</p>
+<h2><span>iPhone 上</span><span>比较麻烦的地方</span></h2>
+<ul class="rows">
+<li id="jit"><strong>JIT</strong><p>FEX 是一边玩一边转换代码的，这个就叫 JIT。iOS 默认不让应用这样做，只有开发者调试的时候可以，所以每次打开 Paneport 都要用 StikDebug 开一下。</p></li>
+<li><strong>不能启动别的程序</strong><p>Windows 游戏运行的时候，后台还有好几个程序。iOS 的应用不能启动别的程序，所以我们改了 Wine，让它们都在 Paneport 里面运行。</p></li>
+<li><strong>内存</strong><p>用太多内存会被 iOS 直接关掉。<a href="install_zh_CN.html">安装方式</a>不对的话只有 3 GB 左右能用，大一点的游戏可能会闪退。</p></li>
+<li><strong>发热</strong><p>手机热了会一点一点降低帧率，尽可能不让游戏动作变慢。</p></li>
+</ul>
+<p>想看技术细节的话，GitHub 上有<a href="https://github.com/recelilious/Paneport/tree/main/docs/design">设计文档</a>，是英文的。</p>

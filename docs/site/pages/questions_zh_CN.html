@@ -1,0 +1,31 @@
+---
+title: 常见问题
+---
+<h2>关于 Paneport</h2>
+<div class="rows asks">
+<details><summary>要钱吗？</summary><p>不要钱，<a href="https://github.com/recelilious/Paneport">代码</a>也是开源的。</p></details>
+<details><summary>会上架 App Store 吗？</summary><p>不会。跑 Windows 游戏需要 JIT，App Store 的应用不能用。</p></details>
+<details><summary>别的 iPhone 和 iPad 能用吗？</summary><p>别的 iPhone 没有限制，但是没测过，不保证能用。iPad 现在不支持，以后可能会做。</p></details>
+<details><summary>能跑游戏以外的程序吗？</summary><p>可以加进去试，不过我们只测过游戏。</p></details>
+<details><summary>登录 Steam 安全吗？</summary><p>密码只会发给 Steam，Paneport 不会保存，也不会把你的账号和游戏信息发给别人。</p><p>不过 Paneport 不是 Valve 的官方应用，按照 Steam 的用户协议，用第三方软件的账号可能会被限制或者停用。我们用到现在没有遇到过，但是没办法保证。介意的话可以不登录，从文件添加游戏。</p></details>
+</div>
+<h2 id="install">安装</h2>
+<div class="rows asks">
+<details><summary>怎么把游戏传到手机上？</summary><p>用 iCloud 云盘，或者平时给手机传文件的方法都行。先压缩成 zip 比较方便，传完在“文件”里点一下就会解压。</p></details>
+<details><summary>没有自动跳回 Paneport</summary><p>自己切回去就行。还是进不了游戏的话，看看 VPN 开了没有，再把 Paneport 从后台划掉重新打开。</p></details>
+<details><summary>为什么要开 VPN，用哪个？</summary><p>StikDebug 要通过 VPN 才能连上这台手机，不会把你上网的流量转到别的地方。官方教程现在用的是 Clash Mi，我们用的是 LocalDevVPN，Clash Mi 还没试过。</p></details>
+<details><summary>AltStore 一直说账号信息不正确</summary><p>12 月底有过这个问题，把 AltStore 和 AltServer 都更新到最新版。</p></details>
+<details><summary>更新之后多了一个 Paneport</summary><p>把 AltStore 设置里的 Randomize Bundle IDs 关掉。</p></details>
+</div>
+<h2 id="play">玩游戏</h2>
+<div class="rows asks">
+<details><summary>我的游戏能玩吗？</summary><p><a href="games_zh_CN.html#check">游戏页</a>里写了怎么看。</p></details>
+<details><summary>能用手柄和键盘吗？</summary><p>蓝牙键盘测过，可以用。手柄和鼠标也做了支持，但是还没在手机上测过。都没有的话用屏幕上的按键就行。</p></details>
+<details><summary>问我游戏有没有 Steam 防拷贝保护</summary><p>从电脑里添加的游戏第一次开始的时候会问。Paneport 自己看不出来，也不会绕过这种保护，所以要你确认一下。没有的话就点“它没有”。</p></details>
+<details><summary>玩到一半闪退</summary><p>一般是内存不够。关掉别的应用再试，或者在游戏页面把分辨率调低。还是不行的话可以<a href="feedback_zh_CN.html">告诉我们</a>。</p></details>
+<details><summary>玩一会之后帧率变低了</summary><p>手机热了会自动降低帧率，在设置的“发热时的帧率”里可以改。</p></details>
+<details><summary>画面被横向拉伸了</summary><p>在游戏页面把画面比例改成 16:9 试试，这个设置还没在手机上测过。</p></details>
+<details><summary>存档会丢吗？</summary><p>存档在手机里，不会自动备份。删掉 Paneport 的话存档会一起删掉，删掉游戏的话，放在游戏文件夹里的存档也会没有。可以先在设置里导出存档，不过这个还没在手机上测过。</p></details>
+<details><summary>能同步 Steam 云存档吗？</summary><p>现在还不行。</p></details>
+</div>
+<p>没有找到的话，可以在<a href="feedback_zh_CN.html">反馈</a>里问。</p>

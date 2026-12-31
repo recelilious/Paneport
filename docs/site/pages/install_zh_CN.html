@@ -1,0 +1,72 @@
+---
+title: 安装
+---
+<p class="lead">Paneport 没办法上架 App Store，所以要自己安装。第一次步骤有点多，之后更新就简单了。</p>
+<h2>需要准备</h2>
+<ul class="rows pairs">
+<li><strong>iPhone</strong><span>17 Pro、18 Pro 系列<br>iOS 26 或 27</span></li>
+<li><strong>电脑</strong><span>第一次安装 AltStore 要用</span></li>
+<li><strong>Apple 账号</strong><span>免费的就行</span></li>
+<li><strong>Windows 游戏</strong><span>Steam 上的或者电脑里的都可以</span></li>
+</ul>
+<h2 class="warn">安装之前注意一下</h2>
+<ul class="dots">
+<li>现在还是测试版，有的游戏会打不开，或者玩到一半闪退。</li>
+<li>免费的 Apple 账号每 7 天要续签一次。过期了 Paneport 会打不开，续签之后就好了，游戏和存档都还在。</li>
+<li>需要打开开发者模式，<a href="https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device">苹果说</a>这样会降低手机的安全性，介意的话就不要装。</li>
+<li>目前只在 iPhone 17 Pro 上测过。</li>
+</ul>
+<h2><b>1</b>安装 AltStore</h2>
+<p>App Store 以外的应用要用它来安装。</p>
+<p>按照官方教程来就行，最后记得打开开发者模式，不然装好了也打不开。</p>
+<p class="actions"><a class="button" href="https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows">Windows 教程</a><a class="button" href="https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos">Mac 教程</a></p>
+<h2><b>2</b>安装 StikDebug</h2>
+<p>Windows 游戏需要 JIT 才能运行，iOS 默认不给开，要用它来打开。<a href="how_zh_CN.html#jit">JIT 是什么</a></p>
+<p>按照官方教程装好，再把配对和 VPN 设置好。配对文件不要发给别人。</p>
+<p class="actions"><a class="button" href="https://github.com/StikDebug/StikDebug#readme">安装教程</a><a class="button" href="https://github.com/StikDebug/StikDebug/blob/main/PAIRING.md">配对教程</a></p>
+<h2><b>3</b>安装 Paneport</h2>
+<p>下载测试包，在“文件”里点一下解压，里面有一个 .ipa 文件。打开 AltStore 的 My Apps，点加号，选这个文件。</p>
+<p>一定要在 My Apps 里安装，用其他方式装的话内存会变少，大一点的游戏可能会闪退。</p>
+<p class="actions"><a class="button main" href="{{download}}">下载{{version}}</a><span>要登录 GitHub 才能下载 <a href="{{source}}">源代码</a></span></p>
+<h2><b>4</b>添加游戏</h2>
+<div class="way">
+<p><strong>Steam 上的游戏</strong>点登录 Steam，然后选一个下载。需要开着 Steam 才能启动的游戏现在还不行。</p>
+<div class="cut"><img src="images/step-steam_zh_CN.png" width="720" height="432" alt="空的书架，上面有“登录 Steam”和“从文件添加程序”" loading="lazy"><i class="tap steam"></i></div>
+</div>
+<div class="way">
+<div>
+<strong>电脑里的游戏</strong>
+<ol>
+<li>把游戏文件夹压缩成 zip，传到手机上。</li>
+<li>在“文件”里点一下解压，然后把文件夹放到 我的 iPhone &gt; Paneport Test &gt; Import。</li>
+<li>回到 Paneport 点从文件添加程序，选好之后点右上角的勾。</li>
+</ol>
+</div>
+<div class="cut"><img src="images/step-add_zh_CN.png" width="720" height="728" alt="添加程序的页面，右上角是打勾的按钮" loading="lazy"><i class="tap tick"></i></div>
+</div>
+<h2><b>5</b>开始玩</h2>
+<div class="way">
+<div>
+<p>先打开 VPN，然后在 Paneport 里点开始，再点继续。会跳到 StikDebug，几秒之后自动跳回来进游戏。</p>
+<p>Paneport 关掉之后 JIT 就没了，所以每次重新打开都要这样来一次。换一个游戏也要重新打开。</p>
+</div>
+<div class="cut"><img src="images/step-continue_zh_CN.png" width="518" height="413" alt="“准备开玩”的提示，下面有“继续”" loading="lazy"><i class="tap continue"></i></div>
+</div>
+<h2>其他安装方式</h2>
+<p>能用的内存不一样，内存不够的话游戏会闪退。</p>
+<table class="plain">
+<thead><tr><th>安装方式</th><th>最多能用的内存</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>AltStore 的 My Apps</td><td>8 GB</td><td>推荐，就是上面的步骤</td></tr>
+<tr><td>AltServer 的 Sideload .ipa</td><td>3 GB 左右</td><td>不要用</td></tr>
+<tr><td>LiveContainer</td><td>6 GB</td><td>能打开，还没试过玩游戏</td></tr>
+<tr><td>SideStore、Sideloadly</td><td>不清楚</td><td>没试过</td></tr>
+</tbody>
+</table>
+<h2>装好之后</h2>
+<ul class="rows">
+<li><strong>续签</strong><p>在 AltStore 的 My Apps 里点 Refresh All，电脑上要开着 AltServer（<a href="https://faq.altstore.io/altstore-classic/your-altstore">教程</a>）。也可以设置成不用电脑（<a href="https://faq.altstore.io/altstore-classic/remote-altservers">教程</a>）。</p></li>
+<li><strong>更新</strong><p>下载新的测试包再装一遍就行，不用删掉旧的。</p></li>
+<li><strong>删除</strong><p>游戏和存档会一起删掉。想留着存档就先在设置里点导出存档，不过这个功能还没在手机上测过。</p></li>
+</ul>
+<p>安装的时候遇到问题，可以看<a href="questions_zh_CN.html#install">常见问题</a>。</p>

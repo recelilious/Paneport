@@ -1,0 +1,23 @@
+---
+title: How Windows games run on an iPhone
+---
+<p class="lead">The game runs on the phone itself. It isn't streamed, and there's no Windows on the phone either.</p>
+<h2>Three open source projects do most of it</h2>
+<table class="plain">
+<thead><tr><th>What a game needs</th><th>On a PC</th><th>On an iPhone</th></tr></thead>
+<tbody>
+<tr><td>A system<small>to read saves, play sound and get your input</small></td><td>Windows</td><td><a href="https://gitlab.winehq.org/wine/wine">Wine</a> takes the place of Windows</td></tr>
+<tr><td>A processor<small>to run the game's code</small></td><td>Intel or AMD</td><td><a href="https://github.com/FEX-Emu/FEX">FEX</a> converts the code into code the iPhone can run</td></tr>
+<tr><td>Graphics</td><td>DirectX</td><td><a href="https://github.com/3Shain/dxmt">DXMT</a> converts it to Apple's Metal</td></tr>
+</tbody>
+</table>
+<p>None of them was made for phones. We changed them so they work together on an iPhone, and built the library, the Steam downloads and the on-screen buttons.</p>
+<p>Games that use DirectX 11 work now. Vulkan and DirectX 9 come later.</p>
+<h2>What's hard on an iPhone</h2>
+<ul class="rows">
+<li id="jit"><strong>JIT</strong><p>FEX converts the code while you play. That's called JIT. iOS doesn't let apps do that, except while a developer is debugging them, so StikDebug has to turn it on each time you open Paneport.</p></li>
+<li><strong>No other programs</strong><p>A Windows game has several other programs running behind it. An iOS app can't start other programs, so we changed Wine to run them all inside Paneport.</p></li>
+<li><strong>Memory</strong><p>iOS closes an app that uses too much. If you <a href="install.html">install Paneport the wrong way</a>, it only gets about 3 GB, and bigger games may crash.</p></li>
+<li><strong>Heat</strong><p>When the phone gets hot, the frame rate goes down bit by bit. We try not to let the game slow down.</p></li>
+</ul>
+<p>If you want the technical details, the <a href="https://github.com/recelilious/Paneport/tree/main/docs/design">design documents</a> are on GitHub.</p>

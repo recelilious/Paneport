@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text.Json.Serialization;
+using Paneport.Core.Steam;
 
 namespace Paneport.Core.Downloads;
 
@@ -11,4 +12,5 @@ namespace Paneport.Core.Downloads;
     UseStringEnumConverter = true,
     WriteIndented = true)]
 [JsonSerializable(typeof(DownloadRecord))]
+[JsonSerializable(typeof(SteamAppFacts))]
 internal sealed partial class DownloadRecordJsonContext : JsonSerializerContext;

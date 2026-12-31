@@ -30,6 +30,7 @@ internal sealed class DownloadRecord
     // What Steam's app information said when the download was asked for, or when its manifests
     // changed. Null for a download that an older version began, which gets no facts.json.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(SteamAppFactsConverter))]
     public SteamAppFacts? SteamFacts { get; set; }
 
     public DownloadKind Kind { get; set; }

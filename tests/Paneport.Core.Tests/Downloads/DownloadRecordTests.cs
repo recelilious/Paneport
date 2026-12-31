@@ -99,6 +99,26 @@ public sealed class DownloadRecordTests
         Assert.Null(read.SteamFacts);
     }
 
+    // A state that a later build adds must not cost the download and what it has staged.
+    [Theory]
+    [InlineData("\"cegPublicKey\": \"Found\"", "\"cegPublicKey\": \"Maybe\"")]
+    [InlineData("\"missingToken\": false", "\"missingToken\": \"perhaps\"")]
+    [InlineData("\"steamFacts\": {", "\"steamFacts\": 5, \"laterMember\": {")]
+    public void FactsThatThisBuildCannotReadAreDroppedAndTheRecordStays(string from, string to)
+    {
+        var record = Sample();
+        record.SteamFacts = Facts(Option()) with { Keys = new(SteamKeyState.Found, SteamKeyState.NotFound, SteamKeyState.NotFound) };
+        var text = Encoding.UTF8.GetString(record.ToBytes());
+        Assert.Contains(from, text, StringComparison.Ordinal);
+
+        var read = DownloadRecord.Parse(Encoding.UTF8.GetBytes(text.Replace(from, to, StringComparison.Ordinal)));
+
+        Assert.NotNull(read);
+        Assert.Null(read.SteamFacts);
+        Assert.Equal(2, read.Depots.Count);
+        Assert.Equal(DownloadPhase.Committing, read.Phase);
+    }
+
     [Fact]
     public void TheFileHoldsTheNamesOfTheStatesAndNoPath()
     {

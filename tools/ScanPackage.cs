@@ -179,6 +179,10 @@ internal static class Rules
     public static readonly Regex AppFolder =
         new(@"^Payload/[^/]+\.app/", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
+    // The number before the name of a license text, which the allow-list leaves out of a path too.
+    public static readonly Regex LicenseTextNumber =
+        new(@"(?<=^licenses/texts/)[0-9]+-(?=[^/]+$)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
     // Keys whose value is a team identifier or a list of them, in profiles, entitlements, launch
     // constraints and the property lists that Xcode or a signing tool writes.
     public static readonly HashSet<string> TeamKeys = new(StringComparer.Ordinal)
@@ -466,9 +470,10 @@ internal static class Scanner
 
     // The path by which the allow-list names an entry: the path below the app's folder, without
     // Payload/<name>.app/, so that one entry serves both flavors and the release, or the entry's
-    // whole name outside an app.
-    public static string AllowPath(string entry) =>
-        Rules.AppFolder.Match(entry) is { Success: true } app ? entry[app.Length..] : entry;
+    // whole name outside an app. A license text goes without its number: tools/GenerateNotices.cs
+    // counts the texts in the order of their names, so a new one moves those behind it.
+    public static string AllowPath(string entry) => Rules.LicenseTextNumber.Replace(
+        Rules.AppFolder.Match(entry) is { Success: true } app ? entry[app.Length..] : entry, string.Empty);
 
     private static bool IsMarkdown(string name) => name.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
 
@@ -2118,8 +2123,8 @@ internal sealed record AllowEntry(string File, string Rule, string Sha256, strin
 // eng/release/scan-allowlist.json: each entry excuses one content hit, by the file that holds it,
 // its rule and the SHA-256 of the matched text, and says why. Nothing is allowed by pattern alone,
 // and nothing of a structural rule. The list is refused for an unknown key, a missing or empty
-// field, a hash that is not 64 lowercase hex digits, a rule that is not a content rule, and an entry
-// given twice.
+// field, a file by a path that no scan looks up, a hash that is not 64 lowercase hex digits, a rule
+// that is not a content rule, and an entry given twice.
 internal sealed class AllowList
 {
     public static readonly AllowList Empty = new([], null);
@@ -2187,6 +2192,11 @@ internal sealed class AllowList
                         ? content
                         : throw Refused(path, $"{what} needs a non-empty text as \"{field}\"");
                 var entry = new AllowEntry(text("file"), text("rule"), text("sha256"), text("reason"));
+                if (Scanner.AllowPath(entry.File) is var looked && looked != entry.File)
+                {
+                    throw Refused(path, $"{what} names \"{entry.File}\", which the scan looks up as \"{looked}\"");
+                }
+
                 if (!Rules.ContentIds.Contains(entry.Rule))
                 {
                     throw Refused(path, $"{what} names \"{entry.Rule}\", which is not a content rule");
@@ -4666,6 +4676,21 @@ internal static class SelfTest
                     (Notices, Notes($"Contact: {Email}")), ("licenses/OTHER.md", Notes($"Contact: {Email}"))),
             },
             1, [$"a.ipa: {App}licenses/OTHER.md: email: sha256 {Sha(Email)}"], [$"{App}{Notices}: email"]);
+        ExpectRun("an allowed hit in a license text passes, whatever number the text has",
+            ["--allow-list", "list.json", "--strict-allow-list", "a.ipa"],
+            new()
+            {
+                ["list.json"] = ListOf(EntryOf("licenses/texts/zlib.txt", "email", Sha(Email))),
+                ["a.ipa"] = Files(("licenses/texts/55-zlib.txt", Notes($"Contact: {Email}"))),
+            },
+            0, ["a.ipa: 1 hits excused by list.json."], [": email:"]);
+        ExpectRun("the same text in another license text fails", ["--allow-list", "list.json", "a.ipa"],
+            new()
+            {
+                ["list.json"] = ListOf(EntryOf("licenses/texts/zlib.txt", "email", Sha(Email))),
+                ["a.ipa"] = Files(("licenses/texts/55-other-zlib.txt", Notes($"Contact: {Email}"))),
+            },
+            1, [$"a.ipa: {App}licenses/texts/55-other-zlib.txt: email: sha256 {Sha(Email)}"], []);
         ExpectRun("another text in the allowed file fails", ["--allow-list", "list.json", "a.ipa"],
             new() { ["list.json"] = list, ["a.ipa"] = Files((Notices, Notes($"Contact: {Email}, {OtherEmail}"))) }, 1,
             [$"a.ipa: {App}{Notices}: email: sha256 {Sha(OtherEmail)}"],
@@ -4768,6 +4793,8 @@ internal static class SelfTest
             ListText($$"""{ "file": "", "rule": "email", "sha256": "{{sha256}}", "reason": "Test." }"""),
             ListText($$"""{ "file": 1, "rule": "email", "sha256": "{{sha256}}", "reason": "Test." }"""),
             ListText($$"""{ "file": "a", "file": "b", "rule": "email", "sha256": "{{sha256}}", "reason": "T." }"""),
+            ListText(EntryOf("licenses/texts/55-zlib.txt", "email", sha256)),
+            ListText(EntryOf($"{App}a.md", "email", sha256)),
             ListText(EntryOf("a.md", "email", sha256.ToUpperInvariant())),
             ListText(EntryOf("a.md", "email", sha256[..63])),
             ListText(EntryOf("a.md", "email", $"{sha256[..63]}g")),

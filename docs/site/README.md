@@ -40,7 +40,7 @@ The text of the post.
 - Two posts of one day are ordered by a time behind the date, such as `2026-12-26 12:00`.
 - The text may hold `## headings`, lists, `> notes`, `**bold**`, links, and pictures on a line of their own. A paragraph stands on one line.
 - A link inside the site names the file in this folder, so that it works on GitHub too: `[how to install](../pages/install.html)`, `[the first game](2026-12-24-gunbrella.md)`, `![What the picture shows](../images/play-beside-picture.png)`. A Chinese post names the Chinese file.
-- The build fails when a language is missing, when the values of the two languages differ, or when a link inside the site leads nowhere. `dotnet run tools/BuildSite.cs -- --self-test` tries each of these faults on a small site of its own.
+- The build fails when a language is missing, when the values of the two languages differ, or when a link inside the site leads nowhere. `dotnet run tools/BuildSite.cs -- --self-test` tries each of these faults on a small site of its own. The `checks` job of CI runs both.
 
 ## A game that was tried
 

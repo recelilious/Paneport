@@ -40,7 +40,17 @@ if (target is null || !Directory.Exists(source))
 var site = new Site(source);
 if (site.Faults.Count > 0)
 {
-    site.Faults.ForEach(fault => Console.Error.WriteLine($"error: {fault}"));
+    // Under GitHub Actions each fault also stands beside the change, as with the other tools.
+    var annotate = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+    foreach (var fault in site.Faults)
+    {
+        Console.Error.WriteLine($"error: {fault}");
+        if (annotate)
+        {
+            Console.WriteLine($"::error title=Web site::{fault.Replace("%", "%25").Replace("\r", "%0D").Replace("\n", "%0A")}");
+        }
+    }
+
     return 1;
 }
 

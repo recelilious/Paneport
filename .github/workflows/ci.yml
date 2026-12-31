@@ -186,6 +186,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet run tools/CheckCompat.cs -- --self-test
 
+      # It builds small sites in a temporary folder, most of them with one fault, and each fault
+      # must be found and named.
+      - name: Self-test the build of the web site
+        if: ${{ !cancelled() }}
+        run: dotnet run tools/BuildSite.cs -- --self-test
+
       - name: Check license headers and texts (REUSE)
         if: ${{ !cancelled() }}
         run: reuse lint
@@ -272,6 +278,12 @@ jobs:
       - name: Check dependency licenses
         if: ${{ !cancelled() }}
         run: dotnet run tools/CheckLicenses.cs
+
+      # The web site for players, docs/site, so that a page without its other language or a link that
+      # leads nowhere is found before the merge. This job publishes nothing (C-0011 section 4).
+      - name: Build the web site
+        if: ${{ !cancelled() }}
+        run: dotnet run tools/BuildSite.cs
 
       # C-0011 section 2: each fork that this commit records comes from its repository beside this
       # one, and its commit is on a paneport/* branch or tag of that fork (docs/design/forks.md

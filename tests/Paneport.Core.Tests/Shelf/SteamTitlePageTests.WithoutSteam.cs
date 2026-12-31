@@ -4,6 +4,7 @@
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
@@ -357,6 +358,76 @@ public sealed partial class SteamTitlePageTests
         Assert.Equal(1, _games.Source.Prepares);
     }
 
+    // "Try it" starts the game only while the player is still on the page.
+    [Fact]
+    public async Task APageThatIsLeftWhileTheChoiceIsSavedStartsNothing()
+    {
+        await TriableAsync();
+        var page = await OpenAsync();
+        await page.ActCommand.ExecuteAsync(null);
+        await using var store = await BusyStoreAsync();
+
+        var run = RunAsync(page.Question!.Yes);
+        page.NotifyHidden();
+        await store.DisposeAsync();
+        await run;
+
+        Assert.Equal(
+            (GameLaunchPhase.Idle, 0, true),
+            (_games.Controller.Phase, _games.Source.Prepares, await ChosenAsync()));
+    }
+
+    // The model still has the old choice until the new one is saved.
+    [Fact]
+    public async Task WhileTheChoiceIsTakenBackTheSwitchShowsOffAndNothingStarts()
+    {
+        await TriableAsync(chosen: true);
+        var page = await OpenAsync();
+        await using var store = await BusyStoreAsync();
+
+        var run = page.SwitchCommand.ExecuteAsync(false);
+
+        Assert.Equal((false, false, false, true), (page.IsSwitchOn, page.CanSwitch, page.CanAct, page.IsBusy));
+        var tap = page.ActCommand.ExecuteAsync(null);
+        await store.DisposeAsync();
+        await Task.WhenAll(run, tap);
+        Assert.Equal((0, false), (_games.Source.Prepares, await ChosenAsync()));
+    }
+
+    // A session starts one game. The page of a game that may be tried says so also once its choice
+    // is taken back, where the model offers no start of its own.
+    [Fact]
+    public async Task AfterAGameRanAGameThatMayBeTriedSaysThatTheSessionIsUsed()
+    {
+        await TriableAsync(chosen: true);
+        var page = await OpenAsync();
+        await page.ActCommand.ExecuteAsync(null);
+        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 7, 0));
+        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        _games.Dispatcher.RunPending();
+
+        await page.SwitchCommand.ExecuteAsync(false);
+
+        Assert.Equal((TitleAction.Start, false, TitleTexts.SessionUsed), (page.Action, page.CanAct, page.Line));
+    }
+
+    [Fact]
+    public async Task WhileTheWindowsFilesOfAChosenGameGoThereIsNoSwitch()
+    {
+        await TriableAsync(chosen: true);
+        _games.AddOwnFiles(TitleId.Steam(Id));
+        var page = await OpenAsync();
+        Assert.True(page.HasSection);
+        page.Menu[^1].Single().Command.Execute(null);
+        _games.Prefixes.DeletionGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var removal = RunAsync(page.Question!.Yes);
+
+        Assert.Equal((TitleTexts.Removing, false, false), (page.Line, page.HasSection, page.OffersSwitch));
+        _games.Prefixes.DeletionGate.SetResult();
+        await removal;
+    }
+
     [Fact]
     public async Task APageThatIsLeftWhileItAsksForgetsTheQuestion()
     {
@@ -460,4 +531,35 @@ public sealed partial class SteamTitlePageTests
 
     private async Task<bool> ChosenAsync() =>
         (await _games.Files.Database.Device.LoadAsync(TitleId.Steam(Id), Token)).Entry?.WithoutSteam == true;
+
+    // Keeps the device layer's store busy with another title, so that a choice made meanwhile is
+    // still being saved, until the result is disposed.
+    private async Task<IAsyncDisposable> BusyStoreAsync()
+    {
+        var busy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var free = new TaskCompletionSource();
+        var other = Task.Run(
+            () => _games.Files.Database.Device.UpdateAsync(
+                TitleId.Steam(Id + 1),
+                _ =>
+                {
+                    // The store is busy while it asks, and writes nothing where no entry comes.
+                    busy.SetResult();
+                    free.Task.Wait();
+                    return null;
+                },
+                CancellationToken.None),
+            Token);
+        await busy.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        return new BusyStore(free, other);
+    }
+
+    private sealed class BusyStore(TaskCompletionSource free, Task other) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            free.TrySetResult();
+            return new(other);
+        }
+    }
 }

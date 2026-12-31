@@ -185,6 +185,23 @@ public sealed class WithoutSteamLaunchTests : IDisposable
             logged.Message);
     }
 
+    // The checks passed, and what the start is made of refuses it.
+    [Fact]
+    public async Task ARefusalOfTheLaunchSettingsIsLogged()
+    {
+        await ChosenAsync();
+        File.Delete(Path.Combine(_install.Path, "Orchard.exe"));
+
+        await _controller.LaunchAsync(TitleId.Steam(AppId), Token);
+
+        Assert.Equal((GameLaunchPhase.Refused, LaunchTexts.ProgramMissing), (_controller.Phase, _controller.Message));
+        var logged = Assert.Single(
+            _workspace.Log.Lines, line => line.Message.Contains("without Steam", StringComparison.Ordinal));
+        Assert.Equal(
+            "A start without Steam was refused by the check LaunchSettings. Comparing its program files said Same and took 17 ms, 3 files, 8192 bytes read.",
+            logged.Message);
+    }
+
     [Theory]
     [InlineData("jit")]
     [InlineData("start")]

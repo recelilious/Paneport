@@ -35,6 +35,9 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     private long _entryShown;
     private long _programsShown;
 
+    // Whether this page started its check of an older record. It does so once, unless it was left first.
+    private bool _startedFilesCheck;
+
     /// <summary>Creates the page.</summary>
     /// <param name="title">The title.</param>
     /// <param name="log">The log.</param>
@@ -139,6 +142,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool IsRemoved { get; private set; }
 
+    // Whether the files of a title are read once more, because an older version's record may refuse it or
+    // warn of it. It is true before the page shows that record, so that no refusal shows first.
+    [ObservableProperty]
+    internal partial bool IsCheckingFiles { get; private set; }
+
+    // That check, which the native page waits for before a start from the shelf; tests do too.
+    internal Task FilesCheck { get; private set; } = Task.CompletedTask;
+
     // What the native page of the title reads besides the public properties (stage S8.5.3).
     [ObservableProperty]
     internal partial CompatTitle? Entries { get; private set; }
@@ -162,7 +173,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
-        await RefreshAsync(cancellationToken);
+        await RefreshAsync(cancellationToken, isLoad: true);
+        if (IsCheckingFiles && FilesCheck.IsCompleted)
+        {
+            // Not waited for here: it waits for the importer, which the copy of another game can keep
+            // busy for minutes.
+            FilesCheck = CheckFilesAsync(cancellationToken);
+        }
+
         await ListProgramsAsync(cancellationToken);
     }
 
@@ -383,7 +401,41 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
     }
 
-    private async Task RefreshAsync(CancellationToken cancellationToken)
+    // An older version stored true for what it could not rule out, which refuses or warns of a title that
+    // only what was found may (C-0007 section 5). A start classifies the title anyway.
+    private bool MayHoldAnOlderFinding(CompatTitle title) =>
+        _program is not null
+        && title.Device.Entry?.Drm is { SteamApi: true } or { SteamStub: true }
+        && !IsLaunchBusy
+        && Directory.Exists(_games!.Importer.InstallFolderOf(Title.Title.Id));
+
+    // Reads the files once more. The importer works on one title's record at a time and reads it anew, so a
+    // change of the program or a removal that comes first stands.
+    private async Task CheckFilesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _games!.Importer.RefreshAsync(Title.Title.Id, cancellationToken);
+            await RefreshAgainAsync(cancellationToken);
+        }
+        catch (ImportException exception)
+        {
+            // The page then shows what is stored.
+            Log.Write(LogLevel.Warning, nameof(TitleDetailsViewModel), $"Checking a title's files failed with {exception.GetType().Name}.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The page was left, so a later load checks again.
+            _startedFilesCheck = false;
+        }
+        finally
+        {
+            IsCheckingFiles = false;
+            ShowLaunch();
+        }
+    }
+
+    private async Task RefreshAsync(CancellationToken cancellationToken, bool isLoad = false)
     {
         if (!IsLocalGame || IsRemoved)
         {
@@ -409,6 +461,12 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         // The page can be older than the record: an import opens it before anything has classified the title.
         Title.Update(ImportedLibrary.TitleOf(title, Title.Name, _games.Importer));
         _program = title.Device.Entry?.Executable?.Path;
+        if (isLoad && !_startedFilesCheck && MayHoldAnOlderFinding(title))
+        {
+            _startedFilesCheck = true;
+            IsCheckingFiles = true;
+        }
+
         var reasons = LaunchRefusal.Reasons(title);
         Refusal = string.Join(Environment.NewLine, reasons);
         Note = title.Effective.ReviewedClassification == ReviewedClassificationUse.UnreviewedBuild
@@ -461,7 +519,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
         NeedsJit = ours && controller.Phase == GameLaunchPhase.NeedsJit;
         CouldStart = controller.CanLaunch;
-        CanLaunch = controller.CanLaunch && Refusal.Length == 0;
+        CanLaunch = controller.CanLaunch && Refusal.Length == 0 && !IsCheckingFiles;
 
         // The reasons of a refusal that the page lists already are not said twice.
         var message = ours && controller.Message != Refusal ? controller.Message : string.Empty;

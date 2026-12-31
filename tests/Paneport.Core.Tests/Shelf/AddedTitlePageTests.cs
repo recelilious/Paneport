@@ -70,6 +70,7 @@ public sealed class AddedTitlePageTests : IDisposable
         }
 
         var page = await OpenAsync(id, state == "no games" ? null : _games.Games, state != "folder gone");
+        await page.OpenCheck;
 
         Assert.Equal((action, canAct, line), (page.Action, page.CanAct, page.Line));
         Assert.Equal((TitlePageTexts.FromFile, state is not ("folder gone" or "no games")), (page.SourceLine, page.HasSettings));
@@ -165,6 +166,7 @@ public sealed class AddedTitlePageTests : IDisposable
     public async Task ATapOnStartStartsAtOnceAndAsksNothing(string kind)
     {
         var page = await OpenAsync(await _games.Workspace.ImportAsync(Name, kind));
+        await page.OpenCheck;
         Assert.Equal((false, false, null), (page.HasSection, page.OffersSwitch, page.Question));
 
         await page.ActCommand.ExecuteAsync(null);
@@ -172,6 +174,24 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Equal((null, GameLaunchPhase.Running), (page.Question, _games.Controller.Phase));
         Assert.Equal((false, true, _games.Controller.Message), (page.CanAct, page.IsBusy, page.Line));
         Assert.Empty(page.Menu);
+    }
+
+    // An older version stored true for what it could not rule out, so the files are read once more before
+    // the page says anything of the record.
+    [Fact]
+    public async Task AnOlderRecordIsCheckedBeforeThePageSaysAnythingOfIt()
+    {
+        var id = await ImportedAsync();
+        await _games.Workspace.Device.UpdateAsync(
+            id, entry => entry! with { Drm = entry.Drm! with { SteamApi = true, SteamStub = true } }, Token);
+        using var busy = new TitleDetailsViewModelTests.BusyImporter(_games.Workspace);
+
+        var page = await OpenAsync(id);
+        Assert.Equal((false, true, TitleTexts.Checking), (page.CanAct, page.IsBusy, page.Line));
+        await busy.EndAsync();
+        await TitleDetailsViewModelTests.WaitForAsync(() => !page.IsBusy);
+
+        Assert.Equal((true, string.Empty), (page.CanAct, page.Line));
     }
 
     [Fact]

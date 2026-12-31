@@ -69,6 +69,9 @@ internal sealed class AddedTitleSide : TitleSide
         };
     }
 
+    // What an older version's record says is checked first, which the start from the shelf waits for.
+    public override Task CheckOnOpenAsync() => _model.FilesCheck;
+
     public override Task ActAsync(CancellationToken cancellationToken) => _model.LaunchCommand.ExecuteAsync(null);
 
     // An added program has no switch.
@@ -100,6 +103,11 @@ internal sealed class AddedTitleSide : TitleSide
         if (_model.IsChangingProgram)
         {
             return Start(canAct: false, TitleTexts.CheckingProgram) with { IsBusy = true };
+        }
+
+        if (_model.IsCheckingFiles)
+        {
+            return Start(canAct: false, TitleTexts.Checking) with { IsBusy = true };
         }
 
         // Nothing is said, and nothing starts, before the title's entries are read.

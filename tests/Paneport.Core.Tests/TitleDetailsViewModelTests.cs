@@ -285,6 +285,103 @@ public sealed class TitleDetailsViewModelTests
         Assert.Equal((fixture.Controller.Message, string.Empty), (details.Refusal, details.Status));
     }
 
+    // An older version stored true for what it could not rule out, which refused such a title. The files are
+    // read once more before the page shows that record, and the page does not wait for the importer's other
+    // work.
+    [Fact]
+    public async Task AnOlderRecordThatRefusedForADoubtIsCheckedAndThenStarts()
+    {
+        using var fixture = new SteamGameFixture();
+        var id = await fixture.Workspace.ImportAsync("Orchard", "clean");
+        await StoreAsOlderAsync(fixture, id);
+        using var busy = new BusyImporter(fixture.Workspace);
+        var details = PageOf(fixture, id);
+        var launchable = new List<bool>();
+        details.PropertyChanged += (_, _) => launchable.Add(details.CanLaunch);
+
+        await details.LoadAsync(Token);
+
+        Assert.Equal((true, false), (details.IsCheckingFiles, details.CanLaunch));
+        Assert.DoesNotContain(true, launchable);
+        Assert.False(details.FilesCheck.IsCompleted);
+
+        await busy.EndAsync();
+        await details.FilesCheck;
+
+        Assert.Equal((false, true, string.Empty), (details.IsCheckingFiles, details.CanLaunch, details.Refusal));
+        var drm = (await fixture.Workspace.Device.LoadAsync(id, Token)).Entry!.Drm!;
+        Assert.Equal((false, false), (drm.SteamApi, drm.SteamStub));
+    }
+
+    [Theory]
+    [InlineData("steam-api-file", false)]
+    [InlineData("wrapper", true)]
+    public async Task WhatWasReallyFoundStaysAfterTheCheck(string kind, bool canLaunch)
+    {
+        using var fixture = new SteamGameFixture();
+        var id = await fixture.Workspace.ImportAsync("Orchard", kind);
+        var before = (await fixture.Workspace.Device.LoadAsync(id, Token)).Entry!.Drm;
+        var details = PageOf(fixture, id);
+
+        await details.LoadAsync(Token);
+        await details.FilesCheck;
+
+        Assert.Equal((false, canLaunch), (details.IsCheckingFiles, details.CanLaunch));
+        Assert.Equal(before, (await fixture.Workspace.Device.LoadAsync(id, Token)).Entry!.Drm);
+    }
+
+    // The check ends with the page. A later load of it checks again.
+    [Fact]
+    public async Task APageLeftDuringTheCheckChecksWhenItLoadsAgain()
+    {
+        using var fixture = new SteamGameFixture();
+        var id = await fixture.Workspace.ImportAsync("Orchard", "clean");
+        await StoreAsOlderAsync(fixture, id);
+        var busy = new BusyImporter(fixture.Workspace);
+        var details = PageOf(fixture, id);
+        using var left = new CancellationTokenSource();
+        await details.LoadAsync(left.Token);
+
+        await left.CancelAsync();
+        await details.FilesCheck;
+
+        Assert.Equal((false, false), (details.IsCheckingFiles, details.CanLaunch));
+        await busy.EndAsync();
+        busy.Dispose();
+
+        await details.LoadAsync(Token);
+        await details.FilesCheck;
+
+        Assert.True(details.CanLaunch);
+    }
+
+    // With the program gone nothing can be read, so the page keeps what is stored.
+    [Theory]
+    [InlineData("program")]
+    [InlineData("folder")]
+    public async Task AnOlderRecordOfATitleWithMissingFilesStaysAsItIs(string gone)
+    {
+        using var fixture = new SteamGameFixture();
+        var id = await fixture.Workspace.ImportAsync("Orchard", "clean");
+        await StoreAsOlderAsync(fixture, id);
+        var folder = fixture.Workspace.Importer.InstallFolderOf(id);
+        if (gone == "program")
+        {
+            File.Delete(Path.Combine(folder, "game.exe"));
+        }
+        else
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        var details = PageOf(fixture, id);
+        await details.LoadAsync(Token);
+        await details.FilesCheck;
+
+        Assert.Equal((false, false), (details.IsCheckingFiles, details.CanLaunch));
+        Assert.Contains(LaunchTexts.SteamApiTrue, details.Refusal, StringComparison.Ordinal);
+    }
+
     // Two readings of the page can overlap, and the one that began first can answer last.
     [Theory]
     [InlineData("entry")]
@@ -347,6 +444,10 @@ public sealed class TitleDetailsViewModelTests
         var title = new Title(id, "Orchard", InstallState.Installed, LaunchPath.Direct);
         return new(new TitleViewModel(title), fixture.Fakes.Log, fixture.Games);
     }
+
+    // The record as a version wrote it that stored true for what it could not rule out.
+    private static async Task StoreAsOlderAsync(SteamGameFixture fixture, TitleId id) => await fixture.Workspace.Device.UpdateAsync(
+        id, entry => entry! with { Drm = entry.Drm! with { SteamApi = true, SteamStub = true } }, Token);
 
     // Keeps what is to go on after a wait until the test lets it, as a UI thread that is busy does.
     private sealed class HeldContext : SynchronizationContext

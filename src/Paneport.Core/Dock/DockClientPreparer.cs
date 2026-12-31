@@ -59,10 +59,10 @@ public sealed class DockClientPreparer : IDockClientPreparer
         ClientInstallRefusal.UnsafeName
             or ClientInstallRefusal.NameClash
             or ClientInstallRefusal.SpecialFile
+            or ClientInstallRefusal.EntryUnreadable
             or ClientInstallRefusal.DamagedEntry
             or ClientInstallRefusal.TooLarge
             or ClientInstallRefusal.LibraryMissing
-            or ClientInstallRefusal.LibraryAmbiguous
             or ClientInstallRefusal.LibraryMismatch
             or ClientInstallRefusal.ListMismatch => DockClientOutcome.ContentNotSupported,
         _ => DockClientOutcome.Failed,

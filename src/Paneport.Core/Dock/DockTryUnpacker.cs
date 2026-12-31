@@ -33,6 +33,9 @@ public sealed class DockTryUnpacker : IDockTryUnpacker
                 observed.Unpacked.Library.Sha256,
                 observed.Unpacked.ListSha256,
                 observed.Paths))
-            : new DockTryUnpacking(null, check?.Reason ?? install.Reason);
+            {
+                Details = install.Details,
+            }
+            : new DockTryUnpacking(null, check?.Reason ?? install.Reason) { Details = install.Details };
     }
 }

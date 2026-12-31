@@ -171,7 +171,8 @@ internal static partial class CompositionRoot
             Path.Combine(NSBundle.MainBundle.BundlePath, "wine", "prefix-template"),
             new PhysicalPrefixFiles(),
             new BackupMarks(),
-            log);
+            log,
+            DeviceFreeSpace.Of);
         var prefixInstall = prefixes.InstallAsync(PrefixNames.Shared, CancellationToken.None);
 
         // Follows the governor's pressure and thermal events for the life of the app, which holds it

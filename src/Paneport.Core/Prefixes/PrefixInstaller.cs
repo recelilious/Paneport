@@ -32,12 +32,14 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 
     private const string LogSource = nameof(PrefixInstaller);
     private const string TemporarySuffix = ".paneport-tmp";
+    private const long Mebibyte = 1024 * 1024;
 
     private readonly string _containerRoot;
     private readonly string _templateFolder;
     private readonly IPrefixFiles _files;
     private readonly IBackupMarks _marks;
     private readonly ILog _log;
+    private readonly Func<string, long?>? _freeBytes;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     // Whether this run of the app has looked for what an interrupted deletion left. Used under the
@@ -50,7 +52,17 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
     /// <param name="files">The file operations.</param>
     /// <param name="marks">The backup marks, renewed on the prefixes folder after files in it changed.</param>
     /// <param name="log">The log.</param>
-    public PrefixInstaller(string containerRoot, string templateFolder, IPrefixFiles files, IBackupMarks marks, ILog log)
+    /// <param name="freeBytes">
+    /// Gives the free space of the volume that holds a folder, or null when the system does not say. The log
+    /// says what the files from the bundle took of it; without this it does not.
+    /// </param>
+    public PrefixInstaller(
+        string containerRoot,
+        string templateFolder,
+        IPrefixFiles files,
+        IBackupMarks marks,
+        ILog log,
+        Func<string, long?>? freeBytes = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(templateFolder);
@@ -62,6 +74,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         _files = files;
         _marks = marks;
         _log = log;
+        _freeBytes = freeBytes;
     }
 
     private string PrefixesPath => StorageLayout.PathOf(_containerRoot, StorageLayout.Prefixes);
@@ -532,6 +545,10 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             return (0, TimeSpan.Zero);
         }
 
+        // Whether the copies are clones shows in the free space only. In a new prefix clones take next to
+        // none of it. In an update each old copy goes as its new one comes, so copies that take space
+        // leave it about as it was, and clones give back what the old ones held.
+        var free = _freeBytes?.Invoke(root);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         foreach (var file in files)
         {
@@ -551,8 +568,15 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             }
         }
 
-        _log.Write(LogLevel.Information, LogSource, $"Materialized {files.Count} files from the bundle in {watch.ElapsedMilliseconds} ms.");
-        return (files.Count, watch.Elapsed);
+        var time = watch.Elapsed;
+        var space = free is { } before && _freeBytes?.Invoke(root) is { } after
+            ? $" The free space went from {before / Mebibyte} to {after / Mebibyte} MiB."
+            : string.Empty;
+        _log.Write(
+            LogLevel.Information,
+            LogSource,
+            $"Materialized {files.Count} files from the bundle in {(long)time.TotalMilliseconds} ms{(replaceFiles ? ", in place of the old ones" : string.Empty)}.{space}");
+        return (files.Count, time);
     }
 
     // Creates a folder or a link, or copies a file straight to its place (a first install's

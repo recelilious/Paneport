@@ -314,11 +314,13 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     [Fact]
     public async Task AClientThatCannotBeUnpackedStartsNoSession()
     {
-        _unpacking = new DockTryUnpacking(null, "The packages do not hold what they should.");
+        _unpacking = new DockTryUnpacking(null, "The packages do not hold what they should.") { Details = ["Entries: 2", "- not allowed, in two.zip: x"] };
 
         await FinishAsync(_try.StartAsync);
 
         Assert.Equal("The packages do not hold what they should.", _try.Status);
+        Assert.Contains(
+            "Entries: 2\n- not allowed, in two.zip: x\nResult: The packages do not hold what they should.\n", _try.Record, StringComparison.Ordinal);
         Assert.Empty(_session.Calls);
         Assert.True(_try.CanStart);
     }

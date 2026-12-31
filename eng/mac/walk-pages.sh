@@ -1119,8 +1119,8 @@ scrub() {
 
 # --- The memory before the simulator ------------------------------------------------------------
 
-# The steps of the ios job before the walk build for more than 20 minutes and leave build servers
-# behind, and the simulator then starts on a runner of three cores and 7 GB. So once per run, before the
+# The steps of the job before the walk build the app for the simulator and leave build servers behind,
+# and the simulator then starts on a runner of three cores and 7 GB. So once per run, before the
 # simulated iPhone is made, the script prints what holds the memory, ends what the job no longer needs
 # and prints it again. Nothing in it can fail the walk: its callers ignore its status, and no call in
 # it ends the script.

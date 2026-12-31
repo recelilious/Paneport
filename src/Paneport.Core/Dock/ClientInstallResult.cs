@@ -13,6 +13,13 @@ namespace Paneport.Core.Dock;
 public sealed record ClientInstallResult(
     ClientInstallRefusal? Refusal, bool Unpacked, int Files, int LeftOut, ClientInstallObservation? Observed, string Reason)
 {
+    /// <summary>
+    /// Gets lines about the entries of the packages, for the record of a try: how their names are written
+    /// when the build was unpacked now, and the names of those that refused it. They name files of
+    /// Valve's packages and no local path. The app that ships shows and logs none of them.
+    /// </summary>
+    public IReadOnlyList<string> Details { get; init; } = [];
+
     /// <summary>Gets a value that says whether the build is ready in the prefix.</summary>
     public bool IsReady => Refusal is null;
 }

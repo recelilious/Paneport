@@ -10,7 +10,7 @@ body:
       value: |
         [English](https://github.com/recelilious/Paneport/issues/new?template=feature.yml)
 
-        这里写的内容所有人都能看到，不要发 Steam 账号、邮箱、密码和配对文件。
+        这里写的内容所有人都能看到，不要发 Steam 账号、邮箱、密码和配对文件。截图里有的话先挡住。
   - type: textarea
     id: wish
     attributes:

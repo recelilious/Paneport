@@ -10,7 +10,7 @@ body:
       value: |
         [中文](https://github.com/recelilious/Paneport/issues/new?template=feature_zh_CN.yml)
 
-        Everyone can read what you write here. Don't post your Steam account, e-mail address, passwords or pairing file.
+        Everyone can read what you write here. Don't post your Steam account, e-mail address, passwords or pairing file, and cover them up in screenshots.
   - type: textarea
     id: wish
     attributes:

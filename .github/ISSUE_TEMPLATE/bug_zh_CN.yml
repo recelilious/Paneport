@@ -10,7 +10,7 @@ body:
       value: |
         [English](https://github.com/recelilious/Paneport/issues/new?template=bug.yml)
 
-        这里写的内容所有人都能看到，不要发 Steam 账号、邮箱、密码和配对文件。
+        这里写的内容所有人都能看到，不要发 Steam 账号、邮箱、密码和配对文件。截图里有的话先挡住。
   - type: textarea
     id: problem
     attributes:
@@ -28,7 +28,7 @@ body:
     id: files
     attributes:
       label: 问题报告和截图
-      description: 在 Paneport 的设置里点遇到问题，再点发一份问题报告，存储到“文件”。然后在“文件”里长按它，点压缩，把 zip 传上来。
+      description: 在 Paneport 的设置里点遇到问题，再点发一份问题报告，存储到“文件”。然后在“文件”里长按它，点压缩，把 zip 传上来。报告里有手机型号、iOS 版本、玩的是哪个游戏、什么时候玩的，还有运行记录。账号名和邮箱会自动去掉，但是不能保证一点都不漏。
     validations:
       accept: ".zip,.png,.jpg,.jpeg,.mp4,.mov"
   - type: input
@@ -36,6 +36,6 @@ body:
     attributes:
       label: Paneport 版本、手机型号和 iOS 版本
       description: 版本在 Paneport 设置最下面的“关于”里。
-      placeholder: 0.1.0 (2542)，iPhone 17 Pro，iOS 27.4
+      placeholder: 0.1.0 (2543)，iPhone 17 Pro，iOS 27.4
     validations:
       required: true

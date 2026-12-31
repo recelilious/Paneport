@@ -598,10 +598,15 @@ static const char stream_hlsl[] =
     "    float2 position : POSITION;\n"
     "    float2 speed : SPEED;\n"
     "};\n"
-    "moving vs_move(moving input) {\n"
-    "    moving result;\n"
-    "    result.position = input.position + input.speed;\n"
-    "    result.speed = input.speed + float2(0.0, 1.0);\n"
+    // Each output has a register of its own. Two that share one are the step gap-so-packed.
+    "struct moved {\n"
+    "    float4 position : POSITION;\n"
+    "    float4 speed : SPEED;\n"
+    "};\n"
+    "moved vs_move(moving input) {\n"
+    "    moved result;\n"
+    "    result.position = float4(input.position + input.speed, 0.0, 0.0);\n"
+    "    result.speed = float4(input.speed + float2(0.0, 1.0), 0.0, 0.0);\n"
     "    return result;\n"
     "}\n";
 

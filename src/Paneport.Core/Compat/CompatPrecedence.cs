@@ -12,9 +12,9 @@ namespace Paneport.Core.Compat;
 /// The precedence rules of C-0008 section 1: the effective settings are the schema defaults, then
 /// the bundled entry, then the device layer, with two exceptions. A <c>drm</c> value set in the
 /// bundled entry wins over a computed one, and over the user's declaration of <c>ceg</c>, while the
-/// device runs the reviewed program, and the device
-/// layer can never turn the launch path into Direct for a title whose classification requires the
-/// Dock path.
+/// device runs the reviewed program (but a reviewed <c>ceg</c> of <c>no</c> never wins over the
+/// file flag <c>CustomExecutable</c> of an installed manifest), and the device layer can never turn
+/// the launch path into Direct for a title whose classification requires the Dock path.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -36,8 +36,15 @@ namespace Paneport.Core.Compat;
 /// layer's <c>ceg</c> the merge takes <c>unknown</c>, and for a local title also the user's
 /// declaration of <c>no</c> while the device entry lists exactly one hash, whatever else an
 /// unchecked entry holds. A Steam title can therefore
-/// take the Direct path only when a reviewed entry sets <c>ceg</c> to <c>no</c>; a local title
-/// when a reviewed entry or the user does, and no marker is set.
+/// take the Direct path only when a reviewed entry, or what Steam says of the installed build, sets
+/// <c>ceg</c> to <c>no</c>; a local title when a reviewed entry or the user does, and no marker is
+/// set.
+/// </para>
+/// <para>
+/// What the phone works out of Steam's data is a layer of its own (<see cref="CompatDatabase"/>):
+/// its <c>ceg</c> counts where the reviewed entry states none, and its program only for a title
+/// without a bundled entry. A Steam title for which the device layer names another program takes
+/// the Dock path, whatever the values say.
 /// </para>
 /// <para>
 /// The bundled entry's <c>drm</c> describes the program that was reviewed, so it counts only while
@@ -69,17 +76,29 @@ public static class CompatPrecedence
     /// <returns>The settings the title runs with. Without any layer, they are the schema defaults.</returns>
     /// <exception cref="ArgumentException">An entry belongs to another title.</exception>
     public static EffectiveTitleSettings Merge(
-        TitleId id, TitleEntry? bundled, TitleEntry? device, UserDefaults? userDefaults = null)
+        TitleId id, TitleEntry? bundled, TitleEntry? device, UserDefaults? userDefaults = null) =>
+        MergeWithSteamFacts(id, bundled, device, userDefaults, null);
+
+    // The same with the layer of Steam's facts, which only a Steam title has.
+    internal static EffectiveTitleSettings MergeWithSteamFacts(
+        TitleId id, TitleEntry? bundled, TitleEntry? device, UserDefaults? userDefaults, SteamFactsLayer? steam)
     {
         ArgumentNullException.ThrowIfNull(id);
+        steam = id.Source == TitleSource.Steam ? steam : null;
         CheckBelongs(id, bundled, nameof(bundled));
         CheckBelongs(id, device, nameof(device));
 
         var reviewed = UseOfReviewedClassification(id, bundled, device);
         var drm = MergeDrm(
-            id.Source, reviewed == ReviewedClassificationUse.Used ? bundled?.Drm : null, device);
-        var executable = MergeExecutable(id, bundled, device);
+            id.Source, reviewed == ReviewedClassificationUse.Used ? bundled?.Drm : null, device, steam);
+        var executable = MergeExecutable(id, bundled, device, steam?.Program);
         var launch = LaunchRule.Decide(id.Source, drm);
+
+        // Without a program there is nothing to start. A Steam title's program is the reviewed one
+        // or Steam's, so one that the device layer names instead is never started directly.
+        var closed = executable is null
+            || (id.Source == TitleSource.Steam
+                && device?.Executable?.Path is { } named && named != bundled?.Executable?.Path);
         var user = userDefaults ?? UserDefaults.Empty;
         return new EffectiveTitleSettings
         {
@@ -89,7 +108,7 @@ public static class CompatPrecedence
             Architecture = device?.Architecture ?? bundled?.Architecture,
             Drm = drm,
             ReviewedClassification = reviewed,
-            Launch = launch == LaunchDecision.Direct && executable is null ? LaunchRule.Closed(id.Source) : launch,
+            Launch = launch == LaunchDecision.Direct && closed ? LaunchRule.Closed(id.Source) : launch,
             GraphicsApi = device?.GraphicsApi ?? bundled?.GraphicsApi ?? [],
             Runtimes = device?.Runtimes ?? bundled?.Runtimes ?? user.Runtimes ?? [],
             MemoryEstimateMiB = device?.MemoryEstimateMiB ?? bundled?.MemoryEstimateMiB,
@@ -159,14 +178,16 @@ public static class CompatPrecedence
         && bundled.Id.ExeSha256 is { } reviewed
         && builds.All(reviewed.Contains);
 
-    // The program that the title starts. The device layer's replaces the bundled entry's as a whole,
-    // except that the entry of an imported title, which names the program alone, keeps the reviewed
-    // arguments and working directory while its build is a reviewed one.
-    private static ExecutableSpec? MergeExecutable(TitleId id, TitleEntry? bundled, TitleEntry? device)
+    // The program that the title starts. The device layer's replaces the bundled entry's as a
+    // whole, except that the entry of an imported title, which names the program alone, keeps the
+    // reviewed arguments and working directory while its build is a reviewed one. Steam's program
+    // counts only without a bundled entry: one that names no program leaves the title without one.
+    private static ExecutableSpec? MergeExecutable(
+        TitleId id, TitleEntry? bundled, TitleEntry? device, ExecutableSpec? fromSteam)
     {
         if (device?.Executable is not { } own)
         {
-            return bundled?.Executable;
+            return bundled is null ? fromSteam : bundled.Executable;
         }
 
         if (id.Source != TitleSource.Local
@@ -219,8 +240,11 @@ public static class CompatPrecedence
 
     // The device layer's ceg counts only as unknown, or, for a local title whose device entry lists
     // exactly one hash, as the user's declaration of no; a reviewed value wins over both, and the
-    // markers of the other members still block the Direct path (LaunchRule).
-    private static DrmClassification? MergeDrm(TitleSource source, DrmClassification? bundled, TitleEntry? entry)
+    // markers of the other members still block the Direct path (LaunchRule). For a Steam title, a
+    // yes or no from Steam's facts stands below a reviewed value, and the flag of an installed file
+    // above it, because the entry may come from an older build.
+    private static DrmClassification? MergeDrm(
+        TitleSource source, DrmClassification? bundled, TitleEntry? entry, SteamFactsLayer? steam)
     {
         var device = entry?.Drm;
         CegStatus? declared = device?.Ceg switch
@@ -234,7 +258,9 @@ public static class CompatPrecedence
             SteamApi = bundled?.SteamApi ?? device?.SteamApi,
             SteamStub = bundled?.SteamStub ?? device?.SteamStub,
             SteamAppIdFile = bundled?.SteamAppIdFile ?? device?.SteamAppIdFile,
-            Ceg = bundled?.Ceg ?? declared,
+            Ceg = steam is { FileFlag: true }
+                ? CegStatus.Yes
+                : bundled?.Ceg ?? (steam is { Ceg: not CegStatus.Unknown } ? steam.Ceg : declared),
         };
 
         return merged is { SteamApi: null, SteamStub: null, SteamAppIdFile: null, Ceg: null } ? null : merged;

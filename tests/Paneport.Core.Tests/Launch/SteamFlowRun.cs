@@ -41,7 +41,8 @@ internal sealed class SteamFlowRun : IAsyncDisposable
         });
         var installs = new AppManifestInstalls(flow.Folders, new PhysicalFileSystem(), log);
         Classifier = new SteamTitleClassifier(workspace.Compat, installs, log, flow.Clock);
-        Source = new SteamLaunchSource(Library, Classifier, workspace.Compat, installs);
+        var programFiles = new ProgramFilesCheck(flow.Folders, new PhysicalFileSystem(), log);
+        Source = new SteamLaunchSource(Library, Classifier, workspace.Compat, installs, programFiles);
         Classifier.Follow(Library);
         var jit = new JitFlow(Host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, log);
         Controller = new GameSessionController(

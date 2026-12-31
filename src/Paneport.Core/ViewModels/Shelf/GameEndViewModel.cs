@@ -22,8 +22,16 @@ public sealed partial class GameEndViewModel : ObservableObject
     /// <param name="notice">What else to tell of the session, or null.</param>
     /// <param name="close">Ends the app (<see cref="GameServices.CloseApp"/>).</param>
     /// <param name="cover">The title's own cover, or null where only the plain one can show.</param>
+    /// <param name="mayNeedSteam">The sentence of a game that may need Steam, or null.</param>
     public GameEndViewModel(
-        TitleId? id, string? name, GameEnd end, TimeSpan? played, string? notice, Action close, TitleCover? cover = null)
+        TitleId? id,
+        string? name,
+        GameEnd end,
+        TimeSpan? played,
+        string? notice,
+        Action close,
+        TitleCover? cover = null,
+        string? mayNeedSteam = null)
     {
         ArgumentNullException.ThrowIfNull(end);
         ArgumentNullException.ThrowIfNull(close);
@@ -39,7 +47,7 @@ public sealed partial class GameEndViewModel : ObservableObject
             _ => name is null ? GameEndTexts.GameCouldNotStart : GameEndTexts.CouldNotStart(name),
         };
         Close = new(AboutTexts.CloseApp, new RelayCommand(close));
-        Update(played, notice);
+        Update(played, notice, mayNeedSteam);
     }
 
     /// <summary>Gets the game's name, or null.</summary>
@@ -67,12 +75,16 @@ public sealed partial class GameEndViewModel : ObservableObject
     /// <summary>Takes what became known after the end.</summary>
     /// <param name="played">How long the game was played, or null when that is not known.</param>
     /// <param name="notice">What else to tell of the session, or null.</param>
-    public void Update(TimeSpan? played, string? notice)
+    /// <param name="mayNeedSteam">
+    /// The sentence of a game that may need Steam, or null. It stands behind what is known of the
+    /// end, a crash too.
+    /// </param>
+    public void Update(TimeSpan? played, string? notice, string? mayNeedSteam = null)
     {
         var first = _end.Detail ?? (_end.Kind == GameEndKind.Ended && played is { } time ? GameEndTexts.Played(time) : null);
         var next = _end.Kind == GameEndKind.Ended ? GameEndTexts.ToPlayAgain : GameEndTexts.ToTryAgain;
         Text = string.Join(
             Environment.NewLine + Environment.NewLine,
-            new[] { first, notice, next }.Where(paragraph => !string.IsNullOrEmpty(paragraph)));
+            new[] { first, notice, mayNeedSteam, next }.Where(paragraph => !string.IsNullOrEmpty(paragraph)));
     }
 }

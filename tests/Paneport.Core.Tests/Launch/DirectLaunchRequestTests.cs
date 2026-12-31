@@ -81,6 +81,27 @@ public sealed class DirectLaunchRequestTests : IDisposable
     }
 
     [Fact]
+    public void AStartWithoutSteamMakesTheRequestOfTheDirectPath()
+    {
+        var install = Install();
+        var before = Snapshot(install.InstallFolder);
+        var decision = new SteamLaunchDecision(SteamLaunchVerdict.WithoutSteam, [SteamLaunchReason.SteamApiFound]);
+
+        var (config, problem) = DirectLaunchRequest.Create(
+            decision, Title(["-a"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
+        var (direct, _) = DirectLaunchRequest.Create(
+            s_direct, Title(["-a"]), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
+
+        Assert.Null(problem);
+        Assert.Equal(direct!.Program, config!.Program);
+        Assert.Equal(direct.Arguments, config.Arguments);
+        Assert.Equal(direct.Environment, config.Environment);
+        Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
+        Assert.Equal(before, Snapshot(install.InstallFolder));
+        Assert.Empty(FilesOf.Matching(install.InstallFolder, "steam_appid.txt"));
+    }
+
+    [Fact]
     public void AMissingProgramFileIsRefused()
     {
         var install = Install();

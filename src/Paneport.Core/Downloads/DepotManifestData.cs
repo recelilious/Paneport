@@ -29,4 +29,11 @@ public sealed class DepotManifestData
 
     /// <summary>Gets the files and folders, in the manifest's order.</summary>
     public IReadOnlyList<ManifestFile> Files { get; }
+
+    /// <summary>
+    /// Gets whether a file of the manifest has the flag <c>CustomExecutable</c>, which marks CEG;
+    /// null when that is not known, as for a manifest that was read from the disk, whose format
+    /// keeps no such flag.
+    /// </summary>
+    public bool? HasCustomExecutable { get; init; }
 }

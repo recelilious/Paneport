@@ -31,6 +31,17 @@ public sealed class SteamKitContentTests
         Assert.False(file.IsDirectory);
     }
 
+    [Theory]
+    [InlineData(EDepotFileFlag.CustomExecutable, true)]
+    [InlineData(EDepotFileFlag.CustomExecutable | EDepotFileFlag.Executable, true)]
+    [InlineData(EDepotFileFlag.Executable | EDepotFileFlag.Encrypted, false)]
+    public void AManifestSaysWhetherOneOfItsFilesHasTheFlagOfCeg(EDepotFileFlag flags, bool marked)
+    {
+        var manifest = ManifestOf(1, 2, File("data/a.bin", EDepotFileFlag.Executable), File("game.exe", flags));
+
+        Assert.Equal(marked, SteamKitContent.Copy(1, 2, manifest).HasCustomExecutable);
+    }
+
     [Fact]
     public void AFolderKeepsItsFlagAndNoLinkOrConfigurationMark()
     {

@@ -22,4 +22,12 @@ public enum SteamLaunchVerdict
 
     /// <summary>The title's program starts directly in the Wine session.</summary>
     Direct,
+
+    /// <summary>
+    /// Only the Steam API keeps the title from the Direct path and the player chose to start it
+    /// without Steam (C-0007 section 5). It takes the Direct path, after checks that
+    /// <see cref="ISteamLaunchSource"/> makes before each start. It declares nothing about the
+    /// title.
+    /// </summary>
+    WithoutSteam,
 }

@@ -74,6 +74,15 @@ internal static class GamePictures
             await UseAsync(games.Compat, preset);
         }
 
+        if (name == "game-adjust-shape")
+        {
+            // 16:10 is a shape of titles alone, so the page of the picture offers one shape more.
+            await games.Compat.Device.UpdateAsync(
+                SampleTitles.AddedId,
+                entry => entry! with { Graphics = new() { AspectRatio = AspectRatio.Ratio16x10 } },
+                CancellationToken.None);
+        }
+
         if (name == "game-tall")
         {
             // As high as the screen, for a program that draws upright.

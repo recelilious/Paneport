@@ -36,11 +36,20 @@ internal sealed record TitleState(TitleAction Action, string ActionText, bool Ca
 
     public IReadOnlyList<IReadOnlyList<ShelfMenuItem>> ProgramMenu { get; init; } = [];
 
-    public bool OffersDeclaration { get; init; }
+    // The section under the settings holds the program of an added one and a switch: that of an
+    // added program's declaration, or that of a Steam game's start without Steam.
+    public string SectionHeader { get; init; } = string.Empty;
 
-    public bool IsDeclared { get; init; }
+    public bool OffersSwitch { get; init; }
 
-    // Whether the program and the declaration can be changed now.
+    public bool IsSwitchOn { get; init; }
+
+    public string SwitchText { get; init; } = string.Empty;
+
+    // The note under the section, or an empty text.
+    public string SwitchNote { get; init; } = string.Empty;
+
+    // Whether the program and the switch can be changed now.
     public bool CanChange { get; init; }
 
     public bool IsRemoved { get; init; }
@@ -70,7 +79,13 @@ internal abstract class TitleSide
     // What the page does by itself after its first load.
     public virtual Task CheckOnOpenAsync() => Task.CompletedTask;
 
-    public virtual Task DeclareAsync(bool declared) => Task.CompletedTask;
+    // The player moved the switch.
+    public virtual Task SwitchAsync(bool on) => Task.CompletedTask;
+
+    // The page left the screen, and with it what it was asking for itself.
+    public virtual void Leave()
+    {
+    }
 
     protected void RaiseChanged(bool redrawSwitch) => Changed?.Invoke(redrawSwitch);
 

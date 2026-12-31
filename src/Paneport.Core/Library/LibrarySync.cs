@@ -4,6 +4,7 @@
 using System.Globalization;
 using Paneport.Core.Compat;
 using Paneport.Core.Downloads;
+using Paneport.Core.Launch;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 
@@ -236,6 +237,11 @@ internal sealed class LibrarySync(
         if (owned.Set(snapshot.Apps, snapshot.NotFetched, language, syncedAt, epoch) is not { } apps)
         {
             return;
+        }
+
+        foreach (var line in SteamFactsCount.Lines(snapshot.Apps))
+        {
+            log.Write(LogLevel.Information, LogSource, line);
         }
 
         if (snapshot.Unreadable > 0)

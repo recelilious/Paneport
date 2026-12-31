@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "exeSha256": [
+      "e41d3729e2ea472bf20f4c18a7835f121d03a7831d35d0a30d818897dfaee6a5"
+    ],
+    "slug": "salt-lantern"
+  },
+  "withoutSteam": true
+}

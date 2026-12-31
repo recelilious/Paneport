@@ -23,4 +23,10 @@ public sealed record SteamOwnedApp(
     /// information names none.
     /// </summary>
     public string? Cover { get; init; }
+
+    /// <summary>
+    /// Gets what Steam's app information says for the signs of CEG and the program, or null where
+    /// it was not read now, as in an app of the list's cache, which does not keep it.
+    /// </summary>
+    public SteamAppFacts? Facts { get; init; }
 }

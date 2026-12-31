@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "steamAppId": 4100000244,
+    "slug": "salt-lantern"
+  },
+  "name": "Salt Lantern",
+  "withoutSteam": false
+}

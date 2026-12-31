@@ -61,6 +61,18 @@ public sealed class AppInfoDownloadTests : IDisposable
         Assert.Empty(request.Headers);
     }
 
+    [Fact]
+    public async Task TheMarkOfAMissingTokenIsPassedOn()
+    {
+        var incomplete = Sent(App);
+        incomplete.missing_token = true;
+
+        var batch = await _apps.ReadAppsAsync(Answer(incomplete, Sent(App + 1)), Token);
+
+        Assert.Equal([App], batch.MissingToken);
+        Assert.Equal([App, App + 1], batch.Infos.Keys.Order());
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

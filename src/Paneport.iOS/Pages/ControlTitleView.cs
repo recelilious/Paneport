@@ -34,7 +34,8 @@ internal sealed class ControlTitleView : UIStackView
 
         // On the first page the panel may cover the button of the menu itself, so it is chosen from here too.
         var chooses = GameMenuRow.PaleButton();
-        chooses.Image = ControlPictures.MenuButton(SideOfTheSign, SideOfTheSign, SideOfTheSign - 2, isLit: false);
+        chooses.Image = ControlPictures.MenuButton(SideOfTheSign, SideOfTheSign, SideOfTheSign - 2, isLit: false)
+            .ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
         chooses.ImagePadding = 6;
         _menuButton = ControlsPanel.Words(model.MenuButton, chooses);
         _duplicate = ControlsPanel.Sign(model.Duplicate, "plus.square.on.square");

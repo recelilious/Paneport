@@ -106,6 +106,47 @@ public sealed class SteamGuaranteeTests : IDisposable
         Assert.Equal(steamVariablesBefore, SteamVariables());
     }
 
+    // S8.6.4: the same guarantees over a start without Steam, of a title that ships the Steam API.
+    [Fact]
+    public async Task AStartWithoutSteamPutsNothingInSteamsPlaceAndChangesNoFileOfTheLibrary()
+    {
+        var builder = await InstallAsync("steam-api-file", cegNo: true);
+        await builder.SaveDepotManifestsAsync();
+        Assert.True(await _workspace.Compat.ChooseWithoutSteamAsync(TitleId.Steam(AppId), chosen: true, Token));
+        var (controller, _) = Controller(builder);
+        var libraryRoot = Path.GetDirectoryName(builder.Folders.Library)!;
+        var apiBefore = SteamApiHashes(builder.InstallFolder);
+        var libraryBefore = Snapshot(libraryRoot);
+        var containerBefore = Snapshot(_workspace.Root);
+        var steamVariablesBefore = SteamVariables();
+        Assert.NotEmpty(apiBefore);
+
+        await controller.LaunchAsync(TitleId.Steam(AppId), Token);
+
+        Assert.Equal(GameLaunchPhase.Running, controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+        var config = _session.Config!;
+        Assert.Equal("game.exe", config.Program);
+        Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
+        Assert.Equal(
+            "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b",
+            config.Environment.Single(pair => pair.Key == "WINEDLLOVERRIDES").Value);
+        Assert.Equal(steamVariablesBefore, SteamVariables());
+
+        Assert.Empty(FilesOf.Matching(libraryRoot, "steam_appid.txt"));
+        Assert.Equal(apiBefore, SteamApiHashes(builder.InstallFolder));
+        Assert.Equal(libraryBefore, Snapshot(libraryRoot));
+
+        // Only the device entry changes, and it keeps the player's choice.
+        var changed = Assert.Single(Snapshot(_workspace.Root).Except(containerBefore));
+        Assert.Equal($"steam-{AppId}.json", Path.GetFileName(changed.Split('|')[0]));
+        Assert.True((await _workspace.Compat.LoadAsync(TitleId.Steam(AppId), Token)).Effective.WithoutSteam);
+        Assert.Single(
+            _workspace.Log.Lines, line => line.Message.Contains("without Steam", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            _workspace.Log.Lines, line => line.Message.Contains(builder.InstallFolder, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AnUpdateThatAddsSteamApiMovesATitleWithOnlyCegSetFromDirectToDock()
     {
@@ -206,7 +247,8 @@ public sealed class SteamGuaranteeTests : IDisposable
         var installs = new AppManifestInstalls(builder.Folders, new PhysicalFileSystem(), _workspace.Log);
         var classifier = new SteamTitleClassifier(_workspace.Compat, installs, _workspace.Log);
         _disposables.Add(classifier);
-        var source = new SteamLaunchSource(_library, classifier, _workspace.Compat, installs);
+        var programFiles = new ProgramFilesCheck(builder.Folders, new PhysicalFileSystem(), _workspace.Log);
+        var source = new SteamLaunchSource(_library, classifier, _workspace.Compat, installs, programFiles);
         var jit = new JitFlow(
             _host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _workspace.Log);
         var controller = new GameSessionController(

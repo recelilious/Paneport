@@ -291,7 +291,7 @@ The session can end during any of these steps: the title quit, or the player sto
 
 There is no progress report from inside the session. The app shows one text, "Steam is preparing the game", until a process of the title runs. The menu of the game screen can stop the session from the first moment, with Quit.
 
-**A title whose `ceg` is unknown** does not get step 6, because C-0007 section 5 has the Dock host ask only for CEG titles. The app writes `unknown` for nearly every Steam title. Such a title goes to step 7, and if it has CEG after all, Valve's code refuses it there or its program does not run. The player reads that the launch failed, and the title's entry then gets `ceg: yes` by the usual review. Asking for unknown titles too would need a change of the contract, which a record that shows the library's answer for a title without CEG could justify.
+**A title whose `ceg` is unknown** does not get step 6, because C-0007 section 5 has the Dock host ask only for CEG titles. The value stays `unknown` where no reviewed entry sets it and Steam's facts do not give it ([compat-db.md](compat-db.md) section 4). Such a title goes to step 7, and if it has CEG after all, Valve's code refuses it there or its program does not run. The player reads that the launch failed, and the title's entry then gets `ceg: yes` by the usual review. Asking for unknown titles too would need a change of the contract, which a record that shows the library's answer for a title without CEG could justify.
 
 ### 4.4 After the session
 
@@ -405,6 +405,8 @@ The refusals that come before the session (section 4.1) have messages of their o
 | Paneport's Steam service cannot sign off | "Paneport could not make room for Steam's own sign-in. Try again." |
 | The host does not take the token | "The saved sign-in could not be handed to Steam's part of this game. Try again." |
 | The build has no `dockhost.exe` | As for code 64 |
+
+While no build is pinned, the title page says more than the line of that refusal: why the title does not start, or the offer to start it without Steam ([steam-classification.md](steam-classification.md) section 11).
 
 A launch call that fails for `dockhost.exe` itself reads as code 64 too. If the stop call fails, "The Windows session could not be stopped. Close Paneport now." follows the message.
 

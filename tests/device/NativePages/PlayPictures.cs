@@ -15,6 +15,9 @@ internal static class PlayPictures
 {
     public const string Walk = "play-walk";
 
+    // The page after a game that was started without Steam and ended at once.
+    public const string EndWithoutSteam = "game-end-without-steam";
+
     // The exit code of a program that Windows ended for a wrong memory access.
     public const long CrashCode = 0xC0000005;
 
@@ -22,7 +25,7 @@ internal static class PlayPictures
     public static TimeSpan WaitForTheHelper { get; } = TimeSpan.FromSeconds(10);
 
     public static bool Has(string name) => HasACutGame(name) || name is "prepare" or "prepare-waits"
-        or "prepare-alone" or "prepare-failed" or "game-end" or "game-closed";
+        or "prepare-alone" or "prepare-failed" or "game-end" or "game-closed" or EndWithoutSteam;
 
     // The game before this launch was cut off.
     public static bool HasACutGame(string name) => name is Walk or "last-run" or "last-run-covers";
@@ -37,7 +40,7 @@ internal static class PlayPictures
         }
 
         var phone = (SamplePhone)services.Host;
-        var sheet = await StartAsync(frame);
+        var sheet = name == EndWithoutSteam ? await StartWithoutSteamAsync(frame) : await StartAsync(frame);
         await OnTheScreenAsync<PageNavigation>(controller);
         if (name == "prepare")
         {
@@ -63,6 +66,10 @@ internal static class PlayPictures
                 await PlayAsync(services, frame, TimeSpan.FromMinutes(3), CrashCode);
                 await OnTheScreenAsync<GameEndController>(controller);
                 break;
+            case EndWithoutSteam:
+                await PlayAsync(services, frame, TimeSpan.FromSeconds(20), 0);
+                await OnTheScreenAsync<GameEndController>(controller);
+                break;
         }
     }
 
@@ -81,6 +88,16 @@ internal static class PlayPictures
         page.ActCommand.Run();
         await NativePageShow.UntilAsync(() => page.Question is not null, "The question");
         page.Question!.Yes.Execute(null);
+        await NativePageShow.UntilAsync(() => frame.Preparation is not null, "The sheet");
+        return (PreparationViewModel)frame.Preparation!.Top;
+    }
+
+    // The choice to try it is saved already, so Start goes on to the sheet.
+    private static async Task<PreparationViewModel> StartWithoutSteamAsync(FrameViewModel frame)
+    {
+        var page = await TitlePictures.OpenAsync(frame, SampleTitles.Triable);
+        await NativePageShow.UntilAsync(() => page.CanAct, "The button");
+        page.ActCommand.Run();
         await NativePageShow.UntilAsync(() => frame.Preparation is not null, "The sheet");
         return (PreparationViewModel)frame.Preparation!.Top;
     }

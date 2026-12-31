@@ -14,7 +14,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     private readonly TitlePageContents _contents;
     private readonly ModelFollower _follower;
     private readonly ModelFollower _settingsFollower;
-    private readonly ModelFollower _declaringFollower;
+    private readonly ModelFollower _switchFollower;
     private readonly UIBarButtonItem _more;
     private readonly QuestionAlert _question;
     private UICollectionView? _list;
@@ -30,7 +30,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         _contents = new TitlePageContents(model);
         _follower = new ModelFollower(Draw);
         _settingsFollower = new ModelFollower(Draw);
-        _declaringFollower = new ModelFollower(_contents.DrawSwitch);
+        _switchFollower = new ModelFollower(_contents.DrawSwitch);
         _question = new QuestionAlert(this, model);
 
         NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
@@ -80,7 +80,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             _settingsFollower.Start(settings);
         }
 
-        _declaringFollower.Start(_model.DeclareCommand);
+        _switchFollower.Start(_model.SwitchCommand);
     }
 
     public override void ViewDidAppear(bool animated)
@@ -94,7 +94,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         base.ViewDidDisappear(animated);
         _follower.Stop();
         _settingsFollower.Stop();
-        _declaringFollower.Stop();
+        _switchFollower.Stop();
         _cells?.RestAll();
     }
 
@@ -122,7 +122,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         var sections = Wanted();
         var shape = string.Join('|', sections.Select(section => $"{section.Name}:{string.Join(',', section.Items)}"));
         var names = sections.Select(section => section.Name).ToList();
-        var footers = string.Join('|', names.Where(_contents.HasFooter));
+        var footers = string.Join('|', [.. names.Where(_contents.HasFooter), _model.SwitchNote]);
         var changed = shape != _shape;
         if (changed)
         {
@@ -139,7 +139,8 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             _source.ApplySnapshot(snapshot, ViewIfLoaded?.Window is not null);
         }
 
-        // A footer that came or went changes the layout; one that stays may say something else now.
+        // A footer that came or went changes the layout, and so does the switch's note once it says
+        // something else; a footer that stays may say something else now.
         if (footers != _footers)
         {
             _footers = footers;
@@ -178,7 +179,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             }
         }
 
-        if (_model.HasProgram)
+        if (_model.HasSection)
         {
             List<string> items = [];
             if (_model.OffersPrograms)
@@ -186,9 +187,9 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
                 items.Add(TitlePageContents.ProgramItem);
             }
 
-            if (_model.OffersDeclaration)
+            if (_model.OffersSwitch)
             {
-                items.Add(TitlePageContents.DeclareItem);
+                items.Add(TitlePageContents.SwitchItem);
             }
 
             sections.Add((TitlePageContents.ProgramSection, items));

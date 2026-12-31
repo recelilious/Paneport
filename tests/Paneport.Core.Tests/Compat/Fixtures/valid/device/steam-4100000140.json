@@ -11,6 +11,7 @@
     ]
   },
   "architecture": "x86",
+  "withoutSteam": true,
   "drm": {
     "steamApi": false,
     "steamStub": true

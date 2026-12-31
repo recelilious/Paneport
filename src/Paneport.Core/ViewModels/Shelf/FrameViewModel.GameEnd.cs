@@ -39,7 +39,7 @@ public sealed partial class FrameViewModel
 
         if (GameEnd is { } page)
         {
-            page.Update(games.Monitor.PlayedFor, controller.Notice);
+            page.Update(games.Monitor.PlayedFor, controller.Notice, controller.MayNeedSteamNote);
             return;
         }
 
@@ -50,6 +50,7 @@ public sealed partial class FrameViewModel
             title => title.AppId == controller.Title?.SteamAppId);
         GameEnd = new GameEndViewModel(
             controller.Title, row?.Name, end, games.Monitor.PlayedFor, controller.Notice, games.CloseApp,
-            title is null ? null : _catalog.CoverOf(title));
+            title is null ? null : _catalog.CoverOf(title),
+            controller.MayNeedSteamNote);
     }
 }

@@ -38,12 +38,13 @@ internal sealed class SteamCompatFiles : IDisposable
     public CompatDatabase Database { get; }
 
     // A reviewed record: the main program and what the review says of CEG.
-    public SteamCompatFiles Bundled(uint appId, CegStatus ceg, string? program = "Orchard.exe")
+    public SteamCompatFiles Bundled(
+        uint appId, CegStatus ceg, string? program = "Orchard.exe", TitleArchitecture architecture = TitleArchitecture.X64)
     {
         var entry = EntryOf(appId) with
         {
             Executable = program is null ? null : new ExecutableSpec { Path = program },
-            Architecture = TitleArchitecture.X64,
+            Architecture = architecture,
             Drm = new DrmClassification { Ceg = ceg },
         };
         File.WriteAllBytes(Path.Combine(_bundledFolder, $"steam-{appId}.json"), TitleEntryJson.Write(entry, CompatLayer.Bundled));
@@ -52,11 +53,13 @@ internal sealed class SteamCompatFiles : IDisposable
 
     // What a scan stored on the device: the two markers, with CEG left unknown as the device leaves it, and
     // the program that the device starts when it is not the reviewed one.
-    public async Task<SteamCompatFiles> DeviceAsync(uint appId, bool steamApi, bool steamStub, string? program = null)
+    public async Task<SteamCompatFiles> DeviceAsync(
+        uint appId, bool steamApi, bool steamStub, string? program = null, TitleArchitecture? architecture = null)
     {
         var entry = EntryOf(appId) with
         {
             Executable = program is null ? null : new ExecutableSpec { Path = program },
+            Architecture = architecture,
             Drm = new DrmClassification { SteamApi = steamApi, SteamStub = steamStub, Ceg = CegStatus.Unknown },
         };
         await _device.SaveAsync(entry, CancellationToken.None);

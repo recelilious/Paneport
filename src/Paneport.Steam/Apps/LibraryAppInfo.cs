@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Steam;
+
 namespace Paneport.Steam.Apps;
 
 // What the library keeps of one app's information: small values only, so that the key-value tree
@@ -12,4 +14,5 @@ internal sealed record LibraryAppInfo(
     string? InstallFolder,
     uint? BuildId,
     IReadOnlyList<LibraryDepotInfo> Depots,
-    string? Cover);
+    string? Cover,
+    SteamAppFacts Facts);

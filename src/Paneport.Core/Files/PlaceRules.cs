@@ -147,7 +147,8 @@ internal sealed class PlaceRules
 
     internal bool IsAboveSteamFile(IReadOnlyList<string> path) => _aboveNamed.Contains(Join(path));
 
-    private static bool IsProgramFile(string path) =>
+    // Whether a path, as a key, is named as a program file that a manifest holds.
+    internal static bool IsProgramFile(string path) =>
         path.EndsWith(".EXE", StringComparison.Ordinal)
         || path.EndsWith(".DLL", StringComparison.Ordinal)
         || path.EndsWith(".SYS", StringComparison.Ordinal);

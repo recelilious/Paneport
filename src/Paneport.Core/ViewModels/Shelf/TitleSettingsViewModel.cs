@@ -104,7 +104,9 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanReset))]
     private async Task ResetAsync()
     {
-        // Not the Windows files, which the title's saves lie in, and no other option of the translator.
+        // Not the Windows files, which the title's saves lie in, and no other option of the
+        // translator. Not the choice to start without Steam either, which is no setting of how the
+        // title runs.
         _graphics.ChangeEntry(entry => entry with
         {
             Graphics = null,

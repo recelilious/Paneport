@@ -348,10 +348,10 @@ internal sealed class PicturePage : ControlsPageView
     private const int SideOfADisc = 28;
     private const int HeightOfAShape = 52;
 
-    // The names of the shapes are so short and stand so near to each other that they grow with the text size a little
-    // only.
+    // The names of the shapes stand so near to each other that they grow with the text size a little only: the longest
+    // one, "Upright", would be cut at 13.
     private const int SizeOfAName = 11;
-    private const int LargestName = 13;
+    private const int LargestName = 12;
 
     private readonly ChoiceView _way;
     private readonly UIStackView _shapes;

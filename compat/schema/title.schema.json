@@ -32,6 +32,10 @@
       "description": "The launch path, derived from drm (C-0008 section 5). The conditions under allOf say when an entry may state it.",
       "enum": ["direct", "dock"]
     },
+    "withoutSteam": {
+      "description": "Whether the user chose to start a Steam title without Steam (C-0008 section 5). Only the device layer holds it, so allOf refuses it in a reviewed file.",
+      "type": "boolean"
+    },
     "graphicsApi": {
       "description": "The graphics APIs the title uses.",
       "type": "array",
@@ -291,6 +295,12 @@
             "required": ["heatPreset"]
           }
         }
+      }
+    },
+    {
+      "$comment": "C-0008 section 2: withoutSteam is the user's choice and appears only in the device layer, whose files this schema does not check.",
+      "not": {
+        "required": ["withoutSteam"]
       }
     }
   ],

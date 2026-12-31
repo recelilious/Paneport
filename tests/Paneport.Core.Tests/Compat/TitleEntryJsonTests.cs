@@ -122,6 +122,9 @@ public sealed class TitleEntryJsonTests
         { "surrogate-name.json", CompatLayer.Device, CompatRule.Json, "$" },
         { "bad-heat-preset.json", CompatLayer.Device, CompatRule.InvalidValue, "$.graphics.heatPreset" },
         { "heat-preset.json", CompatLayer.Bundled, CompatRule.BundledLayer, "$.graphics.heatPreset" },
+        { "without-steam.json", CompatLayer.Bundled, CompatRule.BundledLayer, "$.withoutSteam" },
+        { "without-steam-false.json", CompatLayer.Bundled, CompatRule.BundledLayer, "$.withoutSteam" },
+        { "local-without-steam.json", CompatLayer.Device, CompatRule.DeviceLayer, "$.withoutSteam" },
     };
 
     public static TheoryData<CompatLayer, string> ValidFixtures { get; } = new(

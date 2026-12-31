@@ -263,6 +263,21 @@ public sealed partial class SteamTitlePageTests : IDisposable
         Assert.Contains($"install {Id}", _fixture.Library.Calls);
     }
 
+    // A tap on Start on the shelf waits for the open check, so the check for the line belongs to it.
+    [Fact]
+    public async Task TheOpenCheckLastsAsLongAsTheCheckForTheLine()
+    {
+        await DockAsync();
+        var check = _classification.Hold();
+
+        var page = await OpenAsync(starts: false);
+
+        Assert.False(page.OpenCheck.IsCompleted);
+        check.SetResult();
+        await page.OpenCheck;
+        Assert.Equal([Id], _classification.Calls);
+    }
+
     [Fact]
     public async Task TheDownloadOfSteamsSoftwareTakesTheAnswerToAnEarlierRequestAway()
     {
@@ -719,6 +734,21 @@ public sealed partial class SteamTitlePageTests : IDisposable
         page.Question.Yes.Execute(null);
         Assert.Equal([$"remove {Id}"], _fixture.Library.Calls);
         Assert.NotNull(await _games.Workspace.Presets.FindAsync(preset.Id, TitleId.Steam(Id), Token));
+    }
+
+    // It stays until the player takes it back (C-0008 section 5).
+    [Fact]
+    public async Task ARemovalLeavesTheChoiceToStartWithoutSteam()
+    {
+        await DirectAsync();
+        await _games.Files.Database.ChooseWithoutSteamAsync(TitleId.Steam(Id), chosen: true, Token);
+        var page = await OpenAsync();
+
+        page.Menu[^1].Single().Command.Execute(null);
+        page.Question!.Yes.Execute(null);
+
+        Assert.Equal([$"remove {Id}"], _fixture.Library.Calls);
+        Assert.True((await _games.Files.Database.Device.LoadAsync(TitleId.Steam(Id), Token)).Entry!.WithoutSteam);
     }
 
     [Fact]

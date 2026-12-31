@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "steamAppId": 4100000671,
+    "slug": "fixture-without-steam"
+  },
+  "name": "Fixture Without Steam",
+  "withoutSteam": true
+}

@@ -196,7 +196,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             foreach (var appId in batch)
             {
                 // The tree is dropped with the batch; only the small record stays.
-                if (!infos.Infos.TryGetValue(appId, out var tree) || AppInfoReader.ReadLibraryApp(appId, tree) is not { } app)
+                if (!infos.Infos.TryGetValue(appId, out var tree) || AppInfoReader.ReadLibraryApp(appId, tree, infos.MissingToken.Contains(appId)) is not { } app)
                 {
                     unreadable++;
                     if (infos.NotFetched.Contains(appId))
@@ -215,13 +215,13 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
 
         // An app with a depot of another app whose information could not be fetched is left out as well:
         // without the manifest it would look like a title that has nothing to install.
-        var (taken, missing) = await ReadTakenManifestsAsync(read, cancellationToken).ConfigureAwait(false);
+        var (taken, keys, missing) = await ReadTakenManifestsAsync(read, cancellationToken).ConfigureAwait(false);
         var incomplete = read
             .Where(app => app.Depots.Any(depot => IsInstallable(depot, owned) && TakenFrom(depot) is { } other && missing.Contains(other)))
             .Select(app => app.AppId)
             .ToHashSet();
         notFetched.AddRange(incomplete);
-        var apps = read.Where(app => !incomplete.Contains(app.AppId)).Select(app => Build(app, owned, taken)).ToList();
+        var apps = read.Where(app => !incomplete.Contains(app.AppId)).Select(app => Build(app, owned, taken, keys)).ToList();
         return (apps, unreadable + incomplete.Count, notFetched);
     }
 
@@ -254,10 +254,13 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         return await _apps.GetAppInfosAsync(requests, cancellationToken).ConfigureAwait(false);
     }
 
-    // The manifests of depots that an app takes from another app (depotfromapp) without sharing
-    // the install, from that other app's information, read in batches as well, and the other apps whose
-    // information could not be fetched.
-    private async Task<(Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)> Taken, HashSet<uint> Missing)> ReadTakenManifestsAsync(
+    // The manifests of depots that an app takes from another app (depotfromapp) without sharing the
+    // install, from that other app's information, read in batches as well, the keys of each such
+    // app that may mark CEG, and the other apps whose information could not be fetched.
+    private async Task<(
+        Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)> Taken,
+        Dictionary<uint, SteamCegKeys> Keys,
+        HashSet<uint> Missing)> ReadTakenManifestsAsync(
         List<LibraryAppInfo> apps,
         CancellationToken cancellationToken)
     {
@@ -276,6 +279,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         }
 
         var taken = new Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)>();
+        var keys = new Dictionary<uint, SteamCegKeys>();
         var missing = new HashSet<uint>();
         foreach (var batch in wanted.Keys.Order().Chunk(ISteamApps.MaxBatch))
         {
@@ -285,6 +289,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             foreach (var otherId in batch)
             {
                 infos.Infos.TryGetValue(otherId, out var tree);
+                keys[otherId] = AppInfoReader.ReadKeys(tree, infos.MissingToken.Contains(otherId));
                 foreach (var depotId in wanted[otherId])
                 {
                     taken[(otherId, depotId)] = AppInfoReader.ReadDepotManifest(tree, depotId);
@@ -292,7 +297,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             }
         }
 
-        return (taken, missing);
+        return (taken, keys, missing);
     }
 
     private static bool IsInstallable(LibraryDepotInfo depot, OwnedSets owned) => depot.IsWindows && owned.Depots.Contains(depot.DepotId);
@@ -303,8 +308,15 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
     private static SteamOwnedApp Build(
         LibraryAppInfo app,
         OwnedSets owned,
-        Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)> taken)
+        Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)> taken,
+        Dictionary<uint, SteamCegKeys> keys)
     {
+        // The keys of the title and of every app that a depot comes from which it may install.
+        var ceg = app.Depots
+            .Where(depot => IsInstallable(depot, owned))
+            .Select(TakenFrom)
+            .OfType<uint>()
+            .Aggregate(app.Facts.Keys, (all, other) => all.CombineWith(keys[other]));
         var depots = new List<SteamAppDepot>(app.Depots.Count);
         foreach (var depot in app.Depots)
         {
@@ -333,6 +345,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         return new SteamOwnedApp(app.AppId, app.Name, app.Type, app.InstallFolder, app.BuildId, depots)
         {
             Cover = app.Cover,
+            Facts = app.Facts with { Keys = ceg },
         };
     }
 

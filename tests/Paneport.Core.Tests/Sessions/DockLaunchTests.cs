@@ -96,6 +96,25 @@ public sealed class DockLaunchTests : IDisposable
         Assert.False(_dock.HasDrive);
     }
 
+    // S8.6.4: the player's choice takes the Direct path although this head has a Dock path.
+    [Fact]
+    public async Task AStartWithoutSteamGoesPastTheDockPathToTheDirectOne()
+    {
+        Prepare(SteamLaunchVerdict.WithoutSteam);
+        var check = new SteamStartWithoutSteam(
+            new ProgramFilesComparison(ProgramFilesVerdict.Same, string.Empty), new FakeDownloadsHold());
+        _steam.Preparation = _steam.Preparation! with { WithoutSteam = check };
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["RemoveDrive"], _dock.Calls);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+        Assert.Equal("game.exe", _session.Config!.Program);
+        Assert.False(_dock.LeaseActive);
+        Assert.False(_dock.HasDrive);
+    }
+
     [Fact]
     public async Task TheSessionStartsTheDockHostWithoutCapturedOutput()
     {

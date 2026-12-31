@@ -18,9 +18,10 @@ namespace Paneport.Core.Launch;
 /// </summary>
 /// <remarks>
 /// One scan runs at a time. The classifier remembers, for this run of the app only, which installed
-/// content each scan read, so that a launch skips the scan only when the content is the same. A scan
-/// that could not read the folder is tried again after <see cref="RetryDelay"/>, up to
-/// <see cref="MaxRetries"/> times in a row.
+/// content and which main program each scan read, so that a launch skips the scan only when both
+/// are the same: what is stored for SteamStub then belongs to the program that starts. A scan that
+/// could not read the folder is tried again after <see cref="RetryDelay"/>, up to <see
+/// cref="MaxRetries"/> times in a row.
 /// </remarks>
 public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
 {
@@ -106,9 +107,10 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     }
 
     /// <summary>
-    /// Follows the library manager: a title that becomes installed with no pending update is scanned
-    /// in the background, and so is an installed title that has no computed classification yet, or one
-    /// that only its stored markers keep from the Direct path.
+    /// Follows the library manager: a title that becomes installed with no pending update is
+    /// scanned in the background, and so is an installed title that has no computed classification
+    /// yet, one that only its stored markers keep from the Direct path, or one whose stored result
+    /// was made without a program although one is known now.
     /// </summary>
     /// <param name="library">The library manager.</param>
     /// <exception cref="InvalidOperationException">The classifier already follows a library.</exception>
@@ -137,7 +139,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
 
     /// <summary>
     /// Makes sure the title's classification is current: scans its install folder unless this run
-    /// already scanned the installed content.
+    /// already scanned the installed content for the program that would start now.
     /// </summary>
     /// <param name="appId">The title's app ID.</param>
     /// <param name="cancellationToken">Cancels the scan; nothing is stored then.</param>
@@ -157,7 +159,10 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
                 return null;
             }
 
-            if (LatestOf(appId) is { Failed: false } latest && latest.Content == install.Content)
+            // The program can change under the same content, with another entry or other facts.
+            if (LatestOf(appId) is { Failed: false } latest && latest.Content == install.Content
+                && latest.Program == (await _compat.LoadAsync(TitleId.Steam(appId), cancellationToken).ConfigureAwait(false))
+                    .Effective.Executable?.Path)
             {
                 return latest;
             }
@@ -257,11 +262,19 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         title.Effective is { Launch: LaunchDecision.Dock, Executable: not null, ReviewedClassification: ReviewedClassificationUse.Used }
         && title.Bundled.Entry?.Drm is { Ceg: CegStatus.No, SteamApi: not true, SteamStub: not true };
 
+    // A scan without a main program records steamStub true and no architecture, so such a result
+    // says nothing about the program that is known now, from an entry or from Steam's facts.
+    private static bool ScannedWithoutProgram(CompatTitle title) =>
+        title.Effective.Executable is not null && title.Device.Entry is { Architecture: null };
+
     private static bool IsReady(SteamTitle title) => title.IsInstalled && !title.IsUpdatePending;
 
     // The device entry with the new result. Only the computed members of drm and the architecture
     // change; ceg stays unknown, since a Steam title's device entry never holds another value.
-    private static TitleEntry? Change(TitleEntry? entry, uint appId, string slug, ClassificationResult? result)
+    // Without a main program there is no architecture, also none of an earlier program's, which is
+    // how ScannedWithoutProgram knows such a result.
+    private static TitleEntry? Change(
+        TitleEntry? entry, uint appId, string slug, bool hasProgram, ClassificationResult? result)
     {
         if (result is null)
         {
@@ -272,7 +285,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         var current = entry ?? new TitleEntry { Id = new TitleEntryId { SteamAppId = appId, Slug = slug } };
         return current with
         {
-            Architecture = ArchitectureOf(result.Machine) ?? current.Architecture,
+            Architecture = hasProgram ? ArchitectureOf(result.Machine) ?? current.Architecture : null,
             Drm = result.Drm with { Ceg = CegStatus.Unknown },
         };
     }
@@ -383,7 +396,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
             if (!force)
             {
                 var stored = await _compat.LoadAsync(TitleId.Steam(appId), token).ConfigureAwait(false);
-                if (IsClassified(stored.Device.Entry) && !OnlyMarkersCloseDirect(stored))
+                if (IsClassified(stored.Device.Entry) && !OnlyMarkersCloseDirect(stored) && !ScannedWithoutProgram(stored))
                 {
                     return;
                 }
@@ -533,7 +546,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         try
         {
             result = await Task.Run(
-                () => FolderClassifier.Classify(install.InstallFolder, main, cancellationToken),
+                () => FolderClassifier.Classify(install.InstallFolder, main, null, true, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SecurityException)
@@ -568,7 +581,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
             try
             {
                 var slug = title.Bundled.Entry?.Id.Slug ?? string.Create(CultureInfo.InvariantCulture, $"steam-{install.AppId}");
-                await _compat.Device.UpdateAsync(id, entry => Change(entry, install.AppId, slug, result), cancellationToken)
+                await _compat.Device.UpdateAsync(
+                        id, entry => Change(entry, install.AppId, slug, main is not null, result), cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -583,6 +597,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         var scan = new SteamScan(install.AppId, install.Content, result)
         {
             DeviceEntryRejected = rejected && result is not null,
+            Program = main,
             Cost = result is null ? null : new SteamScanCost(milliseconds, result.FilesSeen, result.BytesRead),
         };
         lock (_lock)

@@ -12,7 +12,7 @@ This document describes how the app classifies the files of an imported game (C-
 - The classifier only reads. It changes no file, follows no link (unless one is swapped in while it runs) and runs nothing of the game.
 - It errs toward refusal: what it cannot rule out is stored as a marker, because `drm` holds only booleans and a missing member means not yet classified ([compat-db.md](compat-db.md) sections 3 and 5). A local title with such a marker does not start.
 - It is written from public documentation of the PE format, with our own structure definitions (C-0003 section 5). Its writers do not read the source code of DRM-removal tools (C-0007 section 5), and none was read for it.
-- CEG cannot be detected by reading files. The computed `ceg` is always `unknown`.
+- CEG cannot be detected by reading files. The computed `ceg` is always `unknown`. For a Steam title the app takes a value from what Steam says of the installed build, apart from the classifier ([compat-db.md](compat-db.md) section 4).
 
 ## 2. What it reads
 
@@ -26,23 +26,23 @@ Names of files and of imported libraries match in any letter case, with or witho
 |---|---|---|---|
 | A file named `steam_api.dll` or `steam_api64.dll` anywhere in the folder | `steamApi` | yes | C-0007 section 5; Steamworks' `steam_api` documentation, as [steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6 cites it |
 | A program file that imports one of the two, through its import table or its delay-load import table | `steamApi` | yes | The same; Microsoft's PE format |
-| A file that is named or starts like a program and cannot be read as a PE image, or that cannot be opened or read at all (`UnreadableProgram`) | `steamApi` | no | Our rule: it might hold the import |
+| A file that is named or starts like a program and cannot be read as a PE image, or that cannot be opened or read at all (`UnreadableProgram`) | `steamApi`; for a Steam title also `steamStub`, where the file did not open or starts like a PE image, except for the main program, which has its own row below | no | Our rule: it might hold the import, or the wrapper's section |
 | A link in the folder, to a file or to a folder: a symbolic link, a junction or another reparse point, neither opened nor followed, the install folder itself included (`LinkNotFollowed`; an import copies without links or moves only a folder that holds none, so only a later refresh of a local title can meet a link, and it then gets `steamApi` true) | `steamApi` | no | Our rule: what it points at might be the Steam API |
 | A program whose import tables cannot be read to their end, and name neither file in what was read | `steamApi` | no | Our rule |
-| A section of the main program named `.bind`, in any letter case | `steamStub` | yes | A community report, which the research calls **unverified**: one forum comment with one example ([steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6) |
+| A section named `.bind`, in any letter case, of the main program, and for a Steam title of any program file, whose main program may be a launcher (C-0007 section 5) | `steamStub` | yes | A community report, which the research calls **unverified**: one forum comment with one example ([steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6) |
 | The main program is missing or is not a PE image | `steamStub` | no | Our rule |
-| No entry names a main program (`NoMainProgram`) | `steamStub` | no | Our rule; M7.2: no entry names a main program |
+| No main program is known (`NoMainProgram`) | `steamStub` | no | Our rule; M7.2: no entry names one, and for a Steam title Steam's launch options leave none |
 | The main program has no entry point or no sections, a section reaches past the file's end, or it is a library | `steamStub` | no | Our rule: an unusual image |
 | Its entry point lies outside every section, or in a section that is not executable | `steamStub` | no | Our rule |
 | Its entry point lies in a section that is both writable and executable | `steamStub` | no | Our rule |
 | Its entry point lies in its last section, of more than one | `steamStub` | no | Our rule |
 | A file named `steam_appid.txt` anywhere in the folder | `steamAppIdFile` | yes | Steamworks' `steam_api` documentation, as the research cites it. The app records it and never creates it (C-0007 section 5) |
 
-The signals of our own rules look at the shape of the image only. They are not derived from any knowledge of how a wrapper is built, and they refuse some programs that carry none, such as programs packed by an ordinary executable packer. A wrapper that leaves an ordinary-looking image and another section name would pass the `steamStub` signals. Such a title still needs `ceg` to be `no`, from a reviewed entry or from the user's own declaration, and the marker of the Steam API does not depend on these signals.
+The signals of our own rules look at the shape of the image only. They are not derived from any knowledge of how a wrapper is built, and they refuse some programs that carry none, such as programs packed by an ordinary executable packer. A wrapper that leaves an ordinary-looking image and another section name would pass the `steamStub` signals. Such a title still needs `ceg` to be `no`, from a reviewed entry, from Steam's facts for a Steam title, or from the user's own declaration, and the marker of the Steam API does not depend on these signals.
 
 ## 4. The result
 
-`ClassificationResult` holds `drm`, the findings (marker, reason, file relative to the folder, certain or not) and the machine of the main program, from which the entry's `architecture` follows. The main program may be absent for a Steam title (M7.2), where no layer names one; the finding is then `NoMainProgram` and there is no machine. The log names only the reasons, never a file or a path.
+`ClassificationResult` holds `drm`, the findings (marker, reason, file relative to the folder, certain or not) and the machine of the main program, from which the entry's `architecture` follows. The main program may be absent for a Steam title (M7.2), where no entry names one and Steam's facts leave none; the finding is then `NoMainProgram` and there is no machine. The log names only the reasons, never a file or a path.
 
 The importer classifies on import and again before every launch of a local title, because its files can change. A bundled entry's `drm` wins while the device runs the reviewed program (C-0008 section 1, [compat-db.md](compat-db.md) section 4).
 

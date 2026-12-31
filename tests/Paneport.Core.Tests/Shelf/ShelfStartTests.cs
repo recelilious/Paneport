@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Compat;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels.Shelf;
+using Paneport.Tests.Fakes;
 using Xunit;
 
 namespace Paneport.Core.Tests.Shelf;
@@ -50,6 +53,30 @@ public sealed class ShelfStartTests : IDisposable
         await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
         Assert.NotNull(page.Question);
         Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
+    }
+
+    // A Steam game that may be tried without Steam: Start opens its page, which asks, and the yes
+    // saves the choice and starts it (docs/design/start-without-steam.md section 6).
+    [Fact]
+    public async Task StartOfASteamGameThatMayBeTriedAsksOnItsPageAndTheYesStartsIt()
+    {
+        const uint AppId = SteamSamples.FirstId;
+        _fixture.Fakes.Compat = _games.Files.Database;
+        _fixture.Fakes.UseSteamClassification = true;
+        _games.Files.Bundled(AppId, CegStatus.No);
+        await _games.Files.DeviceAsync(AppId, steamApi: true, steamStub: false);
+        await _games.PrepareWithoutSteamAsync(AppId);
+        await _fixture.ShowAsync();
+        _fixture.Publish([SteamSamples.Installed(AppId, "Lantern Test App")]);
+
+        await _fixture.Row("Lantern Test App").RunCommand.ExecuteAsync(null);
+        var page = Assert.IsType<TitlePageViewModel>(_fixture.Frame.SelectedPages.Top);
+        await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.Equal("Try it", page.Question?.YesText);
+        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
+        await ((IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
+        Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
     }
 
     private async Task<TitleId> AddAsync()

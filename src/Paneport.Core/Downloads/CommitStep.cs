@@ -10,6 +10,7 @@ internal enum CommitStep
     MoveFiles,
     ApplyUpdate,
     ReplaceManifests,
+    SteamFacts,
     AppManifest,
     DeleteDownload,
 }

@@ -18,6 +18,7 @@ internal sealed class SteamTitleSide : TitleSide
     private readonly SteamLibraryServices _steam;
     private readonly Action _showDownloads;
     private readonly Func<CancellationToken, Task> _signIn;
+    private readonly Func<Task> _askSteamAgain;
     private readonly AsyncRelayCommand _tryIt;
     private readonly AsyncRelayCommand _turnOn;
     private readonly RelayCommand _keepOff;
@@ -39,12 +40,14 @@ internal sealed class SteamTitleSide : TitleSide
         SteamTitleDetailsViewModel model,
         SteamLibraryServices steam,
         Action showDownloads,
-        Func<CancellationToken, Task> signIn)
+        Func<CancellationToken, Task> signIn,
+        Func<Task> askSteamAgain)
     {
         _model = model;
         _steam = steam;
         _showDownloads = showDownloads;
         _signIn = signIn;
+        _askSteamAgain = askSteamAgain;
         _tryIt = new AsyncRelayCommand(() => TurnOnAsync(start: true));
         _turnOn = new AsyncRelayCommand(() => TurnOnAsync(start: false));
         _keepOff = new RelayCommand(() =>
@@ -123,6 +126,10 @@ internal sealed class SteamTitleSide : TitleSide
                 return Task.CompletedTask;
             case TitleAction.SignIn:
                 return _signIn(cancellationToken);
+            // It ends only when the session is up or has given up, and it says so by itself.
+            case TitleAction.AskSteamAgain:
+                _ = _askSteamAgain();
+                return Task.CompletedTask;
             case TitleAction.Start when _model.WithoutSteam is { IsOn: false }:
                 // Nothing starts before the player has read what a start without Steam means.
                 _asksToStart = true;
@@ -298,7 +305,7 @@ internal sealed class SteamTitleSide : TitleSide
             // where the model's headline is that of a refused start.
             if (!offer.IsInLibrary)
             {
-                return Start(canAct: false, LaunchTexts.NotInSteamLibrary);
+                return WithoutTheList(offer.List);
             }
 
             // The button asks first. While the flow is not free, the line says why.
@@ -327,6 +334,22 @@ internal sealed class SteamTitleSide : TitleSide
             }
             : Start(canAct: false, WhyNot());
     }
+
+    // The button does what brings the list. Only where no sign-in is kept does it ask for one.
+    private TitleState WithoutTheList(ListAnswer list) => list switch
+    {
+        ListAnswer.SignedOut => new(TitleAction.SignIn, LibraryTexts.SignInToSteam, CanAct: true)
+        {
+            Line = TitlePageTexts.SignInToTry,
+        },
+        ListAnswer.Connecting => Start(canAct: false, LibraryTexts.ConnectingToSteam) with { IsBusy = true },
+        ListAnswer.Reading => Start(canAct: false, LibraryTexts.ReadingFromSteam) with { IsBusy = true },
+        ListAnswer.OutOfReach => new(TitleAction.AskSteamAgain, CommonTexts.TryAgain, CanAct: true)
+        {
+            Line = TitlePageTexts.ListOutOfReach,
+        },
+        _ => Start(canAct: false, LaunchTexts.NotInSteamLibrary),
+    };
 
     private TitleState? DownloadButton(SteamDownload download)
     {

@@ -124,13 +124,18 @@ It has a section with a row from which the player chooses the program, as the pa
 | No sign of the Steam API, SteamStub or CEG | Start | As today | Hidden |
 | No program is known, and the folder holds one | Choose a program, which opens the menu of the row | T3 | Hidden |
 | No program is known, and the folder holds none | Start, grey | T4 | Hidden |
-| The game is not in the player's list | Start, grey | T5 | Only while the choice is on, so that it can be taken back |
+| No list, because no sign-in is kept | Sign in to Steam, which opens the sign-in | T11 | Only while the choice is on, so that it can be taken back |
+| No list yet, because the app connects with the sign-in that is kept, or reads the list | Start, grey, with the waiting sign | "Connecting to Steam", or "Reading your library from Steam" | The same |
+| No list, because Steam is out of reach with the sign-in that is kept, or the reading failed | Try again, which connects or reads again | T12 | The same |
+| The list was read, and the game is not in it | Start, grey | T5 | The same |
 | The choice is off | Start, which asks | T1 where a protection was found, T2 where one could not be ruled out, otherwise T6 | Shown, off |
 | The choice is on | Start | None, or how the last start ended. T7 when the files differed | Shown, on |
 
 The row of programs shows where no program is known and the folder holds one, where the player has chosen a program, and where the game is one that may be tried and the folder holds more than one. It does not show before the files were scanned in this run, after a scan that failed, or where the device entry cannot be read. A tap on the ticked program changes nothing where the title has a program of its own, and takes the choice back where it has none. After a choice the files are checked again, and the page shows what that finds.
 
 Where no program is known, nothing else on the page helps the player, and the row stands at its end, more than a screen further down. So the main button opens the same menu. While none is in force and the folder holds more than one, the menu marks the likely one as the sheet that adds a program does ([native-pages.md](native-pages.md) section 12). The app takes none by itself.
+
+**Without the list.** The game starts only while the player's list has it (section 5), so the main button does what brings the list. It asks for a sign-in only where none is kept, or where the app could not look for one. A kept sign-in connects by itself, and the page asks for no new one while it does, or while there is no network. The end of the sign-in leads back to the same page. That page reads the list and then shows what the game may do, and only a tap starts it. A start that the player asked for on the shelf goes on by itself after the waiting sign, as after a check of the files.
 
 Before the page says why a game does not start, or offers the row or the switch, it has the files checked once, if this run of the app has not done so. An old stored result would otherwise keep a wrong line, for example when iOS ended the app between an update and its scan.
 
@@ -148,9 +153,11 @@ Before the page says why a game does not start, or offers the row or the switch,
 | T2 | Paneport cannot tell whether this game has Steam's copy protection. You can try it. | 没法确定这个游戏带不带 Steam 的防拷贝保护，可以直接试试。 |
 | T3 | Paneport does not know which one to start. You can change it later. | Paneport 不知道该启动哪个，选错了可以再换。 |
 | T4 | Paneport does not know which program starts this game, so it cannot start it yet. | Paneport 还不知道该启动这个游戏的哪个程序，所以启动不了它。 |
-| T5 | Paneport does not find this game in your Steam library, so it cannot start now. Sign in to Steam, go online, and open this page again. | 在你的 Steam 里没找到这个游戏，所以现在不能启动。先登录 Steam、连上网，再打开这一页看看。 |
+| T5 | Paneport does not find this game in your Steam library, so it cannot start now. If it is in another account, sign in with that one. | 在你的 Steam 里没找到这个游戏，所以现在不能启动。它要是在别的账号里，就用那个账号登录。 |
 | T6 | This game may need Steam. You can try it without. | 这个游戏可能要靠 Steam，不过可以直接试试。 |
 | T7, after "The game did not start." (游戏没有启动。) | The game's folder is not as Steam sent it (“{file}”). Remove what was added, or remove the game and download it again. | 游戏文件夹和 Steam 下载来的不一样（“{file}”）。把加进去的文件删掉，或者把游戏删了重新下载。 |
+| T11 | Once you are signed in and Paneport finds this game in your Steam library, you can try to start it. | 登录后，Paneport 在你的 Steam 里找到这个游戏，就可以试着启动它。 |
+| T12 | Paneport cannot read your Steam library right now, so this game cannot start yet. Check your connection and try again. | 现在读不到你的 Steam 游戏列表，所以还不能启动这个游戏。看看网络通不通，再试一次。 |
 
 **What the app says before the first try.** The question comes before the switch turns on, whether the player tapped Start or the switch:
 
@@ -192,9 +199,9 @@ When a game that was started without Steam ends within a minute, the page after 
 | Case | What happens |
 |---|---|
 | Downloaded by an older Paneport, or a download that an older one began | Without the facts `ceg` is `unknown` and Steam names no program: a protection counts as not ruled out, and the player may have to choose the program. An update brings the facts, because it fetches every manifest again. A game with a reviewed entry is not affected |
-| Offline | The last list and the facts on the phone are enough. If iOS emptied the list, T5 until the app was online once |
-| Signed out | T5. Games that start directly start as today |
-| Another account signs in | Its list counts |
+| Offline | The last list and the facts on the phone are enough. If iOS emptied the list, T12 until the app was online once |
+| Signed out | The button is the sign-in, with T11. Games that start directly start as today |
+| Another account signs in | Its list counts, so T5 where the game is not in it |
 | A refund, or a free weekend that is over | After the next look at Steam the game is not in the list, so T5. A game that starts directly still starts, as today |
 | Steam did not answer for everything at the last look | A game whose information did not come stays in the list, as today. A game whose package Steam did not describe is missing from it, so T5 until the next look |
 | An update changes the files | The pending update blocks the start. Then come new facts and a new scan, and both choices stay, so the question is not asked again. If the new build has a protection, the player hears of it when a start fails or ends soon |

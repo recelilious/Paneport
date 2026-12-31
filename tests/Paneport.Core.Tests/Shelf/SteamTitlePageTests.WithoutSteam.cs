@@ -61,7 +61,7 @@ public sealed partial class SteamTitlePageTests
             (page.Question!.Title, page.Question.Text, page.Question.YesText));
     }
 
-    // Row 1: what the page shows of a download, an update or a check stays as it is.
+    // What the page shows of a download, an update or a check stays as it is.
     [Theory]
     [InlineData("absent", TitleAction.Download)]
     [InlineData("downloading", TitleAction.ShowDownload)]
@@ -94,7 +94,7 @@ public sealed partial class SteamTitlePageTests
         Assert.Equal((action, false, false), (page.Action, page.HasSection, page.OffersSwitch));
     }
 
-    // Row 2: no Steam file and nothing in the way.
+    // No Steam file and nothing in the way.
     [Fact]
     public async Task AGameWithoutASteamFileShowsNoSwitchAndStartsWithoutAQuestion()
     {
@@ -109,13 +109,15 @@ public sealed partial class SteamTitlePageTests
         Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
     }
 
-    // Row 7, the choice off and on. It can be taken back without the game being in the list.
+    // A signed-in player whose list was read, with the choice off and on. It can be taken back without
+    // the game being in the list.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AGameThatIsNotInTheListDoesNotStart(bool chosen)
     {
         await TriableAsync(chosen);
+        _fixture.SignedIn();
         _fixture.Library.Publish(SteamSamples.State([NotInTheList]));
 
         var page = await OpenAsync();
@@ -132,7 +134,7 @@ public sealed partial class SteamTitlePageTests
         }
     }
 
-    // Row 8: the choice off.
+    // The choice is off.
     [Fact]
     public async Task StartAsksBeforeAGameIsTriedAndCancelLeavesAllAsItWas()
     {
@@ -216,7 +218,7 @@ public sealed partial class SteamTitlePageTests
         Assert.Equal((false, false, LaunchTexts.CanBeTriedWithoutSteam), (await ChosenAsync(), page.IsSwitchOn, page.Line));
     }
 
-    // Row 9.
+    // The choice is on.
     [Fact]
     public async Task WithTheChoiceOnAGameStartsWithoutAQuestion()
     {
@@ -448,6 +450,7 @@ public sealed partial class SteamTitlePageTests
     public async Task AListThatLosesTheGameTakesTheQuestionAway()
     {
         await TriableAsync();
+        _fixture.SignedIn();
         var page = await OpenAsync();
         await page.ActCommand.ExecuteAsync(null);
         var question = page.Question!;

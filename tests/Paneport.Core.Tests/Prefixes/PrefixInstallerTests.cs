@@ -300,6 +300,34 @@ public sealed class PrefixInstallerTests
         Assert.DoesNotContain(workspace.Log.Lines, line => line.Message.Contains(workspace.Container, StringComparison.OrdinalIgnoreCase));
     }
 
+    // Whether the copies of the Windows files are clones on the phone shows only in the free space.
+    [Theory]
+    [InlineData(3000L, 2300L, " The free space went from 3000 to 2300 MiB.")]
+    [InlineData(3000L, 3001L, " The free space went from 3000 to 3001 MiB.")]
+    [InlineData(null, 2300L, "")]
+    [InlineData(3000L, null, "")]
+    public async Task TheLogSaysWhatTheFilesFromTheBundleTookOfTheFreeSpace(long? before, long? after, string expected)
+    {
+        using var workspace = new PrefixWorkspace();
+        workspace.MakeMaterializedTemplate(
+            1,
+            s_version1,
+            new Dictionary<string, string> { ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/kernel32.dll" },
+            new Dictionary<string, string> { ["aarch64-windows/kernel32.dll"] = "kernel32 v1" },
+            Windows);
+        var files = new FlakyPrefixFiles();
+        workspace.FreeBytes = folder =>
+        {
+            Assert.True(Directory.Exists(folder));
+            return (files.Clones == 0 ? before : after) * 1024 * 1024;
+        };
+
+        await workspace.Install(files);
+
+        var line = Assert.Single(workspace.Log.Lines, line => line.Message.StartsWith("Materialized 1 files", StringComparison.Ordinal));
+        Assert.EndsWith(" ms." + expected, line.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AMissingSourceFailsTheInstallCleanlyWithItsReason()
     {

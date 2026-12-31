@@ -62,8 +62,9 @@
 # run_bounded ends a command that outlives its bound and passes a quick one through with its status,
 # that hard_capped gives the smaller of its bound and what the budget has left and never less than
 # 5 s, that the budget outcome is reached and reported (over_budget runs in a subshell whose fail only
-# prints and exits 42, so the real fail and clean_up do not run), and that never_started and
-# simctl_only answer fixed samples right. A check that breaks fails the walk with a line that names it.
+# prints and exits 42, so the real fail and clean_up do not run), and that never_started,
+# simctl_only and of_an_earlier_launch answer fixed samples right. A check that breaks fails the walk
+# with a line that names it.
 # find_lines has no check: it needs the simulator. The part that frees memory has a check of its own, of
 # about 6 s, before it runs (free_memory_check).
 #
@@ -1725,6 +1726,10 @@ launch_once() {
     touch "$work/launched"
     clock
     launched_at=$stamp
+    # Two seconds before it, since the script's clock can be a second off.
+    stamp_of $((epoch - 2))
+    launched_since=$stamp
+    stamp=$launched_at
     launching=$argument
     # The launch's limit and the early check count from here, not from the look for the container above.
     begun=$SECONDS
@@ -1944,22 +1949,48 @@ self_check_samples() {
         if never_started "$sample"; then want=0; else want=1; fi
         [ "$want" = "$expected" ] || fail "Self-check never_started broke on the outcome '$sample': it answered $want, not $expected."
     done
-    say "never_started and simctl_only answered their fixed samples right."
+    # The times of a crash report that belong to a launch before one of 14:55:39 (0), and the others (1).
+    launched_since="2026-12-31 14:55:39"
+    for sample in \
+        "2026-12-31 14:55:13.1239 +0000|0" \
+        "2026-12-30 23:59:59.0000 +0000|0" \
+        "2026-12-31 14:55:39.0001 +0000|1" \
+        "2026-12-31 14:55:42.5000 +0000|1" \
+        "2026-12-31 13:55:13.1239 -0100|1" \
+        "unknown|1" \
+        "|1"; do
+        expected=${sample##*|}
+        sample=${sample%|*}
+        if of_an_earlier_launch "$sample"; then want=0; else want=1; fi
+        [ "$want" = "$expected" ] || fail "Self-check of_an_earlier_launch broke on the time '$sample': it answered $want, not $expected."
+    done
+    say "never_started, simctl_only and of_an_earlier_launch answered their fixed samples right."
 }
 
-# The crash reports of the app that the simulator wrote since the last launch began, without a wait.
+# Whether a crash report is of a launch before the last one, by the time at which its app was launched
+# ("2026-12-31 14:55:13.1239 +0000"). A time that is missing or of another zone says nothing, and the
+# report then counts as one of the last launch.
+of_an_earlier_launch() {
+    [[ $1 == ????-??-??\ ??:??:??*+0000 ]] && [[ ${1:0:19} < $launched_since ]]
+}
+
+# The crash reports of the app that the simulator wrote since the last launch began, without a wait. The
+# one of the launch before can come late: a slow runner wrote the one of the planted layout-throw 96 s
+# after the crash (run 52981766603), into the next launch, which had not started the app at all.
 crash_reports() {
+    local report
     find "$HOME/Library/Logs/DiagnosticReports" -name "$executable-*.ips" \
-        -newer "$work/launched" 2> /dev/null || true
+        -newer "$work/launched" 2> /dev/null | while IFS= read -r report; do
+        of_an_earlier_launch "$(tail -n +2 "$report" 2> /dev/null | jq -r '.procLaunch // empty' 2> /dev/null)" ||
+            printf '%s\n' "$report"
+    done || true
 }
 
 # Settles the outcome of a launch that the script ended early and whose app started while it did (see
 # early_cut), with no final line; the file of the lines may be missing. A page of the walk that failed
 # and an app that crashed stay failures. Without either, the script itself cut the launch, which says
 # nothing of a page: a runner that is too slow. So does the failed page of a planted launch, which is
-# what the launch is for. Takes the launch's argument. A crash report of the launch before (the planted
-# layout-throw) that comes late counts here too, and the planted early-end would then pass although it
-# was cut: accepted, since it takes both rare events in one launch and concerns no page of the app.
+# what the launch is for. Takes the launch's argument.
 settle_early_cut() {
     explain
     if [[ $1 != --page-walk-plant=* ]] && grep -q '^page-walk: FAIL ' "$lines" 2> /dev/null; then
@@ -2077,8 +2108,7 @@ launch() {
 
 # What the simulator recorded about a crash since the launch: the crash report's time, exception and
 # termination and the frames of the thread that crashed, never the whole report, which names the
-# machine. The report can come some seconds after the crash, so one of the launch before can be
-# among them; its time, against the launch's, tells.
+# machine. The report can come some seconds after the crash.
 show_crash_reports() {
     local give_up
     local reports

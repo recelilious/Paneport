@@ -169,7 +169,7 @@ public sealed class SessionExportTests : IDisposable
         Assert.Contains("<email>", text, StringComparison.Ordinal);
         Assert.All(
             text.Split('\n', StringSplitOptions.RemoveEmptyEntries),
-            line => Assert.All(PersonalData.Rules, rule => Assert.False(rule.FiresOn(line, "export.jsonl"), rule.Id + ": " + line)));
+            line => Assert.All(PersonalData.Rules, rule => Assert.False(rule.FiresOn(line, "export.txt"), rule.Id + ": " + line)));
     }
 
     [Fact]

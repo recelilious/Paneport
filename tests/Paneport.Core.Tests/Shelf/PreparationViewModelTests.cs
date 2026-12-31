@@ -151,7 +151,7 @@ public sealed class PreparationViewModelTests : IDisposable
         Assert.Equal(PreparationStep.NotConnected, Page.Step);
     }
 
-    // The sheet says to look after LocalDevVPN, which takes the player out of Paneport.
+    // The sheet says to look after the VPN, which takes the player out of Paneport.
     [Fact]
     public async Task OnceItSaysNotConnectedAWayOutAndBackKeepsTheButton()
     {

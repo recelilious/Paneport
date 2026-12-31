@@ -393,7 +393,7 @@ public sealed class SessionMonitorTests : IDisposable
 
         foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            Assert.All(PersonalData.Rules, rule => Assert.False(rule.FiresOn(line, "export.jsonl"), rule.Id + ": " + line));
+            Assert.All(PersonalData.Rules, rule => Assert.False(rule.FiresOn(line, "export.txt"), rule.Id + ": " + line));
         }
 
         // The app's own long values stay, since a report needs them.

@@ -119,7 +119,7 @@ The `ios` and `native` jobs in `.github/workflows/ci.yml` are the macOS build ho
 
 | Item | Value |
 |---|---|
-| Tools | AltStore Classic 2.2 or later on the iPhone, the first release whose notes state support for sideloading apps with the increased memory limit entitlement, and AltServer for Windows. The newest releases on 2026-12-31 were AltStore 2.3.5 and AltServer 1.8.8, both of 2026-12-30. Older ones could not sign in with an Apple account from about 2026-12-25 on. The release notes come later than the releases ([AltStore](https://faq.altstore.io/release-notes/altstore), [AltServer](https://faq.altstore.io/release-notes/altserver)). L1's acceptance run, on 2026-11-30, used AltStore 2.3.3. |
+| Tools | AltStore Classic 2.2 or later on the iPhone, the first release whose notes state support for sideloading apps with the increased memory limit entitlement, and AltServer for Windows. The newest releases on 2026-12-31 were AltStore 2.3.5 ([AltStore's own list](https://cdn.altstore.io/file/altstore/apps.json)) and AltServer 1.8.8, both of 2026-12-30. By AltStore's announcement they repair the sign-in with an Apple account, which had failed with the errors -20970 and -29004 since late December. The release notes come later than the releases: on that day they ended with 2.3.4 ([AltStore](https://faq.altstore.io/release-notes/altstore)) and 1.8.6 ([AltServer](https://faq.altstore.io/release-notes/altserver)). L1's acceptance run, on 2026-11-30, used AltStore 2.3.3. |
 | Account | A free Apple account, which signs as a Personal Team (D2). Its Apple ID is entered only into iTunes, AltServer and AltStore, and never into this repository, a record or a chat. |
 | Limits of the free account | Three active sideloaded apps, AltStore among them; ten App IDs, each held for a week; and profiles that expire after seven days ([activating apps](https://faq.altstore.io/altstore-classic/activating-apps), [App IDs](https://faq.altstore.io/altstore-classic/app-ids)). Both flavors share one bundle identifier, so they use one App ID and one app slot (D12). |
 
@@ -145,7 +145,7 @@ An app installed over another with the same bundle identifier replaces it and ke
 
 **Without a computer.** Since AltStore 2.3, of 2026-09-14, the iPhone can install and refresh apps by itself once it is set up with a computer, which AltStore calls [Remote AltServer](https://faq.altstore.io/altstore-classic/remote-altservers). It needs Wi-Fi and LocalDevVPN. C-0009 section 5 does not name this route, and no record says which memory limit an app has that was installed this way.
 
-**Never in a record.** What AltStore, AltServer, iTunes and Settings show: the Apple ID, the developer's name under VPN & Device Management, the device's name, its UDID or serial number, and the re-signed bundle identifier. Never attach a screenshot of those apps, and never name the download path of an `.ipa` (C-0012 section 4). Paneport's own pages show none of these values ([ios-app-head.md](ios-app-head.md) section 8).
+**Never in a record.** What AltStore, AltServer, iTunes, iCloud and Settings show: the Apple ID, the developer's name under VPN & Device Management, the device's name, its UDID or serial number, and the re-signed bundle identifier. Never attach a screenshot of those apps, and never name the download path of an `.ipa` (C-0012 section 4). Paneport's own pages show none of these values ([ios-app-head.md](ios-app-head.md) section 8).
 
 ## 7. Never in the repository
 
@@ -162,6 +162,7 @@ An app installed over another with the same bundle identifier replaces it and ke
 
 Public material consulted (C-0001 section 6):
 
+- AltStore's guides and release notes, linked in section 6, and the README of StikDebug, read on 2026-12-31.
 - .NET 10 release metadata: <https://github.com/dotnet/core/blob/main/release-notes/10.0/releases.json>
 - Workload sets, and `sdk.workloadVersion` in `global.json`: <https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-workload-sets>
 - `dotnet workload install`: <https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-workload-install>

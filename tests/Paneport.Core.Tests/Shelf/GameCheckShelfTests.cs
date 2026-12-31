@@ -3,6 +3,7 @@
 
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
+using Paneport.Core.Tests.Library;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -62,6 +63,9 @@ public sealed class GameCheckShelfTests : IDisposable
         Assert.Equal("Nothing here yet", _fixture.Shelf.Empty!.Title);
         Assert.Equal(["Sign in to Steam", "Add a program from a file"], _fixture.Shelf.Empty.Buttons.Select(button => button.Text));
 
+        // The row can be started, so the line on the preparation stands above it.
+        Assert.Equal("The first start takes a few seconds to prepare", _fixture.Shelf.Subtitle);
+
         await _fixture.SelectAsync(FrameTabKind.Downloads);
         _fixture.Added.Add(ShelfFixture.Program("orchard", "Orchard"));
         await _fixture.SelectAsync(FrameTabKind.Library);
@@ -99,8 +103,44 @@ public sealed class GameCheckShelfTests : IDisposable
         Assert.Equal(("Game check", RowKind.Page), (row.Name, row.Kind));
         await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)row.Command!).ExecuteAsync(null);
 
-        Assert.Equal(GameCheck.Id, Assert.IsType<TitlePageViewModel>(pages.Top).Id);
+        var page = Assert.IsType<TitlePageViewModel>(pages.Top);
+        Assert.Equal(GameCheck.Id, page.Id);
         Assert.Null(_games.Controller.Title);
+
+        // It always uses the shared Windows files, so its advanced settings have no row for them.
+        Assert.Equal(2, await AdvancedRowsAsync(page, pages));
+    }
+
+    // S8.5.23: a program that the user added under that name, to an app without the check program, is ordinary.
+    [Fact]
+    public async Task AProgramOfThatNameThatTheUserAddedIsOrdinaryOnTheShelfAndItsPage()
+    {
+        var workspace = new ImportWorkspace();
+        var id = await workspace.AddUnderTheCheckProgramsNameAsync();
+        workspace.BringGameCheck();
+        await workspace.Importer.PlaceGameCheckAsync();
+        using var games = new SteamGameFixture(workspace: workspace);
+        var fixture = new ShelfFixture();
+        fixture.Fakes.Games = games.Games;
+        fixture.Fakes.ImportedTitles = workspace.Library;
+        await fixture.ShowAsync();
+
+        var row = fixture.Row("Paneport check");
+        Assert.StartsWith("From a file", row.Line, StringComparison.Ordinal);
+        Assert.Null(fixture.Shelf.Empty);
+
+        await row.OpenCommand.ExecuteAsync(null);
+        var pages = fixture.Frame.SelectedPages;
+        var page = Assert.IsType<TitlePageViewModel>(pages.Top);
+        Assert.Equal(id, page.Id);
+        Assert.NotEmpty(page.Menu);
+        Assert.Equal(3, await AdvancedRowsAsync(page, pages));
+    }
+
+    private static async Task<int> AdvancedRowsAsync(TitlePageViewModel page, PageStack pages)
+    {
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Settings!.Advanced.Command!).ExecuteAsync(null);
+        return Assert.Single(Assert.IsType<TitleAdvancedViewModel>(pages.Top).Groups).Rows.Count;
     }
 
     [Fact]

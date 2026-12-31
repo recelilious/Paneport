@@ -131,7 +131,7 @@ FEX-darwin carries such changes, but since 2026-11-08 its Darwin support is five
 - **How a game fails (2026-12-24).** `missing_dll.exe` and `failures.exe` end as games end that cannot run: a DLL is missing, the program reads address 0, it calls a function that Wine lacks, or it needs the .NET Framework, which the app does not have. Their cases hold the exit code and the line of Wine that name each cause, so that a change of either shows here and not in what the app tells the player.
 - **The C runtime.** `-D__USE_MINGW_ANSI_STDIO=0` keeps the UCRT's formatting, as in the C program of the runtime review, so that no gdtoa code is linked ([forks.md](forks.md) section 9).
 - **Sections.** `-Wl,--section-alignment,16384` for every program but `sections.exe`, `sections_large.exe` and `game_imports.exe`, which have the 4 KiB of the programs that players run (section 5), as the brief's risks propose ([x86_to_arm_translation.md](../research/x86_to_arm_translation.md) KQ2).
-- **Reproducible bytes.** `-Wl,--no-insert-timestamp`, since S4.0.3, so that two builds of one commit give the same files: the `runtime` job builds the test programs and the Dock host again and compares their hashes with those of the `builds` job, whose files the `ios` job bundles (C-0011 section 4). FEX's module and Wine's modules do not have the flag and are not compared.
+- **Reproducible bytes.** `-Wl,--no-insert-timestamp`, since S4.0.3, so that two builds of one commit give the same files: the `runtime` job builds the test programs, the Dock host and the check program again and compares their hashes with those of the `builds` job, whose files the `ios` job bundles (C-0011 section 4). FEX's module and Wine's modules do not have the flag and are not compared.
 
 ## 5. The harness
 

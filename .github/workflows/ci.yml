@@ -1743,10 +1743,23 @@ jobs:
           fi
           cat "$RUNNER_TEMP/dockhost-sums"
 
-      # The hash of the check program, which the check of the bundle compares with its title's entry.
-      - name: Check that the check program is there
+      # S8.5.23: the check program that the apps bundle is that of the builds job too, on whose list
+      # of all files it stands. The check of the bundle compares it with its title's entry besides.
+      - name: Check that the check program is the file that the builds job built
         if: ${{ !cancelled() }}
-        run: shasum -a 256 build/gamecheck/product/gamecheck.exe
+        env:
+          BUILDS_SUMS: ${{ needs.builds.outputs.programs }}
+        run: |
+          if [ -z "$BUILDS_SUMS" ]; then
+            echo "::error title=Check program::The builds job passed no list of hashes."
+            exit 1
+          fi
+          hash=$(shasum -a 256 build/gamecheck/product/gamecheck.exe | cut -d ' ' -f 1)
+          if ! grep -qxF "$hash  gamecheck/product/gamecheck.exe" <<< "$BUILDS_SUMS"; then
+            echo "::error title=Check program::The bundled check program is not the file that the builds job built."
+            exit 1
+          fi
+          echo "$hash  gamecheck/product/gamecheck.exe"
 
       # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job
@@ -2187,18 +2200,19 @@ jobs:
       # pages, and a walk through them, in the simulated iPhone that the first part left, which the script
       # deletes. A page that does not open fails the job. When the simulator or the Mac stops answering, the
       # script takes the pictures that are missing in a second attempt, in a simulated iPhone of its own. The
-      # 158 pictures and five walks took 973 s (run 52347900870), about 6 s a picture, and the on-screen
-      # controls and their presets bring 40 pictures and a walk more, so one attempt gets 1300 s. The worst end of
-      # both is 2 * (1300 + 100 + 100) = 3000 s, and the step's 58 minutes must stay 8 minutes above it, for
-      # the reason given at the walk. It runs only after a first part that passed, and one that passes ends
+      # 200 pictures and six walks of run 52850041565 needed a little more than 1300 s, five for a picture, and
+      # the last few came only with the second attempt, which is there for a simulator that is stuck. So the
+      # 205 pictures and six walks of today get 1420 s, and the script waits less at each. The worst end is
+      # 2 * (1420 + 100 + 100) = 3240 s, and the step's 62 minutes must stay 8 minutes above it, for the
+      # reason given at the walk. It runs only after a first part that passed, and one that passes ends
       # within 62 minutes, even at its second attempt (1987 and 100 s for the first, 1620 s for the second).
-      # With the 50 minutes of the steps before that, 170 minutes, the job's limit of 175 holds.
+      # With the 50 minutes of the steps before that, 174 minutes, the job's limit of 175 holds.
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
         id: native-pictures
         if: ${{ !cancelled() && steps.walk.outcome == 'success' }}
-        timeout-minutes: 58
+        timeout-minutes: 62
         run: |
-          eng/mac/take-native-pictures.sh --device "$RUNNER_TEMP/walk-device.txt" --budget 1300 \
+          eng/mac/take-native-pictures.sh --device "$RUNNER_TEMP/walk-device.txt" --budget 1420 \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app build/native-page-pictures
 
       # Invented titles only (tests/device/NativePages), so the pictures show nobody's library.

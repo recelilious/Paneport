@@ -75,6 +75,54 @@ public sealed class GameCheckTests : IDisposable
         Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(GameCheck.Id));
     }
 
+    // Such as after an older build was installed again. The new entry is the only way back to the title.
+    [Fact]
+    public async Task AnEntryThatThisBuildCannotReadIsReplacedWithOneWarning()
+    {
+        _workspace.BringGameCheck();
+        await _workspace.Importer.PlaceGameCheckAsync();
+        await _workspace.Device.UpdateAsync(GameCheck.Id, entry => entry! with { JitPoolMiB = 512 }, Token);
+        var file = Path.Combine(_workspace.Storage.PathOf(StorageLayout.Compat), GameCheck.Id + ".json");
+        var newer = File.ReadAllText(file).Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2", StringComparison.Ordinal);
+        File.WriteAllText(file, newer);
+        Assert.Equal(TitleEntryStatus.Rejected, (await _workspace.Device.LoadAsync(GameCheck.Id, Token)).Status);
+
+        Assert.True(await _workspace.Importer.PlaceGameCheckAsync());
+
+        Assert.Null((await _workspace.Device.LoadAsync(GameCheck.Id, Token)).Entry!.JitPoolMiB);
+        Assert.Equal(
+            "The check program's device entry is rejected, and a new one replaces it.",
+            Assert.Single(_workspace.Log.Lines, line => line.Level == LogLevel.Warning).Message);
+    }
+
+    // An app without the check program gave a program of that name its identity. It stays the user's, also where the
+    // reviewed entry of the check program lies under that identity now.
+    [Fact]
+    public async Task AProgramThatTheUserAddedUnderItsNameStaysTheUsers()
+    {
+        var id = await _workspace.AddUnderTheCheckProgramsNameAsync();
+        _workspace.ReviewGameCheck(_workspace.BringGameCheck());
+        var own = (await _workspace.Device.LoadAsync(id, Token)).Entry!.Id.ExeSha256;
+
+        Assert.False(await _workspace.Importer.PlaceGameCheckAsync());
+
+        var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
+        Assert.Equal((id, "Paneport check", false), (title.Id, title.Name, title.IsBuiltIn));
+        Assert.StartsWith(_workspace.Storage.PathOf(StorageLayout.Library), _workspace.Importer.InstallFolderOf(id), StringComparison.Ordinal);
+        Assert.Equal(own, (await _workspace.Device.LoadAsync(id, Token)).Entry!.Id.ExeSha256);
+        Assert.Single(
+            _workspace.Log.Lines, line => line.Message.Contains("has the check program's identity", StringComparison.Ordinal));
+
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+
+        // Once it is removed, the next start of the app has the check program.
+        await _workspace.Importer.RemoveAsync(id, Token);
+        _workspace.StartAgain();
+        Assert.True(await _workspace.Importer.PlaceGameCheckAsync());
+        Assert.True(Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).IsBuiltIn);
+    }
+
     // Nothing in the app removes this title, so nothing would remove Windows files of its own.
     [Theory]
     [InlineData(false)]

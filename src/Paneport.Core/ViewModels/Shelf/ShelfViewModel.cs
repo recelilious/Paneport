@@ -62,8 +62,9 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     public override string Header => LibraryTexts.Header;
 
     /// <summary>
-    /// Gets the line under the heading on the preparation that a game needs, or an empty text for no line. An
-    /// empty shelf has nothing to start, so it has no line.
+    /// Gets the line under the heading on the preparation that a game needs, or an empty text for no line. A
+    /// shelf without any row has nothing to start, so it has no line. The row of the check program brings it, also
+    /// where that leaves the shelf empty (<see cref="Empty"/>).
     /// </summary>
     [ObservableProperty]
     public partial string Subtitle { get; private set; } = string.Empty;

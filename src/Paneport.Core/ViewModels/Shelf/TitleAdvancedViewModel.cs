@@ -56,13 +56,13 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
     internal Task Reload { get; private set; } = Task.CompletedTask;
 
     // How many rows the page of a title has, which the note of the title's page counts too.
-    internal static int RowsOf(TitleId id) => OffersFiles(id) ? 3 : 2;
+    // The check program has none for its Windows files: it always uses the shared ones (session-flow.md section 2.4).
+    internal static int RowsOf(bool isBuiltIn) => isBuiltIn ? 2 : 3;
 
     // Whether the title's Windows files are ones that the player chose: the device layer also notes them at a
     // title's first start, which is no choice.
     internal static bool HasOwnFiles(CompatTitle title) =>
-        OffersFiles(title.Effective.Id)
-            && title.Device.Entry?.Prefix is { } noted && noted != FilesWithoutItsOwn(title);
+        title.Device.Entry?.Prefix is { } noted && noted != FilesWithoutItsOwn(title);
 
     // Whether the title says how its programs run.
     internal static bool HasOwnWayToRun(CompatTitle title) => FasterOf(title.Device.Entry?.Translator) is not null;
@@ -126,9 +126,6 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
 
     private void OnTitleChanged(object? sender, PropertyChangedEventArgs e) => Update();
 
-    // The check program always uses the shared Windows files (docs/design/session-flow.md section 2.4).
-    private static bool OffersFiles(TitleId id) => id != GameCheck.Id;
-
     private static PrefixMode FilesWithoutItsOwn(CompatTitle title) =>
         title.Bundled.Entry?.Prefix ?? title.Defaults.Prefix ?? PrefixMode.Shared;
 
@@ -154,7 +151,7 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
         {
             ShowPrograms(title);
             ShowMemory(title);
-            if (OffersFiles(_id))
+            if (!_settings.IsBuiltIn)
             {
                 ShowFiles(title);
             }
@@ -178,7 +175,7 @@ public sealed partial class TitleAdvancedViewModel : RowsPageViewModel
             KeepFilesCommand,
             IsDestructive: false);
         IReadOnlyList<SettingRowViewModel> rows =
-            OffersFiles(_id) ? [_programs, _memory, _files] : [_programs, _memory];
+            _settings.IsBuiltIn ? [_programs, _memory] : [_programs, _memory, _files];
         Show([new("compatibility", DefaultsTexts.Compatibility, rows, footer)], question);
     }
 

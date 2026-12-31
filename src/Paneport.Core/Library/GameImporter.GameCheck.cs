@@ -61,6 +61,14 @@ public sealed partial class GameImporter
             return true;
         }
 
+        // Nothing else brings this title back, so a file that this build cannot read does not stay, unlike any other
+        // title's (docs/design/compat-db.md section 7).
+        if (old.Status == TitleEntryStatus.Rejected)
+        {
+            _log.Write(
+                LogLevel.Warning, LogSource, "The check program's device entry is rejected, and a new one replaces it.");
+        }
+
         var classified = FolderClassifier.Classify(folder, GameCheck.Program, CancellationToken.None);
 
         // What the user set for the title stays, but it always uses the shared Windows files: nothing in the app

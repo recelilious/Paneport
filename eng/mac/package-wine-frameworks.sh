@@ -259,21 +259,24 @@ done
 # modules go in. FEX's modules go beside the ARM64 ones, where Wine's loader finds them by name.
 pe_count=0
 skipped=0
-# Copies the PE modules of the folder $1 into the folder $2.
+# Copies the PE modules of the folder $1 into the folder $2, with one cp for all of them, which clones
+# each file (-c) where the volume can: with a cp for each, the 1,580 modules took 20 s.
 copy_modules() {
-    local from=$1 to=$2 file count=$pe_count
+    local from=$1 to=$2 file
+    local modules=()
     mkdir -p "$to"
     for file in "$from"/*; do
         [ -f "$file" ] || continue
         case "$file" in
             *.dll | *.exe | *.drv | *.sys | *.acm | *.cpl | *.ocx | *.tlb | *.ax | *.ds | *.com | *.msstyles | *.vxd | *.mod16 | *.dll16 | *.exe16 | *.drv16)
-                cp "$file" "$to/"
-                pe_count=$((pe_count + 1))
+                modules+=("$file")
                 ;;
             *) skipped=$((skipped + 1)) ;;
         esac
     done
-    [ "$pe_count" -gt "$count" ] || fail "$from holds no PE module."
+    [ ${#modules[@]} -gt 0 ] || fail "$from holds no PE module."
+    cp -c "${modules[@]}" "$to/"
+    pe_count=$((pe_count + ${#modules[@]}))
 }
 folders=(aarch64-windows)
 copy_modules "$pe" "$out/wine/aarch64-windows"
@@ -305,23 +308,25 @@ say "$pe_count PE modules, with i386 ones: $([ -n "$pe32" ] && echo yes || echo 
 # names a variable of a function <function>@<bytes of arguments>.<variable>, which has the form of
 # an e-mail address, and tools/ScanPackage.cs found hundreds of them. strip_module of
 # make-template-prefix.sh does the same, since the template's copies must stay identical to these.
-# A module that the tool cannot strip stays whole, and is named.
+# A module that the tool cannot strip stays whole, and is named. The tool runs on as many modules at once
+# as the Mac has cores: one after the other, they took 40 s.
+strip_modules='tool=$1 option=$2
+shift 2
+for file in "$@"; do
+    "$tool" "$option" "$file" 2> /dev/null || printf "%s\n" "${file##*/}"
+done'
 if [ -n "$strip" ]; then
+    cores=$(getconf _NPROCESSORS_ONLN)
     for folder in "${folders[@]}"; do
         before=$(du -sk "$out/wine/$folder" | cut -f 1)
-        stripped=0
-        kept=""
         option=--strip-debug
         [ "$folder" != i386-windows ] || option=--strip-all
-        for file in "$out/wine/$folder"/*; do
-            if "$strip" "$option" "$file" 2> /dev/null; then
-                stripped=$((stripped + 1))
-            else
-                kept="$kept $(basename "$file")"
-            fi
-        done
+        modules=("$out/wine/$folder"/*)
+        kept=$(printf '%s\0' "${modules[@]}" |
+            xargs -0 -n 16 -P "$cores" bash -c "$strip_modules" strip_modules "$strip" "$option" | sort)
+        stripped=$((${#modules[@]} - $(grep -c . <<< "$kept" || true)))
         say "stripped the debug sections of $stripped PE modules of $folder, $before KiB to $(du -sk "$out/wine/$folder" | cut -f 1) KiB"
-        [ -z "$kept" ] || say "note: the tool could not strip:$kept"
+        [ -z "$kept" ] || say "note: the tool could not strip: ${kept//$'\n'/ }"
     done
 fi
 for folder in "${folders[@]}"; do

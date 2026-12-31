@@ -66,6 +66,20 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 - **Headers.** A new file in a fork starts with two comment lines, the copyright of recelilious and the Paneport contributors and the SPDX identifier of upstream's license (C-0003 section 4, C-0010 section 4).
 - **Commits.** Each follows its upstream's subject style: Wine's `area: Sentence.` (a root file has no area), FEX's `Area: Sentence` and DXMT's `type: sentence`. Its message says why Paneport needs the change. A cherry-pick keeps upstream's author and message and names its upstream commit. Like every commit Claude takes part in, each ends with the co-author line of C-0002 section 4, which is never removed (C-0003 section 10).
 
+**The Wine fork for East Asian letters (S8.4.8).** Nine commits on `paneport/S8.4.8-cjk-text`, on `7c99e191`, change four files, 282 lines added and 33 removed; why, [fonts.md](fonts.md) section 4 says. The pointer `external/Paneport-wine` moves to `4f9a81a1`, the branch's tip.
+
+| Commit | Subject |
+|---|---|
+| `7e789596` | win32u: Give the right shapes of CFF outlines in GGO_NATIVE and GGO_BEZIER. |
+| `3f5ab75b` | win32u: Give the Noto Sans Mono CJK faces the metrics of the classic families. |
+| `be7de011` | win32u: Let a font that a program adds take a name that is only a replacement. |
+| `46341d8c` | dwrite: Choose East Asian shapes by language and map past a letter no font has. |
+| `c9378414` | mlang: Map to the East Asian font of the session's language first. |
+| `5ae1e32d` | win32u: Keep the walk of EnumFontFamiliesEx whole while fonts come and go. |
+| `892d6cc0` | mlang: Leave a letter that other code pages have too to a font of theirs. |
+| `327452eb` | win32u: Make a linked Noto Sans Mono CJK face small enough for the base font. |
+| `4f9a81a1` | win32u: Keep two Latin letters as wide as a Chinese one under a requested width. |
+
 ## 4. Branches, pointers and rebases
 
 ### 4.1 Branches in a fork

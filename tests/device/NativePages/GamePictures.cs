@@ -256,7 +256,6 @@ internal static class GamePictures
         AppServices services, RootViewController root, bool day = false, bool isTheCheck = false)
     {
         var (phone, games) = ((SamplePhone)services.Host, services.Games!);
-        await games.Importer.DeclareNoCegAsync(SampleTitles.AddedId, declared: true, CancellationToken.None);
         phone.GoTo(JitState.Ready);
         _ = games.Controller.LaunchAsync(isTheCheck ? GameCheck.Id : SampleTitles.AddedId, CancellationToken.None);
         var wanted = phone.Starting is null ? GameLaunchPhase.Running : GameLaunchPhase.Launching;

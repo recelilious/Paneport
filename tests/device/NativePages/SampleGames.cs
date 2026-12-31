@@ -202,7 +202,7 @@ internal static class SampleGames
         });
     }
 
-    // Its folder holds two programs, and the player has not said yet that it has no copy protection.
+    // Its folder holds two programs.
     private static void SaveTheAddedProgram(GameImporter importer, string own)
     {
         // Long, as some engines name their programs, so that the picture shows how it wraps.

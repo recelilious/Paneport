@@ -74,23 +74,20 @@ internal sealed partial class NativePageWalk
         list.ContentOffset = new CGPoint(list.ContentOffset.X, points - list.AdjustedContentInset.Top);
     }
 
-    // The button of the row opens the program's page, and the page starts it, which begins with a question.
+    // The button of the row opens the program's page, and the page starts it, which leads to the sheet while
+    // the phone is not ready.
     private async Task StartOnTheShelfAsync()
     {
         TapButton(ShelfAction.Start, SampleTitles.AddedName);
         await UntilAsync(
-            () => PagesDiffer(2) ?? (TitlePage().Header == SampleTitles.AddedName ? null : "another page opened"),
-            "The page after a start on the shelf");
-        await AnswerAsync(TitlePage(), yes: false);
-        await UntilAsync(() => SheetIsLeft() ?? StartDiffers(), "The page of the program to start");
+            () => PagesDiffer(2)
+                ?? (TitlePage().Header == SampleTitles.AddedName ? SheetDiffers(PreparationStep.Asks) : "another page opened"),
+            "The sheet after a start on the shelf");
     }
 
-    // The sheet comes after the question about the copy protection, whose alert still goes away then.
+    // The sheet that the start from the shelf led to.
     private async Task LeaveTheSheetAsync()
     {
-        Start();
-        await AnswerAsync(TitlePage(), yes: true);
-        await UntilAsync(() => SheetDiffers(PreparationStep.Asks), "The sheet that asks");
         await EnlargeAsync(Cover().TopViewController!, "The sheet that asks", () => Cover().TopViewController!.View!);
         await UntilAsync(() => SheetDiffers(PreparationStep.Asks), "The sheet in its own size");
         Press(PreparationTexts.Later);

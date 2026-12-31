@@ -23,6 +23,12 @@ public sealed record SteamScan(uint AppId, string Content, ClassificationResult?
     /// </summary>
     public bool DeviceEntryRejected { get; init; }
 
+    /// <summary>
+    /// Gets the <c>.exe</c> files of the folder, which the user may choose from, relative to it
+    /// with forward slashes, those nearest its top first.
+    /// </summary>
+    public IReadOnlyList<string> Programs { get; init; } = [];
+
     /// <summary>Gets what the scan cost, or null when it failed.</summary>
     public SteamScanCost? Cost { get; init; }
 

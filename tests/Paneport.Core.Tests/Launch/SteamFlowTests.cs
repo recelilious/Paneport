@@ -103,7 +103,7 @@ public sealed class SteamFlowTests : IAsyncDisposable
         await run.Library.SyncAsync(Token);
         await UntilAsync(() => page.CanUpdate, "the pending update");
         await page.InstallCommand.ExecuteAsync(null);
-        await UntilAsync(() => page.LaunchText == LaunchTexts.CopyProtection, "the refusal");
+        await UntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.NeedsDock, "the refusal");
 
         Assert.False(page.ShowsPlay);
         await RefusedAsync(run, SteamLaunchReason.CegYes);

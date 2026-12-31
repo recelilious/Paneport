@@ -139,7 +139,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
 
     /// <summary>
     /// Makes sure the title's classification is current: scans its install folder unless this run
-    /// already scanned the installed content for the program that would start now.
+    /// already scanned the installed content for the program that would start now, and a program
+    /// that the user chose is still there.
     /// </summary>
     /// <param name="appId">The title's app ID.</param>
     /// <param name="cancellationToken">Cancels the scan; nothing is stored then.</param>
@@ -159,12 +160,15 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
                 return null;
             }
 
-            // The program can change under the same content, with another entry or other facts.
-            if (LatestOf(appId) is { Failed: false } latest && latest.Content == install.Content
-                && latest.Program == (await _compat.LoadAsync(TitleId.Steam(appId), cancellationToken).ConfigureAwait(false))
-                    .Effective.Executable?.Path)
+            // The program can change under the same content, with another entry or other facts, and
+            // the user can delete the one that they chose.
+            if (LatestOf(appId) is { Failed: false } latest && latest.Content == install.Content)
             {
-                return latest;
+                var title = await _compat.LoadAsync(TitleId.Steam(appId), cancellationToken).ConfigureAwait(false);
+                if (latest.Program == title.Effective.Executable?.Path && GoneChoiceOf(title, install) is null)
+                {
+                    return latest;
+                }
             }
 
             fresh = await ScanAsync(install, cancellationToken).ConfigureAwait(false);
@@ -534,19 +538,71 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         Enqueue(appId, force: true);
     }
 
+    // The program that the device entry names and the install folder does not hold, or null. A
+    // folder that is gone as a whole says nothing of the choice.
+    private static string? GoneChoiceOf(CompatTitle title, SteamInstall install) =>
+        title.Device.Entry?.Executable?.Path is { } chosen
+        && Directory.Exists(install.InstallFolder)
+        && !File.Exists(Path.Combine(install.InstallFolder, chosen))
+            ? chosen
+            : null;
+
+    // A chosen program that is gone, as after an update or a deletion, counts as none (C-0008
+    // section 5): it leaves the entry with the markers that were read for it. A rejected entry is
+    // never loaded, so it is never touched.
+    private async Task<CompatTitle> DropGoneChoiceAsync(
+        CompatTitle title, SteamInstall install, CancellationToken cancellationToken)
+    {
+        if (GoneChoiceOf(title, install) is not { } gone)
+        {
+            return title;
+        }
+
+        var id = TitleId.Steam(install.AppId);
+        try
+        {
+            await _compat.Device.UpdateAsync(
+                    id,
+                    entry => entry is not null && entry.Executable?.Path == gone
+                        ? entry with { Executable = null, Drm = null, Architecture = null }
+                        : null,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Taking back a chosen program that is gone failed ({exception.GetType().Name}).");
+            return title;
+        }
+
+        return await _compat.LoadAsync(id, cancellationToken).ConfigureAwait(false);
+    }
+
     // Scans an install folder and stores the result; the caller holds the gate. Returns null, with
     // nothing stored, when the title is gone by the time the scan has read its folder.
     private async Task<SteamScan?> ScanAsync(SteamInstall install, CancellationToken cancellationToken)
     {
         var id = TitleId.Steam(install.AppId);
         var title = await _compat.LoadAsync(id, cancellationToken).ConfigureAwait(false);
+        title = await DropGoneChoiceAsync(title, install, cancellationToken).ConfigureAwait(false);
         var main = title.Effective.Executable?.Path;
         ClassificationResult? result;
+        var programs = new List<string>();
+        void met(string path, FolderFileKind kind)
+        {
+            if (kind == FolderFileKind.Program
+                && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                && TitleEntryRules.IsRelativePath(path))
+            {
+                programs.Add(path);
+            }
+        }
+
         var started = Stopwatch.GetTimestamp();
         try
         {
             result = await Task.Run(
-                () => FolderClassifier.Classify(install.InstallFolder, main, null, true, cancellationToken),
+                () => FolderClassifier.Classify(install.InstallFolder, main, met, true, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SecurityException)
@@ -594,8 +650,16 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         }
 
         var milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+        // Those nearest the folder's top first, as for an added game.
+        programs.Sort((left, right) =>
+        {
+            var depth = left.Count(character => character == '/').CompareTo(right.Count(character => character == '/'));
+            return depth != 0 ? depth : StringComparer.OrdinalIgnoreCase.Compare(left, right);
+        });
         var scan = new SteamScan(install.AppId, install.Content, result)
         {
+            Programs = result is null ? [] : programs,
             DeviceEntryRejected = rejected && result is not null,
             Program = main,
             Cost = result is null ? null : new SteamScanCost(milliseconds, result.FilesSeen, result.BytesRead),

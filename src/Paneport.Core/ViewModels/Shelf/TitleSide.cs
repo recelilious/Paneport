@@ -36,8 +36,9 @@ internal sealed record TitleState(TitleAction Action, string ActionText, bool Ca
 
     public IReadOnlyList<IReadOnlyList<ShelfMenuItem>> ProgramMenu { get; init; } = [];
 
-    // The section under the settings holds the program of an added one and a switch: that of an
-    // added program's declaration, or that of a Steam game's start without Steam.
+    // The section under the settings holds the program of the title, where the player may choose
+    // it, and a switch: that of an added program's declaration, or that of a Steam game's start
+    // without Steam.
     public string SectionHeader { get; init; } = string.Empty;
 
     public bool OffersSwitch { get; init; }

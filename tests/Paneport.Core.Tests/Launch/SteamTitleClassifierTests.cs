@@ -555,6 +555,173 @@ public sealed class SteamTitleClassifierTests : IDisposable
         Assert.Equal("other.exe", scan!.Program);
     }
 
+    // Stage S8.6.6: what the player may choose from, those nearest the top of the folder first.
+    [Fact]
+    public async Task TheScanListsTheProgramsNearestTheTopFirst()
+    {
+        var builder = Install("clean");
+        var program = new SyntheticImage().Build();
+        foreach (var name in (string[])["tools/deep/c.exe", "tools/b.EXE", "Zed.exe", "tools/A.exe", "plugins.dll"])
+        {
+            builder.AddFile(name, program);
+        }
+
+        await builder.SaveManifestAsync();
+
+        var scan = await Classifier(builder).ClassifyAsync(AppId, Token);
+
+        Assert.Equal(["game.exe", "Zed.exe", "tools/A.exe", "tools/b.EXE", "tools/deep/c.exe"], scan!.Programs);
+    }
+
+    // A file that the walk cannot open is not taken for a program, whatever its name says.
+    [Fact]
+    public async Task AFileOfAProgramsNameThatCannotBeOpenedIsNotListed()
+    {
+        var builder = Install("clean");
+        builder.AddFile("locked.exe", new SyntheticImage().Build());
+        await builder.SaveManifestAsync();
+        var locked = Path.Combine(builder.InstallFolder, "locked.exe");
+        FileStream? held = null;
+        if (OperatingSystem.IsWindows())
+        {
+            held = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+        else
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.None);
+        }
+
+        try
+        {
+            // A user that is root reads the file whatever its mode, and then it is a program.
+            var blocked = OperatingSystem.IsWindows()
+                || !string.Equals(Environment.UserName, "root", StringComparison.Ordinal);
+
+            var scan = await Classifier(builder).ClassifyAsync(AppId, Token);
+
+            Assert.Equal(blocked ? ["game.exe"] : ["game.exe", "locked.exe"], scan!.Programs);
+        }
+        finally
+        {
+            held?.Dispose();
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TheScanReadsTheChosenProgramAsTheMainOne()
+    {
+        var builder = Install("clean");
+        var wrapped = new SyntheticImage { Machine = 0x14C, EntrySection = 2 };
+        wrapped.ExtraSections.Add(".bind");
+        builder.AddFile("other.exe", wrapped.Build());
+        await builder.SaveManifestAsync();
+        WriteBundled(cegNo: true);
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = BundledSlug },
+            Executable = new ExecutableSpec { Path = "other.exe" },
+        });
+
+        var scan = await Classifier(builder).ClassifyAsync(AppId, Token);
+
+        Assert.Equal("other.exe", scan!.Program);
+        var entry = await DeviceEntryAsync();
+        Assert.Equal((TitleArchitecture.X86, true), (entry!.Architecture, entry.Drm!.SteamStub));
+        Assert.Equal("other.exe", entry.Executable!.Path);
+        Assert.Contains(scan.Result!.Findings, finding => finding.Reason == ClassificationReason.EntryInLastSection);
+    }
+
+    // A chosen program that an update or the player took away counts as none (C-0008 section 5).
+    [Fact]
+    public async Task AChosenProgramThatIsGoneLeavesTheEntrySoThatTheTitlesOwnCounts()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        WriteBundled(cegNo: true);
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = BundledSlug },
+            Executable = new ExecutableSpec { Path = "gone.exe" },
+            WithoutSteam = true,
+            MemoryEstimateMiB = 2048,
+        });
+
+        var scan = await Classifier(builder).ClassifyAsync(AppId, Token);
+
+        Assert.Equal(SyntheticFolder.MainProgram, scan!.Program);
+        var entry = await DeviceEntryAsync();
+        Assert.Null(entry!.Executable);
+        Assert.Equal((true, 2048), (entry.WithoutSteam, entry.MemoryEstimateMiB));
+        Assert.Equal((false, TitleArchitecture.X64), (entry.Drm!.SteamStub, entry.Architecture));
+    }
+
+    [Fact]
+    public async Task AFolderThatIsGoneAsAWholeKeepsTheChoice()
+    {
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = "kept-slug" },
+            Executable = new ExecutableSpec { Path = "chosen.exe" },
+        });
+        var gone = new FixedInstalls(new SteamInstall(AppId, _root.FileOf("not-there"), "build 1"));
+
+        var scan = await Classifier(gone).ClassifyAsync(AppId, Token);
+
+        Assert.True(scan!.Failed);
+        Assert.Equal("chosen.exe", (await DeviceEntryAsync())!.Executable!.Path);
+    }
+
+    [Fact]
+    public async Task AChoiceThatCannotBeTakenBackIsLoggedByTheTypeOnly()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = BundledSlug },
+            Executable = new ExecutableSpec { Path = "gone.exe" },
+        });
+
+        // The save writes beside the file first, which a folder of that name stops.
+        Directory.CreateDirectory(DeviceFileOf() + ".tmp");
+
+        await Classifier(builder).ClassifyAsync(AppId, Token);
+
+        Assert.Contains(
+            _log.Lines,
+            line => line.Message == "Taking back a chosen program that is gone failed (UnauthorizedAccessException).");
+        Assert.Equal("gone.exe", (await DeviceEntryAsync())!.Executable!.Path);
+    }
+
+    [Fact]
+    public async Task EnsuringScansAgainOnceTheChosenProgramHasGone()
+    {
+        var builder = Install("clean");
+        builder.AddFile("other.exe", new SyntheticImage().Build());
+        await builder.SaveManifestAsync();
+        WriteBundled(cegNo: true);
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = BundledSlug },
+            Executable = new ExecutableSpec { Path = "other.exe" },
+        });
+        var classifier = Classifier(builder);
+        await classifier.EnsureCurrentAsync(AppId, Token);
+        await classifier.EnsureCurrentAsync(AppId, Token);
+        Assert.Equal(1, _scans);
+
+        File.Delete(Path.Combine(builder.InstallFolder, "other.exe"));
+        var scan = await classifier.EnsureCurrentAsync(AppId, Token);
+
+        Assert.Equal(2, _scans);
+        Assert.Equal(SyntheticFolder.MainProgram, scan!.Program);
+        Assert.Null((await DeviceEntryAsync())!.Executable);
+    }
+
     [Fact]
     public async Task ClassifyingAndEnsuringChangeNothingInTheInstallFolder()
     {

@@ -33,26 +33,24 @@ namespace Paneport.Core.Compat;
 /// <para>
 /// The device layer never states the launch path: <c>launch</c> follows from the merged
 /// <c>drm</c> (<see cref="LaunchRule"/>), and the bundled entry's members win. From the device
-/// layer's <c>ceg</c> the merge takes <c>unknown</c>, and for a local title also the user's
-/// declaration of <c>no</c> while the device entry lists exactly one hash, whatever else an
-/// unchecked entry holds. A Steam title can therefore
-/// take the Direct path only when a reviewed entry, or what Steam says of the installed build, sets
-/// <c>ceg</c> to <c>no</c>; a local title when a reviewed entry or the user does, and no marker is
-/// set.
+/// layer's <c>ceg</c> the merge takes <c>unknown</c>, and for a local title also a <c>no</c> while
+/// the device entry lists exactly one hash, whatever else an unchecked entry holds. A Steam title
+/// can therefore take the Direct path only when a reviewed entry, or what Steam says of the
+/// installed build, sets <c>ceg</c> to <c>no</c>. A <c>no</c> that an older version stored for a
+/// local title stays readable, and the launch rule for local titles does not read it.
 /// </para>
 /// <para>
 /// What the phone works out of Steam's data is a layer of its own (<see cref="CompatDatabase"/>):
 /// its <c>ceg</c> counts where the reviewed entry states none, and its program only for a title
-/// without a bundled entry. A Steam title for which the device layer names another program takes
-/// the Dock path, whatever the values say.
+/// without a bundled entry.
 /// </para>
 /// <para>
 /// The bundled entry's <c>drm</c> describes the program that was reviewed, so it counts only while
 /// the device runs that program. For a Steam title, the device layer names no other
 /// <c>executable.path</c>. For a local title, whose reviewed builds are its <c>exeSha256</c> values,
 /// the device layer has an entry that lists only those, whatever path it names. Otherwise only the
-/// computed classification and the user's declaration count, which gives the Dock path or a refusal once the title is
-/// classified, and <see cref="EffectiveTitleSettings.ReviewedClassification"/> says why.
+/// computed classification counts, for a Steam title with what Steam says of it, and
+/// <see cref="EffectiveTitleSettings.ReviewedClassification"/> says why.
 /// </para>
 /// <para>
 /// The Direct path starts the program that an entry names (C-0007 section 5). Where no layer names
@@ -94,9 +92,8 @@ public static class CompatPrecedence
         var executable = MergeExecutable(id, bundled, device, steam?.Program);
         var launch = LaunchRule.Decide(id.Source, drm);
 
-        // Without a program there is nothing to start. A Steam title's program is the reviewed one
-        // or Steam's, so one that the device layer names instead is never started directly.
-        var closed = executable is null || (id.Source == TitleSource.Steam && NamesAnotherProgram(bundled, device));
+        // Without a program there is nothing to start.
+        var closed = executable is null;
         var user = userDefaults ?? UserDefaults.Empty;
         return new EffectiveTitleSettings
         {
@@ -145,10 +142,6 @@ public static class CompatPrecedence
             Reports = bundled?.Reports ?? [],
         };
     }
-
-    // Whether the device layer of a Steam title names a program that the bundled entry does not.
-    internal static bool NamesAnotherProgram(TitleEntry? bundled, TitleEntry? device) =>
-        device?.Executable?.Path is { } named && named != bundled?.Executable?.Path;
 
     // Whether the device runs the program that the bundled entry was reviewed for. For a Steam title
     // that is the program at the entry's path, so a device executable with another path, or with one

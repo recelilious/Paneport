@@ -141,4 +141,65 @@ public sealed class CompatDatabase
             cancellationToken).ConfigureAwait(false);
         return readable;
     }
+
+    /// <summary>
+    /// Keeps the program that the user chose for a Steam title (C-0008 section 5), as the
+    /// <c>executable</c> of the title's device entry: the path alone. The title's own program, the
+    /// bundled entry's or without one Steam's, is kept as no choice. A change drops the stored
+    /// markers and architecture, which are those of the other program.
+    /// </summary>
+    /// <param name="id">A Steam title's identity.</param>
+    /// <param name="program">
+    /// The program, relative to the install folder, or null to take the choice back.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the change before the file is replaced.</param>
+    /// <returns>
+    /// False when the title's device entry is one that this build cannot read. It stays as it is.
+    /// </returns>
+    /// <exception cref="ArgumentException">
+    /// The title is not from Steam, or the program is not a relative path.
+    /// </exception>
+    /// <exception cref="IOException">
+    /// A file cannot be read or replaced; the old one stays. Its message can hold a local path,
+    /// so a caller logs only its type.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">
+    /// A file cannot be read or replaced; the old one stays. Its message can hold a local path,
+    /// so a caller logs only its type.
+    /// </exception>
+    public async Task<bool> ChooseProgramAsync(TitleId id, string? program, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (id.Source != TitleSource.Steam)
+        {
+            throw new ArgumentException("Only a Steam title's program is chosen this way.", nameof(id));
+        }
+
+        if (program is not null && !TitleEntryRules.IsRelativePath(program))
+        {
+            throw new ArgumentException("The program is not a path in the title's folder.", nameof(program));
+        }
+
+        var title = await LoadAsync(id, cancellationToken).ConfigureAwait(false);
+
+        // Steam's program is there only for a title without a bundled entry.
+        var usual = title.Bundled.Entry?.Executable?.Path ?? title.SteamFacts?.Program?.Path;
+        var chosen = program is null || program == usual ? null : new ExecutableSpec { Path = program };
+        var slug = title.Bundled.Entry?.Id.Slug;
+        var readable = true;
+        await Device.ChangeReadAsync(
+            id,
+            loaded =>
+            {
+                readable = loaded.Status != TitleEntryStatus.Rejected;
+
+                // Taking the choice back makes no entry where there is none.
+                var written = readable && (chosen is not null || loaded.Entry is not null);
+                return written && OwnEntry.For(id, loaded.Entry, slug) is { } entry && entry.Executable != chosen
+                    ? entry with { Executable = chosen, Drm = null, Architecture = null }
+                    : null;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return readable;
+    }
 }

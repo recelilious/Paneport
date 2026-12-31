@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Launch;
 using Paneport.Core.Texts;
 
 namespace Paneport.Core.Sessions;
@@ -31,14 +32,18 @@ public sealed partial class GameSessionController
     public GameEnd? End { get; private set; }
 
     /// <summary>
-    /// Gets the sentence that says that the game may need Steam, or null: it was started without
-    /// Steam, ended within a minute, was not quit, and no other cause is known
-    /// (start-without-steam.md section 7). A crash is no such cause, so the sentence follows the
-    /// words about it. A cause that becomes known after the end takes the sentence away, with a
-    /// change of <see cref="Notice"/>.
+    /// Gets what may have stopped a game that was started without Steam, or null: it ended within a
+    /// minute, was not quit, and no other cause is known (start-without-steam.md section 7). It
+    /// names a copy protection that was found, and Steam otherwise, and says where another program
+    /// can be chosen. A crash is no such cause, so the words follow those about it. A cause that
+    /// becomes known after the end takes them away, with a change of <see cref="Notice"/>.
     /// </summary>
     public string? MayNeedSteamNote =>
-        _endedSoonWithoutSteam && Cause is null or { Cause: EndCause.Crash } ? GameEndTexts.MayNeedSteam : null;
+        _endedSoonWithoutSteam && _withoutSteam is { } start && Cause is null or { Cause: EndCause.Crash }
+            ? UiLanguage.Sentences(
+                start.Protection == SteamProtection.Found ? LaunchTexts.ProtectionMayHaveStopped : GameEndTexts.MayNeedSteam,
+                start.HasOtherPrograms ? LaunchTexts.ChooseAnotherProgram : string.Empty)
+            : null;
 
     // Asked at the end. A program that never ran says nothing of Steam, and neither does a session
     // that the host ended with a status of its own, which is a cause by itself.

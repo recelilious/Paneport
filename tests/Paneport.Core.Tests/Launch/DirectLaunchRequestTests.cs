@@ -183,6 +183,52 @@ public sealed class DirectLaunchRequestTests : IDisposable
         Assert.NotNull(config);
     }
 
+    // Stage S8.6.6: a program that the user chose is a path alone. It starts in its own folder,
+    // without arguments and without a Steam variable.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AChosenProgramStartsInItsOwnFolderWithNothingElse(bool reviewed)
+    {
+        var install = Install();
+        Directory.CreateDirectory(Path.Combine(install.InstallFolder, "tools"));
+        File.WriteAllBytes(Path.Combine(install.InstallFolder, "tools", "editor.exe"), [0x4D, 0x5A]);
+
+        var (config, problem) = DirectLaunchRequest.Create(
+            s_direct, Chosen(new ExecutableSpec { Path = "tools/editor.exe" }, reviewed), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
+
+        Assert.Null(problem);
+        Assert.Equal("tools/editor.exe", config!.Program);
+        // No working folder of its own: the program starts in the folder that it lies in.
+        Assert.Null(config.WorkingFolder);
+        Assert.Empty(config.Arguments);
+        Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
+    }
+
+    [Theory]
+    [InlineData(true, "-x", null)]
+    [InlineData(true, null, "tools")]
+    [InlineData(false, "-x", null)]
+    [InlineData(false, null, ".")]
+    public void AnotherProgramWithArgumentsOrAFolderIsRefused(bool reviewed, string? argument, string? folder)
+    {
+        var install = Install();
+        Directory.CreateDirectory(Path.Combine(install.InstallFolder, "tools"));
+        File.WriteAllBytes(Path.Combine(install.InstallFolder, "tools", "editor.exe"), [0x4D, 0x5A]);
+        var program = new ExecutableSpec
+        {
+            Path = "tools/editor.exe",
+            Arguments = argument is null ? null : [argument],
+            WorkingDirectory = folder,
+        };
+
+        var (config, problem) = DirectLaunchRequest.Create(
+            s_direct, Chosen(program, reviewed), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
+
+        Assert.Null(config);
+        Assert.Equal("The program's arguments or working directory on this device are not the reviewed ones.", problem);
+    }
+
     [Theory]
     [InlineData("SteamAppId")]
     [InlineData("SteamGameId")]
@@ -269,6 +315,29 @@ public sealed class DirectLaunchRequestTests : IDisposable
         };
         return new CompatTitle(
             TitleEntryResult.Loaded(bundled),
+            TitleEntryResult.Loaded(device),
+            CompatPrecedence.Merge(TestEntries.SteamId, bundled, device));
+    }
+
+    // The title with a program that the device layer names, beside the reviewed one or with no
+    // reviewed entry at all.
+    private static CompatTitle Chosen(ExecutableSpec program, bool reviewed)
+    {
+        var bundled = reviewed
+            ? TestEntries.Steam() with
+            {
+                Executable = new ExecutableSpec { Path = "bin/game.exe", WorkingDirectory = "bin", Arguments = ["-a"] },
+                Drm = new DrmClassification { Ceg = CegStatus.No },
+            }
+            : null;
+        var device = TestEntries.Steam() with
+        {
+            Executable = program,
+            Drm = TestEntries.Clean,
+            Architecture = TitleArchitecture.X64,
+        };
+        return new CompatTitle(
+            bundled is null ? TitleEntryResult.Missing : TitleEntryResult.Loaded(bundled),
             TitleEntryResult.Loaded(device),
             CompatPrecedence.Merge(TestEntries.SteamId, bundled, device));
     }

@@ -134,11 +134,53 @@ public sealed class SteamFactsLayerTests
         Assert.Equal("bin", settings.Executable.WorkingDirectory);
         Assert.Equal(LaunchDecision.Direct, settings.Launch);
 
-        // A program that the device names itself is another one than any that was judged.
+        // A program that the user chose is judged like Steam's: by the facts and the scan.
         var other = device with { Executable = new ExecutableSpec { Path = "bin/other.exe" } };
         settings = CompatPrecedence.MergeWithSteamFacts(
             TestEntries.SteamId, null, other, null, new SteamFactsLayer(CegStatus.No, false, program));
-        Assert.Equal(LaunchDecision.Dock, settings.Launch);
+        Assert.Equal(("bin/other.exe", LaunchDecision.Direct), (settings.Executable!.Path, settings.Launch));
+        Assert.Null(settings.Executable.WorkingDirectory);
+    }
+
+    // C-0008 section 1: what was reviewed counts for the reviewed program alone, so for another
+    // one the facts and the scan decide, in both directions.
+    [Theory]
+    [InlineData(CegStatus.No, false, CegStatus.No, LaunchDecision.Direct)]
+    [InlineData(CegStatus.No, false, CegStatus.Unknown, LaunchDecision.Dock)]
+    [InlineData(CegStatus.No, false, CegStatus.Yes, LaunchDecision.Dock)]
+    [InlineData(CegStatus.Yes, true, CegStatus.No, LaunchDecision.Direct)]
+    [InlineData(CegStatus.Unknown, true, CegStatus.No, LaunchDecision.Direct)]
+    public void AnotherProgramThanTheReviewedOneTakesNothingOfTheReview(
+        CegStatus reviewedCeg, bool reviewedMarkers, CegStatus read, LaunchDecision expected)
+    {
+        var bundled = TestEntries.Steam() with
+        {
+            Executable = new ExecutableSpec { Path = Program },
+            Drm = new DrmClassification { Ceg = reviewedCeg, SteamApi = reviewedMarkers, SteamStub = reviewedMarkers },
+        };
+        var device = TestEntries.Steam() with
+        {
+            Executable = new ExecutableSpec { Path = "bin/other.exe" },
+            Drm = TestEntries.Clean,
+        };
+
+        var settings = CompatPrecedence.MergeWithSteamFacts(
+            TestEntries.SteamId, bundled, device, null, new SteamFactsLayer(read, false, null));
+
+        Assert.Equal(ReviewedClassificationUse.OtherProgram, settings.ReviewedClassification);
+        Assert.Equal((false, false, read), (settings.Drm!.SteamApi, settings.Drm.SteamStub, settings.Drm.Ceg));
+        Assert.Equal(expected, settings.Launch);
+    }
+
+    [Fact]
+    public void WithoutAProgramTheDirectPathStaysClosed()
+    {
+        var device = TestEntries.Steam() with { Drm = TestEntries.Clean };
+
+        var settings = CompatPrecedence.MergeWithSteamFacts(
+            TestEntries.SteamId, null, device, null, new SteamFactsLayer(CegStatus.No, false, null));
+
+        Assert.Equal((null, LaunchDecision.Dock), (settings.Executable, settings.Launch));
     }
 
     [Fact]

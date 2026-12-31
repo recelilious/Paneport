@@ -1,9 +1,9 @@
 ---
 title: Gunbrella 跑起来了
 date: 2026-12-24
-version: 0.1.0 (2206)
-run: 51526959227
-artifact: 17750404356
+version: 0.1.0 (2214)
+run: 51548044839
+artifact: 17760284798
 size: 225
 until: 2027-03-24
 ---

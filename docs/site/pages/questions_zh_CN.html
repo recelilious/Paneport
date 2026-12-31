@@ -7,7 +7,7 @@ title: 常见问题
 <details><summary>会上架 App Store 吗？</summary><p>不会。跑 Windows 游戏需要 JIT，App Store 的应用不能用。</p></details>
 <details><summary>别的 iPhone 和 iPad 能用吗？</summary><p>别的 iPhone 没有限制，但是没测过，不保证能用。iPad 现在不支持，以后可能会做。</p></details>
 <details><summary>能跑游戏以外的程序吗？</summary><p>可以加进去试，不过我们只测过游戏。</p></details>
-<details><summary>登录 Steam 安全吗？</summary><p>密码只会发给 Steam，Paneport 不会保存，也不会把你的账号和游戏信息发给别人。</p><p>不过 Paneport 不是 Valve 的官方应用，按照 Steam 的用户协议，用第三方软件的账号可能会被限制或者停用。我们用到现在没有遇到过，但是没办法保证。介意的话可以不登录，从文件添加游戏。</p></details>
+<details><summary>登录 Steam 安全吗？</summary><p>密码只会发给 Steam，Paneport 不会保存，也不会把你的账号和游戏信息发给别人。</p><p>不过 Paneport 不是 Valve 的官方应用。Steam 的用户协议对第三方软件有限制，违反协议的账号可能会被限制或者停用。我们用到现在没有遇到过，但是没办法保证。介意的话可以不登录，从文件添加游戏。</p></details>
 </div>
 <h2 id="install">安装</h2>
 <div class="rows asks">
@@ -15,7 +15,7 @@ title: 常见问题
 <details><summary>没有自动跳回 Paneport</summary><p>自己切回去就行。还是进不了游戏的话，看看 VPN 开了没有，再把 Paneport 从后台划掉重新打开。</p></details>
 <details><summary>为什么要开 VPN，用哪个？</summary><p>StikDebug 要通过 VPN 才能连上这台手机，不会把你上网的流量转到别的地方。官方教程现在用的是 Clash Mi，我们用的是 LocalDevVPN，Clash Mi 还没试过。</p></details>
 <details><summary>AltStore 一直说账号信息不正确</summary><p>12 月底有过这个问题，把 AltStore 和 AltServer 都更新到最新版。</p></details>
-<details><summary>更新之后多了一个 Paneport</summary><p>把 AltStore 设置里的 Randomize Bundle IDs 关掉。</p></details>
+<details><summary>更新之后多了一个 Paneport</summary><p>把 AltStore 设置里的 Randomize Bundle IDs 关掉，再装一遍。游戏和存档在原来那个里面，不要删错了。</p></details>
 </div>
 <h2 id="play">玩游戏</h2>
 <div class="rows asks">
@@ -25,7 +25,7 @@ title: 常见问题
 <details><summary>玩到一半闪退</summary><p>一般是内存不够。关掉别的应用再试，或者在游戏页面把分辨率调低。还是不行的话可以<a href="feedback_zh_CN.html">告诉我们</a>。</p></details>
 <details><summary>玩一会之后帧率变低了</summary><p>手机热了会自动降低帧率，在设置的“发热时的帧率”里可以改。</p></details>
 <details><summary>画面被横向拉伸了</summary><p>在游戏页面把画面比例改成 16:9 试试，这个设置还没在手机上测过。</p></details>
-<details><summary>存档会丢吗？</summary><p>存档在手机里，不会自动备份。删掉 Paneport 的话存档会一起删掉，删掉游戏的话，放在游戏文件夹里的存档也会没有。可以先在设置里导出存档，不过这个还没在手机上测过。</p></details>
+<details><summary>存档会丢吗？</summary><p>存档在手机里，不会自动备份。删掉 Paneport 的话存档会一起删掉，要先<a href="install_zh_CN.html#delete">导出来</a>。删掉游戏的话，放在游戏文件夹里的存档也会没有，导出存档不包括这种。</p></details>
 <details><summary>能同步 Steam 云存档吗？</summary><p>现在还不行。</p></details>
 </div>
 <p>没有找到的话，可以在<a href="feedback_zh_CN.html">反馈</a>里问。</p>

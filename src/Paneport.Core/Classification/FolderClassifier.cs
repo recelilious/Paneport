@@ -3,6 +3,7 @@
 
 using System.Buffers.Binary;
 using Paneport.Core.Compat;
+using Paneport.Core.Dock;
 
 namespace Paneport.Core.Classification;
 
@@ -137,7 +138,8 @@ public static class FolderClassifier
 
     // The same classification, which also hands out each file that it met, by its relative path
     // (empty for an install folder that is a link), so that what a program file is stays decided
-    // here.
+    // here. A folder that Wine keeps as a link is handed out as one too and counts for nothing
+    // else: it is empty, so no file's path would show it.
     internal static ClassificationResult Classify(
         string installFolder,
         string? mainProgram,
@@ -159,7 +161,6 @@ public static class FolderClassifier
         foreach (var entry in Walk(installFolder, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            filesSeen++;
             var file = entry.Path;
             var relative = Path.GetRelativePath(installFolder, file).Replace(Path.DirectorySeparatorChar, '/');
             if (relative == ".")
@@ -168,6 +169,13 @@ public static class FolderClassifier
                 relative = string.Empty;
             }
 
+            if (entry.IsKeptFolder)
+            {
+                met?.Invoke(relative, FolderFileKind.Link);
+                continue;
+            }
+
+            filesSeen++;
             if (entry.IsLink)
             {
                 // A link is neither opened nor followed: what it points at is not part of the install
@@ -295,6 +303,10 @@ public static class FolderClassifier
                 else if (info is DirectoryInfo)
                 {
                     folders.Push(info.FullName);
+                    if (info.Name.EndsWith(ClientFolderEntry.WineLinkSuffix))
+                    {
+                        yield return new WalkEntry(info.FullName, false, true);
+                    }
                 }
                 else
                 {
@@ -304,7 +316,7 @@ public static class FolderClassifier
         }
     }
 
-    private readonly record struct WalkEntry(string Path, bool IsLink);
+    private readonly record struct WalkEntry(string Path, bool IsLink, bool IsKeptFolder = false);
 
     // The signals of the main program. A named wrapper section is a finding; anything unusual about
     // the image is a marker that cannot be ruled out, never a clean program.

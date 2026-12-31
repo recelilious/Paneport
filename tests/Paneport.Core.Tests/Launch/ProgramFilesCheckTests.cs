@@ -217,14 +217,27 @@ public sealed class ProgramFilesCheckTests : IDisposable
     public void ANameThatEndsInAQuestionMarkIsALinkThatWineKeeps(string path, bool link) =>
         Assert.Equal(link, ProgramFilesCheck.IsKeptLink(path));
 
-    [Fact]
-    public async Task ALinkThatWineKeptRefuses()
+    [Theory]
+    [InlineData("version.dll?", false)]
+    [InlineData("mods?", true)]
+    public async Task ALinkThatWineKeptRefuses(string name, bool folder)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows allows no such name.");
         await InstallAsync();
-        Write("version.dll?", SyntheticDepot.Bytes(20, 96));
+        var seen = FolderClassifier.Classify(_install, null, TestContext.Current.CancellationToken).FilesSeen;
+        if (folder)
+        {
+            // Wine keeps a link to a folder as an empty one, so no file's path shows it.
+            Directory.CreateDirectory(PathOf(name));
+            Assert.Equal(
+                seen, FolderClassifier.Classify(_install, null, TestContext.Current.CancellationToken).FilesSeen);
+        }
+        else
+        {
+            Write(name, SyntheticDepot.Bytes(20, 96));
+        }
 
-        AssertAnswer(await CompareAsync(), ProgramFilesVerdict.Link, "version.dll?");
+        AssertAnswer(await CompareAsync(), ProgramFilesVerdict.Link, name);
     }
 
     [Theory]

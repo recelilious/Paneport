@@ -1568,12 +1568,13 @@ fi
 # modules that their three ways load do not fit pool mode's image region with their debug sections.
 #
 # So do the cases of d3d11_draws.exe and d3d11_load.exe, which draw as a 2D game does, those of
-# d3d11_scenes.exe, d3d11_compute.exe, d3d11_stages.exe, d3d10_stream.exe and swap_chains.exe,
-# which draw as the engine of a 3D game does, those of d3d10_draws.exe and direct2d.exe, which draw
-# with Direct3D 10 and Direct2D, and d3d11_triangle_old_swap_chain, for the reason of the Direct3D
-# cases above. The cases of saves.exe ask shell32 for the folders and the C library for the region
-# that a game gets in the app, and dotnet_entry starts mscoree, which brings modules of its own. The
-# cases of the check program run from it too, since it draws with Direct3D 11 and is a game's program.
+# d3d11_scenes.exe, d3d11_compute.exe, d3d11_stages.exe, d3d11_edges.exe, d3d10_stream.exe and
+# swap_chains.exe, which draw as the engine of a 3D game does, those of d3d10_draws.exe and
+# direct2d.exe, which draw with Direct3D 10 and Direct2D, and d3d11_triangle_old_swap_chain, for
+# the reason of the Direct3D cases above. The cases of saves.exe ask shell32 for the folders and
+# the C library for the region that a game gets in the app, and dotnet_entry starts mscoree, which
+# brings modules of its own. The cases of the check program run from it too, since it draws with
+# Direct3D 11 and is a game's program.
 #
 # Every case that counts children runs from it (S8.1.4). The images of all its processes share the
 # one image region of pool mode, and with their debug sections those of a single x86-64 console
@@ -1592,7 +1593,7 @@ runs_from_app() {
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             small_window | small_window_upscaled | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
-            d3d11_calls | d3d11_calls_d3d12_first | dxgi_calls | \
+            d3d11_calls | d3d11_calls_d3d12_first | dxgi_calls | dxgi_calls_memory | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \
             sections_large_device | game_imports_device | \
             text_directwrite | text_gdi | text_gdi_chinese | video_open | x86_video_open | \
@@ -1601,7 +1602,7 @@ runs_from_app() {
             d3d11_load | d3d11_load_tso_off | d3d11_triangle_old_swap_chain | \
             d3d11_scenes | d3d11_scenes_linear | d3d11_scenes_msaa | \
             d3d11_compute | d3d11_compute_refused | \
-            d3d11_stages | d3d11_stages_gaps | d3d11_layers_pass | d3d10_stream | \
+            d3d11_stages | d3d11_stages_gaps | d3d11_layers_pass | d3d10_stream | d3d11_edges | \
             d3d10_draws | d3d10_block | d3d10_gaps | d3d10_window | \
             direct2d | direct2d_text | direct2d_gaps | \
             swap_chains | swap_chains_borderless | swap_chains_fullscreen | \
@@ -1611,12 +1612,12 @@ runs_from_app() {
             x86_crypto | x86_adapters | x86_tls | x86_tls_host_roots | \
             x86_modules_unity | x86_modules_unreal | x86_modules_gamemaker | \
             x86_d3d11_triangle | x86_d3d11_triangle_resize | \
-            x86_d3d11_calls | x86_d3d11_calls_d3d12_first | x86_dxgi_calls | \
+            x86_d3d11_calls | x86_d3d11_calls_d3d12_first | x86_dxgi_calls | x86_dxgi_calls_memory | \
             x86_d3d11_scenes | x86_d3d11_scenes_linear | x86_d3d11_scenes_msaa | \
             x86_d3d11_compute | x86_d3d11_compute_refused | \
             x86_d3d10_draws | x86_d3d10_block | x86_d3d10_gaps | x86_d3d10_window | \
             x86_direct2d | x86_direct2d_text | x86_direct2d_gaps | \
-            x86_d3d11_stages | \
+            x86_d3d11_stages | x86_d3d11_edges | \
             x86_swap_chains | x86_swap_chains_borderless | x86_swap_chains_fullscreen | \
             x86_smoke | x86_small_window | x86_text_directwrite | x86_text_gdi | \
             gamecheck_*) return 0 ;;
@@ -1840,7 +1841,7 @@ show_case_details() {
                 poll_waits_*) sed -n '/ rounds in /s/^poll_waits: /    poll_waits: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 d3d11_load* | x86_d3d11_load*) sed -n -E '/ (us|ms)$/s/^load: /    load: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
-                d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | d3d11_layers_pass | d3d10_* | x86_d3d10_* | direct2d* | x86_direct2d* | swap_chains*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+                d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | d3d11_layers_pass | d3d10_* | x86_d3d10_* | direct2d* | x86_direct2d* | swap_chains* | dxgi_calls* | x86_dxgi_calls*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 region_* | x86_region_*) sed -n 's/^region: /    region: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
             esac
             ;;

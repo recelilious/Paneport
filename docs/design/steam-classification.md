@@ -6,7 +6,7 @@
 
 Back to the [design index](README.md).
 
-This document describes how the app classifies an installed Steam title by reading its install folder, where it keeps the result, how it decides the title's launch path, and how a title on the Direct path starts, as stage M7.2 builds them (see the [L7 brief](stages/L7-steam-library.md#m72-classification-and-direct-launch-of-steam-titles)). It builds on M6.5's classifier ([pe-classifier.md](pe-classifier.md)) and launch flow ([session-flow.md](session-flow.md)), M6.4's compatibility database ([compat-db.md](compat-db.md)) and M7.1's library manager ([library-and-downloads.md](library-and-downloads.md)). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+This document describes how the app classifies an installed Steam title by reading its install folder, where it keeps the result, how it decides the title's launch path, and how a title on the Direct path starts, as stage M7.2 builds them (see the [L7 brief](stages/L7-steam-library.md#m72-classification-and-direct-launch-of-steam-titles)). It builds on M6.5's classifier ([pe-classifier.md](pe-classifier.md)) and launch flow ([session-flow.md](session-flow.md)), M6.4's compatibility database ([compat-db.md](compat-db.md)) and M7.1's library manager ([library-and-downloads.md](library-and-downloads.md)). Since M8.6 the decision also takes what Steam says of an installed game, for CEG and for the program to start ([start-without-steam.md](start-without-steam.md)). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
 ## 1. Scope and state
 
@@ -17,6 +17,7 @@ This document describes how the app classifies an installed Steam title by readi
 | Device-layer result and launch decision | S7.2.3 | Built |
 | Direct launch request and its place in the launch flow | S7.2.4 | Built |
 | Classification and launch states of the title page | S7.2.4 | Built |
+| CEG and the program from Steam's facts, `.bind` in every program file, the page's lines on why a game cannot start | S8.6.3 | Built |
 
 Out of scope: the Dock path itself (M8.2), imported titles (M6.5), new SteamStub logic, and the compatibility check in CI (M8.3).
 
@@ -56,7 +57,9 @@ Files that are neither named like a program nor start like one, such as `.pak` a
 
 ## 4. The main program and SteamStub
 
-M6.5's detector runs on the main program that the title's **effective entry** names in `executable.path` (C-0008 section 2), relative to the install folder, matched in its exact letter case, as the reviewed program is (compat-db.md section 4). Its signals and their sources are in [pe-classifier.md](pe-classifier.md) section 3; M7.2 adds one finding, `NoMainProgram`.
+M6.5's detector runs on the title's **effective** `executable.path` (C-0008 section 2), relative to the install folder, matched in its exact letter case, as the reviewed program is (compat-db.md section 4). That is the program that an entry names, or, for a title without a bundled entry, the one that Steam's launch options leave ([start-without-steam.md](start-without-steam.md) section 3). Its signals and their sources are in [pe-classifier.md](pe-classifier.md) section 3; M7.2 adds one finding, `NoMainProgram`.
+
+The main program of a Steam title may be a launcher, so the section `.bind` also counts in every other program file of the title, as the certain finding `WrapperSection` with that file's path (C-0007 section 5). The other signals, and every signal of an added program, are read from the main program alone.
 
 | Main program | `steamStub` | Finding |
 |---|---|---|
@@ -64,9 +67,10 @@ M6.5's detector runs on the main program that the title's **effective entry** na
 | Named, with a `.bind` section | true | `WrapperSection`, certain |
 | Named, and an unusual image (M6.5's shape signals) | true | the signal's reason, not certain |
 | Named, but missing, in another letter case, or not a PE image | true | `UnreadableMainProgram`, not certain |
-| **No layer names an `executable`** | true | `NoMainProgram`, not certain (new in M7.2) |
+| Any other program file with a `.bind` section, whatever the main program is | true | `WrapperSection`, certain |
+| **No program is known**: no entry names one, and Steam's facts leave none | true | `NoMainProgram`, not certain (new in M7.2) |
 
-The brief asks that the marker stays unknown without a main program. `drm.steamStub` holds only true and false, and a missing member means "not classified yet" (compat-db.md section 3), so the device file records true and the classifier's finding says that it was not ruled out. Such a title cannot take the Direct path in any case, because the Direct path needs a program that an entry names (compat-db.md section 5). C-0008's `drm.steamStub` has no value for "unknown"; a later change of C-0008 could add one, and then this case would record it. No page, log or reason says that a program is wrapped when the finding is `NoMainProgram` or another uncertain one: they say "not ruled out" (section 8).
+The brief asks that the marker stays unknown without a main program. `drm.steamStub` holds only true and false, and a missing member means "not classified yet" (compat-db.md section 3), so the device file records true and the classifier's finding says that it was not ruled out. Such a title cannot take the Direct path in any case, because the Direct path needs a known program (compat-db.md section 5). C-0008's `drm.steamStub` has no value for "unknown"; a later change of C-0008 could add one, and then this case would record it. No page, log or reason says that a program is wrapped when the finding is `NoMainProgram` or another uncertain one: they say "not ruled out" (section 8).
 
 `FolderClassifier.Classify` takes the main program as optional for this. M6.5's import always names one, so imported titles do not change.
 
@@ -86,12 +90,12 @@ What counts as a folder that cannot be listed: an `IOException` (which includes 
 |---|---|
 | An install finishes | The title becomes installed and current: the scan runs in the background |
 | An update finishes | The same, since `IsUpdatePending` turns false only once the update is committed ([library-and-downloads.md](library-and-downloads.md) section 5) |
-| The app starts | An installed, current title is scanned in the background when its device entry has no computed `steamApi` or `steamStub`, or when only the stored markers keep it from the Direct path (below); the others keep their stored result |
-| Before every launch | The scan runs unless this run of the app already classified the same content (below) |
+| The app starts | An installed, current title is scanned in the background when its device entry has no computed `steamApi` or `steamStub`, when only the stored markers keep it from the Direct path, or when its stored result was made without a program although one is known now (both below); the others keep their stored result |
+| Before every launch | The scan runs unless this run of the app already classified the same content for the same program (below) |
 
-**"Current" content.** `SteamTitleClassifier` remembers, for this run of the app only, the content that each scan read: the build ID and the depot manifest IDs of the title's app manifest. A launch skips the scan only when the app manifest still shows the same content. Nothing of this is written to disk: since every game session ends the app (D9, [session-flow.md](session-flow.md) section 3.3), each launch is the first of its run, and in practice every launch scans. That also covers a scan after an update that iOS ended with the app before it finished. Should the scan of a large folder prove slow on the device, keeping the content of the last scan on disk comes later.
+**"Current" content.** `SteamTitleClassifier` remembers, for this run of the app only, the content that each scan read, which is the build ID and the depot manifest IDs of the title's app manifest, and the main program that it read. A launch skips the scan only when the app manifest still shows the same content and the program that would start is still the same: another version of the app can bring an entry that names another one, or drop an entry. So a stored `steamStub` never starts a game for a program that no scan of this run read. Nothing of this is written to disk: since every game session ends the app (D9, [session-flow.md](session-flow.md) section 3.3), each launch is the first of its run, and in practice every launch scans. That also covers a scan after an update that iOS ended with the app before it finished. Should the scan of a large folder prove slow on the device, keeping the content of the last scan on disk comes later.
 
-**Stored markers that may be out of date.** While the Dock path cannot start a title, its page offers no start, so no launch would scan it again. Its stored markers can be older than the files, when iOS ended the app between an update and its scan, and older than the reviewed entry, when the scan ran before a new version of the app named the main program (`NoMainProgram`). So a title is scanned again at the start when its reviewed entry names the program, sets `ceg` to `no` and sets neither `steamApi` nor `steamStub` to true, and the stored result still gives the Dock path. A game that really ships the Steam API and has such an entry is scanned at every start, in the background; the review can record `steamApi` true to end that. The opposite case, a stored result that is clean although the update brought the Steam API, needs no scan at the start: the page offers Play, and the launch scans and goes by the new result: the Dock path, or a refusal while that cannot start the title.
+**Stored markers that may be out of date.** While the Dock path cannot start a title, its page offers no start, so no launch would scan it again. Its stored markers can be older than the files, when iOS ended the app between an update and its scan, and older than the reviewed entry, when the scan ran before a new version of the app named the main program (`NoMainProgram`). So a title is scanned again at the start when its reviewed entry names the program, sets `ceg` to `no` and sets neither `steamApi` nor `steamStub` to true, and the stored result still gives the Dock path. A game that really ships the Steam API and has such an entry is scanned at every start, in the background; the review can record `steamApi` true to end that. A result that was made without a program has `steamStub` true and no `architecture` (section 7). Once a program is known, from a new entry or from Steam's facts, such a title is scanned again at the start. The opposite case, a stored result that is clean although the update brought the Steam API, needs no scan at the start: the page offers Play, and the launch scans and goes by the new result: the Dock path, or a refusal while that cannot start the title.
 
 **What a scan costs.** Each scan logs its time in milliseconds, the number of files that the walk met (links included) and the bytes it read, with no path or name, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." The bytes are the sizes of the reads that the classifier makes on its files. The files are opened without a buffer of the stream's own (`bufferSize` 0), so each read is one request to the operating system. The number is the bytes the classifier asked for, not the bytes the disk delivered: the system may still read whole pages, and its own read-ahead and cache are not counted. The scan keeps the same three numbers (`SteamScanCost`), and the record of the title's session holds them as `scan`, so its export does too ([session-flow.md](session-flow.md) section 8). L7's acceptance reads them there for the largest Steam title of the run (step 9).
 
@@ -120,15 +124,15 @@ The result goes into the title's device entry, one file per title in `Library/Ap
 | `schemaVersion` | Yes | 1 |
 | `id.steamAppId` | Yes | The app ID |
 | `id.slug` | When the entry is new | The bundled entry's slug when there is one, else `steam-<appid>` |
-| `architecture` | When the main program was read | `x86_64` or `x86`, from the main program's header; otherwise the field is left as it was |
+| `architecture` | When a program is known | `x86_64` or `x86`, from the main program's header; left as it was when that cannot be read, and removed when no program is known |
 | `drm.steamApi`, `drm.steamStub`, `drm.steamAppIdFile` | Yes | The computed values (sections 3 to 5) |
 | `drm.ceg` | Yes | `unknown`: files cannot show CEG, and a Steam title's device entry never holds `no` (C-0008 sections 1 and 5) |
-| `executable`, `launch`, `rating`, `reports` | Never | `launch` follows from `drm`; the app writes no `executable` for a Steam title, so the Direct program always comes from the bundled entry |
+| `executable`, `launch`, `rating`, `reports` | Never | `launch` follows from `drm`; the app writes no `executable` for a Steam title, so the Direct program comes from the bundled entry, or, without one, from Steam's facts, which are never written here |
 | Every other field | Kept | As the entry had it |
 
 A device file that the reader rejects, such as one that a newer build wrote, is kept as it is: nothing is stored, and the scan's result stays in memory for this run. When the title is then Unclassified, the decision gives the reason `DeviceEntryRejected` (section 8). Only the classifier writes `drm` (compat-db.md section 3).
 
-**Precedence is M6.4's.** `CompatPrecedence.Merge` applies both exceptions of C-0008 section 1: a `drm` member that the bundled entry sets wins over the computed one while the device runs the reviewed program, and the device layer never turns the path into Direct for a title whose `drm` requires the Dock path. M7.2 writes nothing that could: its `ceg` is always `unknown`, and it writes no `executable` and no `launch`. A reviewed Steam entry sets only `ceg` unless it has a reason to set another member, which its review records (compat-db.md section 4).
+**Precedence is M6.4's.** `CompatPrecedence.Merge` applies both exceptions of C-0008 section 1: a `drm` member that the bundled entry sets wins over the computed one while the device runs the reviewed program, and the device layer never turns the path into Direct for a title whose `drm` requires the Dock path. M7.2 writes nothing that could: its `ceg` is always `unknown`, and it writes no `executable` and no `launch`. Since M8.6 the merge also takes the layer of Steam's facts ([compat-db.md](compat-db.md) section 4). A reviewed Steam entry sets only `ceg` unless it has a reason to set another member, which its review records (compat-db.md section 4).
 
 ## 8. The launch decision
 
@@ -149,9 +153,10 @@ The reasons of a Dock verdict, each one line on the title page:
 |---|---|
 | `SteamApiFound` / `SteamApiNotRuledOut` | Effective `steamApi` is true; the second when this run's scan set it from an uncertain finding only (an unreadable file, a link that was not followed, or imports that could not be followed) and no reviewed value stands for it |
 | `SteamStubFound` / `SteamStubNotRuledOut` | The same for `steamStub` |
-| `NoMainProgram` | No layer names an `executable` |
+| `NoMainProgram` / `NoProgramFromSteam` | No program is known; the second when there is no bundled entry and Steam's facts were read, so that its launch options left none |
 | `CegYes` | Effective `ceg` is `yes` |
-| `CegUnknown` | Effective `ceg` is `unknown` or missing: the reviewed entry does not say `no`, or there is no reviewed entry |
+| `CegUnknown` / `CegNotRuledOutBySteam` | Effective `ceg` is `unknown` or missing; the second when Steam's facts were read and no reviewed value stands |
+| `NoSteamFacts` | Steam's facts were not read, as after a download by an older version, and `ceg` or the program is not known because of that. A title whose reviewed entry states `ceg` and names the program never has it |
 | `OtherProgram` | `ReviewedClassification` is `OtherProgram`: the device names another program, so the reviewed values do not count |
 | `NeedsDockPath` | Always, last: "The game needs Steam's own software to run." The page's headline says it instead, with what is missing (section 11) |
 
@@ -161,7 +166,10 @@ After a restart, the device file holds true for both a found and an uncertain ma
 
 | Bundled entry | Computed scan | Device extra | Verdict |
 |---|---|---|---|
-| None | scanned, any result | none | Dock (`CegUnknown`, and `NoMainProgram`); before the first scan, Not classified |
+| None, no facts of Steam's | scanned, any result | none | Dock (`CegUnknown`, `NoMainProgram`, `NoSteamFacts`); before the first scan, Not classified |
+| None, facts with no mark of CEG and one program | clean | none | Direct |
+| None, facts that leave `ceg` `unknown` or no program | clean | none | Dock (`CegNotRuledOutBySteam` or `NoProgramFromSteam`) |
+| `ceg` `no`, `executable`; a file of an installed manifest is marked | clean | none | Dock (`CegYes`) |
 | `ceg` `no`, `executable` | clean | none | Direct |
 | `ceg` `unknown`, `executable` | clean | none | Dock (`CegUnknown`) |
 | `ceg` `no`, `executable` | `steamApi` true | none | Dock (`SteamApiFound`) |
@@ -176,7 +184,7 @@ After a restart, the device file holds true for both a found and an uncertain ma
 
 **The decision and the shell.** `TitleLibrary` keeps mapping the effective `launch` to `LaunchPath`, so the Library shows Direct, Dock or not classified. `LaunchRefusal.Reasons` has two overloads for it. `Reasons(CompatTitle)` gives a Steam title the lines of the decision computed from its compatibility entries, taking it as installed, with no update pending and no scan of this run, in place of M6.5's one line. `Reasons(SteamLaunchDecision)` gives the lines of a whole decision, and the controller uses it. The title page lists the same lines through `SteamLaunchDecision.TextOf`, without the one that its headline says (section 11).
 
-**Found or not ruled out.** The device file keeps only true or false, and a scan's findings live only in its run. After a restart, a `steamApi` or `steamStub` that a scan recorded from an uncertain finding is read back as a plain true. So the texts of `SteamApiFound` and `SteamStubFound` say either: "The Steam API is in the game's files, or a check of them could not rule it out." and "The main program carries a SteamStub wrapper, or a check of it could not rule one out." The `NotRuledOut` reasons, which need this run's scan, stay specific.
+**Found or not ruled out.** The device file keeps only true or false, and a scan's findings live only in its run. After a restart, a `steamApi` or `steamStub` that a scan recorded from an uncertain finding is read back as a plain true. So the texts of `SteamApiFound` and `SteamStubFound` say either: "The Steam API is in the game's files, or a check of them could not rule it out." and "A program of the game carries a SteamStub wrapper, or a check could not rule one out." The `NotRuledOut` reasons, which need this run's scan, stay specific.
 
 ## 9. Direct launch
 
@@ -186,7 +194,7 @@ After a restart, the device file holds true for both a found and an uncertain ma
 |---|---|
 | Program folder | The install folder, `library/steamapps/common/<installdir>`, from the app manifest's `installdir` through `LibraryFolders.InstallFolderOf`. `installdir` must be one plain folder name, as the library manager checks it; otherwise the title counts as not installed |
 | Session record | `gameBuild` is the title's Steam build ID from the app manifest |
-| Program | The effective `executable.path`, which only the bundled entry names for a Steam title |
+| Program | The effective `executable.path`: the bundled entry's, or, without one, the program that Steam's launch options leave |
 | Arguments | The effective `executable.arguments`. When the device layer names an `executable` with the reviewed path, its arguments must equal the reviewed ones, or the request is refused: review checks arguments only in `compat/titles/` (compat-db.md section 8), and the app writes no device arguments |
 | Working directory | Section 10. When the device layer names an `executable` with the reviewed path, it must start in the reviewed folder too, or the request is refused |
 | Environment, prefix, shader cache, memory, JIT pool | As for an imported title ([session-flow.md](session-flow.md) section 4) |
@@ -215,12 +223,12 @@ A missing working directory means the program's folder, as a Windows shortcut or
 
 ## 11. The title page
 
-The page of a Steam title shows its launch state where a local title has its Play button, from the decision of section 8. The page decides with the same inputs as a launch: the library's install and update state, the title's compatibility entries, and this run's latest scan. It does not scan by itself; a launch, the classifier's own triggers (section 6) and "Check again" do. It decides again when the library changes, when a scan of the title starts or ends (`ScanningChanged`), when a scan of the title ended (`Classified`, which reloads the entries), when the launch flow's phase or message changes, and each time the page is shown again, which also reloads the entries.
+The page of a Steam title shows its launch state where a local title has its Play button, from the decision of section 8. The page decides with the same inputs as a launch: the library's install and update state, the title's compatibility entries, and this run's latest scan. It scans by itself only before it says why a title cannot start (below); otherwise a launch, the classifier's own triggers (section 6) and "Check again" do. It decides again when the library changes, when a scan of the title starts or ends (`ScanningChanged`), when a scan of the title ended (`Classified`, which reloads the entries), when the launch flow's phase or message changes, and each time the page is shown again, which also reloads the entries.
 
 | State | Shows | Buttons |
 |---|---|---|
 | Direct | "Starts directly." | Play |
-| Dock, and no build of Valve's client is supported, which is so today | "This game needs Steam's own software to run, and this version of Paneport does not support it yet.", and the decision's reasons | None |
+| Dock, and no build of Valve's client is supported, which is so today | Why the title does not start (below), and the decision's reasons | None |
 | Dock, and something else is missing | The refusal of [dock-host.md](dock-host.md) section 6, and the decision's reasons | For missing packages Download with their size; while they download, their progress and Cancel |
 | Dock, and nothing is missing | "Starts with Steam's own software.", and the decision's reasons | Play |
 | Not classified | "Not classified yet.", and the reasons other than "not classified" itself, such as a folder that could not be read or a device entry from another version | Check again, which calls `ClassifyAsync` |
@@ -228,6 +236,10 @@ The page of a Steam title shows its launch state where a local title has its Pla
 | The entries could not be read | "The game's classification on this device could not be read." No decision from older entries is kept | Check again, which scans and reads the entries again |
 | Update pending | Nothing in this place: M7.1's line "An update is needed before this game can start." and its Update button speak | None |
 | Not installed | Nothing in this place: the install controls of M7.1 speak | None |
+
+**Why a title does not start.** Where no build of Valve's client is supported, the first line that fits counts, by the order of [start-without-steam.md](start-without-steam.md) section 6, which holds the words: CEG was found, or the scan of this run found SteamStub (T1); Steam's facts were not read, and CEG or the program is not known because of that (T2); no program is known (T3); SteamStub or CEG could not be ruled out (T1). Otherwise only the title's Steam files are in the way, and the line stays "This game needs Steam's own software to run, and this version of Paneport does not support it yet.". A 32-bit game keeps its own line.
+
+Before one of T1 to T3 shows, the page has the files checked once, if this run of the app has not scanned them: an old stored result would otherwise keep a wrong line, for example when iOS ended the app between an update and its scan. The page shows "Checking the game's files." meanwhile.
 
 Each reason is its own item in a list. The "Launch path" row of the facts follows the decision (Direct, Dock, Not classified yet) and is hidden for a title that is not installed or waits for an update.
 
@@ -262,7 +274,8 @@ The texts are English, as on M7.1's pages. A headless UI test shows that a Dock 
 | When the scan runs: install, update, start, launch, the run's record of content, the retry after a minute and its limit of three | `SteamTitleClassifierTests.cs` |
 | `LaunchRefusal` lines of a Steam title and of a decision (section 8) | `SteamLaunchDecisionTests.cs` |
 | The session record's `gameBuild` is the Steam build ID | `DirectLaunchRequestTests.cs`, `GameSessionControllerTests.cs` |
-| The decision table of section 8, every combination of markers, reviewed `ceg`, entry presence, device overrides and pending update | `SteamLaunchDecisionTests.cs` |
+| The decision table of section 8, every combination of markers, reviewed `ceg`, entry presence, device overrides and pending update; the order of the page's lines | `SteamLaunchDecisionTests.cs` |
+| `ceg` and the program from Steam's facts, the order of the layers, facts that do not count | `SteamFactsLayerTests.cs` |
 | The update that adds `steam_api.dll` | The same |
 | The request: program, working directory and arguments; no Steam variable; no new file in the install folder | `DirectLaunchRequestTests.cs` |
 | The working directory table (section 10) | `GameSessionConfigTests.cs` |

@@ -155,7 +155,7 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         Assert.Empty(Lines(page));
 
         _classification.RaiseOffThread(Id);
-        await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.NeedsDock && !page.ShowsPlay && !page.CanLaunch);
+        await RunUntilAsync(() => page.LaunchText == LaunchTexts.CopyProtection && !page.ShowsPlay && !page.CanLaunch);
 
         Assert.NotEmpty(Lines(page));
     }
@@ -208,7 +208,7 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
 
         await Files.DockAsync(Id);
         _classification.RaiseOffThread(Id);
-        await RunUntilAsync(() => page.Decision!.Verdict == SteamLaunchVerdict.Dock && !page.CanLaunch && page.LaunchText == SteamTitleDetailsViewModel.NeedsDock);
+        await RunUntilAsync(() => page.Decision!.Verdict == SteamLaunchVerdict.Dock && !page.CanLaunch && page.LaunchText == LaunchTexts.CopyProtection);
         await Files.DirectAsync(Id);
         _classification.RaiseOffThread(Id);
         await RunUntilAsync(() => page.Decision!.Verdict == SteamLaunchVerdict.Direct && page.CanLaunch);
@@ -434,7 +434,7 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
 
         await Files.DockAsync(Id);
         _classification.RaiseOffThread(Id);
-        await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.NeedsDock && !page.CanLaunch);
+        await RunUntilAsync(() => page.LaunchText == LaunchTexts.CopyProtection && !page.CanLaunch);
 
         Assert.False(page.ShowsPlay);
         Assert.False(page.CanLaunch);
@@ -806,7 +806,10 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         await hold.ReleaseAsync();
         await EndOfShownReadAsync(page);
 
-        Assert.Equal(SteamTitleDetailsViewModel.NeedsDock, page.LaunchText);
+        // Before the page says why the title does not start, it has the files checked.
+        await page.LineCheck.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.Equal([Id], _classification.Calls);
+        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
         Assert.False(page.CanCheckAgain);
     }
 

@@ -80,22 +80,62 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
         SteamLaunchReason.SteamStubFound => LaunchTexts.SteamStubFound,
         SteamLaunchReason.SteamStubNotRuledOut => LaunchTexts.SteamStubNotRuledOut,
         SteamLaunchReason.NoMainProgram => LaunchTexts.NoProgram,
+        SteamLaunchReason.NoProgramFromSteam => LaunchTexts.NoProgramFromSteam,
         SteamLaunchReason.CegYes => LaunchTexts.UsesCeg,
         SteamLaunchReason.CegUnknown => LaunchTexts.CegNotRecorded,
+        SteamLaunchReason.CegNotRuledOutBySteam => LaunchTexts.CegNotRuledOutBySteam,
+        SteamLaunchReason.NoSteamFacts => LaunchTexts.NoSteamFacts,
         SteamLaunchReason.OtherProgram => LaunchTexts.OtherProgram,
         SteamLaunchReason.NeedsDockPath => LaunchTexts.NeedsSteamSoftware,
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "The reason is not defined."),
     };
 
+    // The line that says why a title of the Dock path does not start where that path cannot start
+    // it, by the order of the table of start-without-steam.md section 6, or null where only its
+    // Steam files stand in the way. The caller has had the files checked in this run, without which
+    // a stored steamStub cannot be told from one that was only not ruled out.
+    internal static string? StartLineOf(CompatTitle title, SteamScan? scan)
+    {
+        var settings = title.Effective;
+        var stubFound = settings.Drm?.SteamStub == true
+            && scan?.Result?.Findings.Any(static finding =>
+                finding.Marker == ClassificationMarker.SteamStub && finding.Certain) == true;
+        if (settings.Drm?.Ceg == CegStatus.Yes || stubFound)
+        {
+            return LaunchTexts.CopyProtection;
+        }
+
+        if (LacksSteamFacts(title))
+        {
+            return LaunchTexts.OlderDownload;
+        }
+
+        if (settings.Executable is null)
+        {
+            return LaunchTexts.NoKnownProgram;
+        }
+
+        return settings.Drm is { SteamStub: not true, Ceg: CegStatus.No } ? null : LaunchTexts.CopyProtection;
+    }
+
     private static SteamLaunchDecision Of(SteamLaunchVerdict verdict, SteamLaunchReason reason) =>
         new(verdict, [reason]);
+
+    private static DrmClassification? ReviewedDrm(CompatTitle title) =>
+        title.Effective.ReviewedClassification == ReviewedClassificationUse.Used ? title.Bundled.Entry?.Drm : null;
+
+    // Whether CEG or the program is not known because there are no facts of Steam's, as after a
+    // download by an older version. A reviewed entry that states ceg and names the program never
+    // is.
+    private static bool LacksSteamFacts(CompatTitle title) =>
+        title.SteamFacts is null
+        && (ReviewedDrm(title)?.Ceg is null
+            || (title.Bundled.Status == TitleEntryStatus.Missing && title.Effective.Executable is null));
 
     private static List<SteamLaunchReason> DockReasons(CompatTitle title, SteamScan? scan)
     {
         var settings = title.Effective;
-        var reviewed = settings.ReviewedClassification == ReviewedClassificationUse.Used
-            ? title.Bundled.Entry?.Drm
-            : null;
+        var reviewed = ReviewedDrm(title);
         var reasons = new List<SteamLaunchReason>();
         if (settings.Drm?.SteamApi == true)
         {
@@ -115,7 +155,9 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
 
         if (settings.Executable is null)
         {
-            reasons.Add(SteamLaunchReason.NoMainProgram);
+            reasons.Add(title.Bundled.Status == TitleEntryStatus.Missing && title.SteamFacts is not null
+                ? SteamLaunchReason.NoProgramFromSteam
+                : SteamLaunchReason.NoMainProgram);
         }
 
         switch (settings.Drm?.Ceg)
@@ -126,8 +168,15 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
             case CegStatus.No:
                 break;
             default:
-                reasons.Add(SteamLaunchReason.CegUnknown);
+                reasons.Add(reviewed?.Ceg is null && title.SteamFacts is not null
+                    ? SteamLaunchReason.CegNotRuledOutBySteam
+                    : SteamLaunchReason.CegUnknown);
                 break;
+        }
+
+        if (LacksSteamFacts(title))
+        {
+            reasons.Add(SteamLaunchReason.NoSteamFacts);
         }
 
         if (settings.ReviewedClassification == ReviewedClassificationUse.OtherProgram)

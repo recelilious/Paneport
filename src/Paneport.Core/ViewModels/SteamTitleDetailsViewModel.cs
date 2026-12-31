@@ -97,6 +97,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private DockReadiness? _dockReadiness;
     private CompatTitle? _dockReadFor;
     private int _dockGeneration;
+    private bool _shown;
+    private bool _checkedForLine;
 
     /// <summary>Creates the page.</summary>
     /// <param name="appId">The title's app ID.</param>
@@ -355,6 +357,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <remarks>It is internal for tests, which await it instead of waiting for the read to end during a flush.</remarks>
     internal Task ShownRead { get; private set; } = Task.CompletedTask;
 
+    // The check of the files that the page began by itself before it says why a title cannot start.
+    internal Task LineCheck { get; private set; } = Task.CompletedTask;
+
     // What the native page of the title reads besides the public properties (stage S8.5.3). What can change
     // while no other property does is observable, so that the page hears of it.
     internal uint AppId => _appId;
@@ -393,6 +398,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <inheritdoc/>
     protected override void OnShown()
     {
+        _shown = true;
         _follower.Activate();
         _classifiedFollower.Activate();
         _scanningFollower.Activate();
@@ -422,6 +428,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <inheritdoc/>
     protected override void OnHidden()
     {
+        _shown = false;
         _follower.Deactivate();
         _classifiedFollower.Deactivate();
         _scanningFollower.Deactivate();
@@ -546,12 +553,15 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private void CancelDockDownload() => _steam.Games?.Controller.Dock?.Download.Cancel();
 
     [RelayCommand(CanExecute = nameof(CanCheckAgain))]
-    private async Task CheckAgainAsync()
+    private Task CheckAgainAsync() =>
+        _steam.Classification is { } classification && CanCheckAgain ? CheckFilesAsync(classification) : Task.CompletedTask;
+
+    private async Task CheckFilesAsync(ISteamClassification classification)
     {
-        if (_steam.Classification is not { } classification || !CanCheckAgain)
-        {
-            return;
-        }
+        // Whoever asked for it, the page has had the files checked and does not ask again by
+        // itself.
+        _checkedForLine = true;
+
 
         // Only an answer of an earlier check goes; one of a removal or an install stays.
         if (_answerFromCheck)
@@ -575,7 +585,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // The page was left; the next visit shows the state afresh.
+            // The page was left; the next visit shows the state afresh, and checks again.
+            _checkedForLine = false;
         }
         catch (Exception exception)
         {
@@ -680,6 +691,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var lines = new List<string>();
         var showsPlay = false;
         var showsCheckAgain = false;
+        var checksForLine = false;
         DockReadiness? dockReadiness = null;
         if (_compat is null)
         {
@@ -746,11 +758,21 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                     break;
             }
 
+            // Where the Dock path cannot start the title, the page says why the title does not
+            // start. Before it does, this run has looked at the files (start-without-steam.md
+            // section 6): an old stored result would otherwise keep a wrong line, as after an
+            // update whose scan iOS ended with the app.
+            var why = decision.Verdict == SteamLaunchVerdict.Dock && dockReadiness is { Refusal: DockRefusal.NoSupportedBuild }
+                ? SteamLaunchDecision.StartLineOf(_compat, latest)
+                : null;
+            checksForLine = why is not null && latest is null && classifies && !scanning && _shown && !_checkedForLine;
+            scanning |= checksForLine;
+
             LaunchText = decision.Verdict switch
             {
                 SteamLaunchVerdict.Direct or SteamLaunchVerdict.Dock or SteamLaunchVerdict.NotClassified when scanning => Checking,
                 SteamLaunchVerdict.Direct => StartsDirectly,
-                SteamLaunchVerdict.Dock => dockReadiness?.Text ?? Checking,
+                SteamLaunchVerdict.Dock => why ?? dockReadiness?.Text ?? Checking,
                 SteamLaunchVerdict.NotClassified => NotClassifiedYet,
 
                 // Not installed or waiting for an update: the install controls and the update line speak.
@@ -775,6 +797,12 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         CanCheckAgain = showsCheckAgain && !scanning;
         ShowDockDownload(scanning ? null : dockReadiness);
         ShowController(scanning, lines);
+
+        // Last, because the check shows the state again at once.
+        if (checksForLine)
+        {
+            LineCheck = CheckFilesAsync(_steam.Classification!);
+        }
     }
 
     // The offer of the client packages, and the progress of their download.

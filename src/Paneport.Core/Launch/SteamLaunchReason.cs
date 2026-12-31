@@ -42,11 +42,27 @@ public enum SteamLaunchReason
     /// <summary>No compatibility entry names the program to start.</summary>
     NoMainProgram,
 
+    /// <summary>
+    /// There is no compatibility entry, and Steam's launch options leave no program.
+    /// </summary>
+    NoProgramFromSteam,
+
     /// <summary>The title uses Steam's Custom Executable Generation.</summary>
     CegYes,
 
     /// <summary>No reviewed entry says that the title has no CEG, which files cannot show.</summary>
     CegUnknown,
+
+    /// <summary>
+    /// What Steam says of the installed build does not rule CEG out, and no reviewed entry speaks.
+    /// </summary>
+    CegNotRuledOutBySteam,
+
+    /// <summary>
+    /// What Steam says of the game is not on the device, and CEG or the program is not known
+    /// because of that.
+    /// </summary>
+    NoSteamFacts,
 
     /// <summary>The device names another program than the reviewed one, so the reviewed values do not count.</summary>
     OtherProgram,

@@ -3,6 +3,7 @@
 
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -60,7 +61,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
 
         var page = await OpenAsync(Installed);
 
-        Assert.Equal(SteamTitleDetailsViewModel.NeedsDock, page.LaunchText);
+        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
         Assert.Equal(
             [
                 SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound),
@@ -143,7 +144,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
 
         Assert.Equal([Id], _classification.Calls);
         Assert.False(page.IsChecking);
-        Assert.Equal(SteamTitleDetailsViewModel.NeedsDock, page.LaunchText);
+        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
         Assert.Equal(2, Lines(page).Length);
         Assert.False(page.CanCheckAgain);
     }
@@ -173,7 +174,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
 
         // Nothing changed before the UI thread ran what was queued.
         Assert.Equal(SteamTitleDetailsViewModel.NotClassifiedYet, page.LaunchText);
-        await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.NeedsDock);
+        await RunUntilAsync(() => page.LaunchText == LaunchTexts.CopyProtection);
     }
 
     [Fact]
@@ -209,7 +210,53 @@ public sealed class SteamTitleLaunchTests : IDisposable
         Assert.Equal(1, _classification.Subscribers);
     }
 
-    // The reload after a Classified event reads files, so the test lets the queue run until it ends.
+    [Fact]
+    public async Task ThePageHasTheFilesCheckedOnceBeforeItSaysWhyATitleCannotStart()
+    {
+        await _files.DockAsync(Id);
+        var hold = _classification.Hold();
+
+        var page = await OpenAsync(Installed);
+        await _classification.Entered.Task;
+
+        Assert.Equal(SteamTitleDetailsViewModel.Checking, page.LaunchText);
+        Assert.True(page.IsChecking);
+        hold.SetResult();
+        await page.LineCheck;
+        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
+
+        // Once for a page, also when the library tells more.
+        _fixture.Publish(SteamSamples.State([Installed with { Size = 1 }]));
+        page.NotifyHidden();
+        page.NotifyShown();
+        await page.LineCheck;
+        Assert.Equal([Id], _classification.Calls);
+    }
+
+    [Fact]
+    public async Task ADownloadThatKeptNothingOfSteamsAsksForAnUpdateInPlaceOfTheOtherLines()
+    {
+        await _files.DeviceAsync(Id, steamApi: false, steamStub: true);
+
+        var page = await OpenAsync(Installed);
+        await page.LineCheck;
+
+        Assert.Equal(LaunchTexts.OlderDownload, page.LaunchText);
+        Assert.Contains(SteamLaunchDecision.TextOf(SteamLaunchReason.NoSteamFacts), Lines(page));
+    }
+
+    [Fact]
+    public async Task ATitleThatStartsAsksForNoCheckOfItsOwn()
+    {
+        await _files.DirectAsync(Id);
+
+        await OpenAsync(Installed);
+
+        Assert.Empty(_classification.Calls);
+    }
+
+    // The reload after a Classified event reads files, so the test lets the queue run until it
+    // ends.
     private async Task RunUntilAsync(Func<bool> done)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

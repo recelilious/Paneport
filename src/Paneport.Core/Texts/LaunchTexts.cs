@@ -80,8 +80,8 @@ public static class LaunchTexts
 
     /// <summary>A SteamStub wrapper was found.</summary>
     public static string SteamStubFound => UiLanguage.Pick(
-        "The main program carries a SteamStub wrapper, or a check of it could not rule one out.",
-        "主程序套了 SteamStub 外壳，或者检查没法排除。");
+        "A program of the game carries a SteamStub wrapper, or a check could not rule one out.",
+        "游戏里有程序套了 SteamStub 外壳，或者检查没法排除。");
 
     /// <summary>A SteamStub wrapper could not be ruled out.</summary>
     public static string SteamStubNotRuledOut => UiLanguage.Pick(
@@ -97,6 +97,40 @@ public static class LaunchTexts
     public static string CegNotRecorded => UiLanguage.Pick(
         "No reviewed record says that the game has no CEG, which files cannot show.",
         "没有核对记录说明这个游戏不带 CEG，而这从文件是看不出来的。");
+
+    /// <summary>Steam's data does not rule CEG out.</summary>
+    public static string CegNotRuledOutBySteam => UiLanguage.Pick(
+        "What Steam says of this game does not rule out CEG.",
+        "Steam 给的这个游戏的资料没法排除 CEG。");
+
+    /// <summary>Steam's launch options leave no program.</summary>
+    public static string NoProgramFromSteam => UiLanguage.Pick(
+        "Steam's launch options do not leave one program to start.",
+        "从 Steam 的启动项里认不准该启动哪个程序。");
+
+    /// <summary>What Steam says of the game was not kept.</summary>
+    public static string NoSteamFacts => UiLanguage.Pick(
+        "What Steam says of this game is not kept on this iPhone.",
+        "这台 iPhone 上没有留下 Steam 给的这个游戏的资料。");
+
+    /// <summary>
+    /// The page's line where the game has a protection, or one could not be ruled out.
+    /// </summary>
+    public static string CopyProtection => UiLanguage.Pick(
+        "This game has Steam's copy protection, or Paneport could not rule that out. Paneport starts such a game only together with Steam's own software, which it cannot run yet.",
+        "这个游戏带 Steam 的防拷贝保护，或者没法排除这一点。这样的游戏，Paneport 只会和 Steam 自己的软件一起启动，现在还做不到。");
+
+    /// <summary>
+    /// The page's line for a game that an older version downloaded without what a start needs.
+    /// </summary>
+    public static string OlderDownload => UiLanguage.Pick(
+        "An older Paneport downloaded this game and did not keep something that the start needs. Update the game, or remove it and download it again. Paneport can then see whether it can start.",
+        "这个游戏是旧版 Paneport 下载的，少了一点启动要用的资料。更新一次，或者删掉重新下载，Paneport 才能看出它能不能启动。");
+
+    /// <summary>The page's line where no program is known.</summary>
+    public static string NoKnownProgram => UiLanguage.Pick(
+        "Paneport does not know which program starts this game, so it cannot start it yet.",
+        "Paneport 还不知道该启动这个游戏的哪个程序，所以启动不了它。");
 
     /// <summary>The device starts another program.</summary>
     public static string OtherProgram => UiLanguage.Pick(

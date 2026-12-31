@@ -83,7 +83,7 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
         using var _ = harness;
 
         var texts = ShellHarness.TextsIn(page);
-        Assert.Contains(SteamTitleDetailsViewModel.NeedsDock, texts);
+        Assert.Contains(LaunchTexts.CopyProtection, texts);
         Assert.Equal(
             [
                 SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound),
@@ -145,7 +145,7 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
         harness.Flush();
 
         Assert.Equal([Id], classification.Calls);
-        Assert.Contains(SteamTitleDetailsViewModel.NeedsDock, ShellHarness.TextsIn(page));
+        Assert.Contains(LaunchTexts.CopyProtection, ShellHarness.TextsIn(page));
         Assert.Empty(LaunchButtons(page));
         Assert.Empty(warnings.Entries);
     }

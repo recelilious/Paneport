@@ -38,8 +38,7 @@ public sealed class SteamTitleDockTests : IDisposable
 
         var page = await OpenAsync();
 
-        Assert.Equal(
-            "This game needs Steam's own software to run, and this version of Paneport does not support it yet.", page.LaunchText);
+        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
         Assert.Equal(
             [SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound), SteamLaunchDecision.TextOf(SteamLaunchReason.CegUnknown)],
             page.LaunchReasonItems);

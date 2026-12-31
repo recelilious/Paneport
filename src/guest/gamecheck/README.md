@@ -66,7 +66,7 @@ The design counts in points of an iPhone 17 Pro on its side, 874 by 402, and fro
 | Part | Place, in points from the top | Why there |
 |---|---|---|
 | Speakers | 20 to 46, 215 to 247 to the left and right of the middle | Beside the widest notice, which takes 176 to each side, after Esc and Tab, and before the button of the menu |
-| Keyboard | 59 to 189, 206 to each side | Between LB and RB, above L3 and R3, and below the keys 1, 2 and 3 of `shooter`. The app's own keyboard opens over the lower half |
+| Keyboard | 59 to 189, 206 to each side | Between LB and RB, above L3 and R3, and below the keys 1, 2 and 3 of `shooter`. The app's own keyboard covers everything from 85 points down, so all but the row of the function keys shows through it |
 | Mouse | 112 to 199, left of the keyboard | Between LB and the left stick. Every preset leaves this place free |
 | Circle with the digits | 113 to 179, right of the keyboard | Between RB and Y. Only `shooter` has keys there |
 | Gamepad | 197 to 342, in the middle | Between the d-pad and the right stick, above View and Menu |

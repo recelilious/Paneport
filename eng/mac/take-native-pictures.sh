@@ -577,10 +577,10 @@ pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-m
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
-pictures light zh -large-text shelf empty covers title title-without-steam-on add-program downloads settings defaults \
-    heat-custom first-start sign-in input-check prepare game-end last-run files folder game-menu-landscape \
-    game-hot-landscape game-adjust-landscape game-adjust-one-landscape game-menu-presets-landscape \
-    game-menu-pasted-landscape
+pictures light zh -large-text shelf empty covers title title-without-steam-on title-older-download add-program \
+    downloads settings defaults heat-custom first-start sign-in input-check prepare game-end last-run files folder \
+    game-menu-landscape game-hot-landscape game-adjust-landscape game-adjust-one-landscape \
+    game-menu-presets-landscape game-menu-pasted-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

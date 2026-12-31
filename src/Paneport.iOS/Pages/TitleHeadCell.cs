@@ -135,11 +135,17 @@ internal sealed class TitleHeadCell : FollowingCell
         };
         configuration.Image = symbol is null || model.IsBusy ? null : UIImage.GetSystemImage(symbol);
         configuration.ShowsActivityIndicator = model.IsBusy;
-        configuration.Indicator = model.Action == TitleAction.ChooseProgram
+        configuration.ImagePadding = 6;
+
+        // UIKit puts the arrows of a menu at the end. They stand above those of the rows, and the words stay in the
+        // middle, as on every other button.
+        var opensMenu = model.Action == TitleAction.ChooseProgram;
+        configuration.Indicator = opensMenu
             ? UIButtonConfigurationIndicator.Popup
             : UIButtonConfigurationIndicator.None;
-        configuration.ImagePadding = 6;
-        configuration.ContentInsets = new NSDirectionalEdgeInsets(8, 8, 8, 8);
+        configuration.ContentInsets = opensMenu
+            ? new NSDirectionalEdgeInsets(8, 33, 8, 16)
+            : new NSDirectionalEdgeInsets(8, 8, 8, 8);
         configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
         configuration.ButtonSize = UIButtonConfigurationSize.Large;
         if (leads)

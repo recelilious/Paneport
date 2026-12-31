@@ -131,7 +131,7 @@ downloads/
 
 - `library/` has the layout of a Steam library folder, so that Valve's client can be pointed at it (M8.2). Imported titles keep their folders `library/local-<slug>` beside it.
 - The installed manifests are kept because an update needs to know what each installed chunk and file was. Their format is our own (section 8). They describe installed game files, are left out of backups and go when the title goes, so this document counts them among the "installed game files and Steam app manifests" that C-0004 section 4 gives `library/`.
-- `facts.json` holds what Steam said of the installed build, and no conclusion from it: for each depot whether a file of its manifest has the flag `CustomExecutable`, the three keys that mark CEG, each as found, not found or not read, the launch options with every part and condition, the spelling on the disk of each program and working folder that an option names and a manifest holds, and the manifests that all this belongs to. It has a version number of its own and is written in one step. It counts only while exactly the manifests that it names lie beside it: a missing, damaged, too large or newer file, and one that belongs to other manifests, mean that there are no facts.
+- `facts.json` holds what Steam said of the installed build, and no conclusion from it: for each depot whether a file of its manifest has the flag `CustomExecutable`, the three keys that mark CEG, each as found, not found or not read, the launch options with every part and condition, the spelling on the disk of each program and working folder that an option names and a manifest holds, and the manifests that all this belongs to. It has a version number of its own and is written in one step. It counts only while exactly the manifests that it names lie beside it: a missing, damaged, too large or newer file, and one that belongs to other manifests, mean that there are no facts. A commit of a download that has nothing of what Steam said deletes the file of the older manifests.
 - `library/` and `downloads/` are on one volume, so a finished file moves and is never copied, and an install needs its size only once.
 - Both folders are excluded from backup. The mark is renewed after each install, update and removal (C-0004 section 4).
 
@@ -204,7 +204,7 @@ Every message is in plain words and names no path, key or code.
 1. `download.json` gets the phase `committing`.
 2. The tree `files/` moves to `library/steamapps/common/<installdir>` in one step.
 3. The manifests move to `library/.paneport/`.
-4. `facts.json` is written beside them, in one step (section 6).
+4. `facts.json` is written beside them, in one step (section 6). A download without what Steam said deletes an older one instead.
 5. The app manifest is written, in one step.
 6. The download's folder is deleted.
 

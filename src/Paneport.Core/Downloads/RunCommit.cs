@@ -68,6 +68,9 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
     {
         if (record.SteamFacts is not { } steam)
         {
+            // What an earlier commit left speaks of other manifests, and goes with them (C-0007
+            // section 5).
+            env.Files.DeleteFile(Path.Combine(installedFolder, InstalledSteamFactsFile.FileName));
             return;
         }
 

@@ -107,6 +107,25 @@ public sealed class SteamLibraryFactsTests
     }
 
     [Fact]
+    public async Task AnUpdateWithoutFactsDeletesTheFileOfTheOlderManifests()
+    {
+        await using var workspace = new LibraryWorkspace();
+        Offer(workspace, Game(), Facts());
+        workspace.LogOn();
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+        await InstallAsync(workspace, watcher, library);
+        Assert.True(File.Exists(FileOf(workspace)));
+
+        Offer(workspace, Game(manifestId: 2, seed: 5), facts: null, build: 200);
+        await library.SyncAsync(Token);
+        await InstallAsync(workspace, watcher, library);
+        await watcher.WhenAsync(state => !state.TitleOf(AppId)!.IsUpdatePending);
+
+        Assert.False(File.Exists(FileOf(workspace)));
+    }
+
+    [Fact]
     public async Task ALookAtTheLibraryLogsThreeLinesWithoutANameOrAPath()
     {
         await using var workspace = new LibraryWorkspace();

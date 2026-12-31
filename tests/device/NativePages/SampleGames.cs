@@ -18,10 +18,11 @@ using Paneport.IOS;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// Games over invented files in a folder that is made afresh at each launch: what the pages of a title read, save,
-// add and remove there is real, and a start goes to SampleRuntime, where nothing runs. With a screen, a started game
-// shows on it as the app shows one, with the menu, the on-screen controls and the input. With Steam titles of its own,
-// those pages offer a start without Steam, and that start goes the same way.
+// Games over invented files in a folder that is made afresh at each launch: what the pages of a
+// title read, save, add and remove there is real, and a start goes to SampleRuntime, where nothing
+// runs. With a screen, a started game shows on it as the app shows one, with the menu, the
+// on-screen controls and the input. With Steam titles of its own, those pages offer a start without
+// Steam, and that start goes the same way.
 internal static class SampleGames
 {
     private const long FreeBytes = 64_000_000_000;

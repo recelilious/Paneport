@@ -8,10 +8,11 @@ using Paneport.Core.Library;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// The Steam titles whose pages show what start-without-steam.md section 6 says of a start without Steam: one that
-// may be tried, one that copy protection may keep closed, and one that an older Paneport downloaded. Their entries,
-// scans and files are invented. This is the titles' classification and their launch source: nothing of the checks
-// before a start is made here, and SampleRuntime runs nothing.
+// The Steam titles whose pages show what start-without-steam.md section 6 says of a start without
+// Steam: one that may be tried, one that copy protection may keep closed, and one that an older
+// Paneport downloaded. Their entries, scans and files are invented. This is the titles'
+// classification and their launch source: nothing of the checks before a start is made here, and
+// SampleRuntime runs nothing.
 internal sealed class SampleSteamGames : ISteamClassification, ISteamLaunchSource
 {
     private const string Program = "Game.exe";
@@ -42,7 +43,8 @@ internal sealed class SampleSteamGames : ISteamClassification, ISteamLaunchSourc
         SaveOne(reviewed, own, SampleTitles.TriableAppId, SampleTitles.Triable, "copper-orchard", CegStatus.No);
         SaveOne(reviewed, own, SampleTitles.ProtectedAppId, SampleTitles.Protected, "salt-wind", CegStatus.Yes);
 
-        // No reviewed entry and no facts of Steam's, so nobody knows whether it has copy protection.
+        // No reviewed entry and no facts of Steam's, so nobody knows whether it has copy
+        // protection.
         SaveOne(reviewed: null, own, SampleTitles.OlderAppId, SampleTitles.OlderDownload, "observatory", ceg: null);
     }
 

@@ -22,8 +22,8 @@ public sealed partial class SteamTitlePageTests
 {
     private static SteamTitle NotInTheList => Installed with { IsOwned = false };
 
-    // Rows 3 to 6: something besides the Steam files is in the way, so the game shows no switch, and
-    // a choice that was made before does nothing.
+    // Rows 3 to 6: something besides the Steam files is in the way, so the game shows no switch,
+    // and a choice that was made before does nothing.
     [Theory]
     [InlineData("ceg")]
     [InlineData("stub found")]

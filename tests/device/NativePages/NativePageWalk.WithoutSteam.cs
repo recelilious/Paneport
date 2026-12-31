@@ -6,8 +6,9 @@ using Paneport.Core.ViewModels.Shelf;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// The page of a game that may be tried without Steam (docs/design/start-without-steam.md section 6): Start asks
-// first, a cancel leaves all as it was, and the switch turns on through the same question and off without one.
+// The page of a game that may be tried without Steam (docs/design/start-without-steam.md section
+// 6): Start asks first, a cancel leaves all as it was, and the switch turns on through the same
+// question and off without one.
 internal sealed partial class NativePageWalk
 {
     public async Task RunWithoutSteamAsync()

@@ -139,8 +139,8 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             _source.ApplySnapshot(snapshot, ViewIfLoaded?.Window is not null);
         }
 
-        // A footer that came or went changes the layout, and so does the switch's note once it says something
-        // else; a footer that stays may say something else now.
+        // A footer that came or went changes the layout, and so does the switch's note once it says
+        // something else; a footer that stays may say something else now.
         if (footers != _footers)
         {
             _footers = footers;

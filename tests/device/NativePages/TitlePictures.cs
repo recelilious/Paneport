@@ -88,8 +88,8 @@ internal static class TitlePictures
         await SettingsPictures.ScrollToTheEndAsync(controller);
     }
 
-    // The page of the game that may be tried, at its end: the switch's note stands under the switch, in the
-    // section's footer.
+    // The page of the game that may be tried, at its end: the switch's note stands under the
+    // switch, in the section's footer.
     private static async Task OpenAtTheSwitchAsync(FrameViewModel frame, FrameController controller)
     {
         var page = await OpenAsync(frame, SampleTitles.Triable);

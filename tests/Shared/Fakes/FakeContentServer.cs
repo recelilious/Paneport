@@ -19,6 +19,7 @@ internal sealed class FakeContentServer : IDepotContentSource
     private readonly HashSet<string> _damageOnce = new(StringComparer.Ordinal);
     private readonly HashSet<string> _damageAlways = new(StringComparer.Ordinal);
     private readonly Dictionary<(uint DepotId, ulong ManifestId), DepotContentFailure> _refusedManifests = [];
+    private readonly Dictionary<(uint DepotId, ulong ManifestId), int> _manifestFetches = [];
     private int _calls;
     private int _manifestCalls;
     private int _failAfterCalls = int.MaxValue;
@@ -31,6 +32,15 @@ internal sealed class FakeContentServer : IDepotContentSource
     public int ChunkCalls => Volatile.Read(ref _calls);
 
     public int ManifestCalls => Volatile.Read(ref _manifestCalls);
+
+    // How often a manifest was asked for.
+    public int ManifestCallsOf(uint depotId, ulong manifestId)
+    {
+        lock (_lock)
+        {
+            return _manifestFetches.GetValueOrDefault((depotId, manifestId));
+        }
+    }
 
     // The calls that returned content, in all.
     public int Served { get; private set; }
@@ -171,6 +181,8 @@ internal sealed class FakeContentServer : IDepotContentSource
         cancellationToken.ThrowIfCancellationRequested();
         lock (_lock)
         {
+            var key = (depot.DepotId, depot.ManifestId);
+            _manifestFetches[key] = _manifestFetches.GetValueOrDefault(key) + 1;
             if (_offline)
             {
                 throw new DepotContentException(DepotContentFailure.Offline);

@@ -82,6 +82,90 @@ public sealed class SteamLibraryFactsTests
         Assert.False(File.Exists(FileOf(workspace)));
     }
 
+    // The queue saves its own copy of a download at a pause, so what the run took from Steam has to
+    // reach it, or the commit would write the older facts beside the newer manifests.
+    [Fact]
+    public async Task ADownloadThatTookNewerManifestsKeepsWhatSteamSaidWithThemThroughAPause()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var older = Game();
+        var newer = Game(manifestId: 2, seed: 5);
+        newer.HasCustomExecutable = true;
+        Offer(workspace, older, Facts());
+        workspace.SetSession(SteamSessionState.Offline);
+        var first = await workspace.StartAsync();
+        await first.InstallAsync(AppId, Token);
+
+        // By the time the download runs, Steam has a newer build and gives the older manifest no more.
+        Offer(workspace, newer, Facts("data\\a.pak"), build: 200);
+        workspace.Server.RefuseManifest(older.DepotId, 1, DepotContentFailure.NotGranted);
+        var hold = workspace.Server.HoldFrom(3);
+        workspace.LogOn();
+        await hold.WhenEnteredAsync(1, Token);
+        await first.PauseAsync(AppId);
+        await first.AbandonAsync();
+        hold.Release();
+
+        var second = await workspace.StartAsync();
+        using var watcher = new StateWatcher(second);
+        await second.ResumeAsync(AppId, Token);
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+        var facts = await ReadAsync(workspace);
+
+        Assert.NotNull(facts);
+        Assert.Equal(new InstalledSteamDepot(newer.DepotId, 2, true), Assert.Single(facts.Depots));
+        Assert.Equal("data\\a.pak", Assert.Single(facts.Steam.Launch).Executable);
+    }
+
+    [Theory]
+    [InlineData(false, "ReplaceManifests")]
+    [InlineData(false, "SteamFacts")]
+    [InlineData(false, "AppManifest")]
+    [InlineData(true, "ReplaceManifests")]
+    [InlineData(true, "SteamFacts")]
+    [InlineData(true, "AppManifest")]
+    public async Task ACommitThatIsFinishedAtTheNextStartHasTheFactsToo(bool update, string stepName)
+    {
+        var step = Enum.Parse<CommitStep>(stepName);
+        await using var workspace = new LibraryWorkspace();
+        var depot = Game();
+        if (update)
+        {
+            Offer(workspace, depot, Facts("bin\\old.exe"));
+            workspace.LogOn();
+            var before = await workspace.StartAsync();
+            using var watcher = new StateWatcher(before);
+            await InstallAsync(workspace, watcher, before);
+            await before.DisposeAsync();
+            depot = Game(manifestId: 2, seed: 5);
+        }
+
+        depot.HasCustomExecutable = true;
+        Offer(workspace, depot, Facts(), build: 200);
+        workspace.LogOn();
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var killed = await workspace.StartAsync(async (at, token) =>
+        {
+            if (at == step)
+            {
+                reached.TrySetResult();
+                await Task.Delay(Timeout.Infinite, token);
+            }
+        });
+        await killed.InstallAsync(AppId, Token);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
+        await killed.AbandonAsync();
+
+        workspace.SetSession(SteamSessionState.Offline);
+        var second = await workspace.StartAsync();
+        var facts = await ReadAsync(workspace);
+
+        Assert.True(second.State.IsFinished(AppId));
+        Assert.NotNull(facts);
+        Assert.Equal(new InstalledSteamDepot(depot.DepotId, depot.ManifestId, true), Assert.Single(facts.Depots));
+        Assert.Equal("Bin\\GAME.exe", Assert.Single(facts.Steam.Launch).Executable);
+    }
+
     [Fact]
     public async Task ADownloadWithoutFactsGetsNoFileAlsoWhenItIsFinishedLater()
     {

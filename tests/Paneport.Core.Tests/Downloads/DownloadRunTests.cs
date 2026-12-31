@@ -166,6 +166,8 @@ public sealed class DownloadRunTests
         var outcome = await DriveAsync(harness, new DownloadRun(harness.Env, record, harness.Sink).RunAsync(Token));
 
         Assert.True(outcome.Succeeded);
+        // The answer that was noted for the depot that stays saves asking for its manifest again.
+        Assert.Equal(1, harness.Server.ManifestCallsOf(stays.DepotId, 1));
         var last = harness.Sink.Records[^1];
         Assert.Equal([true, false], last.Depots.Select(depot => depot.CustomExecutable));
         Assert.Equal("bin/game.exe", Assert.Single(last.SteamFacts!.Launch).Executable);

@@ -20,6 +20,7 @@ public sealed class PictureFramesTests
     [InlineData(2868, 1320)]
     [InlineData(1334, 750)]
     [InlineData(1206, 2622)]
+    [InlineData(1320, 2868)]
     public void APresetWithoutAFrameShowsTheSamePictureWithOne(int width, int height)
     {
         var area = new ScreenPixels(width, height);

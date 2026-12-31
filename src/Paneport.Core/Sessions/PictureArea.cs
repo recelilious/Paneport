@@ -180,7 +180,8 @@ public readonly record struct PictureArea(int X, int Y, int Width, int Height)
         AspectRatio.Screen => (area.Width, area.Height),
         AspectRatio.Ratio16x9 => (16, 9),
         AspectRatio.Ratio16x10 => (16, 10),
-        _ => (4, 3),
+        AspectRatio.Ratio4x3 => (4, 3),
+        _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, "There is no such shape."),
     };
 
     private static PictureArea InFrame(ScreenPixels area, (int Across, int Down) sides, PictureFrame frame)

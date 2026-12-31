@@ -238,6 +238,15 @@ public static class FolderClassifier
                     findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.UnreadableProgram, relative, false));
                 }
 
+                // Where the wrapper's section counts in every program file, a program whose
+                // sections cannot be read, or a file that did not open, leaves it not ruled out. A
+                // file with no PE header is no program that could be wrapped. The main program's
+                // case is below.
+                if (wrapperAnywhere && !isMain && (looksLikeProgram || !opened))
+                {
+                    findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.UnreadableProgram, relative, false));
+                }
+
                 continue;
             }
 

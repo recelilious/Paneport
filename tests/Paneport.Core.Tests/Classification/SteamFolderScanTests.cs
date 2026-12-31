@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
@@ -85,6 +86,43 @@ public sealed class SteamFolderScanTests : IDisposable
             new ClassificationFinding(
                 ClassificationMarker.SteamApi, ClassificationReason.UnreadableProgram, "tools/helper.exe", false),
             finding);
+        Assert.True(result.Drm.SteamApi);
+        Assert.False(result.Drm.SteamStub);
+    }
+
+    // S8.6.4: the classification of a Steam title, where the wrapper's section counts in every
+    // program file, so a program whose sections cannot be read leaves it not ruled out.
+    [Fact]
+    public void AProgramOfASteamTitleWhoseSectionsCannotBeReadLeavesTheWrapperNotRuledOut()
+    {
+        SyntheticFolder.Write(_folder.Path, "clean");
+        var broken = new SyntheticImage().Build();
+        var header = BinaryPrimitives.ReadInt32LittleEndian(broken.AsSpan(0x3C));
+        BinaryPrimitives.WriteUInt16LittleEndian(broken.AsSpan(header + 6), ushort.MaxValue);
+        File.WriteAllBytes(_folder.FileOf("launcher.exe"), broken);
+
+        var result = FolderClassifier.Classify(_folder.Path, Main, null, true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [
+                new(ClassificationMarker.SteamApi, ClassificationReason.UnreadableProgram, "launcher.exe", false),
+                new(ClassificationMarker.SteamStub, ClassificationReason.UnreadableProgram, "launcher.exe", false),
+            ],
+            result.Findings);
+        Assert.True(result.Drm.SteamStub);
+
+        // An added program's wrapper is read from the main program alone.
+        Assert.False(Classify().Drm.SteamStub);
+    }
+
+    // A file with a program's name and no PE header is no program that could be wrapped.
+    [Fact]
+    public void AFileOfASteamTitleWithoutAPeHeaderLeavesOnlyTheApiNotRuledOut()
+    {
+        SyntheticFolder.Write(_folder.Path, "unparseable-program");
+
+        var result = FolderClassifier.Classify(_folder.Path, Main, null, true, TestContext.Current.CancellationToken);
+
         Assert.True(result.Drm.SteamApi);
         Assert.False(result.Drm.SteamStub);
     }
@@ -202,6 +240,10 @@ public sealed class SteamFolderScanTests : IDisposable
             Assert.True(result.Drm.SteamApi);
             Assert.False(result.Drm.SteamStub);
             Assert.False(result.Drm.SteamAppIdFile);
+
+            // Of a Steam title the file might be a program with the wrapper's section.
+            var steam = FolderClassifier.Classify(_folder.Path, Main, null, true, TestContext.Current.CancellationToken);
+            Assert.True(steam.Drm.SteamStub);
         }
         finally
         {

@@ -85,8 +85,8 @@ public static class LaunchTexts
 
     /// <summary>A SteamStub wrapper could not be ruled out.</summary>
     public static string SteamStubNotRuledOut => UiLanguage.Pick(
-        "A SteamStub wrapper on the main program could not be ruled out.",
-        "没法排除主程序套了 SteamStub 外壳。");
+        "A SteamStub wrapper on a program of the game could not be ruled out.",
+        "没法排除这个游戏的某个程序套了 SteamStub 外壳。");
 
     /// <summary>The game uses CEG.</summary>
     public static string UsesCeg => UiLanguage.Pick(

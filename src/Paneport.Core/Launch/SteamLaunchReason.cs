@@ -36,7 +36,7 @@ public enum SteamLaunchReason
     /// <summary>The recorded <c>steamStub</c> is true; as with <see cref="SteamApiFound"/>, found or not ruled out.</summary>
     SteamStubFound,
 
-    /// <summary>A SteamStub wrapper on the main program could not be ruled out.</summary>
+    /// <summary>A SteamStub wrapper on a program of the title could not be ruled out.</summary>
     SteamStubNotRuledOut,
 
     /// <summary>No compatibility entry names the program to start.</summary>

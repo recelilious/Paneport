@@ -14,8 +14,8 @@ namespace Paneport.Core.ViewModels;
 
 /// <summary>
 /// The page of one title. For a game that the user brought in it also launches it, shows why it
-/// does not start, takes the user's word that it carries no CEG, changes its main program, and
-/// removes it (docs/design/session-flow.md sections 2 and 3).
+/// does not start, changes its main program, and removes it (docs/design/session-flow.md sections 2
+/// and 3).
 /// </summary>
 public sealed partial class TitleDetailsViewModel : PageViewModel
 {
@@ -34,6 +34,9 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     private long _readings;
     private long _entryShown;
     private long _programsShown;
+
+    // Whether this page started its check of an older record. It does so once, unless it was left first.
+    private bool _startedFilesCheck;
 
     /// <summary>Creates the page.</summary>
     /// <param name="title">The title.</param>
@@ -77,14 +80,6 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial string Status { get; private set; } = string.Empty;
 
-    /// <summary>Gets whether the user may declare that the game carries no CEG.</summary>
-    [ObservableProperty]
-    public partial bool CanDeclare { get; private set; }
-
-    /// <summary>Gets whether the user declared it, and may take that back.</summary>
-    [ObservableProperty]
-    public partial bool IsDeclared { get; private set; }
-
     /// <summary>Gets the programs of the game's folder.</summary>
     public ObservableCollection<string> Programs { get; } = [];
 
@@ -106,10 +101,8 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool NeedsJit { get; private set; }
 
-    /// <summary>Gets whether a launch of this title is live, which locks the removal, the declaration and the program.</summary>
+    /// <summary>Gets whether a launch of this title is live, which locks the removal and the program.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(DeclareCommand))]
-    [NotifyCanExecuteChangedFor(nameof(RevokeCommand))]
     [NotifyCanExecuteChangedFor(nameof(AskRemovalCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveWithWindowsFilesCommand))]
@@ -118,11 +111,9 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
     /// <summary>
     /// Gets whether a change of the program runs. It locks the same actions, because the page still
-    /// shows the old program, and a declaration would be saved for the new one.
+    /// shows the old program.
     /// </summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(DeclareCommand))]
-    [NotifyCanExecuteChangedFor(nameof(RevokeCommand))]
     [NotifyCanExecuteChangedFor(nameof(AskRemovalCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveWithWindowsFilesCommand))]
@@ -132,8 +123,6 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     // Whether the title is being removed with its Windows files, which takes a while, by this page or
     // by an earlier one of the title. It locks the same actions.
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(DeclareCommand))]
-    [NotifyCanExecuteChangedFor(nameof(RevokeCommand))]
     [NotifyCanExecuteChangedFor(nameof(AskRemovalCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveWithWindowsFilesCommand))]
@@ -153,8 +142,13 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool IsRemoved { get; private set; }
 
-    /// <summary>Gets what the declaration says, in the words the user agrees to.</summary>
-    public string DeclarationText { get; } = TitleTexts.Declaration;
+    // Whether the files of a title are read once more, because an older version's record may refuse it or
+    // warn of it. It is true before the page shows that record, so that no refusal shows first.
+    [ObservableProperty]
+    internal partial bool IsCheckingFiles { get; private set; }
+
+    // That check, which the native page waits for before a start from the shelf; tests do too.
+    internal Task FilesCheck { get; private set; } = Task.CompletedTask;
 
     // What the native page of the title reads besides the public properties (stage S8.5.3).
     [ObservableProperty]
@@ -179,7 +173,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
-        await RefreshAsync(cancellationToken);
+        await RefreshAsync(cancellationToken, isLoad: true);
+        if (IsCheckingFiles && FilesCheck.IsCompleted)
+        {
+            // Not waited for here: it waits for the importer, which the copy of another game can keep
+            // busy for minutes.
+            FilesCheck = CheckFilesAsync(cancellationToken);
+        }
+
         await ListProgramsAsync(cancellationToken);
     }
 
@@ -219,12 +220,6 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             await RefreshAgainAsync(cancellationToken);
         }
     }
-
-    [RelayCommand(CanExecute = nameof(CanChange))]
-    private Task DeclareAsync(CancellationToken cancellationToken) => SetDeclarationAsync(true, cancellationToken);
-
-    [RelayCommand(CanExecute = nameof(CanChange))]
-    private Task RevokeAsync(CancellationToken cancellationToken) => SetDeclarationAsync(false, cancellationToken);
 
     [RelayCommand(CanExecute = nameof(CanChangeProgram))]
     private async Task ChangeProgramAsync(CancellationToken cancellationToken)
@@ -327,8 +322,6 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
         IsRemoved = true;
         CanLaunch = false;
-        CanDeclare = false;
-        IsDeclared = false;
         OffersPrograms = false;
         Refusal = string.Empty;
         Note = string.Empty;
@@ -351,32 +344,6 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
                 new GameGraphicsViewModel(Title.Title.Id, Title.Name, _games.Compat, _games.Controller.ScreenRefreshRate, Log),
                 cancellationToken)
             : Task.CompletedTask;
-
-    private async Task SetDeclarationAsync(bool declared, CancellationToken cancellationToken)
-    {
-        if (_games is null || IsRemoved || !CanChange())
-        {
-            return;
-        }
-
-        string result;
-        try
-        {
-            await _games.Importer.DeclareNoCegAsync(Title.Title.Id, declared, _program, cancellationToken);
-            result = declared ? TitleTexts.DeclarationSaved : TitleTexts.DeclarationTakenBack;
-        }
-        catch (ImportException exception)
-        {
-            result = exception.Message;
-        }
-
-        await RefreshAgainAsync(cancellationToken);
-        if (!IsRemoved)
-        {
-            // Last, because the refresh shows what an earlier launch said, which was before the declaration.
-            Status = result;
-        }
-    }
 
     private bool CanChange() => !IsLaunchLive && !IsChangingProgram && !IsRemovingWindowsFiles;
 
@@ -434,7 +401,41 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
     }
 
-    private async Task RefreshAsync(CancellationToken cancellationToken)
+    // An older version stored true for what it could not rule out, which refuses or warns of a title that
+    // only what was found may (C-0007 section 5). A start classifies the title anyway.
+    private bool MayHoldAnOlderFinding(CompatTitle title) =>
+        _program is not null
+        && title.Device.Entry?.Drm is { SteamApi: true } or { SteamStub: true }
+        && !IsLaunchBusy
+        && Directory.Exists(_games!.Importer.InstallFolderOf(Title.Title.Id));
+
+    // Reads the files once more. The importer works on one title's record at a time and reads it anew, so a
+    // change of the program or a removal that comes first stands.
+    private async Task CheckFilesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _games!.Importer.RefreshAsync(Title.Title.Id, cancellationToken);
+            await RefreshAgainAsync(cancellationToken);
+        }
+        catch (ImportException exception)
+        {
+            // The page then shows what is stored.
+            Log.Write(LogLevel.Warning, nameof(TitleDetailsViewModel), $"Checking a title's files failed with {exception.GetType().Name}.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The page was left, so a later load checks again.
+            _startedFilesCheck = false;
+        }
+        finally
+        {
+            IsCheckingFiles = false;
+            ShowLaunch();
+        }
+    }
+
+    private async Task RefreshAsync(CancellationToken cancellationToken, bool isLoad = false)
     {
         if (!IsLocalGame || IsRemoved)
         {
@@ -460,10 +461,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         // The page can be older than the record: an import opens it before anything has classified the title.
         Title.Update(ImportedLibrary.TitleOf(title, Title.Name, _games.Importer));
         _program = title.Device.Entry?.Executable?.Path;
+        if (isLoad && !_startedFilesCheck && MayHoldAnOlderFinding(title))
+        {
+            _startedFilesCheck = true;
+            IsCheckingFiles = true;
+        }
+
         var reasons = LaunchRefusal.Reasons(title);
         Refusal = string.Join(Environment.NewLine, reasons);
-        CanDeclare = LaunchRefusal.CanDeclareNoCeg(title);
-        IsDeclared = LaunchRefusal.IsDeclared(title);
         Note = title.Effective.ReviewedClassification == ReviewedClassificationUse.UnreviewedBuild
             ? TitleTexts.RecordOfOtherBuild
             : string.Empty;
@@ -514,7 +519,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
         NeedsJit = ours && controller.Phase == GameLaunchPhase.NeedsJit;
         CouldStart = controller.CanLaunch;
-        CanLaunch = controller.CanLaunch && Refusal.Length == 0;
+        CanLaunch = controller.CanLaunch && Refusal.Length == 0 && !IsCheckingFiles;
 
         // The reasons of a refusal that the page lists already are not said twice.
         var message = ours && controller.Message != Refusal ? controller.Message : string.Empty;

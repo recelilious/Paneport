@@ -56,7 +56,7 @@ public sealed class GamePageTests
     }
 
     [AvaloniaFact]
-    public async Task ATitleOpenedFromItsImportShowsItsLaunchPathAsTheDeclarationChangesIt()
+    public async Task ATitleOpenedFromItsImportShowsItsLaunchPath()
     {
         using var warnings = AvaloniaWarnings.Record();
         using var game = new GameFixture();
@@ -72,9 +72,6 @@ public sealed class GamePageTests
         Press(Find<Button>(import, "OpenImported"));
         await WaitAsync(harness, () => harness.Shell.CurrentPage is TitleDetailsViewModel);
         var page = harness.Page<TitleDetailsPage>();
-        await WaitAsync(harness, () => ShellHarness.TextsIn(page).Contains("Cannot start"));
-
-        Press(Find<Button>(page, "Declare"));
         await WaitAsync(harness, () => ShellHarness.TextsIn(page).Contains("Direct"));
         Assert.DoesNotContain("Cannot start", ShellHarness.TextsIn(page));
         Assert.Empty(warnings.Entries);
@@ -103,24 +100,16 @@ public sealed class GamePageTests
     }
 
     [AvaloniaFact]
-    public async Task ATitleStartsOnlyAfterTheUsersDeclaration()
+    public async Task ATitleThatHoldsAFileOfSteamsSaysWhyItDoesNotStart()
     {
         using var warnings = AvaloniaWarnings.Record();
         using var game = new GameFixture();
-        await game.Workspace.ImportAsync("Orchard", "clean");
+        await game.Workspace.ImportAsync("Orchard", "steam-api-file");
         using var harness = ShellHarness.Show(game.Fakes);
 
         var page = await OpenTitleAsync(harness);
-        Assert.Contains("ceg is unknown", Find<TextBlock>(page, "Refusal").Text, StringComparison.Ordinal);
-        Assert.False(Find<Button>(page, "Launch").IsEffectivelyEnabled);
 
-        Press(Find<Button>(page, "Declare"));
-        await WaitAsync(harness, () => Find<Button>(page, "Launch").IsEffectivelyEnabled);
-        Assert.True(Find<Button>(page, "Revoke").IsVisible);
-        Assert.False(Find<Control>(page, "Declaration").IsVisible);
-
-        Press(Find<Button>(page, "Revoke"));
-        await WaitAsync(harness, () => Find<Control>(page, "Declaration").IsVisible);
+        Assert.Contains("steamApi is true", Find<TextBlock>(page, "Refusal").Text, StringComparison.Ordinal);
         Assert.False(Find<Button>(page, "Launch").IsEffectivelyEnabled);
         Assert.Empty(warnings.Entries);
     }
@@ -143,12 +132,11 @@ public sealed class GamePageTests
         programs.SelectedItem = "bin/orchard.exe";
         harness.Settle();
         Press(change);
-        await WaitAsync(harness, () => Find<Control>(page, "Declaration").IsVisible);
         await WaitAsync(harness, () => Find<TextBlock>(page, "LaunchStatus").Text?.StartsWith("The program was changed.", StringComparison.Ordinal) == true);
 
         Assert.Equal("bin/orchard.exe", programs.SelectedItem);
         Assert.False(change.IsEffectivelyEnabled);
-        Assert.False(Find<Button>(page, "Launch").IsEffectivelyEnabled);
+        Assert.True(Find<Button>(page, "Launch").IsEffectivelyEnabled);
         Assert.Single(game.Workspace.Installed());
         Assert.Empty(warnings.Entries);
     }

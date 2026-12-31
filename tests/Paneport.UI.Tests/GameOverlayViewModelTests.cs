@@ -136,7 +136,6 @@ public sealed class GameOverlayViewModelTests
     {
         var workspace = new ImportWorkspace();
         var id = await workspace.AddUnderTheCheckProgramsNameAsync();
-        await workspace.Importer.DeclareNoCegAsync(id, true, CancellationToken.None);
         using var game = new GameFixture(workspace: workspace);
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
 

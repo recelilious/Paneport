@@ -130,7 +130,7 @@ internal sealed class TitlePageContents : NSObject
         return cell;
     }
 
-    // After every draw the switch shows what is saved, so a refused declaration moves it back.
+    // After every draw the switch shows what is saved, so a choice that was not saved moves it back.
     public void DrawSwitch() => DrawSwitch(_switch, _model);
 
     public bool HasFooter(string section) => section switch

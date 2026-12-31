@@ -12,24 +12,8 @@ internal sealed class AddedTitleSide : TitleSide
 {
     private readonly TitleDetailsViewModel _model;
     private readonly Dictionary<string, AsyncRelayCommand> _choices = new(StringComparer.Ordinal);
-    private readonly AsyncRelayCommand _declare;
-    private readonly AsyncRelayCommand _declareAndStart;
-    private readonly RelayCommand _keep;
 
-    // The declaration's question while it is asked: whether its yes also starts the program.
-    private bool? _asksToStart;
-
-    public AddedTitleSide(TitleDetailsViewModel model)
-    {
-        _model = model;
-        _declare = new AsyncRelayCommand(() => DeclareAndAsync(start: false));
-        _declareAndStart = new AsyncRelayCommand(() => DeclareAndAsync(start: true));
-        _keep = new RelayCommand(() =>
-        {
-            _asksToStart = null;
-            RaiseChanged(redrawSwitch: true);
-        });
-    }
+    public AddedTitleSide(TitleDetailsViewModel model) => _model = model;
 
     public override PageViewModel Model => _model;
 
@@ -40,18 +24,13 @@ internal sealed class AddedTitleSide : TitleSide
     // A record of another build says so in the place of its notes.
     private string Notes => _model.Note.Length > 0 ? _model.Note : _model.Entries?.Effective.LatestNotes ?? string.Empty;
 
-    // Nothing but the declaration stands between the player and the start.
-    private bool OnlyDeclarationMissing => _model is { CanDeclare: true, CouldStart: true };
-
     public override TitleState Read() => _model.Title.Title.IsBuiltIn ? OfTheApp(ReadAdded()) : ReadAdded();
 
     // Nothing of the check program can be changed but its settings, and nobody rates it. What the app says of a start
-    // goes before the words on what the program is for. A program that is not the reviewed one cannot be declared free
-    // of CEG here, so it does not start.
+    // goes before the words on what the program is for.
     private TitleState OfTheApp(TitleState state) => state with
     {
         SourceLine = GameCheckTexts.ComesWithPaneport,
-        CanAct = state.CanAct && _model.CanLaunch,
         Line = state.Line.Length > 0 ? state.Line
             : _model.Refusal.Length > 0 ? _model.Refusal
             : GameCheckTexts.Explained,
@@ -61,7 +40,6 @@ internal sealed class AddedTitleSide : TitleSide
         OffersPrograms = false,
         Program = string.Empty,
         ProgramMenu = [],
-        OffersSwitch = false,
     };
 
     private TitleState ReadAdded()
@@ -78,10 +56,6 @@ internal sealed class AddedTitleSide : TitleSide
             Program = _model.ProgramInForce is { } program ? FileOf(program) : string.Empty,
             ProgramMenu = _model.Programs.Count > 0 ? [[.. _model.Programs.Select(Choice)]] : [],
             SectionHeader = TitlePageTexts.Program,
-            OffersSwitch = _model.CanDeclare || _model.IsDeclared,
-            IsSwitchOn = _model.IsDeclared,
-            SwitchText = TitleTexts.NoCopyProtection,
-            SwitchNote = TitlePageTexts.DeclarationExplained,
             CanChange = CanChange,
             IsRemoved = _model.IsRemoved,
             Facts =
@@ -95,47 +69,13 @@ internal sealed class AddedTitleSide : TitleSide
         };
     }
 
-    public override Task ActAsync(CancellationToken cancellationToken)
-    {
-        if (!_model.CanLaunch && OnlyDeclarationMissing)
-        {
-            _asksToStart = true;
-            RaiseChanged(redrawSwitch: false);
-            return Task.CompletedTask;
-        }
+    // What an older version's record says is checked first, which the start from the shelf waits for.
+    public override Task CheckOnOpenAsync() => _model.FilesCheck;
 
-        return _model.LaunchCommand.ExecuteAsync(null);
-    }
+    public override Task ActAsync(CancellationToken cancellationToken) => _model.LaunchCommand.ExecuteAsync(null);
 
-    // The switch declares that the program has no copy protection, which is asked first.
-    public override async Task SwitchAsync(bool on)
-    {
-        if (on && !_model.IsDeclared)
-        {
-            _asksToStart = false;
-            RaiseChanged(redrawSwitch: false);
-            return;
-        }
-
-        if (!on)
-        {
-            await _model.RevokeCommand.ExecuteAsync(null);
-        }
-
-        RaiseChanged(redrawSwitch: true);
-    }
-
-    private async Task DeclareAndAsync(bool start)
-    {
-        _asksToStart = null;
-        RaiseChanged(redrawSwitch: false);
-        await _model.DeclareCommand.ExecuteAsync(null);
-        RaiseChanged(redrawSwitch: true);
-        if (start && _model.CanLaunch)
-        {
-            await _model.LaunchCommand.ExecuteAsync(null);
-        }
-    }
+    // An added program has no switch.
+    public override Task SwitchAsync(bool on) => Task.CompletedTask;
 
     // The first row that fits counts.
     private TitleState Button()
@@ -165,6 +105,11 @@ internal sealed class AddedTitleSide : TitleSide
             return Start(canAct: false, TitleTexts.CheckingProgram) with { IsBusy = true };
         }
 
+        if (_model.IsCheckingFiles)
+        {
+            return Start(canAct: false, TitleTexts.Checking) with { IsBusy = true };
+        }
+
         // Nothing is said, and nothing starts, before the title's entries are read.
         if (_model.Entries is null)
         {
@@ -173,12 +118,10 @@ internal sealed class AddedTitleSide : TitleSide
 
         if (_model.CanLaunch)
         {
-            return Start(canAct: true, _model.Status);
-        }
-
-        if (OnlyDeclarationMissing)
-        {
-            return Start(canAct: true, _model.Status);
+            // A wrapper does not keep the start back, and the player is told what to expect.
+            var isProtected = _model.Status.Length == 0 && _model.Entries.Effective.Drm?.SteamStub == true
+                && !_model.Title.Title.IsBuiltIn;
+            return Start(canAct: true, isProtected ? TitlePageTexts.ProtectedCanBeTried : _model.Status);
         }
 
         if (!_model.CouldStart)
@@ -212,8 +155,7 @@ internal sealed class AddedTitleSide : TitleSide
         }
 
         var reasons = _model.Refusal.Split(Environment.NewLine);
-        string[] markers = [LaunchTexts.SteamApiTrue, LaunchTexts.SteamStubTrue, LaunchTexts.CegYes, LaunchTexts.CegUnknown];
-        if (reasons.Intersect(markers).Any())
+        if (reasons.Contains(LaunchTexts.SteamApiTrue))
         {
             return TitlePageTexts.NeedsSteam;
         }
@@ -221,33 +163,15 @@ internal sealed class AddedTitleSide : TitleSide
         return reasons.Contains(LaunchTexts.NotClassifiedFiles) ? LaunchTexts.NotClassifiedFiles : _model.Refusal;
     }
 
-    private TitleQuestion? Question()
-    {
-        if (_model.ConfirmsRemoval)
-        {
-            return RemovalQuestion(
-                _model.Header,
-                _model.HasOwnWindowsFiles,
-                _model.HasOwnControlPresets,
-                _model.RemoveCommand,
-                _model.RemoveWithWindowsFilesCommand,
-                _model.KeepTitleCommand);
-        }
-
-        if (_asksToStart is not { } start || !_model.CanDeclare || !CanChange)
-        {
-            return null;
-        }
-
-        return new(
-            TitlePageTexts.DeclarationQuestion,
-            TitleTexts.Declaration,
-            start ? TitlePageTexts.HasNoneStart : TitlePageTexts.HasNone,
-            start ? _declareAndStart : _declare,
-            CommonTexts.Cancel,
-            _keep,
-            IsDestructive: false);
-    }
+    private TitleQuestion? Question() => _model.ConfirmsRemoval
+        ? RemovalQuestion(
+            _model.Header,
+            _model.HasOwnWindowsFiles,
+            _model.HasOwnControlPresets,
+            _model.RemoveCommand,
+            _model.RemoveWithWindowsFilesCommand,
+            _model.KeepTitleCommand)
+        : null;
 
     private static string FileOf(string program) => program[(program.LastIndexOf('/') + 1)..];
 

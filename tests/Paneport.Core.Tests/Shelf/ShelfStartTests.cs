@@ -30,7 +30,6 @@ public sealed class ShelfStartTests : IDisposable
     public async Task StartOpensTheProgramsPageAndStartsItAndTheRowOnlyOpensThePage(bool taps)
     {
         var id = await AddAsync();
-        await _games.Workspace.Importer.DeclareNoCegAsync(id, true, Token);
         var row = _fixture.Row("Orchard");
 
         await (taps ? row.RunCommand : row.OpenCommand).ExecuteAsync(null);
@@ -41,18 +40,21 @@ public sealed class ShelfStartTests : IDisposable
         Assert.Equal(taps ? GameLaunchPhase.Running : GameLaunchPhase.Idle, _games.Controller.Phase);
     }
 
-    // The question about the copy protection comes over the page, and its yes starts the program.
+    // An older version's record may refuse or warn of a program that only what was found may, so the start
+    // waits until the files are read once more.
     [Fact]
-    public async Task StartAsksOnThePageWhatHasToBeAskedFirst()
+    public async Task StartOfAProgramWithAnOlderRecordChecksItsFilesAndThenStartsIt()
     {
-        await AddAsync();
+        var id = await AddAsync();
+        await _games.Workspace.Device.UpdateAsync(
+            id, entry => entry! with { Drm = entry.Drm! with { SteamApi = true, SteamStub = true } }, Token);
 
         await _fixture.Row("Orchard").RunCommand.ExecuteAsync(null);
 
         var page = Assert.IsType<TitlePageViewModel>(_fixture.Frame.SelectedPages.Top);
         await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
-        Assert.NotNull(page.Question);
-        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
+        Assert.Null(page.Question);
+        Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
     }
 
     // A Steam game that may be tried without Steam: Start opens its page, which asks, and the yes

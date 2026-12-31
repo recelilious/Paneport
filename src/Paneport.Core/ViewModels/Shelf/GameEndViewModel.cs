@@ -22,7 +22,10 @@ public sealed partial class GameEndViewModel : ObservableObject
     /// <param name="notice">What else to tell of the session, or null.</param>
     /// <param name="close">Ends the app (<see cref="GameServices.CloseApp"/>).</param>
     /// <param name="cover">The title's own cover, or null where only the plain one can show.</param>
-    /// <param name="mayNeedSteam">The sentence of a game that may need Steam, or null.</param>
+    /// <param name="mayNeedSteam">
+    /// The guess at what was wrong, that the game may need Steam or that its files may be incomplete,
+    /// or null.
+    /// </param>
     public GameEndViewModel(
         TitleId? id,
         string? name,
@@ -76,8 +79,7 @@ public sealed partial class GameEndViewModel : ObservableObject
     /// <param name="played">How long the game was played, or null when that is not known.</param>
     /// <param name="notice">What else to tell of the session, or null.</param>
     /// <param name="mayNeedSteam">
-    /// The sentence of a game that may need Steam, or null. It stands behind what is known of the
-    /// end, a crash too.
+    /// The guess at what was wrong, or null. It stands behind what is known of the end, a crash too.
     /// </param>
     public void Update(TimeSpan? played, string? notice, string? mayNeedSteam = null)
     {

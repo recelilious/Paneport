@@ -35,14 +35,6 @@ public static class TitleTexts
     /// <summary>The button that keeps the chosen program.</summary>
     public static string UseThisProgram => UiLanguage.Pick("Use this program", "用这个程序");
 
-    /// <summary>The button that declares a game free of copy protection.</summary>
-    public static string NoCopyProtection => UiLanguage.Pick(
-        "It has no Steam copy protection",
-        "它没有 Steam 防拷贝保护");
-
-    /// <summary>The button that takes the declaration back.</summary>
-    public static string TakeBack => UiLanguage.Pick("Take my declaration back", "撤回我的声明");
-
     /// <summary>The button that starts the game.</summary>
     public static string Play => UiLanguage.Pick("Play", "开始");
 
@@ -146,11 +138,6 @@ public static class TitleTexts
         "The Dock host starts first and launches the game through the Steam client.",
         "先启动负责连接 Steam 的程序，再由 Steam 客户端打开游戏。");
 
-    /// <summary>What the player is told before declaring a game free of copy protection.</summary>
-    public static string Declaration => UiLanguage.Pick(
-        "Files cannot show Steam's copy protection (CEG). If you got this game outside Steam and its main program has no Steam copy protection, you can say so, and Paneport starts it.",
-        "从文件看不出 Steam 的防拷贝保护（CEG）。如果这个游戏不是从 Steam 得来的，它的主程序也没有 Steam 防拷贝保护，你可以声明一下，Paneport 就会启动它。");
-
     /// <summary>Asked before a title is removed.</summary>
     public static string RemovalQuestion => UiLanguage.Pick(
         "Remove this game from this device? Its files are deleted. Saves inside the game's folder go with it. Saves in the Windows files stay.",
@@ -186,12 +173,6 @@ public static class TitleTexts
     public static string Removed => UiLanguage.Pick(
         "The game and its files were removed.",
         "游戏和它的文件都删除了。");
-
-    /// <summary>After the declaration was made.</summary>
-    public static string DeclarationSaved => UiLanguage.Pick("Your declaration was saved.", "声明已保存。");
-
-    /// <summary>After the declaration was taken back.</summary>
-    public static string DeclarationTakenBack => UiLanguage.Pick("Your declaration was taken back.", "声明已撤回。");
 
     /// <summary>The rating belongs to another build.</summary>
     public static string RecordOfOtherBuild => UiLanguage.Pick(

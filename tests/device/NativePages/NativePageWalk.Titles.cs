@@ -49,7 +49,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers(), "The shelf after the page");
     }
 
-    // The sheet closes with a swipe and adds a program, whose page then takes the declaration and removes it.
+    // The sheet closes with a swipe and adds a program, whose page offers its start at once and removes it.
     private async Task AddAProgramAsync()
     {
         var count = RowCount();
@@ -72,16 +72,12 @@ internal sealed partial class NativePageWalk
             "The page of the new program");
         ScrollTheListTo(ListOf(Page()!.View!)!.NumberOfSections() - 1, 0);
         await UntilAsync(ValuesDiffer, "The values on the page of the new program");
-        foreach (var yes in (bool[])[false, true])
-        {
-            SwitchTo(true);
-            await AnswerAsync(TitlePage(), yes);
-            await UntilAsync(
-                () => TitlePage().IsSwitchOn != yes ? "the view model says otherwise"
-                    : Switch().On != yes ? "the switch shows otherwise"
-                    : TitleDiffers(),
-                $"The switch after the answer {(yes ? "yes" : "no")}");
-        }
+        await UntilAsync(
+            () => !TitlePage().CanAct ? "the page offers no start"
+                : TitlePage().OffersSwitch ? "the page has a switch"
+                : TitlePage().Question is not null ? "it asks"
+                : TitleDiffers(),
+            "The new program, which can start without a question");
 
         // The yes then deletes its Windows files too, and the question has a third button.
         SampleGames.AddOwnWindowsFiles(services.Games!.Importer, TitlePage().Id);
@@ -223,7 +219,7 @@ internal sealed partial class NativePageWalk
         control.SendActionForControlEvents(UIControlEvent.ValueChanged);
     }
 
-    // The switch of the declaration or of a start without Steam is in the last row.
+    // The switch of a start without Steam is in the last row.
     private UISwitch Switch()
     {
         var list = ListOf(Page()!.View!)!;

@@ -4,11 +4,14 @@
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Library;
+using Paneport.Core.Texts;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Sessions;
@@ -593,6 +596,7 @@ public sealed class SessionEndTests : IDisposable
         _dispatcher.RunPending();
 
         Assert.Equal(new GameEnd(GameEndKind.Ended, null), _controller.End);
+        Assert.Null(_controller.MayBeIncompleteNote);
     }
 
     [Fact]
@@ -635,6 +639,139 @@ public sealed class SessionEndTests : IDisposable
         Assert.Equal(new GameEnd(GameEndKind.NotStarted, _controller.Message), _controller.End);
     }
 
+    // What may be wrong with an added game is said only where the player cannot have played it.
+    [Theory]
+    [InlineData(0, 59, false, true)]
+    [InlineData(1, 59, false, true)]
+    [InlineData(0xC0000005, 59, false, true)]
+    [InlineData(1, 59, true, true)]
+    [InlineData(0, 59, true, false)]
+    [InlineData(0, 60, false, false)]
+    [InlineData(1, 60, false, false)]
+    [InlineData(0xC0000005, 60, true, false)]
+    public async Task AnAddedGameThatEndedSoonMayBeIncomplete(long code, int seconds, bool presented, bool told)
+    {
+        // A present of before the session is none of its pictures.
+        _frames.Present(10);
+        await RunAsync();
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+
+        await EndAsync(code);
+
+        Assert.Equal(told ? GameEndTexts.FilesMayBeIncomplete : null, _controller.MayBeIncompleteNote);
+    }
+
+    [Fact]
+    public async Task AnAddedGameWhoseStartFailedMayBeIncomplete()
+    {
+        _session.LaunchFailure = "SystemFailure";
+
+        await _controller.LaunchAsync(await PlayableAsync(), Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameEndTexts.FilesMayBeIncomplete, _controller.MayBeIncompleteNote);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-9, false)]
+    public async Task ASessionThatFailedIsACauseByItself(long status, bool told)
+    {
+        await RunAsync();
+
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, status, 0, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(told, _controller.MayBeIncompleteNote is not null);
+    }
+
+    // An exact cause says more than a guess. A crash says nothing of why, and a line that names a library
+    // says which file to look for.
+    [Theory]
+    [InlineData(0xC0000135, true, null)]
+    [InlineData(0xC0000005, true, "example.dll")]
+    [InlineData(1, false, "example.dll")]
+    public async Task ALibraryThatALineNamedIsSaidUnlessTheCauseIsExact(long code, bool crashed, string? named)
+    {
+        await RunAsync();
+        Lines(Library);
+        if (crashed)
+        {
+            Lines("wine: Unhandled page fault on read access to 0000000000000000");
+        }
+
+        await EndAsync(code);
+
+        Assert.Equal(named is null ? null : GameEndTexts.FileMayBeMissing(named), _controller.MayBeIncompleteNote);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(NotFound, false)]
+    public async Task ALibraryNamedAfterTheEndChangesTheNoteOrTakesItAway(long code, bool stays)
+    {
+        await RunAsync();
+        await EndAsync(code);
+        Assert.Equal(GameEndTexts.FilesMayBeIncomplete, _controller.MayBeIncompleteNote);
+        var changes = 0;
+        _controller.PropertyChanged += (_, change) =>
+            changes += change.PropertyName == nameof(GameSessionController.MayBeIncompleteNote) ? 1 : 0;
+
+        Lines(Library);
+        Lines(Library);
+
+        Assert.Equal(1, changes);
+        Assert.Equal(stays ? GameEndTexts.FileMayBeMissing("example.dll") : null, _controller.MayBeIncompleteNote);
+    }
+
+    [Fact]
+    public async Task AGameWithMoreThanOneProgramNamesTheOtherWayToo()
+    {
+        var id = await PlayableAsync();
+        _workspace.AddProgram(id, "bin/orchard.exe");
+        await _controller.LaunchAsync(id, Token);
+
+        await EndAsync(1);
+
+        Assert.Equal(
+            "The game's files may be incomplete. You can add it again from a complete copy. "
+            + "You can also choose another program on the game's page.",
+            _controller.MayBeIncompleteNote);
+        using (EnglishTexts.Chinese())
+        {
+            Assert.Equal("可能是游戏文件不全，可以重新导入试试。也可以在游戏页面换一个程序试试。", _controller.MayBeIncompleteNote);
+        }
+    }
+
+    // What was found in the program says more than a guess at its files.
+    [Fact]
+    public async Task AWrapperIsSaidToHaveBeenStoppedByItsProtection()
+    {
+        await _controller.LaunchAsync(await _workspace.ImportAsync("Orchard", "wrapper"), Token);
+        Lines(Library);
+
+        await EndAsync(1);
+
+        Assert.Equal(GameEndTexts.CopyProtectionMayHaveStopped, _controller.MayBeIncompleteNote);
+    }
+
+    [Fact]
+    public async Task TheCheckProgramIsNoGameOfThePlayers()
+    {
+        _workspace.ReviewGameCheck(_workspace.BringGameCheck());
+        await _workspace.Importer.PlaceGameCheckAsync();
+        await _controller.LaunchAsync(GameCheck.Id, Token);
+
+        await EndAsync(1);
+
+        Assert.Null(_controller.MayBeIncompleteNote);
+    }
+
     private GameSessionController Controller(JitFlow jit, IFrameSource? frames, FakeCloseRequest? closer) => new(
         _workspace.Compat,
         _workspace.Importer,
@@ -651,10 +788,9 @@ public sealed class SessionEndTests : IDisposable
         frames: frames,
         closer: closer);
 
-    private async Task<Paneport.Core.Library.TitleId> PlayableAsync()
+    private async Task<TitleId> PlayableAsync()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         return id;
     }
 

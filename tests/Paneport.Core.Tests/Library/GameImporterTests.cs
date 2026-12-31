@@ -13,8 +13,8 @@ using Xunit;
 
 namespace Paneport.Core.Tests.Library;
 
-// S6.5.1 and S6.5.3: import, the local title's device entry, the launch path that follows, the
-// CEG declaration and removal, over a temporary container with the real file system.
+// S6.5.1 and S6.5.3: import, the local title's device entry, the launch path that follows and
+// removal, over a temporary container with the real file system.
 public sealed class GameImporterTests : IDisposable
 {
     private readonly ImportWorkspace _workspace = new();
@@ -319,49 +319,37 @@ public sealed class GameImporterTests : IDisposable
     }
 
     [Fact]
-    public async Task ACleanLocalTitleIsRefusedUntilTheUserDeclaresNoCegAndAgainAfterwards()
+    public async Task ACleanLocalTitleStartsAtOnce()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
 
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
         var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
         Assert.Equal((LaunchPath.Direct, false), (title.LaunchPath, title.Refused));
-
-        // Classifying the same program again keeps the declaration.
-        await _workspace.Importer.RefreshAsync(id, Token);
-        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
-
-        await _workspace.Importer.DeclareNoCegAsync(id, false, Token);
-        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
     }
 
     [Fact]
-    public async Task AChangedProgramDropsTheDeclaration()
+    public async Task AChangedProgramFileIsHashedAnew()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         var program = Path.Combine(_workspace.Importer.InstallFolderOf(id), "game.exe");
         await File.AppendAllTextAsync(program, "another build", Token);
 
         await _workspace.Importer.RefreshAsync(id, Token);
 
         var entry = (await _workspace.Compat.Device.LoadAsync(id, Token)).Entry!;
-        Assert.Equal(CegStatus.Unknown, entry.Drm!.Ceg);
         Assert.Equal(
             Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(program))),
             Assert.Single(entry.Id.ExeSha256!));
-        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
     }
 
     // A user who chose the launcher of a game at the import can change to the game without copying it again.
     [Fact]
-    public async Task AChangedProgramIsClassifiedAndHashedLosesTheDeclarationAndKeepsTheFiles()
+    public async Task AChangedProgramIsClassifiedAndHashedAndKeepsTheFiles()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
         var file = _workspace.AddProgram(id, "bin/orchard.exe");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         await _workspace.Device.UpdateAsync(
             id,
             entry => entry! with
@@ -380,31 +368,11 @@ public sealed class GameImporterTests : IDisposable
         Assert.Null(entry.Executable.Arguments);
         Assert.Equal(TitleArchitecture.X86, entry.Architecture);
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file))), Assert.Single(entry.Id.ExeSha256!));
-        Assert.Equal(CegStatus.Unknown, entry.Drm!.Ceg);
-        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
 
         // What the user set for the title itself stays, and so does every file.
         Assert.Equal(("Orchard", 700), (entry.Name, entry.MemoryEstimateMiB));
         Assert.Equal(files, Files(id));
-
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
-        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
-    }
-
-    // Two files with the same bytes are still two programs: the declaration was given for one of them.
-    [Fact]
-    public async Task ADeclarationGoesWithTheProgramEvenWhenTheOtherFileIsACopyOfIt()
-    {
-        var id = await _workspace.ImportAsync("Orchard", "clean");
-        var folder = _workspace.Importer.InstallFolderOf(id);
-        File.Copy(Path.Combine(folder, "game.exe"), Path.Combine(folder, "copy.exe"));
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
-
-        await _workspace.Importer.ChangeProgramAsync(id, "game.exe", Token);
-        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
-
-        await _workspace.Importer.ChangeProgramAsync(id, "copy.exe", Token);
-        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
     }
 
     [Theory]
@@ -419,7 +387,6 @@ public sealed class GameImporterTests : IDisposable
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
         await _workspace.ImportAsync("Meadow", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         var folder = _workspace.Importer.InstallFolderOf(id);
         ImportWorkspace.LinkFolder(Path.Combine(folder, "linked"), _workspace.Outside("elsewhere", "clean"));
         await File.WriteAllTextAsync(Path.Combine(folder, "readme.txt"), "x", Token);
@@ -451,39 +418,143 @@ public sealed class GameImporterTests : IDisposable
 
     [Theory]
     [InlineData("steam-api-file")]
-    [InlineData("steam-api-import")]
-    [InlineData("steam-api-delay")]
-    [InlineData("wrapper")]
-    [InlineData("malformed")]
-    public async Task AMarkedTitleIsRefusedAndTakesNoDeclaration(string kind)
+    [InlineData("steam-api-nested")]
+    public async Task ATitleThatHoldsAFileOfSteamsIsRefused(string kind)
     {
         var id = await _workspace.ImportAsync("Marked", kind);
 
-        await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.DeclareNoCegAsync(id, true, Token));
-
+        Assert.True((await DrmOfAsync(id)).SteamApi);
         Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
         var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
         Assert.True(title.Refused);
     }
 
+    // A program that only asks for the library does not find it, and the end of the game says which file is missing.
+    [Theory]
+    [InlineData("steam-api-import")]
+    [InlineData("steam-api-delay")]
+    [InlineData("odd-program-name")]
+    public async Task AnImportOfTheSteamApiAloneRefusesNothing(string kind)
+    {
+        var id = await _workspace.ImportAsync("Marked", kind);
+
+        Assert.False((await DrmOfAsync(id)).SteamApi);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+    }
+
     [Fact]
-    public async Task AMarkerAddedAfterADeclarationRefusesTheTitleAndKeepsTheDeclaration()
+    public async Task AWrapperIsRecordedAndRefusesNothing()
+    {
+        var id = await _workspace.ImportAsync("Wrapped", "wrapper");
+
+        var drm = await DrmOfAsync(id);
+        Assert.Equal((false, true), (drm.SteamApi, drm.SteamStub));
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+    }
+
+    [Theory]
+    [InlineData("a program that cannot be read")]
+    [InlineData("a main program that is cut off")]
+    [InlineData("a cut-off import table")]
+    [InlineData("a link")]
+    public async Task WhatCannotBeRuledOutSetsNoMarkerAndRefusesNothing(string what)
+    {
+        var id = await _workspace.ImportAsync(
+            "Orchard",
+            what switch
+            {
+                "a program that cannot be read" => "unparseable-program",
+                "a main program that is cut off" => "malformed",
+                _ => "clean",
+            });
+        var folder = _workspace.Importer.InstallFolderOf(id);
+        if (what == "a cut-off import table")
+        {
+            var program = Path.Combine(folder, "game.exe");
+            var bytes = await File.ReadAllBytesAsync(program, Token);
+
+            // The name address of the first import descriptor now points far outside the image.
+            bytes.AsSpan(0x600 + 12, 4).Fill(0x7F);
+            await File.WriteAllBytesAsync(program, bytes, Token);
+        }
+        else if (what == "a link")
+        {
+            ImportWorkspace.LinkFolder(Path.Combine(folder, "redist"), _workspace.Outside("steam", "steam-api-file"));
+        }
+
+        var found = await _workspace.Importer.RefreshAsync(id, Token);
+
+        // The classifier cannot rule it out, and the entry keeps only what was found.
+        Assert.Contains(found.Findings, finding => !finding.Certain);
+        var drm = await DrmOfAsync(id);
+        Assert.Equal((false, false), (drm.SteamApi, drm.SteamStub));
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+        Assert.False(Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Refused);
+    }
+
+    [Theory]
+    [InlineData("a file")]
+    [InlineData("a link")]
+    public async Task AFileOrLinkOfSteamsAddedLaterRefusesTheTitleUntilItIsGone(string what)
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         var marker = Path.Combine(_workspace.Importer.InstallFolderOf(id), "steam_api.dll");
-        File.WriteAllText(marker, "x");
+        if (what == "a file")
+        {
+            await File.WriteAllTextAsync(marker, "x", Token);
+        }
+        else
+        {
+            ImportWorkspace.LinkFolder(marker, _workspace.Outside("elsewhere", "clean"));
+        }
 
         await _workspace.Importer.RefreshAsync(id, Token);
 
         Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
-        Assert.Equal(CegStatus.No, (await _workspace.Compat.Device.LoadAsync(id, Token)).Entry!.Drm!.Ceg);
 
-        // The main program is the same file, so the declaration counts again without the marker.
-        File.Delete(marker);
+        if (what == "a file")
+        {
+            File.Delete(marker);
+        }
+        else
+        {
+            Directory.Delete(marker);
+        }
+
         await _workspace.Importer.RefreshAsync(id, Token);
 
         Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+    }
+
+    // An older version stored true for what it could not rule out, and no where the user declared no CEG.
+    [Fact]
+    public async Task AnEntryOfAnOlderVersionIsCorrectedWhenItsFilesAreReadAgain()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with { Drm = new() { SteamApi = true, SteamStub = true, Ceg = CegStatus.No } },
+            Token);
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+
+        await _workspace.Importer.RefreshAsync(id, Token);
+
+        Assert.Equal(
+            new DrmClassification { SteamApi = false, SteamStub = false, SteamAppIdFile = false, Ceg = CegStatus.Unknown },
+            await DrmOfAsync(id));
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+    }
+
+    [Fact]
+    public async Task AStoredDeclarationOfAnOlderVersionIsReadAndMakesNoDifference()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { Drm = entry.Drm! with { Ceg = CegStatus.No } }, Token);
+
+        var title = await _workspace.Compat.LoadAsync(id, Token);
+
+        Assert.Equal(TitleEntryStatus.Loaded, title.Device.Status);
+        Assert.Equal((CegStatus.No, LaunchDecision.Direct), (title.Effective.Drm!.Ceg, title.Effective.Launch));
     }
 
     [Fact]
@@ -586,6 +657,9 @@ public sealed class GameImporterTests : IDisposable
             Assert.DoesNotContain(_workspace.Root, line.Message, StringComparison.Ordinal);
         });
     }
+
+    private async Task<DrmClassification> DrmOfAsync(TitleId id) =>
+        (await _workspace.Device.LoadAsync(id, Token)).Entry!.Drm!;
 
     private string[] Files(TitleId id) =>
         [.. Directory.GetFiles(_workspace.Importer.InstallFolderOf(id), "*", SearchOption.AllDirectories)

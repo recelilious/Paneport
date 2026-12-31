@@ -23,7 +23,8 @@ public sealed partial class FrameViewModel
         // The monitor was made before the frame, so it has ended its count when the frame hears of the end.
         games.Controller.PropertyChanged += (_, change) =>
         {
-            if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Notice))
+            if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Notice)
+                or nameof(GameSessionController.MayBeIncompleteNote))
             {
                 ShowGameEnd(games);
             }
@@ -37,9 +38,11 @@ public sealed partial class FrameViewModel
             return;
         }
 
+        // At most one of the two is set: the first is a Steam game's, the other an added one's.
+        var guess = controller.MayNeedSteamNote ?? controller.MayBeIncompleteNote;
         if (GameEnd is { } page)
         {
-            page.Update(games.Monitor.PlayedFor, controller.Notice, controller.MayNeedSteamNote);
+            page.Update(games.Monitor.PlayedFor, controller.Notice, guess);
             return;
         }
 
@@ -51,6 +54,6 @@ public sealed partial class FrameViewModel
         GameEnd = new GameEndViewModel(
             controller.Title, row?.Name, end, games.Monitor.PlayedFor, controller.Notice, games.CloseApp,
             title is null ? null : _catalog.CoverOf(title),
-            controller.MayNeedSteamNote);
+            guess);
     }
 }

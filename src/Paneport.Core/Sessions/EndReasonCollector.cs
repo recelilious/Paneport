@@ -31,6 +31,9 @@ public sealed class EndReasonCollector
     private bool _dotNet;
     private bool _unhandled;
 
+    // The library that a line said was not found, whether or not the exit code fits it.
+    internal string? Library => _library;
+
     /// <summary>Takes lines of the host; only the captured ones and the runtime's own count.</summary>
     /// <param name="entries">The lines, in their order.</param>
     public void Add(IReadOnlyList<HostLogEntry> entries)

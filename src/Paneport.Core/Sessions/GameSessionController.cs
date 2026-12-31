@@ -378,6 +378,9 @@ public sealed partial class GameSessionController : ObservableObject
         Title = id;
         StartRefusal = null;
         _withoutSteam = null;
+        _mayBeIncomplete = false;
+        _isWrapped = false;
+        _hasOtherPrograms = false;
         Set(GameLaunchPhase.Checking, () => LaunchTexts.CheckingGame);
         try
         {
@@ -651,6 +654,11 @@ public sealed partial class GameSessionController : ObservableObject
             {
                 Set(GameLaunchPhase.Refused, () => string.Join(Environment.NewLine, refusal));
                 return null;
+            }
+
+            if (id.Source == TitleSource.Local)
+            {
+                await ReadForTheEndAsync(id, title.Effective.Drm?.SteamStub == true, cancellationToken);
             }
 
             (config, problem) = GameSessionConfig.Create(
@@ -1269,8 +1277,13 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void OnLines(object? sender, IReadOnlyList<HostLogEntry> entries)
     {
+        var note = MayBeIncompleteNote;
         _reasons?.Add(entries);
         TellLateCause();
+        if (MayBeIncompleteNote != note)
+        {
+            OnPropertyChanged(nameof(MayBeIncompleteNote));
+        }
     }
 
     // A Dock launch ends with its session, not with the launched program, which is the Dock host. The end
@@ -1356,6 +1369,7 @@ public sealed partial class GameSessionController : ObservableObject
     {
         var end = Judge();
         _endedSoonWithoutSteam = EndedSoonWithoutSteam();
+        _mayBeIncomplete = AddedGameFailedOrEndedSoon();
         var closeNow = false;
         var stopped = false;
         try

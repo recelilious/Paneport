@@ -8,8 +8,8 @@ namespace Paneport.Core.Input;
 /// <summary>
 /// Turns the touches on the game view into mouse input, as the control preset in use says (<see cref="PresetMouse"/>;
 /// docs/design/input.md section 9). It looks only at touches that the game view owns, and talks to the
-/// <see cref="GameInputRouter"/>. A position is counted over the game's picture, which may stand in the middle of the
-/// view with a bar on two sides. Used from the main thread only.
+/// <see cref="GameInputRouter"/>. A position is counted over the game's picture, which may leave a part of the view free
+/// on any of its sides. Used from the main thread only.
 /// </summary>
 /// <remarks>
 /// A gesture begins with the first finger and ends when all have lifted. A button that a finger clicks or holds is
@@ -55,6 +55,9 @@ public sealed class TouchToMouse : ITouchObserver
     private const double AboveTheFinger = 36;
     private const double CloserWithin = 72;
 
+    // A picture is cut in whole pixels, so one that fills the view may end a part of a point before its edge.
+    private const double LeastBar = 1;
+
     // After a tap the next finger holds the button once it has gone this far, or has rested for the time below. Until
     // then a second one may come: two that touch together do not come at the same moment.
     private const double LeastDragAfterATap = 2;
@@ -70,6 +73,7 @@ public sealed class TouchToMouse : ITouchObserver
     private readonly ControlOutput _output;
     private readonly List<Finger> _fingers = [];
     private PresetMouse _mouse;
+    private PadRect _view;
     private PadRect _picture;
     private IDisposable? _rest;
     private (Finger By, ControlAction Button)? _held;
@@ -93,12 +97,14 @@ public sealed class TouchToMouse : ITouchObserver
 
     /// <summary>Creates the converter.</summary>
     /// <param name="router">Where the mouse input goes.</param>
-    /// <param name="picture">Where the game's picture stands in the game view, in points.</param>
+    /// <param name="view">The game view, in the points that its touches are counted in.</param>
+    /// <param name="picture">Where the game's picture stands in it.</param>
     /// <param name="mouse">What a finger does.</param>
     /// <param name="time">The clock, for the duration of a touch.</param>
     /// <param name="runLater">Runs an action on the UI thread after a delay; disposing what it returns cancels it.</param>
     public TouchToMouse(
         GameInputRouter router,
+        PadRect view,
         PadRect picture,
         PresetMouse mouse,
         TimeProvider time,
@@ -113,6 +119,7 @@ public sealed class TouchToMouse : ITouchObserver
         _runLater = runLater;
         _output = router.OutputFor(time, runLater);
         _round = _output.Round;
+        _view = view;
         _picture = picture;
         _mouse = mouse;
     }
@@ -143,9 +150,10 @@ public sealed class TouchToMouse : ITouchObserver
         }
     }
 
-    /// <summary>Sets where the game's picture stands in the game view, after a rotation or a resize.</summary>
-    /// <param name="picture">The picture, in points.</param>
-    public void SetPicture(PadRect picture) => _picture = picture;
+    /// <summary>Sets where the game's picture stands in the game view, after either of them has changed.</summary>
+    /// <param name="view">The view, in points.</param>
+    /// <param name="picture">The picture.</param>
+    public void SetPicture(PadRect view, PadRect picture) => (_view, _picture) = (view, picture);
 
     /// <summary>Drops the touches in flight and releases at once the buttons that they hold or click.</summary>
     public void ReleaseAll()
@@ -497,11 +505,12 @@ public sealed class TouchToMouse : ITouchObserver
         }
     }
 
-    // With the halves of the screen, the half in which a finger began says which button it is.
+    // With the halves of the screen, the half in which a finger began says which button it is, wherever the picture
+    // stands: only a trackpad has them, which goes over all of the view.
     private ControlAction ButtonOf(Finger finger) =>
         _mouse.Clicks == MouseClicks.Halves && IsInRightHalf(finger) ? s_right : s_left;
 
-    private bool IsInRightHalf(Finger finger) => finger.StartX >= _picture.Left + (_picture.Width / 2);
+    private bool IsInRightHalf(Finger finger) => finger.StartX >= _view.Center.X;
 
     private void Click(ControlAction button)
     {
@@ -557,11 +566,15 @@ public sealed class TouchToMouse : ITouchObserver
         return 1 + ((FastestFactor - 1) * Math.Clamp((speed - FasterFrom) / (FastestFrom - FasterFrom), 0, 1));
     }
 
-    // The view begins at 0, so a picture that begins further in has a bar on that side, and one on the
-    // other side, since it stands in the middle. Without bars no touch is on one.
-    private bool IsOnBar(double x, double y) =>
-        (_picture.Left > 0 && (x < _picture.Left || x >= _picture.Right))
-        || (_picture.Top > 0 && (y < _picture.Top || y >= _picture.Bottom));
+    // On a side where the picture reaches the edge of the view, a finger beyond that edge still means the picture.
+    private bool IsOnBar(double x, double y)
+    {
+        return isBeside(x, _view.Left, _picture.Left, _picture.Right, _view.Right)
+            || isBeside(y, _view.Top, _picture.Top, _picture.Bottom, _view.Bottom);
+
+        static bool isBeside(double at, double first, double begin, double end, double last) =>
+            (at < begin && begin - first >= LeastBar) || (at >= end && last - end >= LeastBar);
+    }
 
     // A drag that leaves the picture stays at its edge.
     private void Point(double x, double y)

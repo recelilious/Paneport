@@ -23,6 +23,8 @@ public sealed class TouchToMouseTests : IInputSink
     private const MouseClicks Halves = MouseClicks.Halves;
     private const MouseClicks ControlsOnly = MouseClicks.ControlsOnly;
 
+    private static readonly PadRect s_whole = new(0, 0, 800, 400);
+
     private readonly FakeTimeProvider _time = new();
     private readonly DateTimeOffset _start;
     private readonly ManualScheduler _scheduler;
@@ -39,7 +41,7 @@ public sealed class TouchToMouseTests : IInputSink
         _start = _time.GetUtcNow();
         _scheduler = new ManualScheduler(_time);
         _router = new GameInputRouter(this, _time, _scheduler.Schedule) { IsActive = true, ShowsOnScreenGamepad = false };
-        _touch = new TouchToMouse(_router, new PadRect(0, 0, 800, 400), new PresetMouse(), _time, _scheduler.Schedule);
+        _touch = new TouchToMouse(_router, s_whole, s_whole, new PresetMouse(), _time, _scheduler.Schedule);
         _got.Clear();
     }
 
@@ -629,14 +631,24 @@ public sealed class TouchToMouseTests : IInputSink
         Assert.Equal([got], _got);
     }
 
+    // Bars on two sides of a picture in the middle, and then on the other sides of one that the player has dragged to
+    // the left, the right, the upper and the lower edge, and into a corner.
     [Theory]
-    [InlineData(100, 0, 99, 200)]
-    [InlineData(100, 0, 700, 200)]
-    [InlineData(0, 50, 400, 49)]
-    [InlineData(0, 50, 400, 350)]
-    public void ATouchThatBeginsOnABarDoesNothingWhereTheFingerPoints(double left, double top, double x, double y)
+    [InlineData(100, 0, 600, 400, 99, 200)]
+    [InlineData(100, 0, 600, 400, 700, 200)]
+    [InlineData(0, 50, 800, 300, 400, 49)]
+    [InlineData(0, 50, 800, 300, 400, 350)]
+    [InlineData(0, 100, 400, 200, 400, 200)]
+    [InlineData(0, 100, 400, 200, 790, 200)]
+    [InlineData(400, 100, 400, 200, 399, 200)]
+    [InlineData(200, 0, 400, 200, 400, 200)]
+    [InlineData(200, 200, 400, 200, 400, 199)]
+    [InlineData(0, 0, 320, 240, 780, 380)]
+    [InlineData(480, 160, 320, 240, 20, 20)]
+    public void ATouchThatBeginsOnABarDoesNothingWhereTheFingerPoints(
+        double left, double top, double width, double height, double x, double y)
     {
-        _touch.SetPicture(new PadRect(left, top, 800 - (2 * left), 400 - (2 * top)));
+        _touch.SetPicture(s_whole, new PadRect(left, top, width, height));
 
         Began(1, x, y);
         Wait(2000);
@@ -651,11 +663,44 @@ public sealed class TouchToMouseTests : IInputSink
         Assert.Equal(["move 15 0"], _got);
     }
 
+    // Where the picture reaches the edge of the view there is no bar, and a part of a point is none either.
+    [Theory]
+    [InlineData(0, 0, 320, 240, 0, 0, "to 0 0")]
+    [InlineData(480, 160, 320, 240, 800, 400, "to 320 240")]
+    [InlineData(0, 0, 800, 399.67, 400, 399.8, "to 400 400")]
+    [InlineData(0.33, 0, 799.34, 400, 799.9, 200, "to 799 200")]
+    public void ATouchAtTheEdgeOfTheViewCountsWhereThePictureEndsThere(
+        double left, double top, double width, double height, double x, double y, string got)
+    {
+        _view = (Math.Round(width), Math.Round(height));
+        _touch.SetPicture(s_whole, new PadRect(left, top, width, height));
+
+        Began(1, x, y);
+
+        Assert.Equal([got], _got);
+    }
+
+    // The trackpad goes over all of the view, so a picture that stands at one side does not move its halves.
+    [Theory]
+    [InlineData(300, "+L")]
+    [InlineData(500, "+R")]
+    public void TheHalvesAreThoseOfTheScreenWhereverThePictureStands(double x, string clicked)
+    {
+        Use(Trackpad, Halves);
+        _touch.SetPicture(s_whole, new PadRect(0, 0, 320, 240));
+
+        Began(1, x, 100);
+        Ended(1);
+        Wait(100);
+
+        Assert.Equal([clicked, clicked.Replace('+', '-')], _got);
+    }
+
     [Fact]
     public void APositionCountsOverThePictureAndStaysAtItsEdge()
     {
         _view = (600, 400);
-        _touch.SetPicture(new PadRect(100, 0, 600, 400));
+        _touch.SetPicture(s_whole, new PadRect(100, 0, 600, 400));
         Began(1, 250, 100);
         Assert.Equal(["to 150 100"], _got);
         _got.Clear();

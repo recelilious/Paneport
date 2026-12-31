@@ -67,7 +67,8 @@ public sealed record ProgramFilesComparison(ProgramFilesVerdict Verdict, string 
 /// earlier scan: a scan is kept while the installed build stays the same, while the folder can
 /// change at any time, so an older list would miss a file that was added since. A file that changes
 /// after the walk is compared as it is when it is opened, and one that goes away then is
-/// unreadable.
+/// unreadable. The check cannot keep a writer out (on iOS the file system's locks are advisory),
+/// so whoever starts a title on its answer has to see that no session runs meanwhile.
 /// </remarks>
 public sealed class ProgramFilesCheck
 {
@@ -208,7 +209,8 @@ public sealed class ProgramFilesCheck
         return new(ProgramFilesVerdict.Same, string.Empty) { Files = files, BytesRead = bytes };
     }
 
-    private static ProgramFilesVerdict CompareContent(
+    // One file held against its plan, chunk by chunk.
+    internal static ProgramFilesVerdict CompareContent(
         string folder,
         string path,
         PlannedFile file,
@@ -225,7 +227,9 @@ public sealed class ProgramFilesCheck
                 return ProgramFilesVerdict.Link;
             }
 
-            // No writer may hold the file while it is read.
+            // A file that another holds for itself alone does not open, so it is unreadable. On iOS
+            // nothing else is kept out, since the share mode is only an advisory lock there: a writer
+            // can change the file while it is read or afterwards.
             using var handle = File.OpenHandle(
                 InstallPath.Combine(folder, path), FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.SequentialScan);
             if (RandomAccess.GetLength(handle) != file.Size)

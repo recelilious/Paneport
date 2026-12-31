@@ -166,14 +166,17 @@ public sealed class ProgramFilesCheckTests : IDisposable
         Assert.Equal(5, result.Files);
     }
 
-    [Fact]
-    public async Task TwoFilesThatDifferOnlyInCaseAreBothComparedWhereTheSystemKeepsBoth()
+    [Theory]
+    [InlineData("GAME.EXE")]
+    [InlineData("game.exe")]
+    public async Task TwoFilesThatDifferOnlyInCaseAreBothComparedWhereTheSystemKeepsBoth(string changed)
     {
         await InstallAsync();
         Assert.SkipWhen(File.Exists(PathOf("GAME.EXE")), "This file system ignores letter case.");
-        Write("GAME.EXE", SyntheticDepot.Bytes(3500, 95));
+        Write("GAME.EXE", _first.ContentOf("game.exe"));
+        Write(changed, SyntheticDepot.Bytes(3500, 95));
 
-        AssertAnswer(await CompareAsync(), ProgramFilesVerdict.Changed, "GAME.EXE");
+        AssertAnswer(await CompareAsync(), ProgramFilesVerdict.Changed, changed);
     }
 
     [Fact]
@@ -332,13 +335,38 @@ public sealed class ProgramFilesCheckTests : IDisposable
     }
 
     [Fact]
-    public async Task ACancelledComparisonStops()
+    public async Task ACancellationBeforeTheCallStopsTheComparison()
     {
         await InstallAsync();
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CompareAsync(cancelled.Token));
+    }
+
+    [Fact]
+    public async Task ACancellationWhileTheComparisonRunsStopsIt()
+    {
+        await InstallAsync();
+        using var cancelled = new CancellationTokenSource();
+        var files = new CancellingFileSystem(DownloadFolder.ManifestNameOf(_second.Version()), cancelled);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CompareAsync(cancelled.Token, files));
+    }
+
+    [Fact]
+    public void ACancellationStopsTheReadingOfAFile()
+    {
+        _first.WriteTo(_install);
+        var plan = InstallPlan.Create([_first.Manifest()], null);
+        var file = plan.Files.Single(planned => planned.Path == "game.exe");
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        long bytes = 0;
+
+        Assert.ThrowsAny<OperationCanceledException>(() => ProgramFilesCheck.CompareContent(
+            _install, "game.exe", file, plan, new byte[InstallPlan.MaxChunkLength], ref bytes, cancelled.Token));
+        Assert.Equal(0, bytes);
     }
 
     [Fact]
@@ -399,8 +427,9 @@ public sealed class ProgramFilesCheckTests : IDisposable
             .SaveAsync(app, TestContext.Current.CancellationToken);
     }
 
-    private Task<ProgramFilesComparison> CompareAsync(CancellationToken? cancellationToken = null) =>
-        new ProgramFilesCheck(_folders, new PhysicalFileSystem(), new RecordingLog()).CompareAsync(
+    private Task<ProgramFilesComparison> CompareAsync(
+        CancellationToken? cancellationToken = null, IFileSystem? files = null) =>
+        new ProgramFilesCheck(_folders, files ?? new PhysicalFileSystem(), new RecordingLog()).CompareAsync(
             new SteamInstall(AppId, _install, "build 1000"),
             cancellationToken ?? TestContext.Current.CancellationToken);
 
@@ -422,4 +451,38 @@ public sealed class ProgramFilesCheckTests : IDisposable
                     new FileInfo(path).Length,
                     Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))),
                     File.GetLastWriteTimeUtc(path)))];
+
+    // Cancels as soon as the last thing that the check reads through the file system is read, so
+    // that the comparison itself is under way when the cancellation comes.
+    private sealed class CancellingFileSystem(string lastRead, CancellationTokenSource source) : IFileSystem
+    {
+        private readonly PhysicalFileSystem _inner = new();
+
+        public bool DirectoryExists(string path) => _inner.DirectoryExists(path);
+
+        public void CreateDirectory(string path) => _inner.CreateDirectory(path);
+
+        public bool FileExists(string path) => _inner.FileExists(path);
+
+        public async Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken)
+        {
+            var bytes = await _inner.ReadAllBytesAsync(path, cancellationToken);
+            if (Path.GetFileName(path) == lastRead)
+            {
+                await source.CancelAsync();
+            }
+
+            return bytes;
+        }
+
+        public Task WriteAllBytesAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) =>
+            _inner.WriteAllBytesAsync(path, bytes, cancellationToken);
+
+        public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes) => _inner.WriteAllBytes(path, bytes);
+
+        public void ReplaceFile(string sourcePath, string destinationPath) =>
+            _inner.ReplaceFile(sourcePath, destinationPath);
+
+        public void DeleteFile(string path) => _inner.DeleteFile(path);
+    }
 }

@@ -335,6 +335,7 @@ for source in "${libraries[@]}" "${programs[@]}"; do
     # compiler; dxguid holds the interface IDs they ask for. d3d11_draws.exe, d3d11_scenes.exe and
     # d3d11_compute.exe, which have no window, leave DXGI out. d3d11_calls.exe imports Direct3D 11
     # alone, and small_window.exe, dxgi_calls.exe and swap_chains.exe Direct3D 11 and DXGI.
+    # screen_sizes.exe imports those two and DirectDraw, and dxguid holds the IDs of both.
     # saves.exe imports COM, whose memory the known folders'
     # paths come in, and uuid holds the IDs of those folders. missing_dll.exe imports
     # paneport_absent.dll, by the import library that the link of that library wrote, and nothing
@@ -361,6 +362,7 @@ for source in "${libraries[@]}" "${programs[@]}"; do
         missing_dll) program_libraries=("$out/libpaneport_absent.a") ;;
         saves) program_libraries=(-lole32 -luuid) ;;
         small_window | dxgi_calls | swap_chains) program_libraries=(-ld3d11 -ldxgi -ldxguid) ;;
+        screen_sizes) program_libraries=(-ld3d11 -ldxgi -lddraw -ldxguid) ;;
         tone) program_libraries=(-lole32) ;;
         crypto) program_libraries=(-lcrypt32) ;;
         adapters) program_libraries=(-liphlpapi -lws2_32) ;;

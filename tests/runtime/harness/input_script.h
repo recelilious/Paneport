@@ -92,18 +92,22 @@ typedef enum pp_input_step_kind_t {
     PP_INPUT_STEP_MOVES,
 } pp_input_step_kind_t;
 
-// The picture that the layer must show once a step's lines arrived (the case "window").
+// The picture that the layer must show once a step's lines arrived (the cases "window" and
+// "screen_sizes").
 typedef struct pp_input_picture_t {
     // The size of the drawable, unless the case names one.
     uint32_t width;
     uint32_t height;
     // One letter for each point of PP_LAYER_POINTS: 'i' for the color of the program's picture,
-    // 'b' for that of its border, 'k' for the black beside it.
+    // 'b' for that of its border, 'm' for that of the box and of the marks on screen_sizes.exe's
+    // border, 'k' for the black beside it, '.' for a point that is not checked.
     const char *points;
     uint8_t inside[3];
     // Where the program's box lies above the picture, as left, top, width and height in shares of
     // the layer, or NULL for no box.
     const double *box;
+    // The colors at the points of PP_LAYER_QUARTERS, or NULL to check none of them.
+    const uint8_t (*quarters)[3];
 } pp_input_picture_t;
 
 // One step. The events end at the first one whose kind is 0, and the lines at the first NULL.
@@ -150,6 +154,12 @@ const pp_input_step_t *pp_input_close_step(size_t index);
 // covers only a part of the monitor. Most of them are touches, and each says what the layer shows.
 size_t pp_input_window_count(void);
 const pp_input_step_t *pp_input_window_step(size_t index);
+
+// The steps of the input "screen_sizes", in order, for tests/win32/programs/screen_sizes.c, which
+// switches the monitor to other sizes. Most of them are touches, and each says what the layer
+// shows.
+size_t pp_input_screen_sizes_count(void);
+const pp_input_step_t *pp_input_screen_sizes_step(size_t index);
 
 // The steps of the check program, src/guest/gamecheck. "gamecheck" plays every key place, button,
 // end of an axis, trigger, slot and part of the mouse into gamecheck_test.exe --lit, which prints

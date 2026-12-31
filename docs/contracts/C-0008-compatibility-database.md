@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.7 |
-| Date | 2026-12-29 |
+| Version | 1.8 |
+| Date | 2026-12-31 |
 | Owner | recelilious |
 
 This contract defines where per-title settings and test results live, their format, and the rules for changing them.
@@ -17,6 +17,7 @@ This contract defines where per-title settings and test results live, their form
   - Titles not obtained through Steam are named `local-<slug>.json`, where `<slug>` uses only lowercase letters, digits and single hyphens and is unique in the folder.
 - Every `*.json` title file is validated against a JSON Schema (draft 2020-12) in `compat/schema/title.schema.json`. The schema implements section 2 and never contradicts it. The folder's `README.md` is not a title file.
 - The app bundles a snapshot of `compat/` at build time.
+- **The title that the app ships.** The app brings one title of its own, `local-paneport-check`, whose program is the check program (C-0004 section 2). It has a file in `compat/titles/` like any reviewed title, and the launch rule of section 5 applies to it without an exception. Its `exeSha256` names the build that the app holds, and CI fails when it does not. Its program stays in the app bundle (C-0009 section 4) and is not copied to `library/`, so the file manager does not show it. The app makes its device entry by itself, takes its name from the app's own texts, and always gives it the shared prefix, whatever the user's default says. The user can neither remove it nor change its program or its prefix, and declares nothing about it.
 - On the device the app keeps its own layer, one JSON file per title in `Library/Application Support/Paneport/compat/` (C-0004 section 4). It holds the classification computed under C-0007 section 5 and the user's own overrides. One override of a `drm` value is allowed: for a `local-` title, the user may declare that `ceg` is `no` (section 5). It never leaves the device.
 - **The user's defaults.** The app keeps one set of default settings that the user chooses for all titles, in one file in `Library/Application Support/Paneport/settings/` (C-0004 section 4). Its fields have the names and the value rules of section 2, and it holds only the fields that the table under **Precedence** allows it. A field, or a member of a field, that the user has not set is absent and takes no part in the precedence. The app's own `heatPreset` (section 2) is one of them. It never leaves the device.
 - **Precedence.** The effective settings come from the layers in this order, where a later layer wins:
@@ -144,3 +145,4 @@ A control preset says what stands on the screen while a title runs, what each co
 | 1.5 | 2026-12-27 | Accepted by recelilious. Comes from the review of the pull request that brought the three changes of 2026-12-26 (#280): this sentence no longer agreed with them. Section 1: a title with no bundled entry runs without that layer, so the user's defaults and its device entry count for it too. The row of 1.4 names the days of its decisions rightly. |
 | 1.6 | 2026-12-28 | Accepted by recelilious, together with C-0004 1.12. Comes from recelilious's request of 2026-12-28 for one system of control presets in a game. Section 7, new: the two kinds, shipped, own and shared presets, what becomes of those of a removed title, what a preset can do, that nothing stays pressed, the limits and the shortest press, the mouse by touch, and presets as text, where a pasted one is untrusted. Section 2: the field `controlPresets`; `touchLayout` and two members of `play` belong to the time before. Section 1: `controlPresets` is a preference. Section 5: a shared preset is the exception to what the in-game menu changes. |
 | 1.7 | 2026-12-29 | Accepted by recelilious. Comes from the review of the presets of a program (S8.5.16). Section 7: a new name for a shared preset applies to every title that uses it, and the app asks nothing. |
+| 1.8 | 2026-12-31 | Accepted by recelilious, together with C-0004 1.13, C-0009 1.8, C-0010 1.6 and C-0011 1.15. Comes from recelilious's request of 2026-12-23 for a program inside Windows that shows which input arrives, and its plan of 2026-12-30. Section 1: the title that the app ships. The launch rules of section 5 do not change. |

@@ -103,6 +103,9 @@ internal sealed class SessionReport
     private readonly List<string> _unreadLogs = [];
     private int _appLines;
     private long _appLeftOut;
+
+    // The level of the last log line, or null before the first.
+    private string? _logLevel;
     private long _appWithheld;
 
     private SessionReport(JsonObject header) =>
@@ -252,6 +255,9 @@ internal sealed class SessionReport
                     break;
                 case "log":
                     report.AddLog(entry);
+                    break;
+                case "logRepeat":
+                    report.AddRepeats(entry);
                     break;
                 // The monitor writes the interval that ends where a measurement begins before the measurement's
                 // line, and the one that ends where it ends before that line, so these lie inside it.
@@ -588,6 +594,7 @@ internal sealed class SessionReport
             summary.Append(Invariant($"  and {DeviceLines.Count - ShownDeviceLines} more\n"));
         }
 
+        _timeline.AppendGuestLimit(summary);
         _timeline.AppendFirstErrors(summary);
         _timeline.AppendCodePool(summary);
         _timeline.AppendLastLines(summary);
@@ -936,21 +943,31 @@ internal sealed class SessionReport
         }
     }
 
+    // The log line before it came again this many times.
+    private void AddRepeats(JsonObject entry)
+    {
+        if (_logLevel is { } level && Number(entry, "times") is { } number)
+        {
+            var times = (int)Math.Clamp(number, 0, 1_000_000_000);
+            Count(level, times);
+            _timeline.Repeat(Number(entry, "s"), times);
+        }
+    }
+
+    private void Count(string level, int times)
+    {
+        LogLines += times;
+        ErrorCount += level == "error" ? times : 0;
+        WarningCount += level == "warning" ? times : 0;
+    }
+
     private void AddLog(JsonObject entry)
     {
-        LogLines++;
         var text = Text(entry, "text") ?? string.Empty;
         var from = Text(entry, "from");
         var level = Text(entry, "level");
-        if (level == "error")
-        {
-            ErrorCount++;
-        }
-        else if (level == "warning")
-        {
-            WarningCount++;
-        }
-
+        _logLevel = level ?? string.Empty;
+        Count(_logLevel, 1);
         _timeline.Log(
             Number(entry, "s"), from ?? "unknown", level, text, Flag(entry, "continuation") == true);
 

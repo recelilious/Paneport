@@ -388,6 +388,38 @@ public sealed class ClientInstallerTests
     public Task APackageThatIsNoZipIsRefused() =>
         AssertRefusedAsync(ClientInstallRefusal.PackageUnreadable, Encoding.UTF8.GetBytes("This is no zip file at all, whatever its pin says."));
 
+    [Fact]
+    public async Task ARefusalNamesThePackageThatIsNoZip()
+    {
+        using var workspace = new ClientWorkspace();
+        workspace.AddBuild(
+            ClientWorkspace.Build, ClientWorkspace.LibraryContent, WithLibrary().Build(), Encoding.UTF8.GetBytes("This is no zip file at all, whatever its pin says."));
+
+        Assert.Equal(["- no zip file that can be read: package-1.zip"], (await workspace.InstallAsync(token: Token)).Details);
+    }
+
+    // LZMA is the way of the packages that Paneport does not ask for, so it may be met inside a zip too.
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(12, false)]
+    [InlineData(14, false)]
+    public async Task AnEntryThatIsPackedInAnUnknownWayRefusesThePackageBeforeAnythingIsWritten(ushort method, bool allowed)
+    {
+        using var workspace = new ClientWorkspace();
+        workspace.AddBuild(
+            ClientWorkspace.Build,
+            ClientWorkspace.LibraryContent,
+            WithLibrary().Build(),
+            new ZipBuilder().Add("bin/a.dll", Encoding.UTF8.GetBytes("MZ a"), level: System.IO.Compression.CompressionLevel.NoCompression).BuildWithStatedMethod(method));
+        var files = new StoppingClientFolderFiles();
+
+        var result = await workspace.InstallAsync(files: files, token: Token);
+
+        Assert.Equal(allowed ? null : ClientInstallRefusal.EntryUnreadable, result.Refusal);
+        Assert.Equal(allowed ? [] : ["- encrypted, or packed in a way that cannot be read, in package-1.zip: bin/a.dll"], result.Details.Skip(1));
+        Assert.Equal(allowed, files.Steps.Any(step => step.Operation == "create"));
+    }
+
     [Theory]
     [InlineData("/absolute.dll")]
     [InlineData("//server/share.dll")]
@@ -399,9 +431,18 @@ public sealed class ClientInstallerTests
     [InlineData("C:/drive.dll")]
     [InlineData("C:drive.dll")]
     [InlineData("file.dll:stream")]
-    [InlineData("bin\\back.dll")]
     [InlineData("..\\up.dll")]
+    [InlineData("bin\\..\\..\\up.dll")]
+    [InlineData("bin/..\\up.dll")]
     [InlineData("\\absolute.dll")]
+    [InlineData("\\\\start.dll")]
+    [InlineData("bin\\\\twice.dll")]
+    [InlineData("bin/\\twice.dll")]
+    [InlineData("C:\\drive.dll")]
+    [InlineData("bin\\con.dll")]
+    [InlineData("folder.\\file.dll")]
+    [InlineData("\\")]
+    [InlineData("..\\")]
     [InlineData("dot.")]
     [InlineData("space ")]
     [InlineData("folder./file.dll")]
@@ -420,33 +461,190 @@ public sealed class ClientInstallerTests
     [InlineData("paneport-client.json")]
     [InlineData("Paneport-Client.JSON")]
     public Task AnUnsafeNameRefusesThePackage(string name) =>
-        AssertRefusedAsync(ClientInstallRefusal.UnsafeName, WithLibrary().Add(name, name.EndsWith('/') ? string.Empty : "x").Build());
+        AssertRefusedAsync(ClientInstallRefusal.UnsafeName, WithLibrary().Add(name, name.EndsWith('/') || name.EndsWith('\\') ? string.Empty : "x").Build());
+
+    // The first round on an iPhone ended here on 2026-12-31: a package of Valve's held a name that the
+    // rules refused then. A backslash between names is what zip writers on Windows leave.
+    [Fact]
+    public async Task ABackslashSeparatesNamesAsASlashDoes()
+    {
+        using var workspace = new ClientWorkspace();
+        workspace.AddBuild(
+            ClientWorkspace.Build,
+            ClientWorkspace.LibraryContent,
+            WithLibrary().Add("bin\\", string.Empty).Add("bin\\helper.dll", "MZ helper").Add("bin/cef\\locales/en.pak", "en").Add("empty\\", string.Empty).Build(),
+            new ZipBuilder().Add("bin\\steam.exe", "MZ steam").Add("userdata\\1\\save.dat", "package").Add("bin/other.dll", "MZ other").Build());
+
+        var result = await workspace.InstallAsync(token: Token);
+
+        Assert.True(result.IsReady, result.Reason);
+        Assert.Equal(
+            ["bin/cef/locales/en.pak=en", "bin/helper.dll=MZ helper", "bin/other.dll=MZ other", $"{ClientWorkspace.Library}={ClientWorkspace.LibraryContent}"],
+            workspace.ClientTree());
+        Assert.True(Directory.Exists(workspace.InClient("empty")));
+        Assert.Equal((4, 2), (result.Files, result.LeftOut));
+        Assert.Equal(["Entries of the packages: 8; with a backslash in the name 6, in another spelling 0, the same file again 0"], result.Details);
+
+        // The check finds a program in its package again, however the package writes the name.
+        workspace.WriteInClient("bin/helper.dll", "MZ changed");
+        var check = await workspace.CheckAsync(token: Token);
+        Assert.Equal((true, 1), (check.MayStart, check.Repaired));
+        Assert.Contains("bin/helper.dll=MZ helper", workspace.ClientTree());
+    }
+
+    // Windows takes both spellings for one folder, and the iPhone's file system does not.
+    [Fact]
+    public async Task AFolderInTwoSpellingsIsOneFolderInTheFirst()
+    {
+        using var workspace = new ClientWorkspace();
+        workspace.AddBuild(
+            ClientWorkspace.Build,
+            ClientWorkspace.LibraryContent,
+            WithLibrary().Add("Bin/", string.Empty).Add("Bin/a.dll", "MZ a").Build(),
+            new ZipBuilder().Add("BIN/", string.Empty).Add("bin/Cef/b.dll", "MZ b").Add("bin/cef/c.dll", "MZ c").Build());
+
+        var result = await workspace.InstallAsync(token: Token);
+
+        Assert.True(result.IsReady, result.Reason);
+        Assert.Equal(
+            ["Bin/Cef/b.dll=MZ b", "Bin/Cef/c.dll=MZ c", "Bin/a.dll=MZ a", $"{ClientWorkspace.Library}={ClientWorkspace.LibraryContent}"],
+            workspace.ClientTree());
+        Assert.Contains("in another spelling 3,", Assert.Single(result.Details), StringComparison.Ordinal);
+
+        File.Delete(workspace.InClient("Bin/Cef/c.dll"));
+        Assert.Equal(1, (await workspace.CheckAsync(token: Token)).Repaired);
+        Assert.Contains("Bin/Cef/c.dll=MZ c", workspace.ClientTree());
+    }
+
+    [Theory]
+    [InlineData("bin/a.dll")]
+    [InlineData("bin\\a.dll")]
+    [InlineData("BIN/A.dll")]
+    public async Task AFileThatComesAgainWithTheSameContentIsOneFile(string again)
+    {
+        using var workspace = new ClientWorkspace();
+        workspace.AddBuild(
+            ClientWorkspace.Build,
+            ClientWorkspace.LibraryContent,
+            WithLibrary().Add("bin/a.dll", "MZ a").Add(again, "MZ a").Build(),
+            new ZipBuilder().Add(again, "MZ a").Build());
+
+        var result = await workspace.InstallAsync(token: Token);
+
+        Assert.True(result.IsReady, result.Reason);
+        Assert.Equal(["bin/a.dll=MZ a", $"{ClientWorkspace.Library}={ClientWorkspace.LibraryContent}"], workspace.ClientTree());
+        Assert.EndsWith("the same file again 2", Assert.Single(result.Details), StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData("a.dll", "a.dll")]
     [InlineData("a.dll", "A.DLL")]
     [InlineData("bin/a.dll", "bin/A.dll")]
-    [InlineData("bin/a.dll", "Bin/b.dll")]
-    [InlineData("bin/", "BIN/")]
+    [InlineData("bin/a.dll", "bin\\a.dll")]
     [InlineData("a", "a/b.dll")]
     [InlineData("a/b.dll", "a")]
     [InlineData("a", "a/")]
+    [InlineData("a/", "a")]
     public async Task TwoEntriesThatClashRefuseThePackageAndTheBuild(string first, string second)
     {
-        static string contentOf(string name) => name.EndsWith('/') ? string.Empty : "x";
+        static string contentOf(string name, string content) => name.EndsWith('/') ? string.Empty : content;
 
         await AssertRefusedAsync(
-            ClientInstallRefusal.NameClash, WithLibrary().Add(first, contentOf(first)).Add(second, contentOf(second)).Build());
+            ClientInstallRefusal.NameClash, WithLibrary().Add(first, contentOf(first, "x")).Add(second, contentOf(second, "y")).Build());
 
         // The same across two packages.
         using var workspace = new ClientWorkspace();
         workspace.AddBuild(
             ClientWorkspace.Build,
             ClientWorkspace.LibraryContent,
-            WithLibrary().Add(first, contentOf(first)).Build(),
-            new ZipBuilder().Add(second, contentOf(second)).Build());
+            WithLibrary().Add(first, contentOf(first, "x")).Build(),
+            new ZipBuilder().Add(second, contentOf(second, "y")).Build());
 
-        Assert.Equal(ClientInstallRefusal.NameClash, (await workspace.InstallAsync(token: Token)).Refusal);
+        var result = await workspace.InstallAsync(token: Token);
+
+        Assert.Equal(ClientInstallRefusal.NameClash, result.Refusal);
+        Assert.Equal($"- another file or folder has this name, in package-1.zip: {second}", result.Details[^1]);
+    }
+
+    // Each round on an iPhone costs somebody a quarter of an hour, so a build that is refused says at
+    // once everything that is in the way.
+    [Fact]
+    public async Task ARefusedBuildNamesEveryEntryThatIsInTheWayAndWritesNothing()
+    {
+        using var workspace = new ClientWorkspace();
+        workspace.AddBuild(
+            ClientWorkspace.Build,
+            ClientWorkspace.LibraryContent,
+            WithLibrary().Add("bin\\a.dll", "MZ a").Add("..\\up.dll", "x").Add("link", "target", UnixLink << 16).Build(),
+            new ZipBuilder().Add("bin/A.dll", "MZ other").Add("line\nbreak\u2028", "x").Add(new string('n', 300), "x").Build());
+        var files = new StoppingClientFolderFiles();
+
+        var result = await workspace.InstallAsync(files: files, token: Token);
+
+        Assert.Equal(ClientInstallRefusal.UnsafeName, result.Refusal);
+        Assert.Equal(
+            [
+                "Entries of the packages: 7; with a backslash in the name 2, in another spelling 0, the same file again 0",
+                "- a name that is not allowed, in package-0.zip: ..\\up.dll",
+                "- a link or another special file, in package-0.zip: link",
+                "- another file or folder has this name, in package-1.zip: bin/A.dll",
+                "- a name that is not allowed, in package-1.zip: line?break?",
+                $"- a name that is not allowed, in package-1.zip: {new string('n', 200)}...",
+            ],
+            result.Details);
+        Assert.DoesNotContain(files.Steps, step => step.Operation == "create");
+
+        // The names are for the record of a try. The app's log gets none.
+        Assert.All(workspace.Log.Lines, line => Assert.DoesNotContain("up.dll", line.Message, StringComparison.Ordinal));
+        Assert.Contains(workspace.Log.Lines, line => line.Message.EndsWith("Not ready: A package holds a file name that is not allowed.", StringComparison.Ordinal));
+    }
+
+    // A phone without space ends the unpacking after all packages were read, and what was seen of them stays.
+    [Fact]
+    public async Task AStorageThatFailsKeepsWhatWasSeenOfThePackages()
+    {
+        using var workspace = ClientWorkspace.WithStandardBuild();
+        var files = new StoppingClientFolderFiles(4);
+
+        var result = await workspace.InstallAsync(files: files, token: Token);
+
+        Assert.True(files.Stopped);
+        Assert.Equal(ClientInstallRefusal.StorageFailed, result.Refusal);
+        Assert.Equal(["Entries of the packages: 6; with a backslash in the name 0, in another spelling 0, the same file again 0"], result.Details);
+        Assert.Contains(workspace.Log.Lines, line => line.Message.EndsWith("Reading or writing a file failed with IOException.", StringComparison.Ordinal));
+        Assert.DoesNotContain(workspace.Log.Lines, line => line.Message.Contains("Not ready", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ManyEntriesThatAreInTheWayAreCounted()
+    {
+        using var workspace = new ClientWorkspace();
+        var package = WithLibrary();
+        for (var i = 0; i < 25; i++)
+        {
+            package.Add($"what{i}?", "x");
+        }
+
+        workspace.AddBuild(ClientWorkspace.Build, ClientWorkspace.LibraryContent, package.Build());
+
+        var details = (await workspace.InstallAsync(token: Token)).Details;
+
+        Assert.Equal(22, details.Count);
+        Assert.Equal(["- a name that is not allowed, in package-0.zip: what19?", "- and 5 more"], details.TakeLast(2));
+    }
+
+    // A zip writer can leave the separator at the end of a folder's name away.
+    [Fact]
+    public async Task AFolderMayBeSaidByItsAttributeAlone()
+    {
+        using var workspace = new ClientWorkspace();
+        workspace.AddBuild(
+            ClientWorkspace.Build, ClientWorkspace.LibraryContent, WithLibrary().Add("bin", string.Empty, 0x10).Add("bin/a.dll", "MZ a").Build());
+
+        var result = await workspace.InstallAsync(token: Token);
+
+        Assert.True(result.IsReady, result.Reason);
+        Assert.Contains("bin/a.dll=MZ a", workspace.ClientTree());
     }
 
     [Fact]
@@ -514,7 +712,12 @@ public sealed class ClientInstallerTests
             WithLibrary().Build(),
             new ZipBuilder().Add("a.dll", "MZ a").BuildWithStatedChecksum(1));
 
-        Assert.Equal(ClientInstallRefusal.DamagedEntry, (await workspace.InstallAsync(token: Token)).Refusal);
+        var result = await workspace.InstallAsync(token: Token);
+
+        Assert.Equal(ClientInstallRefusal.DamagedEntry, result.Refusal);
+        Assert.Equal(
+            ["Entries of the packages: 2; with a backslash in the name 0, in another spelling 0, the same file again 0", "- damaged, in package-1.zip: a.dll"],
+            result.Details);
     }
 
     [Fact]
@@ -538,11 +741,14 @@ public sealed class ClientInstallerTests
         Assert.DoesNotContain(files.Steps, step => step.Path.EndsWith("a.bin", StringComparison.Ordinal));
 
         var claims = new ClientPathClaims();
+        var names = new ClientPackageNames();
         using var one = OpenAlone(workspace, new ZipBuilder().Add("one", "a").BuildWithStatedSize(Stated));
         using var two = OpenAlone(workspace, new ZipBuilder().Add("two", "a").BuildWithStatedSize(Stated));
-        var plan = one.ReadPlan(claims, 0, 0);
-        var refused = Assert.Throws<ClientInstallRefusedException>(() => two.ReadPlan(claims, plan.EntryCount, plan.BytesSoFar));
-        Assert.Equal(ClientInstallRefusal.TooLarge, refused.Refusal);
+        var plan = one.ReadPlan(claims, names, 0, 0);
+        Assert.Empty(plan.Problems);
+        var problem = Assert.Single(two.ReadPlan(claims, names, plan.EntryCount, plan.BytesSoFar).Problems);
+        Assert.Equal((ClientInstallRefusal.TooLarge, "package-0.zip", "two"), (problem.Refusal, problem.Package, problem.Entry));
+        Assert.Equal(2, names.Entries);
     }
 
     // Zip files as other programs write them.
@@ -564,7 +770,7 @@ public sealed class ClientInstallerTests
 
     [Fact]
     public Task AnEncryptedEntryRefusesThePackage() =>
-        AssertRefusedAsync(ClientInstallRefusal.PackageUnreadable, WithLibrary().BuildEncrypted());
+        AssertRefusedAsync(ClientInstallRefusal.EntryUnreadable, WithLibrary().BuildEncrypted());
 
     [Theory]
     [InlineData(ClientInstaller.MaxDepth, null)]
@@ -670,7 +876,7 @@ public sealed class ClientInstallerTests
         var refused = Record.Exception(() =>
         {
             using var package = OpenAlone(workspace, zip.Build());
-            package.ReadPlan(new ClientPathClaims(), 0, 0);
+            package.ReadPlan(new ClientPathClaims(), new ClientPackageNames(), 0, 0);
         }) as ClientInstallRefusedException;
 
         Assert.Equal(allowed ? null : ClientInstallRefusal.TooLarge, refused?.Refusal);

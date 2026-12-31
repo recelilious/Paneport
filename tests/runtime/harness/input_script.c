@@ -1876,23 +1876,39 @@ const char *const pp_input_check_ready[PP_INPUT_CHECK_READY_LINES] = {
 // program: its keys light and count for nothing, so no line follows.
 static const pp_input_step_t k_product[] = {
     CHECK_STEP("key a", KEY_TAP(USAGE_A), "gamecheck: key"),
-    {.name = "left button",
-     .kind = PP_INPUT_STEP_DEVICE,
-     .events = {BUTTON_DOWN(PP_MOUSE_LEFT), BUTTON_UP(PP_MOUSE_LEFT)},
-     .lines = {"gamecheck: mouse button"}},
+    {
+        .name = "left button",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {BUTTON_DOWN(PP_MOUSE_LEFT), BUTTON_UP(PP_MOUSE_LEFT)},
+        .lines = {"gamecheck: mouse button"},
+    },
     CHECK_STEP("motion", MOVE(40, 0), "gamecheck: mouse motion", "gamecheck: mouse pointer"),
-    {.name = "alt and f4",
-     .kind = PP_INPUT_STEP_DEVICE,
-     .events = {KEY_DOWN(USAGE_LEFT_ALT), KEY_DOWN(USAGE_F4), KEY_UP(USAGE_F4),
-                KEY_UP(USAGE_LEFT_ALT)}},
+    {
+        .name = "alt and f4",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events =
+            {
+                KEY_DOWN(USAGE_LEFT_ALT),
+                KEY_DOWN(USAGE_F4),
+                KEY_UP(USAGE_F4),
+                KEY_UP(USAGE_LEFT_ALT),
+            },
+    },
 };
 
 // Alt+F4 alone, as the app's Quit sends it: no line says that a key came.
 static const pp_input_step_t k_quit[] = {
-    {.name = "alt and f4",
-     .kind = PP_INPUT_STEP_DEVICE,
-     .events = {KEY_DOWN(USAGE_LEFT_ALT), KEY_DOWN(USAGE_F4), KEY_UP(USAGE_F4),
-                KEY_UP(USAGE_LEFT_ALT)}},
+    {
+        .name = "alt and f4",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events =
+            {
+                KEY_DOWN(USAGE_LEFT_ALT),
+                KEY_DOWN(USAGE_F4),
+                KEY_UP(USAGE_F4),
+                KEY_UP(USAGE_LEFT_ALT),
+            },
+    },
 };
 
 #define CHECK_SCRIPT(name, table)                                                                  \

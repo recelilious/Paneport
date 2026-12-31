@@ -33,12 +33,15 @@ public sealed class ControlPlaces
     {
         ArgumentNullException.ThrowIfNull(preset);
         Preset = preset;
-        var screen = new ControlScreen(width, height, left, top, right, bottom);
-        _all = [.. preset.Controls.Select(control => screen.Place(preset, control))];
+        Screen = new ControlScreen(width, height, left, top, right, bottom);
+        _all = [.. preset.Controls.Select(control => Screen.Place(preset, control))];
     }
 
     /// <summary>Gets the preset.</summary>
     public ControlPreset Preset { get; }
+
+    // The screen that they stand on.
+    internal ControlScreen Screen { get; }
 
     /// <summary>Gets the places, in the order of the preset's controls.</summary>
     public IReadOnlyList<ControlPlace> All => _all;

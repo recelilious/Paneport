@@ -245,7 +245,7 @@ public sealed class PresetsPageTests : IDisposable
     [InlineData("", "")]
     [InlineData("hello", "There is no code of a preset in this text.")]
     [InlineData("PP1-zz123", "A part of the code is missing or changed. Copy the whole code again.")]
-    [InlineData("PP2-0A123456789", "A newer version of Paneport made this code. Update the app to use it.")]
+    [InlineData("PP3-0A123456789", "A newer version of Paneport made this code. Update the app to use it.")]
     public async Task ATextWithoutAPresetSaysWhy(string text, string problem)
     {
         var page = await OpenAsync(_id);

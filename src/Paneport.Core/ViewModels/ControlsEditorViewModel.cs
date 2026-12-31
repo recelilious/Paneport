@@ -29,6 +29,8 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     private readonly Dictionary<string, RelayCommand> _restores = [];
     private readonly Dictionary<ControlAction, RelayCommand> _edges = [];
     private bool _isOpen;
+
+    // What was chosen when the pages were shown last, by the editor's own number for it.
     private int _chosen = -1;
 
     // The stick whose curve and dead zone the player changes by hand, and which of the two.
@@ -128,6 +130,26 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             strength => Controls.ChangeChosen("own opacity", control => control with { Strength = strength }));
         FollowOpacity = new(ControlPresetTexts.FollowAll, command(
             () => ChangeOnce("follow", control => control with { Strength = null }), () => HasOwnOpacity));
+        MenuButtonSize = new(
+            TitleTexts.Size,
+            ControlPresetRules.MinMenuButtonSize,
+            ControlPresetRules.MaxMenuButtonSize,
+            Percent,
+            size => ChangeMenuButton("menu button size", button => button with { Size = size }));
+        MenuButtonOpacity = new(
+            OverlayTexts.Opacity,
+            ControlPresetRules.MinMenuButtonStrength,
+            ControlPresetRules.MaxStrength,
+            Percent,
+            strength => ChangeMenuButton("menu button opacity", button => button with { Strength = strength }));
+        PutMenuButtonBack = new(ControlPresetTexts.PutItBack, command(
+            () =>
+            {
+                Controls.EndStep();
+                ChangeMenuButton("menu button back", button => button with { Spot = null });
+                Controls.EndStep();
+            },
+            () => Controls.Preset.MenuButton.Spot is not null));
         Press = new(
             ControlPresetTexts.OnPress,
             [ControlPresetTexts.Hold, ControlPresetTexts.Lock, ControlPresetTexts.Repeat],
@@ -138,7 +160,8 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ControlPresetTexts.Middle,
             [ControlPresetTexts.Fixed, ControlPresetTexts.UnderTheFinger],
             index => ChangeFeelOnce("middle", feel => feel with { FollowsFinger = index == 1 }));
-        Duplicate = new(ControlPresetTexts.Duplicate, command(Controls.Duplicate, () => Controls.CanAdd));
+        Duplicate = new(
+            ControlPresetTexts.Duplicate, command(Controls.Duplicate, () => Controls.Chosen >= 0 && Controls.CanAdd));
         Remove = new(
             FileTexts.Delete,
             command(
@@ -373,6 +396,18 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
 
     /// <summary>Gets the button that takes the own strength away.</summary>
     public ShelfMenuItem FollowOpacity { get; }
+
+    /// <summary>Gets the size of the button of the menu, in percent.</summary>
+    public StepperRowViewModel MenuButtonSize { get; }
+
+    /// <summary>Gets how strongly that button is drawn, in percent.</summary>
+    public StepperRowViewModel MenuButtonOpacity { get; }
+
+    /// <summary>Gets the button that puts it back where it usually stands.</summary>
+    public ShelfMenuItem PutMenuButtonBack { get; }
+
+    /// <summary>Gets what says that it makes way by itself and cannot be deleted.</summary>
+    public static string MenuButtonText => ControlPresetTexts.GivesWay;
 
     /// <summary>Gets how long the chosen control holds down what it sends.</summary>
     public ChoiceRowViewModel Press { get; }
@@ -609,6 +644,9 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
 
     private void ChooseClicks(int index) => ChangeMouseOnce(
         "clicks", mouse => mouse with { Clicks = PresetMouse.ClicksFor(mouse.Movement)[index] });
+
+    private void ChangeMenuButton(string what, Func<PresetMenuButton, PresetMenuButton> change) =>
+        Controls.Change(what, preset => preset with { MenuButton = change(preset.MenuButton) });
 
     private void DisableTouchMouse(bool disabled)
     {
@@ -913,7 +951,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     private void Show()
     {
         var preset = Controls.Preset;
-        var chosen = Controls.Chosen;
+        var chosen = Controls.Selection;
         var control = ChosenControl();
         var isStick = control?.Face.IsStick() == true;
         var macro = control?.Action is { Kind: ControlActionKind.Macro } sent && sent.Value < preset.Macros.Count
@@ -939,11 +977,14 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ControlsPage.Stick => isStick && chosen == _chosen,
             ControlsPage.Sends => control is not null && chosen == _chosen,
             ControlsPage.Macro or ControlsPage.MacroKeys => macro >= 0 && chosen == _chosen,
-            _ => chosen == _chosen || chosen < 0,
+            ControlsPage.MenuButton => Controls.IsMenuButtonChosen,
+            _ => chosen == _chosen || (control is null && !Controls.IsMenuButtonChosen),
         };
         if (!stays)
         {
-            Page = control is null ? ControlsPage.All : ControlsPage.One;
+            Page = control is not null ? ControlsPage.One
+                : Controls.IsMenuButtonChosen ? ControlsPage.MenuButton
+                : ControlsPage.All;
         }
 
         _chosen = chosen;
@@ -965,7 +1006,13 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ? ControlPresetTexts.PictureNextStart
             : string.Empty;
         ShowMouse(preset);
-        StepperRowViewModel[] rows = [Size, Opacity, PictureSize, MouseSpeed, OwnSize, OwnOpacity, Inner, Outer, Start];
+        MenuButtonSize.Number = preset.MenuButton.Size;
+        MenuButtonOpacity.Number = preset.MenuButton.Strength;
+        StepperRowViewModel[] rows =
+        [
+            Size, Opacity, PictureSize, MouseSpeed, OwnSize, OwnOpacity, MenuButtonSize, MenuButtonOpacity, Inner, Outer,
+            Start,
+        ];
         foreach (var row in rows)
         {
             row.CanChange = _isOpen;
@@ -1025,6 +1072,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ControlsPage.Sends => ControlPresetTexts.SendsTitle,
             ControlsPage.Macro => preset.Macros[macro].Name,
             ControlsPage.MacroKeys => Macro.IsRecording ? ControlPresetTexts.Record : ControlPresetTexts.AddKeys,
+            ControlsPage.MenuButton => ControlPresetTexts.ButtonOfTheMenu,
             _ => ControlPresetTexts.AddControl,
         };
         Detail = Page switch

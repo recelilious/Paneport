@@ -9,9 +9,9 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// The fingers that adjust the on-screen controls, and what shows the chosen one: a frame with a dot for its size, and
-// lines where it stands in line with others (native-pages.md section 26). It lies over the controls and takes every
-// touch beside the panel, so that none of them reaches the game.
+// The fingers that adjust the on-screen controls and the button of the menu, and what shows the chosen one: a frame
+// with a dot for its size, and lines where it stands in line with others (native-pages.md section 26). It lies over the
+// controls and takes every touch beside the panel, so that none of them reaches the game.
 //
 // As with everything over a running game, no code of ours runs while UIKit lays it out (OverGameView).
 internal sealed class AdjustingView : UIView
@@ -112,13 +112,11 @@ internal sealed class AdjustingView : UIView
     {
         CATransaction.Begin();
         CATransaction.DisableActions = true;
-        var chosen = _editor.Chosen;
-        var dot = chosen < 0 ? null : _editor.Handle;
+        var dot = _editor.Handle;
         _frame.Hidden = _underTheFrame.Hidden = _dot.Hidden = dot is null;
-        if (dot is { } corner)
+        if (dot is { } corner && _editor.ChosenPlace is { } place)
         {
             // The dot is the lower right corner of the frame.
-            var place = _editor.Places.All[chosen];
             var (width, height) = (2 * (corner.X - place.X), 2 * (corner.Y - place.Y));
             var round = (nfloat)Math.Min(Corner, Math.Min(width, height) / 2);
             using var frame = CGPath.FromRoundedRect(

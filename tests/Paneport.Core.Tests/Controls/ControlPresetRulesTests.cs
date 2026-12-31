@@ -13,6 +13,7 @@ public sealed class ControlPresetRulesTests
     private static readonly PresetControl s_stick = TestPresets.Orchard.Controls[1];
     private static readonly PresetControl s_walk = s_stick with { Action = ControlAction.Directions(DirectionKeys.Wasd) };
     private static readonly ControlAction s_space = ControlAction.Key(0x2c);
+    private static readonly PictureFrame s_frame = new(PictureShape.Square, 60, 500, 1000);
 
     // What each limit is called, a change that stays within it, and one that goes beyond.
     private static readonly (string What, Change Within, Change Beyond)[] s_limits =
@@ -26,6 +27,27 @@ public sealed class ControlPresetRulesTests
         ("the border of the picture",
             preset => preset with { Picture = new() { Border = PictureBorder.Green } },
             preset => preset with { Picture = new() { Border = PictureBorder.Green + 1 } }),
+        ("the usual size of a picture with a frame",
+            Framed(s_frame), preset => Framed(s_frame)(preset) with { Picture = new() { Size = 99, Frame = s_frame } }),
+        ("the shape of the picture",
+            Framed(s_frame with { Shape = PictureShape.ScreenTurned }),
+            Framed(s_frame with { Shape = PictureShape.ScreenTurned + 1 })),
+        ("the size of the picture's frame", Framed(s_frame with { Size = 30 }), Framed(s_frame with { Size = 29 })),
+        ("the size of the picture's frame", Framed(s_frame with { Size = 100 }), Framed(s_frame with { Size = 101 })),
+        ("the place of the picture", Framed(s_frame with { X = 0, Y = 0 }), Framed(s_frame with { X = -1 })),
+        ("the place of the picture", Framed(s_frame with { X = 1000, Y = 1000 }), Framed(s_frame with { X = 1001 })),
+        ("the place of the picture", Framed(s_frame with { X = 0, Y = 0 }), Framed(s_frame with { Y = -1 })),
+        ("the place of the picture", Framed(s_frame with { X = 1000, Y = 1000 }), Framed(s_frame with { Y = 1001 })),
+        ("the place of the menu's button", ButtonAt(ControlAnchor.TopMiddle, -512, 0), ButtonAt(ControlAnchor.TopMiddle, -513, 0)),
+        ("the place of the menu's button", ButtonAt(ControlAnchor.TopLeft, 511, 511), ButtonAt(ControlAnchor.TopLeft, 512, 511)),
+        ("the place of the menu's button", ButtonAt(ControlAnchor.TopLeft, 0, 0), ButtonAt(ControlAnchor.TopLeft, 0, -1)),
+        ("the place of the menu's button", ButtonAt(ControlAnchor.TopLeft, 0, 511), ButtonAt(ControlAnchor.TopLeft, 0, 512)),
+        ("the place of the menu's button",
+            ButtonAt(ControlAnchor.TopMiddle, 0, 0), ButtonAt(ControlAnchor.TopMiddle + 1, 0, 0)),
+        ("the size of the menu's button", MenuButton(new() { Size = 70 }), MenuButton(new() { Size = 69 })),
+        ("the size of the menu's button", MenuButton(new() { Size = 150 }), MenuButton(new() { Size = 151 })),
+        ("the strength of the menu's button", MenuButton(new() { Strength = 30 }), MenuButton(new() { Strength = 29 })),
+        ("the strength of the menu's button", MenuButton(new() { Strength = 100 }), MenuButton(new() { Strength = 101 })),
         ("the size of all controls", preset => preset with { Size = 50 }, preset => preset with { Size = 49 }),
         ("the size of all controls", preset => preset with { Size = 150 }, preset => preset with { Size = 151 }),
         ("the strength of all controls", preset => preset with { Strength = 0 }, preset => preset with { Strength = -1 }),
@@ -326,6 +348,13 @@ public sealed class ControlPresetRulesTests
 
     private static Change Picture(int size) =>
         preset => preset with { Picture = new() { Size = size } };
+
+    private static Change Framed(PictureFrame frame) =>
+        preset => preset with { Picture = new() { IsBesideControls = true, Frame = frame } };
+
+    private static Change MenuButton(PresetMenuButton button) => preset => preset with { MenuButton = button };
+
+    private static Change ButtonAt(ControlAnchor anchor, int x, int y) => MenuButton(new() { Spot = new(anchor, x, y) });
 
     private static Change Mouse(PresetMouse mouse) => preset => preset with { Mouse = mouse };
 

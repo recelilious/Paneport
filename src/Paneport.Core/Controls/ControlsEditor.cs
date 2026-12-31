@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Input;
+
 namespace Paneport.Core.Controls;
 
 /// <summary>
 /// Changes the controls of a preset in a game: fingers choose a control, drag it and size it, other calls change what
-/// belongs to all controls or to the chosen one, and every change can be undone.
+/// belongs to all controls or to the chosen one, and every change can be undone. The button of the menu is moved and
+/// sized in the same way, but it is no control of the list: it cannot be copied or taken away.
 /// </summary>
 /// <remarks>
 /// A change that would break a limit of a preset is not taken (C-0008 section 7). Used from one thread.
@@ -22,6 +25,9 @@ public sealed class ControlsEditor
 
     private const double SnapWithin = 5;
 
+    // Nearer than this is the same place: half of the point in which a preset counts.
+    private const double SamePlace = 0.5;
+
     // Two fingers nearer than this count as this far apart, so that a small movement does not change the size much.
     private const double LeastApart = 22;
 
@@ -34,11 +40,16 @@ public sealed class ControlsEditor
     private const int MinSizeOfOne = 50;
     private const int MaxSizeOfOne = 200;
 
+    // What can be chosen besides a control, which is chosen by its place in the list.
+    private const int Nothing = -1;
+    private const int TheMenuButton = -2;
+
     private readonly List<(ControlPreset Preset, int Chosen)> _undo = [];
     private readonly List<(ControlPreset Preset, int Chosen)> _redo = [];
     private readonly List<Finger> _fingers = [];
     private ControlGuide[] _guides = [];
     private ControlScreen _screen;
+    private int _chosen = Nothing;
 
     // What the latest step was made by, so that the next change of the same goes into it.
     private string? _what;
@@ -60,6 +71,7 @@ public sealed class ControlsEditor
         ArgumentNullException.ThrowIfNull(preset);
         Preset = preset;
         Places = new ControlPlaces(preset, 0, 0);
+        MenuButton = PlaceOf(preset.MenuButton);
     }
 
     private enum Role
@@ -78,23 +90,44 @@ public sealed class ControlsEditor
     /// <summary>Gets where the controls of <see cref="Preset"/> stand on the screen of <see cref="Fit"/>.</summary>
     public ControlPlaces Places { get; private set; }
 
+    /// <summary>Gets where a finger finds the button of the menu among them.</summary>
+    public PadRect MenuButton { get; private set; }
+
     /// <summary>Gets the chosen control's place in the list, or -1.</summary>
-    public int Chosen { get; private set; } = -1;
+    public int Chosen => Math.Max(_chosen, Nothing);
+
+    // The same with a number for whatever else can be chosen, for who only asks whether it is still the same.
+    internal int Selection => _chosen;
+
+    /// <summary>Gets whether the button of the menu is chosen.</summary>
+    public bool IsMenuButtonChosen => _chosen == TheMenuButton;
+
+    /// <summary>Gets where what is chosen stands, or null.</summary>
+    public ControlPlace? ChosenPlace => _chosen switch
+    {
+        Nothing => null,
+        TheMenuButton => new(
+            MenuButton.Center.X,
+            MenuButton.Center.Y,
+            MenuButtonPlaces.Drawn * Preset.MenuButton.Size / 100,
+            MenuButtonPlaces.Drawn * Preset.MenuButton.Size / 100,
+            IsRound: true),
+        _ => Places.All[_chosen],
+    };
 
     /// <summary>Gets whether the chosen control lies on another one.</summary>
     public bool IsCrowded => Chosen >= 0 && LiesOnAnother(Places.All[Chosen], Preset.Controls[Chosen].Face, Chosen);
 
-    /// <summary>Gets whether a finger is on the chosen control or on its handle.</summary>
+    /// <summary>Gets whether a finger is on what is chosen or on its handle.</summary>
     public bool IsTouched => _fingers.Count > 0;
 
-    /// <summary>Gets the lines that a dragged control stands on, while a finger drags; else none.</summary>
+    /// <summary>Gets the lines that what is dragged stands on, while a finger drags; else none.</summary>
     public IReadOnlyList<ControlGuide> Guides => _guides;
 
-    /// <summary>Gets the dot that a finger drags for the size of the chosen control, or null.</summary>
-    public (double X, double Y)? Handle => Chosen < 0
-        ? null
-        : (Places.All[Chosen].X + (Places.All[Chosen].Width / 2) + Frame,
-            Places.All[Chosen].Y + (Places.All[Chosen].Height / 2) + Frame);
+    /// <summary>Gets the dot that a finger drags for the size of what is chosen, or null.</summary>
+    public (double X, double Y)? Handle => ChosenPlace is { } place
+        ? (place.X + (place.Width / 2) + Frame, place.Y + (place.Height / 2) + Frame)
+        : null;
 
     /// <summary>Gets whether there is a step to undo.</summary>
     public bool CanUndo => _undo.Count > 0;
@@ -129,7 +162,7 @@ public sealed class ControlsEditor
             _undo.Clear();
             _redo.Clear();
             _what = null;
-            Chosen = -1;
+            _chosen = Nothing;
             Preset = preset;
             Place();
         });
@@ -157,13 +190,13 @@ public sealed class ControlsEditor
         {
             first.Role = down.Role = Role.Pinch;
             _apart = Math.Max(LeastApart, Distance(first.X, first.Y, x, y));
-            _sizeThen = Preset.Controls[Chosen].Size;
+            _sizeThen = SizeOfTheChosen;
             _guides = [];
         }
         else if (_fingers.Count == 0)
         {
-            Chosen = Places.At(x, y);
-            if (Chosen < 0)
+            _chosen = ThingAt(x, y);
+            if (_chosen == Nothing)
             {
                 return;
             }
@@ -234,15 +267,10 @@ public sealed class ControlsEditor
     /// <summary>Chooses a control.</summary>
     /// <param name="control">Its place in the list, or -1 for none. A number outside the list is none.</param>
     public void Choose(int control) => Tell(() =>
-    {
-        var chosen = (uint)control < (uint)Preset.Controls.Count ? control : -1;
-        if (chosen != Chosen)
-        {
-            ForgetFingers();
-            _what = null;
-            Chosen = chosen;
-        }
-    });
+        Select((uint)control < (uint)Preset.Controls.Count ? control : Nothing));
+
+    /// <summary>Chooses the button of the menu.</summary>
+    public void ChooseMenuButton() => Tell(() => Select(TheMenuButton));
 
     /// <summary>Changes the preset. Changes of the same thing that follow each other are one step.</summary>
     /// <param name="what">What is changed.</param>
@@ -251,7 +279,7 @@ public sealed class ControlsEditor
     {
         ArgumentNullException.ThrowIfNull(what);
         ArgumentNullException.ThrowIfNull(change);
-        Tell(() => Commit(what, change(Preset), Chosen));
+        Tell(() => Commit(what, change(Preset), _chosen));
     }
 
     /// <summary>Changes the chosen control, if there is one.</summary>
@@ -308,13 +336,22 @@ public sealed class ControlsEditor
     {
         if (Chosen >= 0)
         {
-            Commit(null, Preset with { Controls = [.. Preset.Controls.Where((_, at) => at != Chosen)] }, -1);
+            Commit(null, Preset with { Controls = [.. Preset.Controls.Where((_, at) => at != Chosen)] }, Nothing);
         }
     });
 
-    /// <summary>Lets every control change sides.</summary>
-    public void Mirror() => Tell(() =>
-        Commit(null, Preset with { Controls = [.. Preset.Controls.Select(Mirrored)] }, Chosen));
+    /// <summary>Lets every control change sides, and the button of the menu too where the user has put it.</summary>
+    public void Mirror() => Tell(() => Commit(
+        null,
+        Preset with
+        {
+            Controls = [.. Preset.Controls.Select(Mirrored)],
+            MenuButton = Preset.MenuButton with
+            {
+                Spot = Preset.MenuButton.Spot is { } spot ? Mirrored(spot) : null,
+            },
+        },
+        _chosen));
 
     /// <summary>Brings back the preset and the choice as they were before the latest step.</summary>
     public void Undo() => Tell(() => Travel(_undo, _redo));
@@ -338,13 +375,19 @@ public sealed class ControlsEditor
     private static ControlPreset With(ControlPreset preset, int at, PresetControl control) =>
         preset with { Controls = [.. preset.Controls.Select((one, index) => index == at ? control : one)] };
 
-    private static PresetControl Mirrored(PresetControl control) => control.Anchor switch
+    private static PresetControl Mirrored(PresetControl control)
     {
-        ControlAnchor.BottomLeft => control with { Anchor = ControlAnchor.BottomRight },
-        ControlAnchor.BottomRight => control with { Anchor = ControlAnchor.BottomLeft },
-        ControlAnchor.TopLeft => control with { Anchor = ControlAnchor.TopRight },
-        ControlAnchor.TopRight => control with { Anchor = ControlAnchor.TopLeft },
-        _ => control with { X = -control.X },
+        var spot = Mirrored(new ControlSpot(control.Anchor, control.X, control.Y));
+        return control with { Anchor = spot.Anchor, X = spot.X };
+    }
+
+    private static ControlSpot Mirrored(ControlSpot spot) => spot.Anchor switch
+    {
+        ControlAnchor.BottomLeft => spot with { Anchor = ControlAnchor.BottomRight },
+        ControlAnchor.BottomRight => spot with { Anchor = ControlAnchor.BottomLeft },
+        ControlAnchor.TopLeft => spot with { Anchor = ControlAnchor.TopRight },
+        ControlAnchor.TopRight => spot with { Anchor = ControlAnchor.TopLeft },
+        _ => spot with { X = -spot.X },
     };
 
     private static double Distance(double x, double y, double toX, double toY) =>
@@ -352,16 +395,38 @@ public sealed class ControlsEditor
 
     private Finger? Find(long id) => _fingers.Find(finger => finger.Id == id);
 
-    private void Place() => Places = new ControlPlaces(
-        Preset, _screen.Width, _screen.Height, _screen.Left, _screen.Top, _screen.Right, _screen.Bottom);
+    private void Place()
+    {
+        Places = new ControlPlaces(
+            Preset, _screen.Width, _screen.Height, _screen.Left, _screen.Top, _screen.Right, _screen.Bottom);
+        MenuButton = PlaceOf(Preset.MenuButton);
+    }
+
+    // Where the button would stand among the controls as they are.
+    private PadRect PlaceOf(PresetMenuButton button) => MenuButtonPlaces.Of(
+        Places, button, areShown: true, isAbovePicture: Preset.Picture.IsBesideControls);
+
+    private void Select(int thing)
+    {
+        if (thing != _chosen)
+        {
+            ForgetFingers();
+            _what = null;
+            _chosen = thing;
+        }
+    }
+
+    // What a finger means. The button of the menu lies above the controls and gives way to them, so a finger on it
+    // means it.
+    private int ThingAt(double x, double y) => MenuButton.Contains(x, y) ? TheMenuButton : Places.At(x, y);
 
     // Raises the event once if the call changed anything that can be seen from outside.
     private void Tell(Action call)
     {
-        var (preset, chosen, screen, guides) = (Preset, Chosen, _screen, _guides);
+        var (preset, chosen, screen, guides) = (Preset, _chosen, _screen, _guides);
         var (undo, redo, touched) = (CanUndo, CanRedo, IsTouched);
         call();
-        if (!Same(preset, Preset) || chosen != Chosen || screen != _screen || !guides.SequenceEqual(_guides)
+        if (!Same(preset, Preset) || chosen != _chosen || screen != _screen || !guides.SequenceEqual(_guides)
             || (undo, redo, touched) != (CanUndo, CanRedo, IsTouched))
         {
             Changed?.Invoke(this, EventArgs.Empty);
@@ -386,7 +451,7 @@ public sealed class ControlsEditor
 
         _what = what;
         Preset = next;
-        Chosen = chosen < next.Controls.Count ? chosen : -1;
+        _chosen = chosen < next.Controls.Count ? chosen : Nothing;
         Place();
         DropEmptyStep();
     }
@@ -402,7 +467,7 @@ public sealed class ControlsEditor
     {
         _forgotten = [.. _redo];
         _redo.Clear();
-        _undo.Add((Preset, Chosen));
+        _undo.Add((Preset, _chosen));
         if (_undo.Count > MostSteps)
         {
             _undo.RemoveAt(0);
@@ -432,9 +497,9 @@ public sealed class ControlsEditor
 
         var (preset, chosen) = from[^1];
         from.RemoveAt(from.Count - 1);
-        to.Add((Preset, Chosen));
+        to.Add((Preset, _chosen));
         Preset = preset;
-        Chosen = chosen < preset.Controls.Count ? chosen : -1;
+        _chosen = chosen < preset.Controls.Count ? chosen : Nothing;
         Place();
     }
 
@@ -450,9 +515,8 @@ public sealed class ControlsEditor
     }
 
     // What the fingers change. All of it, from the first finger down to the last one up, is one step.
-    private void ChangeByFinger(PresetControl control)
+    private void ChangeByFinger(ControlPreset next)
     {
-        var next = With(Preset, Chosen, control);
         if (Same(Preset, next) || ControlPresetRules.BrokenBy(next) is not null)
         {
             return;
@@ -468,23 +532,37 @@ public sealed class ControlsEditor
         Place();
     }
 
-    // What a finger counts from: the chosen control as it is now.
+    // What a finger counts from: all as it is now.
     private void Grip(Finger finger)
     {
-        finger.Control = Preset.Controls[Chosen];
-        finger.Place = Places.All[Chosen];
+        finger.Preset = Preset;
+        finger.Place = ChosenPlace!.Value;
+        finger.Size = SizeOfTheChosen;
     }
 
-    private void SizeChosen(double size) => ChangeByFinger(Preset.Controls[Chosen] with
+    private int SizeOfTheChosen => IsMenuButtonChosen ? Preset.MenuButton.Size : Preset.Controls[Chosen].Size;
+
+    private void SizeChosen(double size)
     {
-        Size = (int)Math.Clamp(Math.Round(size, MidpointRounding.AwayFromZero), MinSizeOfOne, MaxSizeOfOne),
-    });
+        ChangeByFinger(IsMenuButtonChosen
+            ? Preset with
+            {
+                MenuButton = Preset.MenuButton with
+                {
+                    Size = within(ControlPresetRules.MinMenuButtonSize, ControlPresetRules.MaxMenuButtonSize),
+                },
+            }
+            : With(Preset, Chosen, Preset.Controls[Chosen] with { Size = within(MinSizeOfOne, MaxSizeOfOne) }));
+
+        int within(int least, int most) =>
+            (int)Math.Clamp(Math.Round(size, MidpointRounding.AwayFromZero), least, most);
+    }
 
     // The handle of a small control reaches past the middle of the control. A finger that is nearer to that means the
     // control, which could not be dragged otherwise.
     private bool IsOnTheHandle(double x, double y) =>
         Handle is { } handle
-        && Places.All[Chosen] is var place
+        && ChosenPlace is { } place
         && Distance(x, y, handle.X, handle.Y) is var away
         && away <= ReachOfTheHandle
         && away < Distance(x, y, place.X, place.Y);
@@ -495,7 +573,7 @@ public sealed class ControlsEditor
         var (across, down) = ((place.Width / 2) + Frame, (place.Height / 2) + Frame);
 
         // Nearer to the handle than to the middle, a finger begins at half of the way or further out.
-        SizeChosen(finger.Control.Size * reach(finger.X, finger.Y) / reach(finger.StartX, finger.StartY));
+        SizeChosen(finger.Size * reach(finger.X, finger.Y) / reach(finger.StartX, finger.StartY));
 
         double reach(double x, double y) => Math.Max(Math.Abs(x - place.X) / across, Math.Abs(y - place.Y) / down);
     }
@@ -511,29 +589,35 @@ public sealed class ControlsEditor
         var place = finger.Place;
         var wanted = _screen.Keep(
             place.X + finger.X - finger.StartX, place.Y + finger.Y - finger.StartY, place.Width, place.Height);
-        var others = Places.All.Where((_, at) => at != Chosen).ToList();
+        var others = Places.All.Where((_, at) => at != _chosen).ToList();
         var lineAcross = Nearest(wanted.X, [_screen.Middle, .. others.Select(other => other.X)]);
         var lineDown = Nearest(wanted.Y, others.Select(other => other.Y));
         var (x, y) = _screen.Keep(lineAcross ?? wanted.X, lineDown ?? wanted.Y, place.Width, place.Height);
-
-        // A line that the control cannot reach without leaving the screen is none.
-        List<ControlGuide> guides = [];
-        if (lineAcross == x)
+        if (IsMenuButtonChosen)
         {
-            guides.Add(new(true, x));
+            // It gives way to the controls under the finger too, and what is written is where it stands then.
+            (x, y) = PlaceOf(Preset.MenuButton with { Spot = _screen.SpotAt(x, y) }).Center;
         }
 
-        if (lineDown == y)
+        // A line that cannot be reached without leaving the screen, or without lying on a control, is none.
+        List<ControlGuide> guides = [];
+        if (lineAcross is { } across && Math.Abs(across - x) <= SamePlace)
         {
-            guides.Add(new(false, y));
+            guides.Add(new(true, across));
+        }
+
+        if (lineDown is { } down && Math.Abs(down - y) <= SamePlace)
+        {
+            guides.Add(new(false, down));
         }
 
         _guides = [.. guides];
 
         // Back where it began, it is written as it was.
-        ChangeByFinger(Math.Abs(x - place.X) < 0.5 && Math.Abs(y - place.Y) < 0.5
-            ? finger.Control
-            : _screen.Put(Preset.Controls[Chosen], x, y));
+        ChangeByFinger(Math.Abs(x - place.X) < SamePlace && Math.Abs(y - place.Y) < SamePlace ? finger.Preset
+            : IsMenuButtonChosen
+                ? Preset with { MenuButton = Preset.MenuButton with { Spot = _screen.SpotAt(x, y) } }
+            : With(Preset, Chosen, _screen.Put(Preset.Controls[Chosen], x, y)));
     }
 
     private static double? Nearest(double at, IEnumerable<double> lines) => lines
@@ -609,10 +693,12 @@ public sealed class ControlsEditor
 
         public double Y { get; set; } = y;
 
-        // The chosen control and its place when the finger began to count from them.
-        public PresetControl Control { get; set; } = null!;
+        // The preset, and the place and the size of what is chosen, when the finger began to count from them.
+        public ControlPreset Preset { get; set; } = null!;
 
         public ControlPlace Place { get; set; }
+
+        public int Size { get; set; }
 
         // Whether it has moved far enough to drag.
         public bool IsDragging { get; set; }

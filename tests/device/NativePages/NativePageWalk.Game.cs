@@ -328,8 +328,9 @@ internal sealed partial class NativePageWalk
                 : layerDiffers(view.PictureFrame),
             "The smaller picture");
         await UntilAsync(
-            () => PlaceOfTheButton(over).Place != MenuButtonPlace.Middle ? "its place is not above the picture"
-                : IsAt(over.Button, PlaceOfTheButton(over).At) ? null
+            () => !NearlySame(over.Button.Center.X, over.SafeAreaLayoutGuide.LayoutFrame.GetMidX())
+                    ? "it is not in the middle"
+                : IsAt(over.Button, PlaceOfTheButton(over)) ? null
                 : $"the button of the menu is at {over.Button.Frame}",
             "The button of the menu above the picture");
         var before = view.PictureFrame.Width;
@@ -354,13 +355,13 @@ internal sealed partial class NativePageWalk
     private async Task PutAControlUnderTheButtonAsync(OverGameView over)
     {
         var editor = over.Model.Controls.Editor;
-        var (usual, at) = PlaceOfTheButton(over);
+        var at = PlaceOfTheButton(over);
         var control = over.Controls.Touches.Places.All[IndexOf(over, ControlFace.A)];
         GamePictures.Drag(
             over, ControlFace.A, ((at.Left + at.Right) / 2) - control.X, ((at.Top + at.Bottom) / 2) - control.Y);
         await UntilAsync(
-            () => PlaceOfTheButton(over).Place == usual ? "its place is still under the control"
-                : !IsAt(over.Button, PlaceOfTheButton(over).At) ? $"the button of the menu is at {over.Button.Frame}"
+            () => PlaceOfTheButton(over) == at ? "its place is still under the control"
+                : !IsAt(over.Button, PlaceOfTheButton(over)) ? $"the button of the menu is at {over.Button.Frame}"
                 : null,
             "The button of the menu beside a control that took its place");
         PressOn(over, editor.Undo);
@@ -373,21 +374,11 @@ internal sealed partial class NativePageWalk
     }
 
     // Where the rule puts the button of the menu among the controls that show now.
-    private static (MenuButtonPlace Place, PadRect At) PlaceOfTheButton(OverGameView over)
+    private static PadRect PlaceOfTheButton(OverGameView over)
     {
-        var (controls, safe, width) = (over.Model.Controls, over.SafeAreaInsets, (double)over.Bounds.Width);
-        var isSmaller = controls.Picture.IsBesideControls;
-        var place = controls.AreShown
-            ? OverGamePlaces.PlaceOfTheMenuButton(
-                isSmaller,
-                controls.Editor.Controls.Places,
-                width,
-                (double)safe.Left,
-                (double)safe.Top,
-                (double)safe.Right)
-            : isSmaller ? MenuButtonPlace.Middle : MenuButtonPlace.Right;
-        return (place, OverGamePlaces.MenuButtonAt(
-            place, width, (double)safe.Left, (double)safe.Top, (double)safe.Right));
+        var controls = over.Model.Controls;
+        return MenuButtonPlaces.Of(
+            controls.Editor.Controls.Places, controls.AreShown, controls.Picture.IsBesideControls);
     }
 
     // What a finger on the picture does reaches the input at once. The ways to click go by the movement, and the switch
@@ -496,7 +487,7 @@ internal sealed partial class NativePageWalk
     private string? GameDiffers(RootViewController root, OverGameView over)
     {
         var (view, button) = (root.View!, over.Button);
-        var wanted = PlaceOfTheButton(over).At;
+        var wanted = PlaceOfTheButton(over);
         return controller.ViewIfLoaded?.Window is not null ? "the pages still show"
             : root.GameView.Hidden || over.Frame != view.Bounds ? "the screen of the game does not fill the phone"
             : button.Hidden || !over.Beside.Hidden || !over.Menu.Hidden ? "the menu shows, or its button does not"

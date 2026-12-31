@@ -35,6 +35,8 @@ internal static class TestPresets
     // The preset with the longest text: every list full, every member set and every word as long as it may be.
     public static ControlPreset Largest { get; } = new(Wide, ControlPresetKind.KeyboardMouse)
     {
+        Picture = new() { Frame = new(PictureShape.ScreenTurned, 100, 1000, 1000) },
+        MenuButton = new() { Spot = new(ControlAnchor.TopMiddle, 511, 511), Size = 150, Strength = 99 },
         Controls = [.. Enumerable.Repeat(
             new PresetControl(
                 ControlFace.Stick, ControlAnchor.TopMiddle, 511, 511, ControlAction.Directions(DirectionKeys.Digits))
@@ -60,9 +62,24 @@ internal static class TestPresets
         var kind = any<ControlPresetKind>();
         var macros = many(8, () => new ControlMacro(words(10), any<MacroPlay>(), many(16, step)));
         var controls = many(40, control);
+        var hasFrame = random.Next(3) == 0;
         var preset = new ControlPreset(words(20), kind)
         {
-            Picture = new() { IsBesideControls = flag(), Size = random.Next(80, 121), Border = any<PictureBorder>() },
+            Picture = new()
+            {
+                IsBesideControls = flag(),
+                Border = any<PictureBorder>(),
+                Size = hasFrame ? 100 : random.Next(80, 121),
+                Frame = hasFrame
+                    ? new(any<PictureShape>(), random.Next(30, 101), random.Next(1001), random.Next(1001))
+                    : null,
+            },
+            MenuButton = random.Next(3) > 0 ? new() : new()
+            {
+                Spot = flag() ? new(any<ControlAnchor>(), random.Next(-512, 512), random.Next(512)) : null,
+                Size = random.Next(70, 151),
+                Strength = random.Next(30, 101),
+            },
             Size = random.Next(50, 151),
             Strength = random.Next(0, 101),
             LeftStick = stick(),

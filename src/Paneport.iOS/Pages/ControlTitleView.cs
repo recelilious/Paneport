@@ -7,7 +7,8 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// What the panel is about: the preset, or the chosen control with its picture and with what copies and deletes it.
+// What the panel is about: the preset, or the chosen control with its picture and with what copies and deletes it. The
+// button of the menu has its picture alone.
 internal sealed class ControlTitleView : UIStackView
 {
     private const int SideOfThePicture = 40;
@@ -19,6 +20,7 @@ internal sealed class ControlTitleView : UIStackView
     private readonly UIButton _duplicate;
     private readonly UIButton _remove;
     private (ControlFace Face, ControlLook Look)? _shown;
+    private bool _isMenuButton;
 
     public ControlTitleView(ControlsEditorViewModel model)
     {
@@ -45,18 +47,28 @@ internal sealed class ControlTitleView : UIStackView
     {
         var editor = _model.Controls;
         var control = editor.Chosen < 0 ? null : editor.Preset.Controls[editor.Chosen];
-        _picture.Hidden = _duplicate.Hidden = _remove.Hidden = control is null;
+        _duplicate.Hidden = _remove.Hidden = control is null;
+        _picture.Hidden = control is null && !editor.IsMenuButtonChosen;
         _name.Text = _model.Title;
         _detail.Text = _model.Detail;
         _detail.Hidden = _model.Detail.Length == 0;
         _duplicate.Enabled = _model.Duplicate.Command.CanExecute(null);
 
         // A finger that drags it changes nothing here.
-        if (control is not null
+        if (editor.IsMenuButtonChosen)
+        {
+            if (!_isMenuButton)
+            {
+                (_isMenuButton, _shown) = (true, null);
+                _picture.Image = ControlPictures.MenuButton(
+                    SideOfThePicture, SideOfThePicture, SideOfThePicture - 4, isLit: false);
+            }
+        }
+        else if (control is not null
             && (control.Face, ControlLook.Of(control, editor.Preset)) is var wanted
             && wanted != _shown)
         {
-            _shown = wanted;
+            (_isMenuButton, _shown) = (false, wanted);
             _picture.Image = ControlPictures.Small(control, editor.Preset, SideOfThePicture, SideOfThePicture);
         }
     }

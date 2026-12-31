@@ -512,6 +512,81 @@ public sealed class ControlsEditorViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task TheMenuButtonHasAPageOfItsOwnWithoutCopyAndDelete()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+
+        editor.Controls.ChooseMenuButton();
+
+        Assert.Equal((ControlsPage.MenuButton, "Paneport menu button"), (editor.Page, editor.Title));
+        Assert.Equal(
+            ("Size", 70, 150, 100, "100%"),
+            (editor.MenuButtonSize.Name, editor.MenuButtonSize.Minimum, editor.MenuButtonSize.Maximum,
+                editor.MenuButtonSize.Number, editor.MenuButtonSize.Value));
+        Assert.Equal(
+            ("Opacity", 30, 100, 100),
+            (editor.MenuButtonOpacity.Name, editor.MenuButtonOpacity.Minimum, editor.MenuButtonOpacity.Maximum,
+                editor.MenuButtonOpacity.Number));
+        Assert.Equal(
+            "It makes way for the controls by itself and cannot be deleted.", ControlsEditorViewModel.MenuButtonText);
+        Assert.False(editor.Duplicate.Command.CanExecute(null));
+        Assert.False(editor.Remove.Command.CanExecute(null));
+
+        editor.MenuButtonSize.Change(400);
+        editor.MenuButtonOpacity.Change(0);
+        Assert.Equal(new() { Size = 150, Strength = 30 }, panel.Preset.MenuButton);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((150, 100), (editor.MenuButtonSize.Number, editor.MenuButtonOpacity.Number));
+        Assert.Equal(ControlsPage.MenuButton, editor.Page);
+
+        editor.Controls.Choose(A);
+        Assert.Equal(ControlsPage.One, editor.Page);
+        editor.Controls.ChooseMenuButton();
+        editor.Controls.Choose(-1);
+        Assert.Equal(ControlsPage.All, editor.Page);
+    }
+
+    [AvaloniaFact]
+    public async Task AMenuButtonThatWasPutGoesBackToItsUsualPlaceInAStepOfItsOwn()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.ChooseMenuButton();
+        Assert.Equal("Put it back", editor.PutMenuButtonBack.Text);
+        Assert.False(editor.PutMenuButtonBack.Command.CanExecute(null));
+
+        var (x, y) = (editor.Controls.MenuButton.Center.X, editor.Controls.MenuButton.Center.Y);
+        editor.Controls.Began(1, x, y);
+        editor.Controls.Moved(1, 437, 200);
+        editor.Controls.Ended(1);
+        editor.MenuButtonSize.Change(120);
+        Assert.True(editor.PutMenuButtonBack.Command.CanExecute(null));
+        editor.PutMenuButtonBack.Command.Execute(null);
+
+        Assert.Equal(new() { Size = 120 }, panel.Preset.MenuButton);
+        Assert.False(editor.PutMenuButtonBack.Command.CanExecute(null));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((120, true), (panel.Preset.MenuButton.Size, panel.Preset.MenuButton.Spot is not null));
+    }
+
+    // A page that is about the preset stays when the choice ends, and another choice opens its own page.
+    [AvaloniaFact]
+    public async Task ThePageOfTheMenuButtonFollowsTheChoice()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Picture.Command.Execute(null);
+
+        editor.Controls.ChooseMenuButton();
+        Assert.Equal(ControlsPage.MenuButton, editor.Page);
+        Assert.False(editor.Back.Command.CanExecute(null));
+        editor.Controls.Choose(-1);
+
+        Assert.Equal(ControlsPage.All, editor.Page);
+    }
+
+    [AvaloniaFact]
     public async Task ThePageOfThePictureShowsWhatThePresetHasAndBackLeavesIt()
     {
         using var panel = await Panel.OpenAsync();

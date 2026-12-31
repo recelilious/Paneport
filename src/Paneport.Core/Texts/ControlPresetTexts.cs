@@ -238,6 +238,16 @@ public static class ControlPresetTexts
     /// <summary>The Menu button.</summary>
     public static string MenuButton => UiLanguage.Pick("Menu button", "Menu 键");
 
+    /// <summary>The button over a game that opens the menu of the app.</summary>
+    public static string ButtonOfTheMenu => UiLanguage.Pick("Paneport menu button", "菜单按钮");
+
+    /// <summary>Puts that button back where it usually stands.</summary>
+    public static string PutItBack => UiLanguage.Pick("Put it back", "放回原位");
+
+    /// <summary>What that button does by itself, and what cannot be done with it.</summary>
+    public static string GivesWay => UiLanguage.Pick(
+        "It makes way for the controls by itself and cannot be deleted.", "它会自己让开别的按键，不能删掉。");
+
     /// <summary>The left stick.</summary>
     public static string LeftStick => UiLanguage.Pick("Left stick", "左摇杆");
 

@@ -14,7 +14,7 @@ namespace Paneport.IOS.Pages;
 internal sealed class GameMenuPanel : OverGameSheet
 {
     private const int Edge = 16;
-    private const int WidthOfTheMenu = 384;
+    public const int WidthOfTheMenu = 384;
     private const int WidthOfThePresets = 680;
     private const double SecondsToTurn = 0.2;
     private const int WidthOfTheEnd = 112;

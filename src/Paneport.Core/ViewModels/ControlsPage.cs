@@ -32,4 +32,7 @@ public enum ControlsPage
 
     /// <summary>The keys that fill that macro.</summary>
     MacroKeys,
+
+    /// <summary>What belongs to the button of the menu, which is chosen like a control.</summary>
+    MenuButton,
 }

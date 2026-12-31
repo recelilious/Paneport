@@ -139,20 +139,19 @@ internal static class ControlPictures
             new CGRect(-width / 2, (-side * 0.335) - (height / 2), width, height), corner, corner);
     }
 
-    // The button of the menu, as wide and high as the button itself.
-    public static UIImage MenuButton(double width, double height, bool isLit)
+    // The button of the menu: a circle in the middle of the place where a finger finds it.
+    public static UIImage MenuButton(double width, double height, double side, bool isLit)
     {
-        const double Side = 38;
-        using var shape = CGPath.EllipseFromRect(Around(Side, Side));
+        using var shape = CGPath.EllipseFromRect(Around(side, side));
         return Draw(width, height, 0, context =>
         {
-            DrawShape(context, shape, Side, Side, isLit: false);
+            DrawShape(context, shape, side, side, isLit: false);
             if (isLit)
             {
-                DrawShape(context, shape, Side, Side, isLit);
+                DrawShape(context, shape, side, side, isLit);
             }
 
-            DrawSign(context, "ellipsis", 0, 0, 1, 17);
+            DrawSign(context, "ellipsis", 0, 0, 1, 17 * side / MenuButtonPlaces.Drawn);
         });
     }
 

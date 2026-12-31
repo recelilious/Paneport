@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Controls;
+using Paneport.Core.Input;
 using Xunit;
 
 namespace Paneport.Core.Tests.Controls;
@@ -503,6 +504,131 @@ public sealed class ControlsEditorTests
     }
 
     [Fact]
+    public void TheMenuButtonIsChosenLikeAControlAndCanNeitherBeCopiedNorTakenAway()
+    {
+        var editor = Editor(s_a);
+        var before = editor.Preset;
+
+        Tap(editor, 780, 30);
+        Assert.Equal((-1, true), (editor.Chosen, editor.IsMenuButtonChosen));
+        Assert.Equal(new ControlPlace(780, 30, 38, 38, true), editor.ChosenPlace);
+        Assert.Equal((806.0, 56.0), editor.Handle);
+        Assert.False(editor.IsCrowded);
+
+        editor.Duplicate();
+        editor.Remove();
+        editor.ChangeChosen("size", control => control with { Size = 120 });
+        Assert.Same(before, editor.Preset);
+        Assert.False(editor.CanUndo);
+
+        editor.Choose(0);
+        Assert.False(editor.IsMenuButtonChosen);
+        editor.ChooseMenuButton();
+        Assert.True(editor.IsMenuButtonChosen);
+        Tap(editor, 600, 100);
+        Assert.Equal((-1, false, null), (editor.Chosen, editor.IsMenuButtonChosen, editor.ChosenPlace));
+    }
+
+    [Fact]
+    public void ADraggedMenuButtonIsWrittenWhereItStands()
+    {
+        var editor = Editor(s_a);
+
+        Drag(editor, 780, 30, 700, 200);
+
+        Assert.Equal(new ControlSpot(ControlAnchor.BottomRight, 112, 181), editor.Preset.MenuButton.Spot);
+        Assert.Equal((700.0, 200.0), (editor.MenuButton.Center.X, editor.MenuButton.Center.Y));
+        editor.Undo();
+        Assert.Null(editor.Preset.MenuButton.Spot);
+        Assert.Equal((780.0, 30.0), (editor.MenuButton.Center.X, editor.MenuButton.Center.Y));
+        Assert.True(editor.IsMenuButtonChosen);
+        Assert.False(editor.CanUndo);
+    }
+
+    // A stands at 162/281, and 335 is below it with 6 points between them.
+    [Fact]
+    public void ADraggedMenuButtonStopsBesideTheControls()
+    {
+        var editor = Editor(s_a);
+
+        editor.Began(1, 780, 30);
+        editor.Moved(1, 164, 290);
+
+        Assert.Equal((162.0, 335.0), (editor.MenuButton.Center.X, editor.MenuButton.Center.Y));
+        Assert.Equal([new ControlGuide(true, 162)], editor.Guides);
+        editor.Ended(1);
+        Assert.Equal(new ControlSpot(ControlAnchor.BottomLeft, 100, 46), editor.Preset.MenuButton.Spot);
+    }
+
+    [Fact]
+    public void TheMenuButtonMakesWayForADraggedControlAndComesBackWhenThatGoes()
+    {
+        var editor = Editor(s_a);
+        Drag(editor, 780, 30, 400, 200);
+        var put = editor.Preset.MenuButton;
+
+        editor.Began(1, 162, 281);
+        editor.Moved(1, 400, 200);
+        Assert.Equal((400.0, 200.0), Middle(editor, 0));
+        Assert.False(editor.MenuButton.Overlaps(editor.Places.All[0].Rect));
+        Assert.Equal(put, editor.Preset.MenuButton);
+
+        editor.Moved(1, 200, 100);
+        Assert.Equal((400.0, 200.0), (editor.MenuButton.Center.X, editor.MenuButton.Center.Y));
+    }
+
+    // From its middle to its handle it is 26 points in both directions.
+    [Theory]
+    [InlineData(39, 150)]
+    [InlineData(200, 150)]
+    [InlineData(20.8, 80)]
+    [InlineData(5, 70)]
+    public void TheHandleSizesTheMenuButtonWithinItsLimits(double across, int size)
+    {
+        var editor = Editor(s_a);
+        editor.ChooseMenuButton();
+
+        Drag(editor, 806, 56, 780 + across, 30);
+
+        Assert.Equal(new PresetMenuButton { Size = size }, editor.Preset.MenuButton);
+    }
+
+    [Fact]
+    public void TwoFingersSizeTheMenuButtonAndDragItOn()
+    {
+        var editor = Editor(s_a);
+
+        editor.Began(1, 780, 30);
+        editor.Began(2, 780, 80);
+        editor.Moved(2, 780, 90);
+        Assert.Equal(120, editor.Preset.MenuButton.Size);
+        editor.Ended(2);
+        editor.Moved(1, 700, 130);
+        editor.Ended(1);
+
+        Assert.NotNull(editor.Preset.MenuButton.Spot);
+        editor.Undo();
+        Assert.Equal(new(), editor.Preset.MenuButton);
+    }
+
+    [Fact]
+    public void AMenuButtonThatWasPutChangesSidesWithTheControls()
+    {
+        var editor = Editor(s_a);
+        editor.Mirror();
+        Assert.Null(editor.Preset.MenuButton.Spot);
+
+        editor.Change("button", preset => preset with
+        {
+            MenuButton = new() { Spot = new(ControlAnchor.TopLeft, 100, 46), Size = 120 },
+        });
+        editor.Mirror();
+        Assert.Equal(new() { Spot = new(ControlAnchor.TopRight, 100, 46), Size = 120 }, editor.Preset.MenuButton);
+        editor.Mirror();
+        Assert.Equal(new() { Spot = new(ControlAnchor.TopLeft, 100, 46), Size = 120 }, editor.Preset.MenuButton);
+    }
+
+    [Fact]
     public void TakingAPresetBeginsAnew()
     {
         var editor = Editor(s_a);
@@ -526,6 +652,7 @@ public sealed class ControlsEditorTests
             var begun = ShippedPresets.Find(ShippedPresets.Names[seed % ShippedPresets.Names.Count])!;
             var editor = new ControlsEditor(begun);
             editor.Fit(874, 402, 62, 0, 62, 21);
+            var safe = new PadRect(62, 0, 750, 381);
             var steps = 0;
             for (var call = 0; call < 60; call++)
             {
@@ -536,7 +663,7 @@ public sealed class ControlsEditorTests
                     (x, y) = (place.X, place.Y);
                 }
 
-                switch (random.Next(14))
+                switch (random.Next(15))
                 {
                     case 0 or 1:
                         editor.Began(finger, x, y);
@@ -571,12 +698,16 @@ public sealed class ControlsEditorTests
                     case 12:
                         editor.ChangeChosen("own", control => control with { Size = random.Next(40, 220) });
                         break;
+                    case 13:
+                        editor.Began(finger, editor.MenuButton.Center.X, editor.MenuButton.Center.Y);
+                        break;
                     default:
                         editor.Change("size", preset => preset with { Size = random.Next(40, 160) });
                         break;
                 }
 
                 Assert.Null(ControlPresetRules.BrokenBy(editor.Preset));
+                Assert.True(safe.Encloses(editor.MenuButton), $"seed {seed}: {editor.MenuButton}");
             }
 
             editor.LetGo();

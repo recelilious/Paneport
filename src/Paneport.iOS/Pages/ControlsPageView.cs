@@ -181,6 +181,43 @@ internal sealed class OneControlPage : ControlsPageView
     }
 }
 
+// What belongs to the button of the menu, which is chosen like a control but cannot be copied or deleted.
+internal sealed class MenuButtonPage : ControlsPageView
+{
+    private readonly SliderLine _size;
+    private readonly SliderLine _opacity;
+    private readonly UIButton _back;
+
+    public MenuButtonPage(ControlsEditorViewModel model)
+        : base(model)
+    {
+        (_size, _opacity) = (Slider(model.MenuButtonSize), Slider(model.MenuButtonOpacity));
+        Align(_size, _opacity);
+        SetCustomSpacing(6, _opacity);
+        _back = ControlsPanel.Words(model.PutMenuButtonBack, GameMenuRow.PaleButton());
+        AddArrangedSubview(_back);
+        var words = GameMenuRow.SmallText();
+        words.Text = ControlsEditorViewModel.MenuButtonText;
+        words.TextAlignment = UITextAlignment.Center;
+        SetCustomSpacing(6, _back);
+        AddArrangedSubview(words);
+        SetCustomSpacing(6, words);
+    }
+
+    public UISlider Size => _size.Slider;
+
+    public UISlider Opacity => _opacity.Slider;
+
+    public UIButton PutBack => _back;
+
+    public override void Draw()
+    {
+        _size.Draw();
+        _opacity.Draw();
+        _back.Enabled = Model.PutMenuButtonBack.Command.CanExecute(null);
+    }
+}
+
 // How the chosen stick answers: its curve, which part of its way counts, and a stick to try it.
 internal sealed class StickPage : ControlsPageView
 {

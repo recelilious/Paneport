@@ -364,9 +364,9 @@ A macro is a row of steps that one press plays (S8.5.20). A preset holds up to 8
 ## 18. Not there yet
 
 - With a controller connected the panel of section 11 does not open, because the controls that it shows are away. To change what a button of the controller sends, the player takes the controller away for a moment.
-- What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
+- What a thumb and an eye have to judge. Gunbrella on the iPhone (2026-12-31) answered for the gamepad: it can be read, both thumbs reach it, and several fingers work at once. Left are other bright and dark games, the reach beside a stick, the time of a double tap, and the speed of the mouse and the wheel.
 - A title whose preset has the smaller picture draws in that size also when a controller is connected at its start, and its picture is then scaled up. Whether that can be seen, and how sharp a picture is whose size was changed while the game ran, is for the iPhone.
-- What the new controls cost beside the old ones: frame rate and heat on the iPhone. Until that is known the old gamepad stays.
+- The old gamepad stayed until the cost of the new controls was known. On 2026-12-31 they cost no more than it on the iPhone, and recelilious found them better, so it can go.
 - `touchLayout` belongs to the old gamepad and goes with it. Nothing reads `play.touch` and `play.display`, whose places the mouse and the picture of a preset have taken. There is no conversion of old values.
 
 ## 19. Tests

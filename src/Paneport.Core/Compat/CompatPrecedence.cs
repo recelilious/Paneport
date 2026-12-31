@@ -90,6 +90,7 @@ public static class CompatPrecedence
             Drm = drm,
             ReviewedClassification = reviewed,
             Launch = launch == LaunchDecision.Direct && executable is null ? LaunchRule.Closed(id.Source) : launch,
+            WithoutSteam = id.Source == TitleSource.Steam && device?.WithoutSteam == true,
             GraphicsApi = device?.GraphicsApi ?? bundled?.GraphicsApi ?? [],
             Runtimes = device?.Runtimes ?? bundled?.Runtimes ?? user.Runtimes ?? [],
             MemoryEstimateMiB = device?.MemoryEstimateMiB ?? bundled?.MemoryEstimateMiB,

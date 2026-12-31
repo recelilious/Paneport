@@ -84,6 +84,7 @@ internal static partial class TitleDocumentMapper
             Architecture = FromName(document.Architecture, CompatNames.Architecture, "$.architecture", problems),
             Drm = drm,
             Launch = FromName(document.Launch, CompatNames.Launch, "$.launch", problems),
+            WithoutSteam = document.WithoutSteam,
             GraphicsApi = FromNames(document.GraphicsApi, CompatNames.GraphicsApi, "$.graphicsApi", problems),
             Runtimes = document.Runtimes,
             MemoryEstimateMiB = FromInteger(
@@ -156,6 +157,9 @@ internal static partial class TitleDocumentMapper
             }
             : null,
         Launch = NameOf(entry.Launch, CompatNames.Launch),
+
+        // Only the choice itself is written: an older build rejects a whole entry with the member.
+        WithoutSteam = entry.WithoutSteam is true ? true : null,
         GraphicsApi = entry.GraphicsApi?.Select(CompatNames.GraphicsApi.NameOf).ToList(),
         Runtimes = entry.Runtimes?.ToList(),
         MemoryEstimateMiB = entry.MemoryEstimateMiB,

@@ -372,6 +372,14 @@ internal static partial class TitleEntryRules
     // What only the user chooses, which no reviewed entry states (C-0008 section 2).
     private static void CheckReviewedLayer(TitleEntry entry, List<CompatProblem> problems)
     {
+        if (entry.WithoutSteam is not null)
+        {
+            problems.Add(new CompatProblem(
+                CompatRule.BundledLayer,
+                "$.withoutSteam",
+                "Starting without Steam is the user's choice, which only the device layer holds (C-0008 section 2)."));
+        }
+
         if (entry.Graphics?.HeatPreset is not null)
         {
             problems.Add(new CompatProblem(
@@ -415,6 +423,14 @@ internal static partial class TitleEntryRules
         {
             problems.Add(new CompatProblem(
                 CompatRule.DeviceLayer, "$.reports", "Only a reviewed entry holds reports."));
+        }
+
+        // The choice is about a game from Steam. A program that the user added is refused as soon
+        // as it shows a Steam file, and nothing says that the user owns it (C-0008 section 5).
+        if (entry.WithoutSteam is not null && entry.Id.SteamAppId is null)
+        {
+            problems.Add(new CompatProblem(
+                CompatRule.DeviceLayer, "$.withoutSteam", "Only a Steam title can be started without Steam."));
         }
 
         // The user may declare that a local title's main program has no CEG (C-0007 section 5); the

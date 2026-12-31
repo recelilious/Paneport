@@ -39,7 +39,8 @@ public sealed partial class TitleSchemaTests
         // section 10.2), and so is graphics.aspectRatio of S8.4.7 (docs/design/compat-db.md).
         Assert.Equal(
             [
-                "schemaVersion", "id", "name", "executable", "architecture", "drm", "launch", "graphicsApi",
+                "schemaVersion", "id", "name", "executable", "architecture", "drm", "launch",
+                "withoutSteam", "graphicsApi",
                 "runtimes", "memoryEstimateMiB", "jitPoolMiB", "translator", "graphics", "environment",
                 "helperPolicy", "prefix", "touchLayout", "controlPresets", "play", "rating",
                 "reports",
@@ -81,7 +82,12 @@ public sealed partial class TitleSchemaTests
         var written = JsonNode.Parse(TitleEntryJson.Write(FullEntry(), CompatLayer.Bundled))!;
         var localId = JsonNode.Parse(TitleEntryJson.Write(TestEntries.Local(), CompatLayer.Bundled))!["id"]!;
 
-        Assert.Equal(PropertyNames(s_schema), PropertyNames(written));
+        var chosenAlone = JsonNode.Parse(TitleEntryJson.Write(
+            TestEntries.Steam() with { WithoutSteam = true }, CompatLayer.Device))!;
+
+        // withoutSteam is the one field of the root that only the device layer holds.
+        Assert.Equal(PropertyNames(s_schema).Where(name => name != "withoutSteam"), PropertyNames(written));
+        Assert.Contains("withoutSteam", PropertyNames(chosenAlone));
         Assert.Equal(
             PropertyNames(Definition("id")).Order(StringComparer.Ordinal),
             PropertyNames(written["id"]!).Union(PropertyNames(localId)).Order(StringComparer.Ordinal));

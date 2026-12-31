@@ -65,6 +65,8 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("d3d11_stages.exe", ["gaps"], "Uses of the same stages that the graphics layer, by its source, lacks or gets wrong, each on a device of its own. The program may end at one of them.", false),
         ("d3d11_stages.exe", ["gap-short"], "A patch draw with too few points. It should draw nothing, and may stop the GPU for a while.", false),
         ("d3d10_stream.exe", [], "What a game of Direct3D 10 does with stream output, which draws as well there, with predicates and with render target views. It reads everything back and shows nothing.", false),
+        ("d3d11_edges.exe", [], "Direct3D 11 calls that Windows forgives or answers in its own way, such as clearing nothing or a read-only depth view, and textures that games make in ways that are easy to get wrong. It compares what comes back and shows nothing. The program may end at one of them.", false),
+        ("d3d11_edges.exe", ["no-vertex-shader"], "Draws without a vertex shader, which should be left out. The program may end there.", false),
         ("swap_chains.exe", [], "The swap chains that engines make: formats, buffer counts, waiting for a frame, ways to present, new sizes, and the interfaces that they ask the device for. It shows a small window.", true),
         ("swap_chains.exe", ["target"], "A game window that changes its size through DXGI's ResizeTarget, and back, with frames in each size.", true),
         ("swap_chains.exe", ["fullscreen"], "Full screen as DXGI does it: the display modes, the change into full screen and back, with frames in each.", true),

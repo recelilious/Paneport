@@ -13,6 +13,12 @@
 //   objects     an adapter found again by its number, interfaces that an object has and has not,
 //               and data that a program leaves with it
 //   window      the window that DXGI is told to leave alone, as nearly every engine does
+//   memory      the memory of the first card, which games choose their textures by, and its budget,
+//               which they stay below. A phone has one memory for everything, so DXMT must say what
+//               Windows says for a GPU without memory of its own: half of the computer's memory at
+//               most. A 32-bit game keeps the number in 32 bits, often with a sign. Windows with a
+//               card of its own does not follow all of these rules, and such a row is left out
+//               there
 //
 // Nearly all of these calls take three arguments. The native code that takes them from an x86-64
 // program is one small function for all calls of that shape, so one that passes them on wrongly
@@ -20,13 +26,14 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #define COBJMACROS
 #include <windows.h>
 
 #include <d3d11.h>
-#include <dxgi1_4.h>
+#include <dxgi1_6.h>
 
 #include "test_output.h"
 
@@ -41,6 +48,11 @@
 
 // More adapters or displays than any computer has. A list that is still not over then has no end.
 #define LIST_MAX 64U
+
+// The least memory that a game of the last fifteen years takes for a card at all.
+#define CARD_MEMORY_MIN (256ULL << 20U)
+// The most that a program can read into a signed 32-bit number, rounded down to whole MiB.
+#define CARD_MEMORY_MAX_32 (2047ULL << 20U)
 
 // What the walk over the adapters found.
 struct walk {
@@ -286,6 +298,142 @@ static void check_window(struct pp_test_run *run, IDXGIFactory1 *factory) {
     }
 }
 
+// ---- The memory that a game reads -----------------------------------------------------------
+
+// What the first card says about its memory, and the computer's memory, in bytes.
+struct memory {
+    uint64_t dedicated;
+    uint64_t shared;
+    uint64_t budget;
+    uint64_t other_budget;
+    uint64_t physical;
+    // The four descriptions of the adapter give one dedicated and one shared size.
+    bool described_alike;
+};
+
+// The first adapter of the list that is not Microsoft's software one, or NULL.
+static IDXGIAdapter1 *first_card(IDXGIFactory1 *factory) {
+    for (UINT index = 0U; index < LIST_MAX; index++) {
+        IDXGIAdapter1 *adapter = NULL;
+        DXGI_ADAPTER_DESC1 description;
+        memset(&description, 0, sizeof(description));
+        if (FAILED(IDXGIFactory1_EnumAdapters1(factory, index, &adapter)) || adapter == NULL) {
+            break;
+        }
+        if (SUCCEEDED(IDXGIAdapter1_GetDesc1(adapter, &description)) &&
+            (description.Flags & (UINT)DXGI_ADAPTER_FLAG_SOFTWARE) == 0U) {
+            return adapter;
+        }
+        RELEASE(adapter);
+    }
+    return NULL;
+}
+
+// Whether the newer descriptions give the sizes that the oldest one gives.
+static bool described_alike(IDXGIAdapter3 *adapter, const DXGI_ADAPTER_DESC *first) {
+    IDXGIAdapter4 *newest = NULL;
+    DXGI_ADAPTER_DESC1 second;
+    DXGI_ADAPTER_DESC2 third;
+    DXGI_ADAPTER_DESC3 fourth;
+    memset(&second, 0, sizeof(second));
+    memset(&third, 0, sizeof(third));
+    memset(&fourth, 0, sizeof(fourth));
+    (void)IDXGIAdapter3_QueryInterface(adapter, &IID_IDXGIAdapter4, (void **)&newest);
+    const bool given = (newest != NULL && SUCCEEDED(IDXGIAdapter4_GetDesc3(newest, &fourth)) &&
+                        SUCCEEDED(IDXGIAdapter3_GetDesc1(adapter, &second)) &&
+                        SUCCEEDED(IDXGIAdapter3_GetDesc2(adapter, &third))) != 0;
+    RELEASE(newest);
+    return (given && second.DedicatedVideoMemory == first->DedicatedVideoMemory &&
+            third.DedicatedVideoMemory == first->DedicatedVideoMemory &&
+            fourth.DedicatedVideoMemory == first->DedicatedVideoMemory &&
+            second.SharedSystemMemory == first->SharedSystemMemory &&
+            third.SharedSystemMemory == first->SharedSystemMemory &&
+            fourth.SharedSystemMemory == first->SharedSystemMemory) != 0;
+}
+
+static bool read_memory(IDXGIAdapter1 *card, struct memory *memory) {
+    IDXGIAdapter3 *adapter = NULL;
+    DXGI_ADAPTER_DESC description;
+    DXGI_QUERY_VIDEO_MEMORY_INFO local;
+    DXGI_QUERY_VIDEO_MEMORY_INFO other;
+    MEMORYSTATUSEX status = {.dwLength = sizeof(status)};
+    memset(&description, 0, sizeof(description));
+    memset(&local, 0, sizeof(local));
+    memset(&other, 0, sizeof(other));
+    (void)IDXGIAdapter1_QueryInterface(card, &IID_IDXGIAdapter3, (void **)&adapter);
+    const bool read = (adapter != NULL && SUCCEEDED(IDXGIAdapter3_GetDesc(adapter, &description)) &&
+                       SUCCEEDED(IDXGIAdapter3_QueryVideoMemoryInfo(
+                           adapter, 0U, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)) &&
+                       SUCCEEDED(IDXGIAdapter3_QueryVideoMemoryInfo(
+                           adapter, 0U, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &other)) &&
+                       GlobalMemoryStatusEx(&status) != 0) != 0;
+    if (read) {
+        *memory = (struct memory){
+            .dedicated = description.DedicatedVideoMemory,
+            .shared = description.SharedSystemMemory,
+            .budget = local.Budget,
+            .other_budget = other.Budget,
+            .physical = status.ullTotalPhys,
+            .described_alike = described_alike(adapter, &description),
+        };
+    }
+    RELEASE(adapter);
+    return read;
+}
+
+// One rule about the memory. Where windows gives a reason, a Windows with a card of its own need
+// not follow the rule, and the row is left out there when it does not hold.
+static void judge_memory(struct pp_test_run *run, bool holds, const char *what,
+                         const char *windows) {
+    if (!holds && windows != NULL && !runs_under_wine()) {
+        pp_test_line(run, "dxgi: memory: %s: left out, %s", what, windows);
+        return;
+    }
+    char text[160];
+    (void)snprintf(text, sizeof text, "memory: %s", what);
+    report(run, holds, text);
+}
+
+static void check_memory(struct pp_test_run *run, IDXGIFactory1 *factory) {
+    IDXGIAdapter1 *card = first_card(factory);
+    struct memory memory = {0U, 0U, 0U, 0U, 0U, false};
+    if (card == NULL) {
+        pp_test_line(run, "dxgi: memory: left out, no adapter but a software one");
+        return;
+    }
+    const bool read = read_memory(card, &memory);
+    RELEASE(card);
+    report(run, read, "memory: the card describes its memory and its budgets");
+    if (!read) {
+        return;
+    }
+    pp_test_line(run, "info: physical memory: %llu MiB",
+                 (unsigned long long)(memory.physical >> 20U));
+    pp_test_line(run,
+                 "info: the card: %llu MiB of its own, %llu MiB shared, budgets %llu MiB local "
+                 "and %llu MiB other",
+                 (unsigned long long)(memory.dedicated >> 20U),
+                 (unsigned long long)(memory.shared >> 20U),
+                 (unsigned long long)(memory.budget >> 20U),
+                 (unsigned long long)(memory.other_budget >> 20U));
+    judge_memory(run, memory.dedicated >= CARD_MEMORY_MIN, "the card has at least 256 MiB",
+                 "this GPU has no memory of its own");
+    judge_memory(run, memory.described_alike, "the four descriptions give the same sizes", NULL);
+    judge_memory(run, memory.dedicated <= memory.budget, "the card's memory is within its budget",
+                 "Windows keeps a part of a card's memory out of the budget");
+    judge_memory(run,
+                 (memory.budget >= CARD_MEMORY_MIN && memory.budget <= memory.physical / 2U) != 0,
+                 "the budget is from 256 MiB to half of the physical memory",
+                 "a card of its own has a budget apart from the computer's memory");
+#ifdef __i386__
+    judge_memory(run, memory.dedicated <= CARD_MEMORY_MAX_32,
+                 "the card's memory is at most 2047 MiB",
+                 "Windows gives a 32-bit program up to 3 GiB");
+    judge_memory(run, memory.dedicated + memory.shared < (1ULL << 32U),
+                 "the card's and the shared memory stay below 4 GiB", NULL);
+#endif
+}
+
 int main(void) {
     struct pp_test_run run = {"dxgi_calls", 0U, false};
     pp_test_line(&run, "dxgi: an %s build", PP_TEST_ARCHITECTURE);
@@ -298,6 +446,7 @@ int main(void) {
         check_factory(&run, factory);
         check_objects(&run, factory);
         check_window(&run, factory);
+        check_memory(&run, factory);
     }
     RELEASE(factory);
     return pp_test_finish(&run, 0);

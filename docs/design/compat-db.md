@@ -195,7 +195,7 @@ The table below says how the layers join.
 
 The model keeps a list that a file leaves out apart from an empty one, so that this distinction survives reading and writing.
 
-**Exception 1.** "A `drm` value set in the bundled entry wins over a computed one while the device runs the reviewed program." Each member counts as a value of its own. A reviewed entry can set `ceg` by hand while the classifier computes `steamApi`, `steamStub` and `steamAppIdFile`, which is how the entries of S6.6.5 and S7.0.3 work.
+**Exception 1.** "A `drm` value set in the bundled entry wins over a computed one, and over the user's `ceg` declaration, while the device runs the reviewed program (but a reviewed `ceg` of `no` never wins over the file flag `CustomExecutable` of an installed manifest)." Each member counts as a value of its own. A reviewed entry can set `ceg` by hand while the classifier computes `steamApi`, `steamStub` and `steamAppIdFile`, which is how the entries of S6.6.5 and S7.0.3 work.
 
 **The reviewed program.** The reviewed values describe the program that was reviewed, so they count only while the device runs that program. recelilious chose this on 2026-11-01 and accepted it the same day as C-0008 1.1 (section 1) and C-0007 1.1 (section 5); version 1.0 let a reviewed value always win. The device runs the reviewed program when:
 

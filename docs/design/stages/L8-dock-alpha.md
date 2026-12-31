@@ -41,7 +41,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.5 | Launcher-service session under the helper policy | Small | Done | [#266](https://github.com/recelilious/Paneport/pull/266) | 2026-12-26 |
 | S8.4.6 | Automatic frame-rate control | Small | Done | [#274](https://github.com/recelilious/Paneport/pull/274) | 2026-12-26 |
 | S8.4.7 | Shape of the picture | Small | In progress | [#279](https://github.com/recelilious/Paneport/pull/279) | 2026-12-26 |
-| S8.4.8 | Chinese, Japanese and Korean letters in Windows programs | Small | In progress | `feat/s8-4-8-cjk-fonts` | 2026-12-31 |
+| S8.4.8 | Chinese, Japanese and Korean letters in Windows programs | Small | In progress: only the run on the iPhone is left | [#299](https://github.com/recelilious/Paneport/pull/299) | 2026-12-31 |
 | M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.2 | Frame and shelf | Small | Done | `feat/m8-5-shelf` | 2026-12-25 |
@@ -64,8 +64,8 @@ Back to the [development plan](../development-plan.md).
 | S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | In progress: only the run on the iPhone is left | [#295](https://github.com/recelilious/Paneport/pull/295) | 2026-12-29 |
 | S8.5.20 | Macros | Small | In progress: only the run on the iPhone is left | [#295](https://github.com/recelilious/Paneport/pull/295) | 2026-12-29 |
 | S8.5.21 | Covers from Steam | Small | In progress: only the run on the iPhone is left | [#290](https://github.com/recelilious/Paneport/pull/290) | 2026-12-28 |
-| S8.5.22 | The check program | Small | In progress | `feat/s8-5-22-game-check` | 2026-12-30 |
-| S8.5.23 | The check program's place in the library | Small | In progress | `feat/m8-5-game-check-entry` | 2026-12-30 |
+| S8.5.22 | The check program | Small | In progress: only the run on the iPhone is left | [#299](https://github.com/recelilious/Paneport/pull/299) | 2026-12-31 |
+| S8.5.23 | The check program's place in the library | Small | In progress: only the run on the iPhone is left | [#299](https://github.com/recelilious/Paneport/pull/299) | 2026-12-31 |
 | S8.5.24 | Presets with their pictures | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-preview` | 2026-12-31 |
 | S8.5.25 | The button of the menu as a part of the layout | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-preview` | 2026-12-31 |
 | S8.5.26 | The shape, the size and the place of the picture beside the controls | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-preview` | 2026-12-31 |

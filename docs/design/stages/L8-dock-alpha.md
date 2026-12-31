@@ -75,7 +75,7 @@ Back to the [development plan](../development-plan.md).
 | S8.6.2 | The program files compared with what Steam sent | Small | Done | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.6.3 | The phone decides about CEG and the program | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.6.4 | The choice and the start without Steam | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
-| S8.6.5 | The page of such a game | Small | Planned | | |
+| S8.6.5 | The page of such a game | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -1504,6 +1504,12 @@ Back to the [development plan](../development-plan.md).
   - **Done.** What Steam says of a game is kept beside its manifests, and three lines of the log show Steam's own words with counts. The program files are compared with the manifests by the hash of each chunk. The phone decides about CEG and finds the program, so a game without a Steam file starts without a reviewed entry. The choice, the checks before each start and the sentence after a quick end are built. The page has no switch yet (S8.6.5).
   - **Found by the reviews and repaired.** Wine keeps a link to a folder as an empty folder whose name ends in a question mark, which the comparison did not see. A reviewed `steamStub` of false hid a wrapper that the scan of the same start had found. The list of the library was not asked again after the comparison.
   - **Stricter than the design was.** A program file that cannot be read counts as one with a possible wrapper. The scan's own answer on SteamStub has to be clean for such a start, whatever a reviewed entry says.
-  - **Left.** A start that waits for a download to end cannot be given up from the page (S8.6.5).
+  - **Left.** A start that waits until a download has paused cannot be given up from the page.
   - **Verification.** Unit tests with synthetic manifests, app information and program files, on Windows and Linux; every combination of the decision; twelve rules broken on purpose, each caught by a test. No real game was read.
   - **Not yet verified on device.** Everything: Steam's own words, the time of the comparison, and what a game does without Steam.
+- **2026-12-31 (UTC), branch `feat/m8-6-without-steam`: S8.6.5, the page.** Claude Sonnet 5.6 wrote, reviewed and repaired it.
+  - **Done.** A game that only its Steam files keep from starting has a section "Steam" with one switch. Start asks before the first try, and the answer is kept. The line under the button says why another game cannot be tried: a sign of copy protection, data that an older Paneport did not keep, no known program, or a game that the player's list does not have. A refused start names the file that differs, and one line of the log says which check refused it and what the comparison cost, without a name or a path. After a quick end the page says that the game may need Steam.
+  - **Reviewed once.** No fault was found in what the page does. Repaired were missing tests, above all for the moment in which the choice is saved, a walk that would have passed with a switch that cannot be touched, and two sentences of the README that promised too much.
+  - **Left for later.** The switch beside a start through Steam's own software (design section 9), and a way to give up a start that waits.
+  - **Verification.** Unit tests on Windows and Linux: each row of the table in the design, the question from both sides, the choice that cannot be saved, two taps at once, and the page that is left meanwhile. In the simulator (run 52976438075): six pictures, and a walk that taps Start, cancels, turns the switch on through its question and off again.
+  - **Not yet verified on device.** All of it.

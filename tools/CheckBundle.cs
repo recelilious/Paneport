@@ -346,7 +346,8 @@ internal sealed class Layout
                 Flag(item, "required", source),
                 Texts(item, "requiredModules", source),
                 item.TryGetProperty("testFlavorText", out _) ? Text(item, "testFlavorText", source) : null,
-                item.TryGetProperty("title", out _) ? Text(item, "title", source) : null))
+                item.TryGetProperty("title", out _) ? Text(item, "title", source) : null,
+                item.TryGetProperty("onlyRequiredModules", out _) && Flag(item, "onlyRequiredModules", source)))
             .ToList();
         var requiredFiles = Texts(root, "requiredFiles", source);
 
@@ -465,9 +466,10 @@ internal sealed record FrameworkRule(string Name, bool Required);
 
 // With TestFlavorText the flavors hold different builds of the folder's modules: the test flavor's hold
 // that text in UTF-16, and the main app's do not. Title is the entry, in the bundle, of the title whose
-// program is one of the required modules.
+// program is one of the required modules. A folder with a title, or with OnlyRequiredModules, holds its
+// required modules and no other file.
 internal sealed record PeFolderRule(string Path, IReadOnlyList<ushort> Machines, bool Required, IReadOnlyList<string> RequiredModules,
-    string? TestFlavorText = null, string? Title = null);
+    string? TestFlavorText = null, string? Title = null, bool OnlyRequiredModules = false);
 
 internal sealed record TestProgramRule(string Folder, string Sums, IReadOnlyList<ushort> Machines, IReadOnlyList<string> Names);
 
@@ -1028,6 +1030,19 @@ internal static class Checker
                     findings.Add(new Finding(file.Path, Rules.ModuleVariant, flavor == Flavor.Test
                         ? "the module is the main app's build, and the device test flavor holds a build of its own"
                         : "the module is the device test flavor's build, which the main app never holds"));
+                }
+            }
+
+            // What runs from a folder of our own programs is what the app was reviewed with: neither another build of
+            // one nor another program ships beside it.
+            if (rule.OnlyRequiredModules || rule.Title is not null)
+            {
+                foreach (var extra in entries.Where(entry => !entry.IsDirectory
+                    && entry.Path.StartsWith(rule.Path + "/", StringComparison.Ordinal)
+                    && !rule.RequiredModules.Contains(entry.Path[(rule.Path.Length + 1)..], StringComparer.OrdinalIgnoreCase)))
+                {
+                    findings.Add(new Finding(extra.Path, Rules.Excluded,
+                        $"{rule.Path}/ holds its required modules and no other file"));
                 }
             }
 
@@ -2171,6 +2186,13 @@ internal static class SelfTest
         Expect("a title that names another program fails",
             appWith("titleOther", app => Text(app, GameCheckTitle, TitleText(hash).Replace("gamecheck.exe", "other.exe", StringComparison.Ordinal))),
             Flavor.Main, layout, [(GameCheckTitle, Rules.TitleProgram)]);
+
+        // A folder of our own programs holds the one that the app runs, and nothing beside it.
+        const string TestBuild = "gamecheck/gamecheck_test.exe", TryBuild = "dockhost/dockhost_try.exe";
+        Expect("the test build of the check program beside it fails",
+            appWith("titleMore", app => Put(app, TestBuild, Pe(0x8664))), Flavor.Main, layout, [(TestBuild, Rules.Excluded)]);
+        Expect("another build of the Dock host beside it fails",
+            appWith("dockHostMore", app => Put(app, TryBuild, Pe(0x8664))), Flavor.Main, layout, [(TryBuild, Rules.Excluded)]);
     }
 
     private static void Reports(string root, Layout layout)

@@ -1737,10 +1737,23 @@ jobs:
           fi
           cat "$RUNNER_TEMP/dockhost-sums"
 
-      # The hash of the check program, which the check of the bundle compares with its title's entry.
-      - name: Check that the check program is there
+      # S8.5.23: the check program that the apps bundle is that of the builds job too, on whose list
+      # of all files it stands. The check of the bundle compares it with its title's entry besides.
+      - name: Check that the check program is the file that the builds job built
         if: ${{ !cancelled() }}
-        run: shasum -a 256 build/gamecheck/product/gamecheck.exe
+        env:
+          BUILDS_SUMS: ${{ needs.builds.outputs.programs }}
+        run: |
+          if [ -z "$BUILDS_SUMS" ]; then
+            echo "::error title=Check program::The builds job passed no list of hashes."
+            exit 1
+          fi
+          hash=$(shasum -a 256 build/gamecheck/product/gamecheck.exe | cut -d ' ' -f 1)
+          if ! grep -qxF "$hash  gamecheck/product/gamecheck.exe" <<< "$BUILDS_SUMS"; then
+            echo "::error title=Check program::The bundled check program is not the file that the builds job built."
+            exit 1
+          fi
+          echo "$hash  gamecheck/product/gamecheck.exe"
 
       # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job

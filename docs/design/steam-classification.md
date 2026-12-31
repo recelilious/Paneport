@@ -218,7 +218,7 @@ The request is refused, with a reason for the page, when the verdict cannot laun
 2. It scans the folder again, whatever this run scanned before, and decides as in section 8. Anything but Without Steam ends here as that verdict does, and the hold is given back.
 3. The latest list of the account must hold the title (`SteamTitle.IsOwned`). Offline the last list counts, and after a sign-out there is none.
 4. `ProgramFilesCheck` must answer that the program files are as the installed manifests give them ([start-without-steam.md](start-without-steam.md) section 5).
-5. An update that became known during the comparison makes the verdict Update pending.
+5. An update that became known during the comparison makes the verdict Update pending, and the list is asked again, because a sign-out or another account during the comparison takes the title from it.
 
 A refusal of step 3 or 4 is kept as `GameSessionController.StartRefusal`, and its line is the launch's message (the texts T4 and T6 of start-without-steam.md section 6; T6 without its parenthesis where no one file can be named, as without installed manifests). A verdict of Without Steam whose checks did not pass starts nothing.
 

@@ -206,6 +206,31 @@ public sealed class SteamLaunchSourceTests : IDisposable
         Assert.Equal(0, _library.Held);
     }
 
+    // After a sign-out the list holds nothing, and one can happen while a large game is compared.
+    [Fact]
+    public async Task AGameThatTheListLostDuringTheComparisonIsRefused()
+    {
+        using var builder = await ChosenAsync();
+        var asked = 0;
+
+        // The launch source asks before the scan, after it and after the comparison.
+        _library.UpdateAsked = () =>
+        {
+            if (++asked == 3)
+            {
+                _library.UpdateAsked = null;
+                _library.Publish(
+                    FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true) with { IsOwned = false });
+            }
+        };
+
+        var prepared = await Source(Installs(builder)).PrepareAsync(AppId, Token);
+
+        Assert.Equal(new SteamStartRefusal(SteamStartRefusalKind.NotInLibrary, string.Empty), prepared.Refusal);
+        Assert.Null(prepared.WithoutSteam);
+        Assert.Equal(0, _library.Held);
+    }
+
     // C-0007 section 5 (a): an update can add the wrapper after the review, and the reviewed false
     // describes the build from before it.
     [Fact]

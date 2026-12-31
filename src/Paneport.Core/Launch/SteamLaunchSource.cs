@@ -72,9 +72,10 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
                 return look;
             }
 
-            if (_library.State.Titles.FirstOrDefault(title => title.AppId == appId)?.IsOwned != true)
+            var notInLibrary = look with { Refusal = new(SteamStartRefusalKind.NotInLibrary, string.Empty) };
+            if (!ListHolds(appId))
             {
-                return look with { Refusal = new(SteamStartRefusalKind.NotInLibrary, string.Empty) };
+                return notInLibrary;
             }
 
             var comparison = await _files.CompareAsync(install, cancellationToken).ConfigureAwait(false);
@@ -83,11 +84,17 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
                 return look with { Refusal = new(SteamStartRefusalKind.FilesNotAsSent, comparison.FilePath) };
             }
 
-            // Steam can announce an update while a large game is compared.
+            // While a large game is compared, Steam can announce an update, and the list can lose
+            // the title, as at a sign-out.
             if (_library.IsUpdatePending(appId))
             {
                 var pending = SteamLaunchDecision.Decide(installed: true, updatePending: true, look.Title, scan: null);
                 return look with { Decision = pending };
+            }
+
+            if (!ListHolds(appId))
+            {
+                return notInLibrary;
             }
 
             kept = true;
@@ -101,6 +108,10 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
             }
         }
     }
+
+    // Whether the latest list of the account has the title.
+    private bool ListHolds(uint appId) =>
+        _library.State.Titles.FirstOrDefault(title => title.AppId == appId)?.IsOwned == true;
 
     private async Task<SteamLaunchPreparation> LookAsync(uint appId, bool scanAnew, CancellationToken cancellationToken)
     {

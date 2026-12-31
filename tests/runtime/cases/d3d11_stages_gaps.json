@@ -1,0 +1,1 @@
+{"program": "d3d11_stages.exe", "arguments": ["--survive", "gap-points", "gap-so-buffers", "gap-so-packed", "gap-so-strides", "gap-so-strip", "gap-so-auto", "gap-so-query", "gap-so-untargeted", "gap-so-append", "gap-so-raster"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "d3d11_stages_gaps.txt"}

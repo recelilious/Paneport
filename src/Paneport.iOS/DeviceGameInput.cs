@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia.Threading;
+using CoreGraphics;
 using Paneport.Core.Input;
 
 namespace Paneport.IOS;
@@ -48,7 +49,8 @@ internal sealed class DeviceGameInput
         Stop();
         _root = root;
         Starting?.Invoke(this, EventArgs.Empty);
-        _touch = new GameTouchInput(Router, PictureOf(root.GameView), RunLater);
+        _touch = new GameTouchInput(
+            Router, InPoints(root.GameView.Bounds), InPoints(root.GameView.PictureFrame), RunLater);
 
         // The controllers connect first, so that the router has them when it turns on.
         _lease = Capture.Enable(forGame: true);
@@ -56,6 +58,7 @@ internal sealed class DeviceGameInput
         root.TouchReporter.Observer = _touch;
         root.TouchReporter.DropsIndirectPointer = Capture.HasMouse;
         root.GameView.PictureMoved += OnPictureMoved;
+        root.GameView.SizeChanged += OnPictureMoved;
         Capture.MouseConnectionChanged += OnMouseConnectionChanged;
         _lifecycle.Deactivated += OnDeactivated;
         Router.IsBlockedChanged += OnBlockedChanged;
@@ -75,6 +78,7 @@ internal sealed class DeviceGameInput
         Router.IsBlockedChanged -= OnBlockedChanged;
         _lifecycle.Deactivated -= OnDeactivated;
         Capture.MouseConnectionChanged -= OnMouseConnectionChanged;
+        root.GameView.SizeChanged -= OnPictureMoved;
         root.GameView.PictureMoved -= OnPictureMoved;
         if (ReferenceEquals(root.TouchReporter.Observer, _touch))
         {
@@ -92,19 +96,16 @@ internal sealed class DeviceGameInput
         root.SetPointerLockWanted(false);
     }
 
-    // Where the game's picture stands in the view, which a touch counts from. The display takes the layer
-    // before the input starts, so the view knows the picture's shape.
-    private static PadRect PictureOf(GameView view)
-    {
-        var picture = view.PictureFrame;
-        return new PadRect((double)picture.X, (double)picture.Y, (double)picture.Width, (double)picture.Height);
-    }
+    private static PadRect InPoints(CGRect frame) =>
+        new((double)frame.X, (double)frame.Y, (double)frame.Width, (double)frame.Height);
 
+    // A touch counts from the game's picture, and what the picture leaves free of the view is a bar. The display takes
+    // the layer before the input starts, so the view knows the picture's shape from the beginning.
     private void OnPictureMoved(object? sender, EventArgs e)
     {
         if (_root is { } root)
         {
-            _touch?.SetPicture(PictureOf(root.GameView));
+            _touch?.SetPicture(InPoints(root.GameView.Bounds), InPoints(root.GameView.PictureFrame));
         }
     }
 

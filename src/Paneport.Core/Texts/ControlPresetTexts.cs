@@ -241,6 +241,9 @@ public static class ControlPresetTexts
     /// <summary>The button over a game that opens the menu of the app.</summary>
     public static string ButtonOfTheMenu => UiLanguage.Pick("Paneport menu button", "菜单按钮");
 
+    /// <summary>The same beside a picture of it.</summary>
+    public static string ButtonOfTheMenuInShort => UiLanguage.Pick("Menu button", "菜单按钮");
+
     /// <summary>Puts that button back where it usually stands.</summary>
     public static string PutItBack => UiLanguage.Pick("Put it back", "放回原位");
 

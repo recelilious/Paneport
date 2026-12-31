@@ -13,8 +13,10 @@ namespace Paneport.IOS.Pages;
 // button for what else can be done with it in its lower right corner.
 internal sealed class PresetMenuCard : UIView
 {
-    // On a narrower phone iOS makes the picture a little smaller.
+    // On a narrower phone iOS makes the picture a little smaller. With the largest texts a line has two cards, so the
+    // picture is larger, and has the words on its controls.
     private const int WidthOfThePicture = 140;
+    private const int WidthWithTheLargestTexts = 300;
     private const int Edge = 8;
     private const int Corners = 18;
 
@@ -38,7 +40,7 @@ internal sealed class PresetMenuCard : UIView
     private readonly UILabel _detail = Styles.Label(
         Styles.Font(UIFontTextStyle.Caption1), UIColor.White.ColorWithAlpha(0.7f));
 
-    private ControlPreset? _drawn;
+    private (ControlPreset? Preset, int Width) _drawn;
 
     public PresetMenuCard(PresetRowViewModel row)
     {
@@ -97,6 +99,7 @@ internal sealed class PresetMenuCard : UIView
         var lines = Styles.HasLargestTexts ? 0 : 1;
         _name.Lines = lines;
         _detail.Lines = lines;
+        DrawThePicture();
     }
 
     public void Leave() => _follower.Stop();
@@ -111,12 +114,7 @@ internal sealed class PresetMenuCard : UIView
         }
 
         _detail.Text = detail;
-        if (!ReferenceEquals(_row.Preset, _drawn))
-        {
-            _drawn = _row.Preset;
-            _picture.Image = PresetSketch.Of(_row.Preset, WidthOfThePicture);
-        }
-
+        DrawThePicture();
         var configuration = GameMenuRow.PaleButton();
         configuration.CornerStyle = UIButtonConfigurationCornerStyle.Fixed;
         var ground = configuration.Background;
@@ -130,6 +128,16 @@ internal sealed class PresetMenuCard : UIView
         _button.AccessibilityTraits = _row.IsChosen
             ? UIAccessibilityTrait.Button | UIAccessibilityTrait.Selected
             : UIAccessibilityTrait.Button;
+    }
+
+    private void DrawThePicture()
+    {
+        var width = Styles.HasLargestTexts ? WidthWithTheLargestTexts : WidthOfThePicture;
+        if (!ReferenceEquals(_row.Preset, _drawn.Preset) || width != _drawn.Width)
+        {
+            _drawn = (_row.Preset, width);
+            _picture.Image = PresetSketch.Of(_row.Preset, width);
+        }
     }
 
     private static UIButton MoreButton()

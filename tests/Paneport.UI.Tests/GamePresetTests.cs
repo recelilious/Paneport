@@ -477,6 +477,27 @@ public sealed class GamePresetTests
         Assert.True(Card(overlay, "Plum").IsChosen);
     }
 
+    // The page says what a tap would do now, not when the text was pasted.
+    [AvaloniaFact]
+    public async Task AControllerThatComesOrGoesChangesWhetherAPastedPresetCanBeUsed()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        await OpenPresetsAsync(overlay);
+        overlay.Menu.Paste(Plum(ShippedPresets.Trackpad));
+        var pasted = overlay.Menu.Pasted!;
+        Assert.Equal("Use this one", pasted.Use?.Text);
+
+        game.Input.HasOnScreenGamepad = false;
+        Assert.Equal((null, "Only keep it"), (pasted.Use, pasted.Keep?.Text));
+        game.Input.HasOnScreenGamepad = true;
+
+        Assert.Equal("Use this one", pasted.Use?.Text);
+        Assert.Same(pasted, overlay.Menu.Pasted);
+    }
+
     [AvaloniaFact]
     public async Task APastedPresetThatCannotBeSavedSaysSo()
     {

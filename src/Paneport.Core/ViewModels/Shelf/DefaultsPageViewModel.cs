@@ -51,6 +51,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     private readonly PresetCardViewModel? _presets;
 
     private bool _shownBefore;
+    private bool _presetHasShape;
 
     internal DefaultsPageViewModel(
         IUserDefaultsStore store,
@@ -122,7 +123,13 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         if (_presetPages is { } pages && _presets is { } card
             && await pages.Library.ListAsync(null, CancellationToken.None) is { } list)
         {
-            card.Show(list.Of(list.Kind).InForce.Preset);
+            var preset = list.Of(list.Kind).InForce.Preset;
+            card.Show(preset);
+            if (preset.Picture.HasOwnShape != _presetHasShape)
+            {
+                _presetHasShape = preset.Picture.HasOwnShape;
+                Update();
+            }
         }
     }
 
@@ -151,10 +158,14 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         ShowMemory(defaults.JitPoolMiB);
         ShowFiles(defaults.Prefix ?? PrefixMode.Shared);
 
-        // A title can have a limit of its own, so the preset can also be chosen while the defaults have one.
-        var heatNote = UiLanguage.Sentences(
+        // A title can have a limit of its own, so the preset can also be chosen while the defaults have one. In the same
+        // way the aspect ratio still counts for a title with another control preset.
+        var notes = UiLanguage.Sentences(
             DefaultsTexts.HeatExplained,
-            _stored.Limit > 0 ? TitlePageTexts.RateIsFixed(_stored.Limit) : string.Empty);
+            _stored.Limit > 0 ? TitlePageTexts.RateIsFixed(_stored.Limit) : string.Empty,
+            _presetHasShape && TitlePlaySettings.ShowsOnScreenControls(play.Controls)
+                ? DefaultsTexts.ShapeOfThePreset
+                : string.Empty);
 
         Show(
         [
@@ -162,7 +173,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
                 "picture",
                 DefaultsTexts.Picture,
                 [_resolution, _limit, _heat, _upscaling, _shape],
-                _stored.SaveFailed ? SettingsTexts.SaveFailed : heatNote),
+                _stored.SaveFailed ? SettingsTexts.SaveFailed : notes),
             new("controls", DefaultsTexts.ControlsAndLanguage, [_controls, _locale]),
             .. _presets is null ? Array.Empty<RowGroup>() : [new("presets", _presets.Name, [_presets])],
             new(

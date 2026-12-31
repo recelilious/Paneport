@@ -12,11 +12,13 @@ namespace Paneport.IOS.Pages;
 internal sealed class ControlTitleView : UIStackView
 {
     private const int SideOfThePicture = 40;
+    private const int SideOfTheSign = 24;
 
     private readonly ControlsEditorViewModel _model;
     private readonly UIImageView _picture = new() { ContentMode = UIViewContentMode.Center };
     private readonly UILabel _name = Styles.Text(UIFontTextStyle.Headline, UIColor.White);
     private readonly UILabel _detail = GameMenuRow.SmallText();
+    private readonly UIButton _menuButton;
     private readonly UIButton _duplicate;
     private readonly UIButton _remove;
     private (ControlFace Face, ControlLook Look)? _shown;
@@ -29,12 +31,22 @@ internal sealed class ControlTitleView : UIStackView
         Spacing = 10;
         _picture.WidthAnchor.ConstraintEqualTo(SideOfThePicture).Active = true;
         _picture.HeightAnchor.ConstraintEqualTo(SideOfThePicture).Active = true;
+
+        // On the first page the panel may cover the button of the menu itself, so it is chosen from here too.
+        var chooses = GameMenuRow.PaleButton();
+        chooses.Image = ControlPictures.MenuButton(SideOfTheSign, SideOfTheSign, SideOfTheSign - 2, isLit: false);
+        chooses.ImagePadding = 6;
+        _menuButton = ControlsPanel.Words(model.MenuButton, chooses);
         _duplicate = ControlsPanel.Sign(model.Duplicate, "plus.square.on.square");
         _remove = ControlsPanel.Sign(model.Remove, "trash");
         var texts = new UIStackView([_name, _detail]) { Axis = UILayoutConstraintAxis.Vertical };
-        _name.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
-        _detail.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
-        foreach (var view in (UIView[])[_picture, texts, _duplicate, _remove])
+        foreach (var label in (UILabel[])[_name, _detail])
+        {
+            label.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
+            label.SetContentCompressionResistancePriority(1, UILayoutConstraintAxis.Horizontal);
+        }
+
+        foreach (var view in (UIView[])[_picture, texts, _menuButton, _duplicate, _remove])
         {
             AddArrangedSubview(view);
         }
@@ -48,6 +60,7 @@ internal sealed class ControlTitleView : UIStackView
         var editor = _model.Controls;
         var control = editor.Chosen < 0 ? null : editor.Preset.Controls[editor.Chosen];
         _duplicate.Hidden = _remove.Hidden = control is null;
+        _menuButton.Hidden = _model.Page != ControlsPage.All;
         _picture.Hidden = control is null && !editor.IsMenuButtonChosen;
         _name.Text = _model.Title;
         _detail.Text = _model.Detail;

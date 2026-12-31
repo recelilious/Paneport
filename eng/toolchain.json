@@ -94,6 +94,16 @@
         }
       }
     },
+    "noto-sans-cjk": {
+      "version": "523d033d6cb47f4a80c58a35753646f5c3608a78",
+      "source": "https://github.com/notofonts/noto-cjk/releases/tag/Sans2.004",
+      "downloads": {
+        "osx-arm64": {
+          "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/OTC/NotoSansCJK-Regular.ttc",
+          "sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+        }
+      }
+    },
     "llvm-mingw": {
       "version": "20261104",
       "source": "https://github.com/mstorsjo/llvm-mingw/releases/tag/20261104",

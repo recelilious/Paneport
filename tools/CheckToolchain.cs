@@ -353,12 +353,14 @@ internal static partial class Probes
     private static partial Regex FlexVersion();
 }
 
-// Pins of source releases. No installed program answers for them: a build script downloads the
-// archive, checks its SHA-256 against the pin and builds it, as eng/mac/build-llvm.sh does for
-// llvm-15 and eng/mac/build-freetype.sh for freetype. What is left to check is that the version and the download name the same release.
+// Pins of files that a build downloads: source releases and the font that the app carries. No
+// installed program answers for them: a build script downloads the file and checks its SHA-256
+// against the pin, as eng/mac/build-llvm.sh does for llvm-15, eng/mac/build-freetype.sh for freetype
+// and eng/mac/fetch-cjk-font.sh for noto-sans-cjk, whose version is the commit that its address
+// names. What is left to check is that the version and the download name the same release.
 internal static class SourceReleases
 {
-    public static readonly string[] Tools = ["freetype", "llvm-15"];
+    public static readonly string[] Tools = ["freetype", "llvm-15", "noto-sans-cjk"];
 
     public static List<string> Check(IEnumerable<ToolPin> pins) => pins
         .Where(pin => Tools.Contains(pin.Name)
@@ -1113,6 +1115,16 @@ internal static class SelfTest
             SourceReleases.Check([sourceRelease with { Version = "15.0.8" }]).Count == 1
                 && SourceReleases.Check([sourceRelease with { Downloads = [] }]).Count == 1,
             "a source release whose download names another version, or is missing, fails");
+        var commit = new string('a', 40);
+        var fontFile = new ToolPin(
+            "noto-sans-cjk",
+            commit,
+            "https://example.com/",
+            [new Download("osx-arm64", $"https://example.com/{commit}/font.ttc", new string('0', 64))]);
+        tally.Expect(
+            Checks.Unchecked([fontFile]).Count == 0 && SourceReleases.Check([fontFile]).Count == 0
+                && SourceReleases.Check([fontFile with { Version = new string('b', 40) }]).Count == 1,
+            "a font file passes when its address names the pinned commit, and fails when it names another");
         tally.Expect(
             Checks.Unchecked([new ToolPin("unchecked-tool", "1.0.0", "https://example.com/", [])]).Count == 1,
             "a pin without a check fails every run, whatever the options");

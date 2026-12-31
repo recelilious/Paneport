@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using Paneport.Core.Compat;
@@ -32,9 +33,18 @@ internal sealed class ImportWorkspace : IDisposable
         Device = new DeviceLayerStore(Storage.PathOf(StorageLayout.Compat));
         Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device, UserDefaults);
         Presets = new ControlPresetStore(Storage.PathOf(StorageLayout.Controls), new PhysicalFileSystem(), Log);
+        StartAgain();
+    }
+
+    // Another start of the app over the same container, with a new importer and library, or of an app that was built
+    // without the check program.
+    [MemberNotNull(nameof(Importer), nameof(Library))]
+    public void StartAgain(bool bringsGameCheck = true)
+    {
+        Importer?.Dispose();
         Importer = new GameImporter(
             Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log, Hold, presets: Presets,
-            gameCheckFolder: GameCheckFolder);
+            gameCheckFolder: bringsGameCheck ? GameCheckFolder : null);
         Library = new ImportedLibrary(Compat, Importer, Log);
     }
 
@@ -65,9 +75,9 @@ internal sealed class ImportWorkspace : IDisposable
     // The folder of the app that holds the check program, once BringGameCheck wrote it.
     public string GameCheckFolder => Path.Combine(_folder.Path, "bundle", GameCheck.FolderName);
 
-    public GameImporter Importer { get; }
+    public GameImporter Importer { get; private set; }
 
-    public ImportedLibrary Library { get; }
+    public ImportedLibrary Library { get; private set; }
 
     public long? FreeBytes { get; set; } = long.MaxValue / 2;
 
@@ -116,6 +126,16 @@ internal sealed class ImportWorkspace : IDisposable
 
     // A folder of synthetic files outside the container, as the document picker gives one.
     public string Outside(string name, string kind) => Write(Path.Combine(_folder.Path, "outside", name), kind);
+
+    // A program that the user added under the check program's name to an app without it, which gave it that identity.
+    public async Task<TitleId> AddUnderTheCheckProgramsNameAsync()
+    {
+        StartAgain(bringsGameCheck: false);
+        var id = await ImportAsync("Paneport check", "clean");
+        StartAgain();
+        Assert.Equal(GameCheck.Id, id);
+        return id;
+    }
 
     // What a copy leaves when the app ends in the middle of it: its staging folder with some files.
     public string LeaveInterruptedCopy(string slug) =>

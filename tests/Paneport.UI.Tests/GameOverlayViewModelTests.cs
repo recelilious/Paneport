@@ -8,6 +8,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
+using Paneport.Core.Tests.Library;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Xunit;
@@ -119,6 +120,23 @@ public sealed class GameOverlayViewModelTests
         Read(game, 10);
         Assert.NotEmpty(overlay.NoticeText);
         Read(game);
+        Assert.Empty(overlay.NoticeText);
+    }
+
+    // S8.5.23: a program that the user added under that name, to an app without the check program, starts like any
+    // other.
+    [Fact]
+    public async Task AProgramOfThatNameThatTheUserAddedStartsWithNoNotice()
+    {
+        var workspace = new ImportWorkspace();
+        var id = await workspace.AddUnderTheCheckProgramsNameAsync();
+        await workspace.Importer.DeclareNoCegAsync(id, true, CancellationToken.None);
+        using var game = new GameFixture(workspace: workspace);
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+
+        await game.Controller.LaunchAsync(id, CancellationToken.None);
+
+        Assert.Equal(GameLaunchPhase.Running, game.Controller.Phase);
         Assert.Empty(overlay.NoticeText);
     }
 

@@ -19,8 +19,11 @@ internal sealed class GameFixture : IDisposable
     // Steam title is refused as the build of a head with no Steam library would.
     // With dock, the flow also has the Dock path of docs/design/dock-host.md section 4.
     // With closer, Quit asks the game to close first.
-    public GameFixture(bool steamSource = false, bool dock = false, FakeCloseRequest? closer = null)
+    // With workspace, the flow is that of an app over a container that a test has prepared.
+    public GameFixture(
+        bool steamSource = false, bool dock = false, FakeCloseRequest? closer = null, ImportWorkspace? workspace = null)
     {
+        Workspace = workspace ?? new();
         Fakes = new FakeServices { UserDefaults = Workspace.UserDefaults };
         Dock = dock ? new FakeDock(Workspace.Root, Dispatcher, Fakes.Log) : null;
         Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
@@ -60,7 +63,7 @@ internal sealed class GameFixture : IDisposable
         Fakes.ImportedTitles = Workspace.Library;
     }
 
-    public ImportWorkspace Workspace { get; } = new();
+    public ImportWorkspace Workspace { get; }
 
     public FakeServices Fakes { get; }
 

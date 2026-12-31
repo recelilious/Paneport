@@ -444,7 +444,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         ShowLayout();
         var wasRunning = IsRunning;
         IsRunning = _controller.Phase == GameLaunchPhase.Running;
-        if (IsRunning && !wasRunning && _config?.Id == GameCheck.Id)
+        if (IsRunning && !wasRunning && _config is { } running && _controller.IsBuiltIn(running.Id))
         {
             Say(GameCheckTexts.AtTheStart);
         }

@@ -85,6 +85,21 @@ internal sealed class PrefixWorkspace : IDisposable
             $"{{ \"schema\": 1, \"version\": {version}, \"wineRevision\": \"rev{version}\", \"replaceOnUpdate\": [{replace}], \"materialize\": [{list}] }}");
     }
 
+    // Writes a template whose marker lists both files to materialize and registry rules.
+    public void MakeMaterializedRegistryTemplate(
+        int version,
+        IReadOnlyDictionary<string, string> files,
+        IReadOnlyDictionary<string, string> materialize,
+        IReadOnlyDictionary<string, string> sources,
+        string rules,
+        params string[] replaceOnUpdate)
+    {
+        MakeMaterializedTemplate(version, files, materialize, sources, replaceOnUpdate);
+        var path = Path.Combine(Template, TemplateMarker.FileName);
+        var marker = File.ReadAllText(path);
+        Write(Template, TemplateMarker.FileName, $"{marker[..^1]}, \"registry\": [{rules}] }}");
+    }
+
     // Writes a template whose marker lists registry rules, as JSON objects.
     public void MakeRegistryTemplate(int version, IReadOnlyDictionary<string, string> files, string rules, params string[] replaceOnUpdate)
     {

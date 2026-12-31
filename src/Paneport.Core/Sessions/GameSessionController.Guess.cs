@@ -78,7 +78,8 @@ public sealed partial class GameSessionController
         var wentWrong = FailedOrEndedSoon();
         _mayBeIncomplete = wentWrong && Title is { Source: TitleSource.Local } id && !IsBuiltIn(id);
         _mayBeWrongProgram = wentWrong && _choseProgram;
-        _endedUnseen = !_startFailed && !_sessionFailed && SawNoPicture();
+        var ran = !_startFailed && (!_endedAtStart || _processes.ProgramStarted);
+        _endedUnseen = ran && !_sessionFailed && SawNoPicture();
     }
 
     private void ForgetGuess()

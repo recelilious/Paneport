@@ -840,15 +840,38 @@ public sealed class SessionEndTests : IDisposable
         Assert.Null(other._controller.Guess);
     }
 
-    [Fact]
-    public async Task AProgramThatNeverRanSaysNothingOfItsPicture()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AProgramThatNeverRanSaysNothingOfItsPicture(bool failed)
     {
-        _session.LaunchFailure = "SystemFailure";
+        // The launch fails, or the session ends during the launch and no program was seen.
+        _session.LaunchFailure = failed ? "SystemFailure" : null;
+        _session.DuringLaunch = () =>
+        {
+            if (!failed)
+            {
+                _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+            }
+        };
 
         await _controller.LaunchAsync(await PlayableAsync("d3d9.dll"), Token);
         _dispatcher.RunPending();
 
-        Assert.Equal(GameEndTexts.FilesMayBeIncomplete, _controller.Guess);
+        Assert.Equal(GameEndKind.NotStarted, _controller.End?.Kind);
+        Assert.Equal(failed ? GameEndTexts.FilesMayBeIncomplete : null, _controller.Guess);
+    }
+
+    [Fact]
+    public async Task ASessionThatTheHostEndedWithAStatusSaysNothingOfThePicture()
+    {
+        await RunAsync("d3d9.dll");
+
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 5, 0, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Null(_controller.Guess);
     }
 
     [Fact]

@@ -431,6 +431,20 @@ public sealed class WithoutSteamLaunchTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task AChosenProgramWithAKnownCauseIsNotCalledTheWrongOne()
+    {
+        Assert.True(await _workspace.Compat.ChooseProgramAsync(TitleId.Steam(AppId), "bin/Other.exe", Token));
+        await _steam.SetDirectAsync(AppId, _workspace.Compat, _install.Path);
+        await _controller.LaunchAsync(TitleId.Steam(AppId), Token);
+        Lines(Library);
+
+        End(0xC0000135);
+
+        Assert.NotNull(_controller.Cause);
+        Assert.Null(_controller.Guess);
+    }
+
     private Task<FakeDownloadsHold> ChosenAsync() => _steam.SetWithoutSteamAsync(AppId, _workspace.Compat, _install.Path);
 
     private async Task RunAsync()

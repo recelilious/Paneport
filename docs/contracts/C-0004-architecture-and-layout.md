@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.13 |
+| Version | 1.14 |
 | Date | 2026-12-31 |
 | Owner | recelilious |
 
@@ -112,7 +112,8 @@ Paneport/
 │   ├── contracts/
 │   ├── research/
 │   ├── design/
-│   └── evidence/
+│   ├── evidence/
+│   └── site/
 ├── LICENSES/
 ├── .github/workflows/
 ├── .clang-format, .clang-tidy, .editorconfig
@@ -133,6 +134,7 @@ Paneport/
 | `eng/` | Engineering configuration: toolchain pins, CMake presets and toolchain files, Xcode configuration, solution filters, CI helper scripts and the Bash scripts for macOS-only build steps (C-0010). |
 | `docs/design/` | Design documents. Each one lists the public sources it consulted (C-0001 section 6). |
 | `docs/evidence/` | Acceptance evidence records (C-0012). |
+| `docs/site/` | The sources of the web site for players, in English and Simplified Chinese. `tools/BuildSite.cs` builds the site, and GitHub Pages shows it (C-0011 section 4). |
 | `LICENSES/` | Texts of the licenses that files in this repository use (C-0003 section 4). |
 
 The native CMake project's root is `src/native/`, which holds its `CMakeLists.txt` and `CMakePresets.json`; shared presets and toolchain files live in `eng/cmake/`. `THIRD_PARTY_NOTICES.md` is generated into each release and into the app bundle and is not committed (C-0009 section 6).
@@ -205,3 +207,4 @@ All paths are inside the app container.
 | 1.11 | 2026-12-27 | Accepted by recelilious. Comes from the review of the pull request that brought the three changes of 2026-12-26 (#280): these sentences no longer agreed with them. Section 4: the save export leaves out the data folders of Valve's client, as C-0007 section 3 already asked; the file manager neither copies nor moves a file of a Steam title into `Documents/`, and puts none of the three files by which a title could start without Steam into a Steam title's folder. The row of 1.10 names the days of its decisions rightly. What a work of the file manager writes or moves aside lies in a folder of its own that iOS never empties, and the app undoes an ended work at its next start; this comes from the review of stage S8.5.9. |
 | 1.12 | 2026-12-28 | Accepted by recelilious, together with C-0008 1.6. Comes from recelilious's request of 2026-12-28 for one system of control presets in a game. Section 2: Paneport.iOS also holds the on-screen controls, in UIKit. Section 4: a folder for the user's own control presets, which is part of the backups. |
 | 1.13 | 2026-12-31 | Accepted by recelilious, together with C-0008 1.8, C-0009 1.8, C-0010 1.6 and C-0011 1.15. Comes from recelilious's request of 2026-12-23 for a program inside Windows that shows which input arrives, and its plan of 2026-12-30. Section 2: a row for the check program. Section 3: its folder. |
+| 1.14 | 2026-12-31 | Accepted by recelilious, together with C-0003 1.17, C-0011 1.17 and C-0012 1.3. Comes from recelilious's request of 2026-12-31 for a web site for players. Section 3: its folder, `docs/site/`. |

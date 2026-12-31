@@ -410,7 +410,9 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         else if (_pictureNoticeLeft > 0)
         {
             _pictureNoticeLeft--;
-            NoticeText = OverlayTexts.NoPictureYet;
+            NoticeText = _controller.UnsupportedGraphics is { } graphics
+                ? OverlayTexts.NoPictureWith(graphics)
+                : OverlayTexts.NoPictureYet;
         }
         else
         {

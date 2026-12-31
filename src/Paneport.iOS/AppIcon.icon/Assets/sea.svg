@@ -1,0 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <path fill="#FFFFFF" d="M156 552H868V778A90 90 0 0 1 778 868H246A90 90 0 0 1 156 778ZM461 672V592.6Q461 580 448.4 580H431.6Q419 580 419 592.6V695H433ZM563 672L591 695H605V592.6Q605 580 592.4 580H575.6Q563 580 563 592.6Z"/>
+</svg>

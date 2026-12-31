@@ -114,7 +114,7 @@ public sealed class PersonalDataRedactorTests
         var redacted = _redactor.Redact(text);
 
         Assert.All(PersonalData.Rules, rule => Assert.False(
-            rule.FiresOn(redacted, "export.jsonl"), $"{rule.Id} in: {redacted}"));
+            rule.FiresOn(redacted, "export.txt"), $"{rule.Id} in: {redacted}"));
         Assert.DoesNotContain("F2LXK0", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("AB12CD34EF", redacted, StringComparison.Ordinal);
     }

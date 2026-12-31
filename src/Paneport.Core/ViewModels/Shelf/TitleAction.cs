@@ -38,4 +38,7 @@ public enum TitleAction
 
     /// <summary>Checks the title's files once more.</summary>
     CheckAgain,
+
+    /// <summary>Opens the menu from which the player chooses the program that starts.</summary>
+    ChooseProgram,
 }

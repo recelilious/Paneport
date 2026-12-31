@@ -28,8 +28,8 @@ namespace Paneport.Core.Library;
 /// </para>
 /// <para>
 /// Each game's files lie in the library folder under the title's identity, and its device entry holds
-/// the computed classification with the SHA-256 of the main program. Everything here runs one
-/// operation at a time, on worker threads.
+/// what the classification found, never what it only could not rule out, with the SHA-256 of the main
+/// program (C-0007 section 5). Everything here runs one operation at a time, on worker threads.
 /// </para>
 /// </remarks>
 public sealed partial class GameImporter : IDisposable
@@ -269,8 +269,8 @@ public sealed partial class GameImporter : IDisposable
 
     /// <summary>
     /// Classifies a title's files again and writes the result to its device entry, as before each
-    /// launch. The program's hash is taken anew, and a declaration of <c>ceg</c> stays only while
-    /// the main program is the same file, whatever else the classification finds.
+    /// launch. The program's hash is taken anew, and what an older version stored for what it could
+    /// not rule out goes.
     /// </summary>
     /// <param name="id">A local title's identity.</param>
     /// <param name="cancellationToken">Cancels the classification.</param>
@@ -301,8 +301,7 @@ public sealed partial class GameImporter : IDisposable
 
     /// <summary>
     /// Makes another program of a title's folder its main program, for a user who chose the wrong one at
-    /// the import. The files stay as they are. The program is classified and hashed, and a declaration
-    /// of <c>ceg</c> goes, because it was given for the old program.
+    /// the import. The files stay as they are. The program is classified and hashed.
     /// </summary>
     /// <param name="id">A local title's identity.</param>
     /// <param name="program">One of <see cref="ProgramsOfAsync"/>.</param>
@@ -321,7 +320,7 @@ public sealed partial class GameImporter : IDisposable
             {
                 var loaded = await _compat.Device.LoadAsync(id, cancellationToken).ConfigureAwait(false);
                 var folder = InstallFolderOf(id);
-                if (loaded.Entry is not { } old || !Directory.Exists(folder))
+                if (loaded.Entry is null || !Directory.Exists(folder))
                 {
                     throw new ImportException(FilesMissing);
                 }
@@ -332,69 +331,7 @@ public sealed partial class GameImporter : IDisposable
                     throw new ImportException(AddTexts.NotAmongFiles);
                 }
 
-                return await ClassifyAsync(id, old, program, cancellationToken).ConfigureAwait(false);
-            },
-            cancellationToken);
-    }
-
-    /// <summary>
-    /// Records or takes back the user's declaration that a local title carries no Steam CEG (C-0007
-    /// section 5), for the program as it is now. It opens nothing where a marker is set.
-    /// </summary>
-    /// <param name="id">A local title's identity.</param>
-    /// <param name="declared">True to declare; false to take the declaration back.</param>
-    /// <param name="cancellationToken">Cancels the change.</param>
-    /// <returns>A task that completes once the entry is saved.</returns>
-    /// <exception cref="ImportException">
-    /// A marker is set, so the declaration is refused, or the entry cannot be read or written.
-    /// </exception>
-    public Task DeclareNoCegAsync(TitleId id, bool declared, CancellationToken cancellationToken) =>
-        DeclareNoCegAsync(id, declared, program: null, cancellationToken);
-
-    /// <summary>
-    /// Records or takes back the declaration for the program that the user was shown. A declaration
-    /// covers one main program, so it is refused when a change of the program came first.
-    /// </summary>
-    /// <param name="id">A local title's identity.</param>
-    /// <param name="declared">True to declare; false to take the declaration back.</param>
-    /// <param name="program">The main program that the user was shown, or null for the one of now.</param>
-    /// <param name="cancellationToken">Cancels the change.</param>
-    /// <returns>A task that completes once the entry is saved.</returns>
-    /// <exception cref="ImportException">
-    /// A marker is set or the title has another main program, so the declaration is refused, or the
-    /// entry cannot be read or written.
-    /// </exception>
-    public Task DeclareNoCegAsync(TitleId id, bool declared, string? program, CancellationToken cancellationToken)
-    {
-        CheckImported(id);
-        return RunAsync(
-            async () =>
-            {
-                if (declared && program is not null)
-                {
-                    var loaded = await _compat.Device.LoadAsync(id, cancellationToken).ConfigureAwait(false);
-                    if (loaded.Entry?.Executable?.Path is { } current && current != program)
-                    {
-                        throw new ImportException(AddTexts.ProgramChangedMeanwhile);
-                    }
-                }
-
-                var found = await RefreshCoreAsync(id, cancellationToken).ConfigureAwait(false);
-                if (declared && (found.Drm.SteamApi != false || found.Drm.SteamStub != false))
-                {
-                    throw new ImportException(AddTexts.SteamMarkerFound);
-                }
-
-                var ceg = declared ? CegStatus.No : CegStatus.Unknown;
-                await _compat.Device.UpdateAsync(
-                    id,
-                    entry => entry is null ? null : entry with { Drm = found.Drm with { Ceg = ceg } },
-                    cancellationToken).ConfigureAwait(false);
-                _log.Write(
-                    LogLevel.Information,
-                    LogSource,
-                    declared ? "The user declared a title free of CEG." : "The user took a CEG declaration back.");
-                return true;
+                return await ClassifyAsync(id, program, cancellationToken).ConfigureAwait(false);
             },
             cancellationToken);
     }
@@ -654,7 +591,7 @@ public sealed partial class GameImporter : IDisposable
                 Name = name,
                 Executable = new ExecutableSpec { Path = program },
                 Architecture = ArchitectureOf(classified.Machine),
-                Drm = classified.Drm,
+                Drm = DrmOfAdded(classified),
                 Prefix = await KeptPrefixOfAsync(id).ConfigureAwait(false),
             };
             cancellationToken.ThrowIfCancellationRequested();
@@ -733,26 +670,33 @@ public sealed partial class GameImporter : IDisposable
     {
         var loaded = await _compat.Device.LoadAsync(id, cancellationToken).ConfigureAwait(false);
         var folder = InstallFolderOf(id);
-        if (loaded.Entry is not { Executable.Path: { } program } old || !Directory.Exists(folder)
+        if (loaded.Entry is not { Executable.Path: { } program } || !Directory.Exists(folder)
             || !File.Exists(Path.Combine(folder, program)))
         {
             throw new ImportException(FilesMissing);
         }
 
-        return await ClassifyAsync(id, old, program, cancellationToken).ConfigureAwait(false);
+        return await ClassifyAsync(id, program, cancellationToken).ConfigureAwait(false);
     }
 
-    // Classifies the title's files with this main program and records both. A declaration of ceg stays
-    // only when the program is the one that the old entry names, and unchanged.
+    // What an added title's entry says of Steam: only what was found refuses or warns, so nothing
+    // that could not be ruled out is stored (C-0007 section 5). A program that only imports the
+    // Steam API does not find it and ends with a cause of its own, so only a file of it counts.
+    private static DrmClassification DrmOfAdded(ClassificationResult classified) => classified.Drm with
+    {
+        SteamApi = classified.Findings.Any(finding => finding.Reason == ClassificationReason.SteamApiFile),
+        SteamStub = classified.Findings.Any(
+            finding => finding is { Marker: ClassificationMarker.SteamStub, Certain: true }),
+        Ceg = CegStatus.Unknown,
+    };
+
+    // Classifies the title's files with this main program and records both.
     private async Task<ClassificationResult> ClassifyAsync(
-        TitleId id, TitleEntry old, string program, CancellationToken cancellationToken)
+        TitleId id, string program, CancellationToken cancellationToken)
     {
         var folder = InstallFolderOf(id);
         var classified = FolderClassifier.Classify(folder, program, cancellationToken);
         var hash = await HashAsync(Path.Combine(folder, program), cancellationToken).ConfigureAwait(false);
-        var same = old.Executable?.Path == program && old.Id.ExeSha256 is { Count: 1 } hashes && hashes[0] == hash;
-        var declared = same && old.Drm?.Ceg == CegStatus.No;
-        var drm = classified.Drm with { Ceg = declared ? CegStatus.No : CegStatus.Unknown };
         await _compat.Device.UpdateAsync(
             id,
             entry => entry is null
@@ -766,7 +710,7 @@ public sealed partial class GameImporter : IDisposable
                         ? entry.Executable
                         : new ExecutableSpec { Path = program },
                     Architecture = ArchitectureOf(classified.Machine),
-                    Drm = drm,
+                    Drm = DrmOfAdded(classified),
                 },
             cancellationToken).ConfigureAwait(false);
         Report(classified);

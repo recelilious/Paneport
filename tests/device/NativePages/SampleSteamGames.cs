@@ -9,13 +9,16 @@ using Paneport.Core.Library;
 namespace Paneport.DeviceTest.NativePages;
 
 // The Steam titles whose pages show what start-without-steam.md section 6 says of a start without
-// Steam: one that may be tried, one that copy protection may keep closed, and one that an older
-// Paneport downloaded. Their entries, scans and files are invented. This is the titles'
-// classification and their launch source: nothing of the checks before a start is made here, and
-// SampleRuntime runs nothing.
+// Steam: one that may be tried, one that has copy protection, and one that an older Paneport
+// downloaded, whose program nobody knows yet. Their entries, scans and files are invented. This is
+// the titles' classification and their launch source: nothing of the checks before a start is made
+// here, and SampleRuntime runs nothing.
 internal sealed class SampleSteamGames : ISteamClassification, ISteamLaunchSource
 {
     private const string Program = "Game.exe";
+
+    // What the folder of each of them holds, as a scan lists it.
+    private static readonly string[] s_programs = [Program, "Setup.exe", "Tools/Editor.exe"];
 
     private readonly Dictionary<uint, SteamScan> _scans = [];
     private CompatDatabase? _compat;
@@ -39,7 +42,11 @@ internal sealed class SampleSteamGames : ISteamClassification, ISteamLaunchSourc
     public void Save(CompatDatabase compat, string reviewed, string own, string folder)
     {
         (_compat, _folder) = (compat, folder);
-        SampleGames.AddProgram(folder, Program);
+        foreach (var program in s_programs)
+        {
+            SampleGames.AddProgram(folder, program);
+        }
+
         SaveOne(reviewed, own, SampleTitles.TriableAppId, SampleTitles.Triable, "copper-orchard", CegStatus.No);
         SaveOne(reviewed, own, SampleTitles.ProtectedAppId, SampleTitles.Protected, "salt-wind", CegStatus.Yes);
 
@@ -52,8 +59,20 @@ internal sealed class SampleSteamGames : ISteamClassification, ISteamLaunchSourc
 
     public bool IsScanning(uint appId) => false;
 
-    public Task<SteamScan?> ClassifyAsync(uint appId, CancellationToken cancellationToken) =>
-        Task.FromResult(LatestOf(appId));
+    // A choice of the program empties what was stored of the title's files, which a scan stores
+    // again.
+    public async Task<SteamScan?> ClassifyAsync(uint appId, CancellationToken cancellationToken)
+    {
+        var device = _compat!.Device;
+        if ((await device.LoadAsync(TitleId.Steam(appId), cancellationToken)).Entry is { Drm: null } entry)
+        {
+            await device.SaveAsync(
+                entry with { Drm = Found(), Architecture = TitleArchitecture.X64 }, cancellationToken);
+            _scans[appId] = Scanned(appId);
+        }
+
+        return LatestOf(appId);
+    }
 
     public async Task<SteamLaunchPreparation> PrepareAsync(uint appId, CancellationToken cancellationToken)
     {
@@ -73,7 +92,6 @@ internal sealed class SampleSteamGames : ISteamClassification, ISteamLaunchSourc
         string? reviewed, string own, uint appId, string name, string slug, CegStatus? ceg)
     {
         var id = new TitleEntryId { SteamAppId = appId, Slug = slug };
-        var drm = new DrmClassification { SteamApi = true, SteamStub = false, Ceg = CegStatus.Unknown };
         if (reviewed is not null)
         {
             SampleGames.Save(reviewed, CompatLayer.Bundled, new TitleEntry
@@ -90,11 +108,17 @@ internal sealed class SampleSteamGames : ISteamClassification, ISteamLaunchSourc
         SampleGames.Save(own, CompatLayer.Device, new TitleEntry
         {
             Id = id,
-            Drm = drm,
+            Drm = Found(),
             WithoutSteam = IsChosen && appId == SampleTitles.TriableAppId ? true : null,
         });
-        _scans[appId] = new SteamScan(appId, "sample", new ClassificationResult(drm, [], PeMachine.Amd64));
+        _scans[appId] = Scanned(appId);
     }
+
+    private static DrmClassification Found() =>
+        new() { SteamApi = true, SteamStub = false, Ceg = CegStatus.Unknown };
+
+    private static SteamScan Scanned(uint appId) =>
+        new(appId, "sample", new ClassificationResult(Found(), [], PeMachine.Amd64)) { Programs = s_programs };
 
     private sealed class Hold : IAsyncDisposable
     {

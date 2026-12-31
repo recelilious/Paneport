@@ -23,27 +23,26 @@ public sealed partial class SteamTitlePageTests
 {
     private static SteamTitle NotInTheList => Installed with { IsOwned = false };
 
-    // Rows 3 to 6: something besides the Steam files is in the way, so the game shows no switch,
-    // and a choice that was made before does nothing.
+    // A copy protection that was found or could not be ruled out is warned of, on the page and
+    // before the start, and does not take the try away.
     [Theory]
-    [InlineData("ceg")]
-    [InlineData("stub found")]
-    [InlineData("older download")]
-    [InlineData("no program")]
-    [InlineData("ceg not ruled out")]
-    [InlineData("stub not ruled out")]
-    public async Task AGameWithMoreInTheWayThanItsSteamFilesShowsNoSwitch(string way)
+    [InlineData("ceg", true)]
+    [InlineData("stub found", true)]
+    [InlineData("older download", false)]
+    [InlineData("ceg not ruled out", false)]
+    [InlineData("stub not ruled out", false)]
+    public async Task AGameWithACopyProtectionMayBeTriedAndIsToldSo(string way, bool found)
     {
         AsShipped();
         var stub = way is "stub found" or "stub not ruled out";
         if (way != "older download")
         {
             var ceg = way == "ceg" ? CegStatus.Yes : way == "ceg not ruled out" ? CegStatus.Unknown : CegStatus.No;
-            _games.Files.Bundled(Id, ceg, way == "no program" ? null : "Orchard.exe");
+            _games.Files.Bundled(Id, ceg);
         }
 
-        await _games.Files.DeviceAsync(Id, steamApi: true, steamStub: stub);
-        await _games.Files.Database.ChooseWithoutSteamAsync(TitleId.Steam(Id), chosen: true, Token);
+        await _games.Files.DeviceAsync(Id, steamApi: true, steamStub: stub, way == "older download" ? "Orchard.exe" : null,
+            TitleArchitecture.X64);
         ClassificationFinding[] findings = way == "stub found"
             ? [new(ClassificationMarker.SteamStub, ClassificationReason.WrapperSection, "Orchard.exe", Certain: true)]
             : [];
@@ -52,14 +51,14 @@ public sealed partial class SteamTitlePageTests
 
         var page = await OpenAsync();
 
-        var line = way switch
-        {
-            "older download" => LaunchTexts.OlderDownload,
-            "no program" => LaunchTexts.NoKnownProgram,
-            _ => LaunchTexts.CopyProtection,
-        };
-        Assert.Equal((TitleAction.Start, false, line), (page.Action, page.CanAct, page.Line));
-        Assert.Equal((false, false), (page.HasSection, page.OffersSwitch));
+        var line = found ? LaunchTexts.ProtectedCanBeTried : LaunchTexts.MaybeProtectedCanBeTried;
+        Assert.Equal((TitleAction.Start, true, line), (page.Action, page.CanAct, page.Line));
+        Assert.Equal((true, true, false), (page.HasSection, page.OffersSwitch, page.IsSwitchOn));
+        await page.ActCommand.ExecuteAsync(null);
+        var warning = found ? LaunchTexts.ProtectedQuestion : LaunchTexts.MaybeProtectedQuestion;
+        Assert.Equal(
+            (TitlePageTexts.TryWithoutSteamQuestion, warning + " " + TitlePageTexts.TryWithoutSteamExplained, "Try it"),
+            (page.Question!.Title, page.Question.Text, page.Question.YesText));
     }
 
     // Row 1: what the page shows of a download, an update or a check stays as it is.
@@ -144,7 +143,7 @@ public sealed partial class SteamTitlePageTests
         Assert.Equal(
             (TitleAction.Start, true, LaunchTexts.CanBeTriedWithoutSteam), (page.Action, page.CanAct, page.Line));
         Assert.Equal(
-            (true, "Steam", true, false, true, TitlePageTexts.WithoutSteamSwitch, TitlePageTexts.WithoutSteamWhileOff),
+            (true, "How it starts", true, false, true, TitlePageTexts.WithoutSteamSwitch, TitlePageTexts.WithoutSteamWhileOff),
             (page.HasSection, page.SectionHeader, page.OffersSwitch, page.IsSwitchOn, page.CanSwitch, page.SwitchText, page.SwitchNote));
 
         await page.ActCommand.ExecuteAsync(null);
@@ -273,6 +272,7 @@ public sealed partial class SteamTitlePageTests
     {
         _games.Files.Bundled(Id, CegStatus.No);
         await _games.Files.DeviceAsync(Id, steamApi: true, steamStub: false);
+        Scanned(stub: false);
         _fixture.Library.Publish(SteamSamples.State([Installed]));
 
         var off = await OpenAsync();
@@ -513,6 +513,7 @@ public sealed partial class SteamTitlePageTests
         AsShipped();
         _games.Files.Bundled(Id, CegStatus.No);
         await _games.Files.DeviceAsync(Id, steamApi: true, steamStub: false);
+        Scanned(stub: false);
         if (chosen)
         {
             await _games.Files.Database.ChooseWithoutSteamAsync(TitleId.Steam(Id), chosen: true, Token);

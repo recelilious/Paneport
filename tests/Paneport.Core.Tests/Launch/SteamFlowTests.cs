@@ -103,7 +103,7 @@ public sealed class SteamFlowTests : IAsyncDisposable
         await run.Library.SyncAsync(Token);
         await UntilAsync(() => page.CanUpdate, "the pending update");
         await page.InstallCommand.ExecuteAsync(null);
-        await UntilAsync(() => page.LaunchText == LaunchTexts.CopyProtection, "the refusal");
+        await UntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.NeedsDock, "the refusal");
 
         Assert.False(page.ShowsPlay);
         await RefusedAsync(run, SteamLaunchReason.CegYes);
@@ -155,6 +155,32 @@ public sealed class SteamFlowTests : IAsyncDisposable
             line => Assert.StartsWith("A start without Steam was refused by the check FilesNotAsSent.", line),
             line => Assert.StartsWith("A game was started without Steam.", line));
         Assert.DoesNotContain(said, line => line.Contains("extra.dll", StringComparison.Ordinal));
+    }
+
+    // S8.6.6: Steam's own program has a shape that leaves a protection not ruled out. A choice of
+    // another program, one that Steam never sent, takes neither the question nor the checks away.
+    [Fact]
+    public async Task AnotherProgramOpensNothingThatSteamsOwnKeepsClosed()
+    {
+        var depot = new SyntheticDepot(SyntheticDepot.DefaultDepotId, 1) { HasCustomExecutable = false };
+        depot.AddFile(SteamFlow.DepotProgram, new SyntheticImage { WritableCode = true }.Build(), SteamFlow.ChunkSize)
+            .AddFile("data\\a.pak", SteamFlow.ChunkSize, seed: 1, chunkSize: SteamFlow.ChunkSize);
+        _flow.Offer(depot, build: 100, facts: Facts());
+        _flow.LogOn();
+        var run = await InstalledAsync();
+        var id = TitleId.Steam(AppId);
+        Assert.Equal(SteamFlow.EntryProgram, (await _flow.Workspace.Compat.LoadAsync(id, Token)).Effective.Executable?.Path);
+        await RefusedAsync(run, SteamLaunchReason.SteamStubNotRuledOut);
+
+        await File.WriteAllBytesAsync(Path.Combine(_flow.InstallFolder, "mine.exe"), SteamFlow.Image(isDll: false), Token);
+        Assert.True(await _flow.Workspace.Compat.ChooseProgramAsync(id, "mine.exe", Token));
+        await RefusedAsync(run, SteamLaunchReason.SteamStubNotRuledOut);
+
+        Assert.True(await _flow.Workspace.Compat.ChooseWithoutSteamAsync(id, chosen: true, Token));
+        await run.Controller.LaunchAsync(id, Token);
+
+        Assert.Equal(new SteamStartRefusal(SteamStartRefusalKind.FilesNotAsSent, "mine.exe"), run.Controller.StartRefusal);
+        Assert.Empty(run.Session.Calls);
     }
 
     private string FactsFile => Path.Combine(_flow.Folders.InstalledManifestsOf(AppId), "facts.json");

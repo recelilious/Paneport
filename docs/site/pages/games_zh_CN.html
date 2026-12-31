@@ -1,0 +1,39 @@
+---
+title: 游戏
+---
+<p class="lead">都是在 iPhone 17 Pro 上测的，每个只玩了一段，没有通关。</p>
+<h2>试过的游戏</h2>
+<ul class="rows games">
+<li>
+<div><strong>Gunbrella</strong><span>GOG 版，60 帧左右</span><p>玩了 28 分钟，很流畅，声音和按键都正常。</p></div>
+<span class="state"><i class="mark works"></i>能玩</span>
+</li>
+<li>
+<div><strong>Dusk City</strong><span>Steam 版，80 帧左右</span><p>玩了 35 分钟，很流畅，声音和存档都正常。</p></div>
+<span class="state"><i class="mark works"></i>能玩</span>
+</li>
+<li>
+<div><strong>Disjunction 试玩版</strong><span>GOG 版，32 位，60 帧左右</span><p>玩了 3 分钟，声音和按键都正常，就是画面被横向拉伸了。新加的画面比例设置也许能解决，还没在手机上测过。</p></div>
+<span class="state"><i class="mark works"></i>能玩</span>
+</li>
+</ul>
+<h2>哪些游戏能玩</h2>
+<table class="plain states">
+<tbody>
+<tr><td>DirectX 11 的游戏</td><td><i class="mark works"></i>支持，32 位和 64 位都可以，不过不是每个都能跑</td></tr>
+<tr><td>DirectX 10 的游戏</td><td><i class="mark later"></i>应该可以，还没试过</td></tr>
+<tr><td>大型 3D 游戏</td><td><i class="mark later"></i>还没试过</td></tr>
+<tr><td>需要开着 Steam 才能启动的</td><td><i class="mark building"></i>还不行，正在做</td></tr>
+<tr><td>需要 .NET 的</td><td><i class="mark later"></i>还不行，以后会做</td></tr>
+<tr><td>DirectX 9、DirectX 12、Vulkan、OpenGL 的</td><td><i class="mark later"></i>还不行，以后会做</td></tr>
+<tr><td>有反作弊的</td><td><i class="mark never"></i>不打算做</td></tr>
+</tbody>
+</table>
+<h2 id="check"><span>怎么看自己的游戏</span><span>行不行</span></h2>
+<ol class="counted dots">
+<li>把电脑上的 Steam 完全退出，然后直接打开游戏的 .exe。如果 Steam 自己打开了，这个游戏现在就不行。</li>
+<li>在游戏文件夹里搜 steam_api，有 steam_api.dll 或者 steam_api64.dll 的现在也不行。</li>
+<li>在 <a href="https://www.pcgamingwiki.com/">PCGamingWiki</a> 上搜这个游戏，看 API 里有没有 Direct3D 11。</li>
+</ol>
+<p>也可以直接加到 Paneport 里，不能启动的话游戏页面上会写原因。</p>
+<p>试了别的游戏的话，不管能不能玩，都可以在<a href="feedback_zh_CN.html">反馈</a>里告诉我们。</p>

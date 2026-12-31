@@ -9,7 +9,7 @@ The device test flavor of the iOS app head (plan section 7.3): the full app plus
 
 | File | What it is |
 |---|---|
-| `Paneport.DeviceTest.csproj` | The project. It imports the head's build from `src/Paneport.iOS/AppHead.props` and compiles the head's sources and Info.plist, instead of referencing the head's project, on which nothing may depend (C-0004 section 2). |
+| `Paneport.DeviceTest.csproj` | The project. It imports the head's build from `src/Paneport.iOS/AppHead.props` and compiles the head's sources, Info.plist and app icon, instead of referencing the head's project, on which nothing may depend (C-0004 section 2). |
 | `DeveloperMenu.cs` | The flavor's part of the composition root: it adds the Developer section with its menu, among it the Steam gate page of L2 steps 16 to 28, whose view model and view live in Paneport.Core and Paneport.UI. That page uses the app's one Steam service, which exists from the launch on; it makes its own only when the launch could not. The menu also lists the main app's JIT setup screen, so that the device run and a walk of the menu's pages reach it. |
 | `DeveloperMenuViewModel.cs`, `DeveloperEntry.cs` | The menu: above its entries the build and the device, read when it is shown and at each copy, with a button that copies them, then one entry per developer page. A page that cannot be made shows why, in a page of its own. |
 | `NativePages/NativePageShow.cs`, `SceneDelegate.NativePages.cs` | The pictures of the native pages ([native-pages.md](../../docs/design/native-pages.md) section 8): a launch with `--native-page <name>,<name>` shows these pages over invented titles instead of the app's own, one after the other. It says in `native-page.txt` when a page is ready, and shows the next one once that file is gone. |

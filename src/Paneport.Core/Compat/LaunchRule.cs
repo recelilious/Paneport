@@ -6,9 +6,9 @@ using Paneport.Core.Library;
 namespace Paneport.Core.Compat;
 
 /// <summary>
-/// The launch rule of C-0008 section 5: the Direct path only when <c>steamApi</c> and
-/// <c>steamStub</c> are false and <c>ceg</c> is <c>no</c>; otherwise the Dock path for a Steam
-/// title, and a refusal for a local title.
+/// The launch rule of C-0008 section 5. A Steam title takes the Direct path only when
+/// <c>steamApi</c> and <c>steamStub</c> are false and <c>ceg</c> is <c>no</c>, and otherwise the Dock
+/// path. A local title is refused only when <c>steamApi</c> is true.
 /// </summary>
 public static class LaunchRule
 {
@@ -16,11 +16,11 @@ public static class LaunchRule
     /// <param name="source">Where the title comes from.</param>
     /// <param name="drm">The title's effective classification; null when it has none yet.</param>
     /// <returns>
-    /// <see cref="LaunchDecision.Unclassified"/> while <c>steamApi</c> or <c>steamStub</c> is
-    /// missing and nothing that blocks the Direct path shows yet; otherwise the path the rule allows.
-    /// A missing <c>ceg</c> counts as unknown, because the device's classification can never set it.
-    /// The classifier records true for a marker it cannot rule out (<see cref="DrmClassification"/>),
-    /// so a title is Unclassified only until the classifier has run.
+    /// For a Steam title, <see cref="LaunchDecision.Unclassified"/> while <c>steamApi</c> or
+    /// <c>steamStub</c> is missing and nothing that blocks the Direct path shows yet; otherwise the
+    /// path the rule allows. A missing <c>ceg</c> counts as unknown, because the device's
+    /// classification can never set it. For a local title, only <c>steamApi</c> is read: it is
+    /// Unclassified while it is missing, refused when it is true, and Direct when it is false.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="source"/> is not defined.</exception>
     public static LaunchDecision Decide(TitleSource source, DrmClassification? drm)
@@ -28,6 +28,16 @@ public static class LaunchRule
         if (!Enum.IsDefined(source))
         {
             throw new ArgumentOutOfRangeException(nameof(source), source, "The title source is not defined.");
+        }
+
+        if (source == TitleSource.Local)
+        {
+            return drm?.SteamApi switch
+            {
+                null => LaunchDecision.Unclassified,
+                true => Closed(source),
+                false => LaunchDecision.Direct,
+            };
         }
 
         if (BlocksDirect(drm))

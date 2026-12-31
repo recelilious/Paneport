@@ -1,0 +1,144 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "solid": "srgb:0.07059,0.07059,0.07059,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.11765,0.11765,0.11765,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Pier",
+      "layers": [
+        {
+          "name": "Boards",
+          "image-name": "boards.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.83137,0.83137,0.83137,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.80000,0.80000,0.80000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "blur-material": null,
+      "lighting": "combined",
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Window",
+      "layers": [
+        {
+          "name": "Glints",
+          "image-name": "glints.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.95686,0.95686,0.95686,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sea",
+          "image-name": "sea.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.45490,0.45490,0.45490,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.50196,0.50196,0.50196,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sun",
+          "image-name": "sun.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.95686,0.95686,0.95686,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sky",
+          "image-name": "sky.svg",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.24314,0.24314,0.24314,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.29804,0.29804,0.29804,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "blur-material": null,
+      "lighting": "combined",
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

@@ -39,7 +39,7 @@ public sealed class SteamTitleDockTests : IDisposable
 
         var page = await OpenAsync();
 
-        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
+        Assert.Equal(SteamTitleDetailsViewModel.NeedsDock, page.LaunchText);
         Assert.Equal(
             [SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound), SteamLaunchDecision.TextOf(SteamLaunchReason.CegUnknown)],
             page.LaunchReasonItems);
@@ -265,7 +265,7 @@ public sealed class SteamTitleDockTests : IDisposable
 
         var thirtyBit = steamApi ? DockTexts.ThirtyBitSteam : DockTexts.ThirtyBit;
         Assert.Equal([Id], _classification.Calls);
-        Assert.Equal(found == TitleArchitecture.X86 ? thirtyBit : LaunchTexts.OlderDownload, page.LaunchText);
+        Assert.Equal(found == TitleArchitecture.X86 ? thirtyBit : LaunchTexts.NoKnownProgram, page.LaunchText);
     }
 
     private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);

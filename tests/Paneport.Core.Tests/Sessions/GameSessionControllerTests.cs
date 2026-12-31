@@ -82,7 +82,7 @@ public sealed class GameSessionControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task ADeclaredTitleRunsThroughToTheEndOfItsSession()
+    public async Task APlayableTitleRunsThroughToTheEndOfItsSession()
     {
         var id = await PlayableAsync();
         var finished = 0;
@@ -883,7 +883,6 @@ public sealed class GameSessionControllerTests : IDisposable
 
         Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
         Assert.Contains("steamApi is true", _controller.Message, StringComparison.Ordinal);
-        Assert.Contains("ceg is unknown", _controller.Message, StringComparison.Ordinal);
         Assert.Empty(_session.Calls);
         Assert.True(_controller.CanLaunch);
     }
@@ -1387,7 +1386,6 @@ public sealed class GameSessionControllerTests : IDisposable
     private async Task<TitleId> PlayableAsync()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         return id;
     }
 

@@ -19,8 +19,8 @@ namespace Paneport.Core.Compat;
 /// </para>
 /// <para>
 /// iOS backs the folder up (C-0004 section 4), so nothing here excludes it. <c>drm</c> holds what the
-/// classifier computes and, for a local title, the user's declaration of <c>ceg</c> (C-0007
-/// section 5); the user's overrides are the other fields.
+/// classifier computes (C-0007 section 5), and in a local title's entry from an older version also a
+/// <c>ceg</c> that the user declared; the user's overrides are the other fields.
 /// </para>
 /// </remarks>
 public sealed class DeviceLayerStore : IDisposable

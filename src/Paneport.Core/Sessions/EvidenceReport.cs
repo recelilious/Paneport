@@ -321,7 +321,7 @@ public static partial class EvidenceReport
         text.Append("Signing route (free or paid team): \n");
         text.Append("Sideloading tool and its version: \n");
         text.Append("StikDebug version: \n");
-        text.Append("LocalDevVPN version: \n");
+        text.Append("VPN app (Clash Mi or LocalDevVPN) and its version: \n");
         text.Append("Game Mode: \n");
     }
 

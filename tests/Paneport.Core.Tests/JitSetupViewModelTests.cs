@@ -186,6 +186,7 @@ public sealed class JitSetupViewModelTests
         var page = Create(Status(JitState.NotDebugged));
 
         Assert.Equal(5, page.Steps.Count);
+        Assert.Contains("Clash Mi", page.Steps[1], StringComparison.Ordinal);
         Assert.Contains("LocalDevVPN", page.Steps[1], StringComparison.Ordinal);
         Assert.Contains("Enable JIT", page.Steps[2], StringComparison.Ordinal);
         Assert.Contains("ready", page.Steps[4], StringComparison.Ordinal);

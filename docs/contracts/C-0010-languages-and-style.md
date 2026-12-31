@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.6 |
+| Version | 1.7 |
 | Date | 2026-12-31 |
 | Owner | recelilious |
 
@@ -17,12 +17,15 @@ This contract fixes which languages each part of Paneport uses and how code in t
 | .NET runtime on iOS | Mono, the default runtime of `net10.0-ios`, while the app targets `net10.0-ios`; CoreCLR, the default runtime of `net11.0-ios`, once it targets `net11.0-ios` | .NET 10 is the last .NET for iOS release that supports Mono: a .NET 11 build that asks for Mono fails, and .NET for iOS 10 is supported until 2027-05-11. The app and the device test app move to `net11.0-ios` in the change that moves `global.json` to a .NET 11 SDK, before that date (C-0012 section 3), and no build mixes the two. C-0005 section 4 holds the signal rules for each runtime. |
 | UI markup | AXAML | Avalonia 12 |
 | Player's pages on the iPhone | C# with UIKit | No storyboard, XIB or SwiftUI file |
+| Web site for players, in `docs/site/` alone | HTML, CSS and JavaScript | As current browsers have them, Safari on the iPhone first; no framework and no package |
 | Native host | C, with Objective-C where Apple APIs need it | C17; Objective-C with ARC |
 | Dock host and check program | C | C17, built as Windows programs with llvm-mingw |
 | Code inside the forks | The upstream project's language and standard | As upstream |
 | Build steps that run only on macOS | Bash | Bash 3.2, which macOS ships |
 | Cross-platform tools | C# file-based apps, run with `dotnet run <file>.cs` | The .NET version of the pinned SDK (C-0009 section 2) |
 | Build and configuration files | CMake, MSBuild XML, GitHub Actions YAML, JSON and JSON Schema (draft 2020-12), Xcode configuration files | Versions pinned under C-0009 section 2 |
+
+**The web site.** It loads nothing from another server, and its texts and links work without JavaScript. A page holds no code of its own: what runs in a browser is in `docs/site/site.js`, and what it looks like in `docs/site/site.css`, by the rules in `docs/site/README.md`. `tools/BuildSite.cs`, which the `checks` job runs (C-0011 section 4), refuses a page with code of its own and anything that would load from another server.
 
 Our own code and scripts are never written in Swift, Kotlin, Python or Rust. Build tools that the forks require, such as Meson for DXMT, may run on the macOS build host.
 
@@ -89,7 +92,7 @@ SPDX-FileCopyrightText: <year the file was created> recelilious and the Paneport
 SPDX-License-Identifier: MIT
 ```
 
-- Files that cannot carry comments, such as JSON and images, and the documentation under `docs/`, are covered by `REUSE.toml` at the repository root, which declares the same copyright text and license.
+- Files that cannot carry comments, such as JSON and images, the documentation under `docs/`, and the pages and posts of the web site, which begin with a block of values, are covered by `REUSE.toml` at the repository root, which declares the same copyright text and license.
 - `LICENSES/MIT.txt` is added together with the first file that carries these lines. `LICENSES/` holds only the licenses that files in this repository use; third-party license texts are generated into releases (C-0009 section 6). C-0003 section 4 sets the same rule.
 - New and changed files inside a fork follow section 4.
 
@@ -111,3 +114,4 @@ SPDX-License-Identifier: MIT
 | 1.4 | 2026-12-18 | Accepted by recelilious, together with C-0005 1.5, C-0009 1.7 and C-0012 1.2. Comes from stage M10.1: the survey of stage S10.1.1, `docs/design/coreclr-signals.md` sections 1 and 14 (pull request #136), and the proposal of stage S10.1.2. Section 1 names CoreCLR as the .NET runtime on iOS once the app targets `net11.0-ios`, and Mono until then; for C# code, the default C# version of the pinned SDK, which is C# 15 on .NET 11 once `global.json` pins a .NET 11 SDK; and, for the tools, the .NET version of the pinned SDK. |
 | 1.5 | 2026-12-24 | Accepted by recelilious, together with C-0001 1.3, C-0004 1.8 and C-0011 1.13. Comes from recelilious's decision of 2026-12-22 that the pages the player sees use Apple's own controls. Section 1: a row for them. They are C# with UIKit, without storyboard, XIB or SwiftUI files. |
 | 1.6 | 2026-12-31 | Accepted by recelilious, together with C-0004 1.13, C-0008 1.8, C-0009 1.8 and C-0011 1.15. Comes from recelilious's request of 2026-12-23 for a program inside Windows that shows which input arrives, and its plan of 2026-12-30. Section 1: the check program is C17, like the Dock host. |
+| 1.7 | 2026-12-31 | Accepted by recelilious, together with C-0003 1.17, C-0004 1.14, C-0011 1.17 and C-0012 1.3. Comes from recelilious's request of 2026-12-31 for a web site for players. Section 1: a row for the site, the only place for HTML, CSS and JavaScript, and what it may load and run. Section 6: its pages and posts carry no header lines. |

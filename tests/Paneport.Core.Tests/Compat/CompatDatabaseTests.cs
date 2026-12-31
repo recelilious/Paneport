@@ -82,6 +82,130 @@ public sealed class CompatDatabaseTests
         Assert.Equal(LaunchDecision.Unclassified, title.Effective.Launch);
     }
 
+    // Stage S8.6.6: the program that the user chose is the device entry's executable, a path alone.
+    [Fact]
+    public async Task AChosenProgramIsKeptChangedAndTakenBackAndEverythingElseStays()
+    {
+        using var root = new TemporaryFolder();
+        using var store = new DeviceLayerStore(root.FileOf("device"));
+        var database = Reviewed(root, store);
+        await store.SaveAsync(Scanned() with { Prefix = PrefixMode.Isolated, WithoutSteam = true }, Token);
+
+        Assert.True(await database.ChooseProgramAsync(TestEntries.SteamId, "bin/editor.exe", Token));
+
+        var chosen = (await store.LoadAsync(TestEntries.SteamId, Token)).Entry!;
+        Assert.Equal(new ExecutableSpec { Path = "bin/editor.exe" }, chosen.Executable);
+        Assert.Equal((null, null), (chosen.Drm, chosen.Architecture));
+        Assert.Equal((PrefixMode.Isolated, true), (chosen.Prefix, chosen.WithoutSteam));
+
+        // The same again changes nothing, so what was scanned since stays.
+        await store.UpdateAsync(TestEntries.SteamId, entry => entry! with { Drm = TestEntries.Clean }, Token);
+        Assert.True(await database.ChooseProgramAsync(TestEntries.SteamId, "bin/editor.exe", Token));
+        Assert.NotNull((await store.LoadAsync(TestEntries.SteamId, Token)).Entry!.Drm);
+
+        Assert.True(await database.ChooseProgramAsync(TestEntries.SteamId, "Tool.exe", Token));
+        Assert.Equal("Tool.exe", (await store.LoadAsync(TestEntries.SteamId, Token)).Entry!.Executable!.Path);
+    }
+
+    // The reviewed program as a choice is no choice, so that its reviewed arguments count again.
+    [Theory]
+    [InlineData("Orchard.exe")]
+    [InlineData(null)]
+    public async Task TheTitlesOwnProgramAndNoProgramTakeTheChoiceBack(string? program)
+    {
+        using var root = new TemporaryFolder();
+        using var store = new DeviceLayerStore(root.FileOf("device"));
+        var database = Reviewed(root, store);
+        await store.SaveAsync(Scanned() with { Executable = new ExecutableSpec { Path = "Tool.exe" } }, Token);
+
+        Assert.True(await database.ChooseProgramAsync(TestEntries.SteamId, program, Token));
+
+        var entry = (await store.LoadAsync(TestEntries.SteamId, Token)).Entry!;
+        Assert.Equal((null, null, null), (entry.Executable, entry.Drm, entry.Architecture));
+        var settings = (await database.LoadAsync(TestEntries.SteamId, Token)).Effective;
+        Assert.Equal(("Orchard.exe", "--windowed"), (settings.Executable!.Path, settings.Executable.Arguments!.Single()));
+    }
+
+    [Theory]
+    [InlineData("Orchard.exe")]
+    [InlineData(null)]
+    public async Task TakingAChoiceBackMakesNoEntryWhereThereIsNone(string? program)
+    {
+        using var root = new TemporaryFolder();
+        using var store = new DeviceLayerStore(root.FileOf("device"));
+        var database = Reviewed(root, store);
+
+        Assert.True(await database.ChooseProgramAsync(TestEntries.SteamId, program, Token));
+
+        Assert.Equal(TitleEntryStatus.Missing, (await store.LoadAsync(TestEntries.SteamId, Token)).Status);
+    }
+
+    [Fact]
+    public async Task ATitleWithoutAnEntryGetsOneForTheChosenProgram()
+    {
+        using var root = new TemporaryFolder();
+        using var store = new DeviceLayerStore(root.FileOf("device"));
+        var database = new CompatDatabase(new BundledSnapshot(root.FileOf("bundled")), store);
+
+        Assert.True(await database.ChooseProgramAsync(TestEntries.SteamId, "Orchard.exe", Token));
+
+        var entry = (await store.LoadAsync(TestEntries.SteamId, Token)).Entry!;
+        Assert.Equal($"steam-{TestEntries.SteamAppId}", entry.Id.Slug);
+        Assert.Equal("Orchard.exe", entry.Executable!.Path);
+    }
+
+    [Theory]
+    [InlineData("Tool.exe")]
+    [InlineData(null)]
+    public async Task AnEntryThatCannotBeReadStaysAsItIsWhenAProgramIsChosen(string? program)
+    {
+        using var root = new TemporaryFolder();
+        using var store = new DeviceLayerStore(root.FileOf("device"));
+        var database = Reviewed(root, store);
+        Directory.CreateDirectory(root.FileOf("device"));
+        var file = Path.Combine(root.FileOf("device"), $"{TestEntries.SteamId}.json");
+        await File.WriteAllTextAsync(file, """{ "schemaVersion": 2 }""", Token);
+
+        Assert.False(await database.ChooseProgramAsync(TestEntries.SteamId, program, Token));
+
+        Assert.Equal("""{ "schemaVersion": 2 }""", await File.ReadAllTextAsync(file, Token));
+    }
+
+    [Fact]
+    public async Task OnlyASteamTitlesProgramInItsFolderCanBeChosen()
+    {
+        using var root = new TemporaryFolder();
+        using var store = new DeviceLayerStore(root.FileOf("device"));
+        var database = new CompatDatabase(new BundledSnapshot(root.FileOf("bundled")), store);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => database.ChooseProgramAsync(TestEntries.LocalId, "Orchard.exe", Token));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => database.ChooseProgramAsync(TestEntries.SteamId, "../Orchard.exe", Token));
+    }
+
+    // What a scan leaves in the device layer.
+    private static TitleEntry Scanned() => TestEntries.Steam() with
+    {
+        Drm = TestEntries.Clean,
+        Architecture = TitleArchitecture.X64,
+    };
+
+    // A database whose reviewed entry names Orchard.exe with an argument.
+    private static CompatDatabase Reviewed(TemporaryFolder root, DeviceLayerStore store)
+    {
+        Directory.CreateDirectory(root.FileOf("bundled"));
+        File.WriteAllBytes(
+            Path.Combine(root.FileOf("bundled"), $"{TestEntries.SteamId}.json"),
+            TitleEntryJson.Write(
+                TestEntries.Steam() with
+                {
+                    Executable = new ExecutableSpec { Path = "Orchard.exe", Arguments = ["--windowed"] },
+                },
+                CompatLayer.Bundled));
+        return new CompatDatabase(new BundledSnapshot(root.FileOf("bundled")), store);
+    }
+
     [Fact]
     public async Task TitleWithNoEntryShowsAsUntested()
     {

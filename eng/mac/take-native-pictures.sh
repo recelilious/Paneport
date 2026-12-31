@@ -13,7 +13,7 @@
 #               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own.
 #               The script takes over <file>.stopped, the list of the services that are stopped in it,
 #               ends them at the end and removes that file
-#   --budget    how long one attempt may take, 1420 seconds by default
+#   --budget    how long one attempt may take, 2000 seconds by default
 #   --pages     only the pictures of these pages, by their names with commas or spaces between them
 #
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
@@ -63,7 +63,7 @@ shelf_pages="shelf scrolled covers covers-end empty search nothing-found"
 title_pages="title title-get title-busy title-added title-question title-question-own title-menu title-developer"
 title_pages="$title_pages title-advanced title-presets title-check add add-program"
 title_pages="$title_pages title-without-steam title-without-steam-question title-without-steam-on"
-title_pages="$title_pages title-protected title-older-download"
+title_pages="$title_pages title-protected title-older-download title-older-download-menu"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-question defaults defaults-end defaults-menu licenses license developer"
 settings_pages="$settings_pages diagnostics heat heat-custom"
@@ -96,7 +96,7 @@ landscape_pages="$landscape_pages $game_pages"
 walks="walk first-start-walk play-walk files-walk presets-walk without-steam-walk game-walk-landscape"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
-budget=1420
+budget=2000
 device_file=
 pages=
 arguments=("$@")

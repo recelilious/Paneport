@@ -2141,7 +2141,7 @@ internal static class SelfTest
 
         // The runtime's pieces, in both flavors: a Unix library's framework, a PE module of the
         // 64-bit folder, an NLS file and the font for Chinese, Japanese and Korean letters; the list
-        // of verified iOS builds; and the Dock host.
+        // of verified iOS builds; the Dock host; and the app icon.
         var runtime = Path.Combine(root, "todayRuntime", "Paneport.app");
         Directory.CreateDirectory(runtime);
         Write(runtime, Flavor.Main, true);
@@ -2151,8 +2151,10 @@ internal static class SelfTest
         File.Delete(P(runtime, "wine/fonts/NotoSansCJK-Regular.ttc"));
         File.Delete(P(runtime, "compat/ios-builds.json"));
         File.Delete(P(runtime, "dockhost/dockhost.exe"));
+        File.Delete(P(runtime, "Assets.car"));
         Expect("the layout file of the repository requires the runtime's pieces", runtime, Flavor.Main, layout,
             [
+                ("Assets.car", Rules.MissingFile),
                 ("compat/ios-builds.json", Rules.MissingFile),
                 ("dockhost/dockhost.exe", Rules.MissingModule),
                 ("Frameworks/wine_win32u.framework", Rules.MissingFramework),
@@ -2342,6 +2344,9 @@ internal static class SelfTest
 
             // The list of verified iOS builds, which the JIT setup screen reads.
             Put(app, "compat/ios-builds.json", "{}"u8.ToArray());
+
+            // The compiled app icon.
+            Put(app, "Assets.car", "icon"u8.ToArray());
 
             // The Dock host, our own x86-64 program, which has one more mode in the test flavor.
             Put(app, DockHost, DockHostFile(flavor));

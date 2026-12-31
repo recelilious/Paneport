@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.2 |
-| Date | 2026-12-18 |
+| Version | 1.3 |
+| Date | 2026-12-31 |
 | Owner | recelilious |
 
 This contract defines when a change, a milestone and a release count as accepted, and how evidence from the device is recorded.
@@ -35,6 +35,7 @@ A change is done when all of these hold:
 
 - **Research documents.** Claude may branch, push and merge changes that touch only `docs/research/`, after checking them against section 1 and after the CI `checks` job has passed. Roadmap files (`docs/research/roadmap-*.md`) are excluded and go through normal review, because the roadmap shapes the design (C-0001 section 4).
 - **Contract drafts.** New contracts and changes to contracts are committed locally on a `contract/<summary>` branch and are not pushed until recelilious has reviewed them.
+- **Web site**, approved by recelilious on 2026-12-31. Claude may merge a change that touches only the texts and pictures of the site, which are `posts/`, `pages/`, `images/` and `home*.html` in `docs/site/`, after checking it against section 1, after recelilious has seen how it will look and has agreed to it, and after the CI `checks` job has passed. The merge publishes it (C-0011 section 4). A change of the script, the style sheet, the layout or the build of the site goes the usual way.
 
 ## 3. Milestone gates
 
@@ -97,3 +98,4 @@ A contract becomes Accepted, and an Accepted contract changes, only on recelilio
 | 1.0 | 2026-10-28 | Accepted by recelilious |
 | 1.1 | 2026-12-10 | Accepted by recelilious, together with C-0006 1.3 and C-0005 1.4. Comes from stage L4 and from recelilious's ruling of 2026-12-09. Section 3: the scan of the phase 1 gate counts the current protection of each mapping, not its maximum protection. |
 | 1.2 | 2026-12-18 | Accepted by recelilious, together with C-0005 1.5, C-0010 1.4 and C-0009 1.7. Comes from stage M10.1: the survey of stage S10.1.1, `docs/design/coreclr-signals.md` sections 13 and 14 (pull request #136), and the proposal of stage S10.1.2. Section 3: the record of the signal dispatcher gate confirms what C-0005 section 4 asks of the build's runtime at start, which on CoreCLR is the start-up check in place of Mono's crash-chaining call, and the Runtime migration gate also checks that the native host framework resolves and that a Release device build on CoreCLR completes sign-in with Steam through SteamKit2. |
+| 1.3 | 2026-12-31 | Accepted by recelilious, together with C-0003 1.17, C-0004 1.14 and C-0011 1.17. Comes from recelilious's request of 2026-12-31 for a web site for players. Section 2: a third standing exception, for texts and pictures of the web site that recelilious has seen and agreed to. Such a change, often a post, need not wait for the jobs that build and test the app, which it cannot affect. What runs in a visitor's browser is not part of it, because it does not show in how the site looks. |

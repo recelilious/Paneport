@@ -218,7 +218,6 @@ public sealed class GameDownloadHoldTests : IDisposable
     private async Task<TitleId> PlayableAsync()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
         return id;
     }
 

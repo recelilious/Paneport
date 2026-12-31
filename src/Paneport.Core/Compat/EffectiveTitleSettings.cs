@@ -50,7 +50,7 @@ public sealed record EffectiveTitleSettings
     /// Gets what the launch rule of C-0008 section 5 makes of <see cref="Drm"/>, except that the
     /// Direct path needs a program to start (C-0007 section 5): without an <see cref="Executable"/>,
     /// a classification that allows the Direct path gives the Dock path, or a refusal for a local
-    /// title.
+    /// title, which is refused otherwise only for a Steam file in it.
     /// </summary>
     public required LaunchDecision Launch { get; init; }
 

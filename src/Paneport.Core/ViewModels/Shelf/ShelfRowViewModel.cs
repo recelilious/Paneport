@@ -35,6 +35,9 @@ public sealed partial class ShelfRowViewModel : ObservableObject
     /// <summary>Gets the title's identity.</summary>
     public TitleId Id { get; }
 
+    /// <summary>Gets whether a session of the title was started on this device before.</summary>
+    internal bool WasPlayed => _use.Played is not null;
+
     /// <summary>Gets the title's name.</summary>
     [ObservableProperty]
     public partial string Name { get; private set; } = string.Empty;

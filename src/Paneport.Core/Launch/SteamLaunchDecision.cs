@@ -4,6 +4,7 @@
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
 using Paneport.Core.Library;
+using Paneport.Core.Texts;
 
 namespace Paneport.Core.Launch;
 
@@ -25,9 +26,10 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
     public bool CanLaunch => Verdict is SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam;
 
     /// <summary>
-    /// Gets whether the player may choose to start the title without Steam (C-0007 section 5 (a)):
-    /// the Steam API, found or not ruled out, is all that keeps it from the Direct path, and the
-    /// scan saw no sign of a SteamStub wrapper. It stays true once they have chosen.
+    /// Gets whether the player may choose to start the title without Steam (C-0007 section 5): its
+    /// classification sends it to the Dock path and its program is known. What is in the way, a
+    /// copy protection too, changes only what the player is told. It stays true once they have
+    /// chosen.
     /// </summary>
     public bool OffersWithoutSteam { get; init; }
 
@@ -72,7 +74,7 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
                 return new SteamLaunchDecision(SteamLaunchVerdict.Direct, []);
             case LaunchDecision.Dock:
                 var reasons = DockReasons(title, scan);
-                if (!OnlySteamApiInTheWay(title))
+                if (settings.Executable is null)
                 {
                     return new SteamLaunchDecision(SteamLaunchVerdict.Dock, reasons);
                 }
@@ -118,43 +120,30 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
     };
 
     // The line that says why a title of the Dock path does not start where that path cannot start
-    // it, by the order of the table of start-without-steam.md section 6, or null where only its
-    // Steam files stand in the way. The caller has had the files checked in this run, without which
-    // a stored steamStub cannot be told from one that was only not ruled out.
-    internal static string? StartLineOf(CompatTitle title, SteamScan? scan)
+    // it and the player cannot try it either, which is where no program is known; null otherwise.
+    // The scan of this run says whether there is a program to choose.
+    internal static string? StartLineOf(CompatTitle title, SteamScan? scan) =>
+        title.Effective.Executable is not null ? null
+        : scan?.Programs.Count > 0 ? TitlePageTexts.ProgramNotKnown
+        : LaunchTexts.NoKnownProgram;
+
+    // What is known of a copy protection. The scan is asked about the wrapper as well: a reviewed
+    // steamStub of false describes the build that was reviewed, and an update can add one. Without
+    // a scan of this run, a stored steamStub cannot be told from one that was only not ruled out.
+    internal static SteamProtection ProtectionOf(CompatTitle title, SteamScan? scan)
     {
-        var settings = title.Effective;
-        var stubFound = scan?.Result?.Findings.Any(static finding =>
+        var drm = title.Effective.Drm;
+        var wrapperSeen = scan?.Result?.Findings.Any(static finding =>
             finding.Marker == ClassificationMarker.SteamStub && finding.Certain) == true;
-        if (settings.Drm?.Ceg == CegStatus.Yes || stubFound)
+        if (drm?.Ceg == CegStatus.Yes || wrapperSeen || ReviewedDrm(title)?.SteamStub == true)
         {
-            return LaunchTexts.CopyProtection;
+            return SteamProtection.Found;
         }
 
-        if (LacksSteamFacts(title))
-        {
-            return LaunchTexts.OlderDownload;
-        }
-
-        if (settings.Executable is null)
-        {
-            return LaunchTexts.NoKnownProgram;
-        }
-
-        return settings.Drm is { SteamStub: not true, Ceg: CegStatus.No } && ScannedStub(title) == false
-            ? null
-            : LaunchTexts.CopyProtection;
+        return drm is { Ceg: CegStatus.No, SteamStub: not true } && ScannedStub(title) == false
+            ? SteamProtection.None
+            : SteamProtection.NotRuledOut;
     }
-
-    // C-0007 section 5 (a): with the Steam API taken away, the rule would start the title directly.
-    // A sign of SteamStub or CEG, a marker that is missing and a program that is not known or not
-    // the reviewed one all keep it closed. The scan is asked about the wrapper as well: a reviewed
-    // steamStub of false describes the build that was reviewed, and an update can add one.
-    private static bool OnlySteamApiInTheWay(CompatTitle title) =>
-        title.Effective is { Drm: { SteamApi: true } drm, Executable: not null }
-        && LaunchRule.AllowsDirect(drm with { SteamApi = false })
-        && ScannedStub(title) == false
-        && !CompatPrecedence.NamesAnotherProgram(title.Bundled.Entry, title.Device.Entry);
 
     // What the latest scan stored of the wrapper: false only where it read the folder and saw no
     // sign of one.
@@ -187,8 +176,8 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
                     : SteamLaunchReason.SteamApiFound);
         }
 
-        // Where the Steam API is in the way, a wrapper that the scan saw closes the start without
-        // Steam whatever the reviewed entry says, so it is a reason then too.
+        // Where the Steam API is in the way, a wrapper that the scan saw is a reason too, whatever
+        // the reviewed entry says.
         if (settings.Drm?.SteamStub == true || (settings.Drm?.SteamApi == true && ScannedStub(title) == true))
         {
             reasons.Add(

@@ -184,12 +184,12 @@ public sealed class SteamLaunchSourceTests : IDisposable
 
         var prepared = await source.PrepareAsync(AppId, Token);
 
-        // Steam's own files, one of them with the wrapper's section: nothing may be tried.
-        Assert.Equal(SteamLaunchVerdict.Dock, prepared.Decision.Verdict);
-        Assert.False(prepared.Decision.OffersWithoutSteam);
-        Assert.Null(prepared.WithoutSteam);
+        // Steam's own files, one of them with the wrapper's section, which the new scan saw.
+        Assert.Equal(SteamLaunchVerdict.WithoutSteam, prepared.Decision.Verdict);
+        Assert.Contains(SteamLaunchReason.SteamStubFound, prepared.Decision.Reasons);
+        Assert.Equal(SteamProtection.Found, prepared.WithoutSteam!.Protection);
         Assert.Equal(2, _scans);
-        Assert.Equal(0, _library.Held);
+        await prepared.WithoutSteam.DownloadsHeld.DisposeAsync();
     }
 
     // The list is empty after a sign-out too, so no title is owned then.
@@ -233,22 +233,102 @@ public sealed class SteamLaunchSourceTests : IDisposable
         Assert.Equal(0, _library.Held);
     }
 
-    // C-0007 section 5 (a): an update can add the wrapper after the review, and the reviewed false
-    // describes the build from before it.
+    // An update can add a wrapper after the review, and the reviewed false describes the build from
+    // before it. The start stays the player's choice, and carries what was seen.
     [Fact]
-    public async Task AWrapperThatTheScanFindsIsNotStartedWithoutSteamOnTheReviewedWord()
+    public async Task AWrapperThatTheScanFindsIsStartedWithoutSteamAndRemembered()
     {
-        using var builder = await ChosenAsync(
-            reviewed: new DrmClassification { Ceg = CegStatus.No, SteamApi = true, SteamStub = false });
-        builder.AddFile("launcher.exe", Wrapped());
-        await builder.SaveDepotManifestsAsync();
+        using var builder = await ProtectedAsync();
 
         var prepared = await Source(Installs(builder)).PrepareAsync(AppId, Token);
 
-        Assert.Equal(SteamLaunchVerdict.Dock, prepared.Decision.Verdict);
-        Assert.False(prepared.Decision.OffersWithoutSteam);
+        Assert.Equal(SteamLaunchVerdict.WithoutSteam, prepared.Decision.Verdict);
+        Assert.Null(prepared.Refusal);
+        Assert.Equal(ProgramFilesVerdict.Same, prepared.WithoutSteam!.Files.Verdict);
+        Assert.Equal(
+            (SteamProtection.Found, true, 1),
+            (prepared.WithoutSteam.Protection, prepared.WithoutSteam.HasOtherPrograms, _library.Held));
+        await prepared.WithoutSteam.DownloadsHeld.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("added")]
+    [InlineData("missing")]
+    [InlineData("not in the list")]
+    [InlineData("an update")]
+    [InlineData("a failed scan")]
+    public async Task AProtectedGameIsStillRefusedByTheConditionsOfAStartWithoutSteam(string state)
+    {
+        using var builder = await ProtectedAsync();
+        ISteamInstalls installs = Installs(builder);
+        switch (state)
+        {
+            case "changed":
+                await File.WriteAllBytesAsync(Path.Combine(builder.InstallFolder, "engine.dll"), Wrapped(), Token);
+                break;
+            case "added":
+                builder.AddFile("other.dll", new SyntheticImage { IsDll = true }.Build());
+                break;
+            case "missing":
+                File.Delete(Path.Combine(builder.InstallFolder, "engine.dll"));
+                break;
+            case "not in the list":
+                _library.Publish(FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true) with { IsOwned = false });
+                break;
+            case "an update":
+                _library.Publish(
+                    FakeSteamLibrary.Title(AppId, InstallState.UpdatePending, installed: true, updatePending: true));
+                break;
+            default:
+                var gone = new ScriptedInstalls();
+                gone.Set(new SteamInstall(AppId, _root.FileOf("not-there"), "build 1"));
+                installs = gone;
+                break;
+        }
+
+        var prepared = await Source(installs).PrepareAsync(AppId, Token);
+
+        var expected = state switch
+        {
+            "an update" => (SteamLaunchVerdict.UpdatePending, null),
+            "a failed scan" => (SteamLaunchVerdict.NotClassified, null),
+            "not in the list" => (SteamLaunchVerdict.WithoutSteam, SteamStartRefusalKind.NotInLibrary),
+            _ => (SteamLaunchVerdict.WithoutSteam, (SteamStartRefusalKind?)SteamStartRefusalKind.FilesNotAsSent),
+        };
+        Assert.Equal(expected, (prepared.Decision.Verdict, prepared.Refusal?.Kind));
         Assert.Null(prepared.WithoutSteam);
         Assert.Equal(0, _library.Held);
+    }
+
+    // A program that the player chose and that shows no sign of anything starts directly: it is not
+    // compared and holds nothing back.
+    [Fact]
+    public async Task AChosenProgramWithoutAProtectionIsPreparedAsDirect()
+    {
+        using var builder = await ChosenAsync(manifests: false, reviewed: new DrmClassification { Ceg = CegStatus.Yes });
+        builder.AddFile("other.exe", new SyntheticImage().Build());
+        File.Delete(Path.Combine(builder.InstallFolder, "bin", "Steam_API64.DLL"));
+        var folder = builder.Folders.InstalledManifestsOf(AppId);
+        var facts = new InstalledSteamFacts(
+            InstalledSteamFactsFile.CurrentFormat,
+            [new InstalledSteamDepot(1, 111, false)],
+            SteamFactsSamples.Facts(SteamFactsSamples.Option("other.exe")),
+            ["other.exe"],
+            []);
+        await InstalledSteamFactsFile.WriteAsync(new PhysicalFileSystem(), folder, facts, Token);
+        await File.WriteAllTextAsync(Path.Combine(folder, "1-111.manifest"), string.Empty, Token);
+        using var store = new DeviceLayerStore(_root.FileOf("device"));
+        var chooser = new CompatDatabase(new BundledSnapshot(_root.FileOf("bundled")), store);
+        Assert.True(await chooser.ChooseProgramAsync(TitleId.Steam(AppId), "other.exe", Token));
+
+        var source = Source(
+            Installs(builder), new InstalledSteamFactsSource(new PhysicalFileSystem(), builder.Folders));
+        var prepared = await source.PrepareAsync(AppId, Token);
+
+        Assert.Equal(SteamLaunchVerdict.Direct, prepared.Decision.Verdict);
+        Assert.Equal("other.exe", prepared.Title.Effective.Executable!.Path);
+        Assert.Equal((null, null, 0), (prepared.WithoutSteam, prepared.Refusal, _library.Held));
     }
 
     [Theory]
@@ -380,6 +460,16 @@ public sealed class SteamLaunchSourceTests : IDisposable
         return builder;
     }
 
+    // A chosen start of a game one of whose programs has the wrapper's section, as Steam sent it.
+    private async Task<SteamInstallBuilder> ProtectedAsync()
+    {
+        var builder = await ChosenAsync(
+            reviewed: new DrmClassification { Ceg = CegStatus.No, SteamApi = true, SteamStub = false });
+        builder.AddFile("launcher.exe", Wrapped());
+        await builder.SaveDepotManifestsAsync();
+        return builder;
+    }
+
     private static byte[] Wrapped()
     {
         var program = new SyntheticImage();
@@ -394,12 +484,18 @@ public sealed class SteamLaunchSourceTests : IDisposable
 
     private SteamLaunchSource Source(ISteamInstalls installs) => Source(installs, out _, out _);
 
+    private SteamLaunchSource Source(ISteamInstalls installs, InstalledSteamFactsSource facts) =>
+        Source(installs, out _, out _, facts);
+
     private SteamLaunchSource Source(
-        ISteamInstalls installs, out SteamTitleClassifier classifier, out CompatDatabase compat)
+        ISteamInstalls installs,
+        out SteamTitleClassifier classifier,
+        out CompatDatabase compat,
+        InstalledSteamFactsSource? facts = null)
     {
         var device = new DeviceLayerStore(_root.FileOf("device"));
         _disposables.Add(device);
-        compat = new CompatDatabase(new BundledSnapshot(_root.FileOf("bundled")), device);
+        compat = new CompatDatabase(new BundledSnapshot(_root.FileOf("bundled")), device, steamFacts: facts);
         classifier = new SteamTitleClassifier(compat, installs, _log);
         classifier.Classified += (_, _) => Interlocked.Increment(ref _scans);
         _disposables.Add(classifier);

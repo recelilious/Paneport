@@ -20,8 +20,9 @@
 #               numbers of the services that quiet-simulator.sh stopped go to <file>.stopped
 #
 # Its status is 0 when every page opened, 75 when the simulator or the runner stopped answering (in
-# the last attempt), and 1 for everything else: a page that failed, a planted page that did not fail
-# as it must, a budget that ran out (but for a launch that it ended with no line, no heartbeat, no output
+# the last attempt; an app that started too late for its launch is that too), and 1 for everything
+# else: a page that failed, a planted page that did not fail as it must, a budget that ran out (but
+# for a launch that it ended with no line, no heartbeat, no output
 # of the app and no crash report, which is 75 as at the launch's own limit), a tool that failed, and
 # the app that ended at once after the simulator was recovered (a kill by code signing looks the same).
 #
@@ -62,8 +63,9 @@
 # run_bounded ends a command that outlives its bound and passes a quick one through with its status,
 # that hard_capped gives the smaller of its bound and what the budget has left and never less than
 # 5 s, that the budget outcome is reached and reported (over_budget runs in a subshell whose fail only
-# prints and exits 42, so the real fail and clean_up do not run), and that never_started and
-# simctl_only answer fixed samples right. A check that breaks fails the walk with a line that names it.
+# prints and exits 42, so the real fail and clean_up do not run), and that never_started,
+# simctl_only and of_an_earlier_launch answer fixed samples right. A check that breaks fails the walk
+# with a line that names it.
 # find_lines has no check: it needs the simulator. The part that frees memory has a check of its own, of
 # about 6 s, before it runs (free_memory_check).
 #
@@ -1697,6 +1699,28 @@ app_absent() {
 # A fourth argument (any text) turns the early check off for the launch, which is the one after a
 # recovery, and gives the look for the container before it 5 s, which the recovery's margin covers.
 early_cut="the launch was ended as one that never started the app"
+
+# A launch whose app started with less than late_start_room seconds left of the launch's limit says nothing of a
+# page when it has no final line: the runner took the time. The app of job 164106605207 wrote its first beat 346 s
+# after its launch, whose limit was 300 s, on a Mac with a load of 300. Its planted page failed 7 s later, as it had
+# to, and the walk reported a planted page that did not fail. A final line that came while the script looked at the
+# machine decides, as it does for a launch that was ended early.
+late_start="the app started too late for its launch"
+late_start_room=60
+launched_epoch=0
+
+# Whether the first line of the heartbeat ("2026-12-31T16:52:53.380Z ui-age=…") says that the app started so late, for a
+# launch with this limit in seconds. A missing line, or one without a time, says nothing.
+started_late() {
+    local first=${1:0:19}
+    local was=$stamp
+    local late_from
+    [[ $1 == ????-??-??T??:??:??* ]] || return 1
+    stamp_of $((launched_epoch + $2 - late_start_room))
+    late_from=$stamp
+    stamp=$was
+    [[ ! ${first/T/ } < $late_from ]]
+}
 launch_once() {
     local argument=$1
     local seconds=$2
@@ -1711,6 +1735,8 @@ launch_once() {
     local stalled
     local checked=
     local early_cap
+    local by_limit=
+    local late_app=
     [ -z "${4:-}" ] || checked=1
     output="$work/output.txt"
     explained=
@@ -1725,6 +1751,11 @@ launch_once() {
     touch "$work/launched"
     clock
     launched_at=$stamp
+    launched_epoch=$epoch
+    # Two seconds before it, since the script's clock can be a second off.
+    stamp_of $((epoch - 2))
+    launched_since=$stamp
+    stamp=$launched_at
     launching=$argument
     # The launch's limit and the early check count from here, not from the look for the container above.
     begun=$SECONDS
@@ -1770,6 +1801,7 @@ launch_once() {
             seconds="$after_opening s with an open page"
         elif [ $((SECONDS - begun)) -ge "$seconds" ]; then
             outcome=late
+            by_limit=$seconds
             seconds="$seconds s"
         else
             pause 1
@@ -1849,6 +1881,13 @@ launch_once() {
         say "the app started while its launch was being ended as one that never started the app (after $seconds), and the walk reached its final line, which decides."
         outcome=finished
     fi
+    if [ -n "$by_limit" ] && started_late "$(head -n 1 "$heartbeat" 2> /dev/null || true)" "$by_limit"; then
+        late_app=1
+        if grep -q '^page-walk: done: ' "$lines"; then
+            say "$late_start of $seconds, and the walk reached its final line all the same, which decides."
+            outcome=finished
+        fi
+    fi
     case "$outcome" in
         finished)
             if grep -q '^page-walk: done: [1-9][0-9]* pages, 0 failed$' "$lines"; then
@@ -1860,7 +1899,9 @@ launch_once() {
         ended) outcome="the app ended before the final line; the last page opened: $last" ;;
         early) outcome="$early_cut after $seconds, and the app started while it was being ended; the last page opened: $last" ;;
         late)
-            if [ "$last" != none ] && stalled=$(heartbeat_clause); then
+            if [ -n "$late_app" ]; then
+                outcome="$late_start of $seconds; the last page opened: $last"
+            elif [ "$last" != none ] && stalled=$(heartbeat_clause); then
                 outcome="no final line after $seconds; the last page opened: $last; $stalled"
             else
                 outcome="no final line after $seconds; the last page opened: $last"
@@ -1937,6 +1978,7 @@ self_check_samples() {
         "no final line after 15 s with an open page; the last page opened: Planted hang|1" \
         "the app could not write the walk's lines: x|1" \
         "$early_cut after 99 s, and the app started while it was being ended; the last page opened: Planted load-error|1" \
+        "$late_start of 300 s; the last page opened: Developer > Planted creation-error|1" \
         "passed|1" \
         "|1"; do
         expected=${sample##*|}
@@ -1944,22 +1986,64 @@ self_check_samples() {
         if never_started "$sample"; then want=0; else want=1; fi
         [ "$want" = "$expected" ] || fail "Self-check never_started broke on the outcome '$sample': it answered $want, not $expected."
     done
-    say "never_started and simctl_only answered their fixed samples right."
+    # The times of a crash report that belong to a launch before one of 14:55:39 (0), and the others (1).
+    launched_since="2026-12-31 14:55:39"
+    for sample in \
+        "2026-12-31 14:55:13.1239 +0000|0" \
+        "2026-12-30 23:59:59.0000 +0000|0" \
+        "2026-12-31 14:55:39.0001 +0000|1" \
+        "2026-12-31 14:55:42.5000 +0000|1" \
+        "2026-12-31 13:55:13.1239 -0100|1" \
+        "unknown|1" \
+        "|1"; do
+        expected=${sample##*|}
+        sample=${sample%|*}
+        if of_an_earlier_launch "$sample"; then want=0; else want=1; fi
+        [ "$want" = "$expected" ] || fail "Self-check of_an_earlier_launch broke on the time '$sample': it answered $want, not $expected."
+    done
+    # The first lines of a heartbeat after a launch at 16:47:07 with a limit of 300 s: the app started too late (0), or
+    # with a minute or more left (1).
+    launched_epoch=1798735627
+    for sample in \
+        "2026-12-31T16:52:53.380Z ui-age=0.0s gc=59/4/4 managed=11MB ws=0MB|0" \
+        "2026-12-31T16:51:07.000Z ui-age=0.0s|0" \
+        "2026-12-31T16:51:06.999Z ui-age=0.0s|1" \
+        "2026-12-31T16:47:20.100Z ui-age=0.0s|1" \
+        "heartbeat-error=IOException|1" \
+        "|1"; do
+        expected=${sample##*|}
+        sample=${sample%|*}
+        if started_late "$sample" 300; then want=0; else want=1; fi
+        [ "$want" = "$expected" ] || fail "Self-check started_late broke on the line '$sample': it answered $want, not $expected."
+    done
+    say "never_started, simctl_only, of_an_earlier_launch and started_late answered their fixed samples right."
 }
 
-# The crash reports of the app that the simulator wrote since the last launch began, without a wait.
+# Whether a crash report is of a launch before the last one, by the time at which its app was launched
+# ("2026-12-31 14:55:13.1239 +0000"). A time that is missing or of another zone says nothing, and the
+# report then counts as one of the last launch.
+of_an_earlier_launch() {
+    [[ $1 == ????-??-??\ ??:??:??*+0000 ]] && [[ ${1:0:19} < $launched_since ]]
+}
+
+# The crash reports of the app that the simulator wrote since the last launch began, without a wait. The
+# one of the launch before can come late: a slow runner wrote the one of the planted layout-throw 96 s
+# after the crash (run 52981766603), into the next launch, which had not started the app at all.
 crash_reports() {
+    local report
     find "$HOME/Library/Logs/DiagnosticReports" -name "$executable-*.ips" \
-        -newer "$work/launched" 2> /dev/null || true
+        -newer "$work/launched" 2> /dev/null | while IFS= read -r report; do
+        of_an_earlier_launch "$(tail -n +2 "$report" 2> /dev/null | jq -r '.procLaunch // empty' 2> /dev/null)" ||
+            printf '%s\n' "$report"
+    done || true
 }
 
 # Settles the outcome of a launch that the script ended early and whose app started while it did (see
-# early_cut), with no final line; the file of the lines may be missing. A page of the walk that failed
-# and an app that crashed stay failures. Without either, the script itself cut the launch, which says
-# nothing of a page: a runner that is too slow. So does the failed page of a planted launch, which is
-# what the launch is for. Takes the launch's argument. A crash report of the launch before (the planted
-# layout-throw) that comes late counts here too, and the planted early-end would then pass although it
-# was cut: accepted, since it takes both rare events in one launch and concerns no page of the app.
+# early_cut), or whose app started too late for it (late_start), with no final line; the file of the
+# lines may be missing. A page of the walk that failed and an app that crashed stay failures. Without
+# either, the launch was cut by the script or by a runner that was too slow, which says nothing of a
+# page. So does the failed page of a planted launch, which is what the launch is for. Takes the
+# launch's argument.
 settle_early_cut() {
     explain
     if [[ $1 != --page-walk-plant=* ]] && grep -q '^page-walk: FAIL ' "$lines" 2> /dev/null; then
@@ -1976,7 +2060,8 @@ settle_early_cut() {
 # could not be ended in it is the same sign), the simulator gets its one recovery (recover_simulator)
 # and the launch is made once more, if the budget has what the recovery and the launch need. A launch
 # that wrote a line, a heartbeat or a crash report is a real failure and is never made again, but for one
-# that the script ended early and whose app started too late (settle_early_cut). Whatever
+# that the script ended early and whose app started while it did, and one that ran out with an app that
+# had only just started (settle_early_cut), which the supervisor's second attempt tries again. Whatever
 # keeps the recovery from happening or from helping, the outcome says "the simulator stopped answering"
 # and why, as distinct from a page that failed or an app that crashed. The first launch's evidence is
 # logged before the recovery stamps a new launch and overwrites the output. The launch after a recovery
@@ -1995,7 +2080,7 @@ launch() {
     local cut=
     launch_once "$@"
     case "$outcome" in
-        "$early_cut"*)
+        "$early_cut"* | "$late_start"*)
             settle_early_cut "$1"
             return 0
             ;;
@@ -2077,8 +2162,7 @@ launch() {
 
 # What the simulator recorded about a crash since the launch: the crash report's time, exception and
 # termination and the frames of the thread that crashed, never the whole report, which names the
-# machine. The report can come some seconds after the crash, so one of the launch before can be
-# among them; its time, against the launch's, tells.
+# machine. The report can come some seconds after the crash.
 show_crash_reports() {
     local give_up
     local reports

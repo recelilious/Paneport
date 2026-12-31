@@ -27,7 +27,8 @@ internal static class TitlePictures
 
     // The pages of the titles that SampleSteamGames invents.
     public static bool ShowsAStartWithoutSteam(string name) => name is WithoutSteamWalk or WithoutSteamOn
-        or "title-without-steam" or "title-without-steam-question" or "title-protected" or "title-older-download";
+        or "title-without-steam" or "title-without-steam-question" or "title-protected" or "title-older-download"
+        or "title-older-download-menu";
 
     // The question about a title that has Windows files of its own.
     public static bool AsksAboutOwnFiles(string name) => name == "title-question-own";
@@ -45,10 +46,12 @@ internal static class TitlePictures
         "title-presets" => OpenAtThePresetsAsync(frame, controller),
         "title-question" or "title-question-own" => AskAsync(frame),
         "title-menu" => OpenTheMenuAsync(frame, controller),
-        "title-without-steam" or WithoutSteamOn => OpenAtTheSwitchAsync(frame, controller),
+        "title-without-steam" => OpenTheTriableAsync(frame),
+        WithoutSteamOn => OpenAtTheSwitchAsync(frame, controller),
         "title-without-steam-question" => AskToTryAsync(frame),
         "title-protected" => OpenAsync(frame, SampleTitles.Protected),
         "title-older-download" => OpenAsync(frame, SampleTitles.OlderDownload),
+        "title-older-download-menu" => OpenTheProgramsAsync(frame, controller),
         _ => OpenAsync(frame, SampleTitles.First),
     };
 
@@ -88,16 +91,33 @@ internal static class TitlePictures
         await SettingsPictures.ScrollToTheEndAsync(controller);
     }
 
-    // The page of the game that may be tried, at its end: the switch's note stands under the
-    // switch, in the section's footer.
-    private static async Task OpenAtTheSwitchAsync(FrameViewModel frame, FrameController controller)
+    // The page of the game that may be tried, at its top: Start and the line under it.
+    private static async Task OpenTheTriableAsync(FrameViewModel frame)
     {
         var page = await OpenAsync(frame, SampleTitles.Triable);
         await NativePageShow.UntilAsync(() => page.OffersSwitch && page.CanAct, "The switch");
+    }
+
+    // The same page at its end: the switch's note stands under the switch, in the section's footer. What lies
+    // below the screen has an estimated height until the list lays it out, so the end moves on while the list goes
+    // there.
+    private static async Task OpenAtTheSwitchAsync(FrameViewModel frame, FrameController controller)
+    {
+        await OpenTheTriableAsync(frame);
         var list = await SettingsPictures.ListAsync(controller);
-        var end = list.ContentSize.Height + list.AdjustedContentInset.Bottom - list.Bounds.Height;
-        var top = -list.AdjustedContentInset.Top;
-        list.SetContentOffset(new CGPoint(list.ContentOffset.X, end > top ? end : top), false);
+        for (var round = 0; round < 10; round++)
+        {
+            var top = -list.AdjustedContentInset.Top;
+            var end = list.ContentSize.Height + list.AdjustedContentInset.Bottom - list.Bounds.Height;
+            var place = end > top ? end : top;
+            if (Math.Abs(list.ContentOffset.Y - place) < 1)
+            {
+                return;
+            }
+
+            list.SetContentOffset(new CGPoint(list.ContentOffset.X, place), false);
+            list.LayoutIfNeeded();
+        }
     }
 
     // A tap on Start asks before anything starts.
@@ -136,21 +156,35 @@ internal static class TitlePictures
         await OpenAMenuAsync(await SettingsPictures.ListAsync(controller));
     }
 
-    // The menu of the first row that has one.
+    // The menu of the programs, as a tap on the main button opens it. The button is in the first cell.
+    private static async Task OpenTheProgramsAsync(FrameViewModel frame, FrameController controller)
+    {
+        await OpenAsync(frame, SampleTitles.OlderDownload);
+        var list = await SettingsPictures.ListAsync(controller);
+        await OpenAMenuAsync(list.CellForItem(NSIndexPath.FromRowSection(0, 0))!);
+    }
+
+    // The menu of the first button that has one.
     public static async Task OpenAMenuAsync(UIView within)
     {
         UIButton? button = null;
-        await NativePageShow.UntilAsync(() => (button = MenuButtonIn(within)) is not null, "A setting's button");
+        await NativePageShow.UntilAsync(
+            () => (button = MenuButtonsIn(within).FirstOrDefault()) is not null, "A button with a menu");
         await Task.Delay(700);
         button!.PerformPrimaryAction();
     }
 
     // UIKit leaves an open menu in the window when the page under it goes.
-    public static void CloseTheMenu(FrameController controller) =>
-        MenuButtonIn(controller.View!)?.ContextMenuInteraction?.DismissMenu();
+    public static void CloseTheMenu(FrameController controller)
+    {
+        foreach (var button in MenuButtonsIn(controller.View!))
+        {
+            button.ContextMenuInteraction?.DismissMenu();
+        }
+    }
 
-    private static UIButton? MenuButtonIn(UIView view) =>
+    private static IEnumerable<UIButton> MenuButtonsIn(UIView view) =>
         view is UIButton { ShowsMenuAsPrimaryAction: true, Hidden: false } button && button.Window is not null
-            ? button
-            : view.Subviews.Select(MenuButtonIn).FirstOrDefault(found => found is not null);
+            ? [button]
+            : view.Subviews.SelectMany(MenuButtonsIn);
 }

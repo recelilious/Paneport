@@ -134,6 +134,7 @@
     }
   ],
   "requiredFiles": [
+    "Assets.car",
     "compat/ios-builds.json",
     "wine/nls/locale.nls",
     "wine/nls/l_intl.nls",

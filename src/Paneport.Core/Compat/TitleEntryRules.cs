@@ -426,24 +426,24 @@ internal static partial class TitleEntryRules
         }
 
         // The choice is about a game from Steam. A program that the user added is refused as soon
-        // as it shows a Steam file, and nothing says that the user owns it (C-0008 section 5).
+        // when a file of Steam's is in it, and nothing says that the user owns it (C-0008 section 5).
         if (entry.WithoutSteam is not null && entry.Id.SteamAppId is null)
         {
             problems.Add(new CompatProblem(
                 CompatRule.DeviceLayer, "$.withoutSteam", "Only a Steam title can be started without Steam."));
         }
 
-        // The user may declare that a local title's main program has no CEG (C-0007 section 5); the
-        // declaration is valid only while exeSha256 lists exactly that program's hash. Nothing else
-        // sets ceg here.
+        // An older version let the user declare that a local title's main program has no CEG, and stored
+        // no with that program's hash alone in exeSha256. Nothing writes it now, and it decides nothing,
+        // but an entry that holds it is still read (C-0008 section 2). Nothing else sets ceg here.
         var local = entry.Id.SteamAppId is null && entry.Id.ExeSha256 is { Count: 1 };
         if (entry.Drm?.Ceg is { } ceg && ceg != CegStatus.Unknown && !(local && ceg == CegStatus.No))
         {
             problems.Add(new CompatProblem(
                 CompatRule.DeviceLayer,
                 "$.drm.ceg",
-                "The device's classification cannot detect CEG, so its ceg is unknown, or no where the user "
-                + "declares that of a local title; only a reviewed entry sets it otherwise (C-0007 section 5)."));
+                "The device's classification cannot detect CEG, so its ceg is unknown, or no in a local title's "
+                + "entry from an older version; only a reviewed entry sets it otherwise (C-0007 section 5)."));
         }
     }
 

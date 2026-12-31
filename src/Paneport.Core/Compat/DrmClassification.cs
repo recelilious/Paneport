@@ -11,8 +11,8 @@ namespace Paneport.Core.Compat;
 /// <para>
 /// A null member is not classified yet. The classifier records true for a marker that it cannot
 /// rule out, such as a SteamStub signal on a main program it cannot parse, so that an uncertain
-/// classification takes the Dock path, or is refused for a local title (C-0007 section 5). Null
-/// never stands for uncertain.
+/// classification of a Steam title takes the Dock path (C-0007 section 5). The entry of a local title
+/// holds true only for what was found. Null never stands for uncertain.
 /// </para>
 /// <para>
 /// Each member is a value of its own: a reviewed entry may set some members by hand, such as

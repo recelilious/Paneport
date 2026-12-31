@@ -1,0 +1,81 @@
+---
+title: Install
+---
+<p class="lead">Paneport can't go on the App Store, so you install it yourself. The first time takes a few steps. Updating is easy after that.</p>
+<h2>What you need</h2>
+<ul class="rows pairs">
+<li><strong>An iPhone</strong><span>17 Pro or 18 Pro, Max included<br>iOS 26 or 27</span></li>
+<li><strong>A computer</strong><span>For installing and renewing</span></li>
+<li><strong>An Apple Account</strong><span>A free one is fine</span></li>
+<li><strong>Windows games</strong><span>From Steam or from your PC</span></li>
+</ul>
+<h2 class="warn">Before you install</h2>
+<ul class="dots">
+<li>This is a test version. Some games won't open, and some crash while you play.</li>
+<li>With a free Apple Account you have to renew Paneport every 7 days. If you miss it, Paneport won't open until you renew. Your games and saves stay.</li>
+<li>A free account allows 3 apps from outside the App Store at a time. AltStore, StikDebug and Paneport are already 3.</li>
+<li>You have to turn on Developer Mode. <a href="https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device">Apple says</a> that makes your iPhone less secure, so don't install Paneport if that bothers you.</li>
+<li>So far we've only tested it on an iPhone 17 Pro with iOS 27.</li>
+<li>Chinese, Japanese and Korean text in games may show up as boxes for now.</li>
+</ul>
+<h2><b>1</b>Install AltStore</h2>
+<p>You need it to install apps that aren't on the App Store.</p>
+<p>Just follow the official guide. Turn on Developer Mode at the end, or the apps you install won't open.</p>
+<p class="actions"><a class="button" href="https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows">Guide for Windows</a><a class="button" href="https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos">Guide for Mac</a></p>
+<h2><b>2</b>Install StikDebug</h2>
+<p>Windows games need JIT to run. iOS keeps it off, and StikDebug turns it on. <a href="how.html#jit">What is JIT?</a></p>
+<p>Follow the official guide, then set up pairing and the VPN. Don't send the pairing file to anyone.</p>
+<p class="actions"><a class="button" href="https://github.com/StikDebug/StikDebug#readme">Install guide</a><a class="button" href="https://github.com/StikDebug/StikDebug/blob/main/PAIRING.md">Pairing guide</a></p>
+<h2><b>3</b>Install Paneport</h2>
+<p>Download the test build and tap it in Files to unzip it. There's an .ipa file inside. Keep AltServer running on your computer, with the phone on the same Wi-Fi. Then open My Apps in AltStore, tap the plus and pick that file.</p>
+<p>Always install it from My Apps. Other ways leave Paneport with less memory, and bigger games may crash.</p>
+<p class="actions" {{until}}><a class="button main" href="{{download}}">Download {{version}}</a><span>{{about}} <a href="{{source}}">Source code</a></span></p>
+<h2><b>4</b>Add a game</h2>
+<div class="way">
+<p><strong>From Steam</strong>Tap Sign in to Steam, then pick a game to download. Games that need Steam running don't work yet.</p>
+<div class="cut"><img src="images/step-steam.png" width="720" height="432" alt="The empty library with Sign in to Steam and Add a program from a file" loading="lazy"><i class="tap steam"></i></div>
+</div>
+<div class="way">
+<div>
+<strong>From your PC</strong>
+<ol>
+<li>Zip the game's folder and send it to the phone.</li>
+<li>Tap it in Files to unzip it, then move the folder to On My iPhone &gt; Paneport Test &gt; Import.</li>
+<li>Go back to Paneport, tap Add a program from a file, pick the game, and tap the tick at the top right.</li>
+</ol>
+</div>
+<div class="cut"><img src="images/step-add.png" width="720" height="728" alt="The page that adds a program, with a tick at the top right" loading="lazy"><i class="tap tick"></i></div>
+</div>
+<h2><b>5</b>Play</h2>
+<div class="way">
+<div>
+<p>Turn on the VPN, tap Start in Paneport, then Continue. StikDebug opens, and a few seconds later you're back and the game starts.</p>
+<p>JIT is gone once you close Paneport, so you do this every time you open it again. To switch to another game you also have to reopen Paneport.</p>
+</div>
+<div class="cut"><img src="images/step-continue.png" width="518" height="465" alt="The note Get ready to play with the button Continue" loading="lazy"><i class="tap continue"></i></div>
+</div>
+<h2>Other ways to install</h2>
+<p>They differ in how much memory a game gets. When it runs out, the game crashes.</p>
+<table class="plain">
+<thead><tr><th>Installed with</th><th>Memory, at most</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>AltStore, My Apps</td><td>8 GB</td><td>Recommended, it's the steps above</td></tr>
+<tr><td>AltServer, Sideload .ipa</td><td>About 3 GB</td><td>Don't use it</td></tr>
+<tr><td>LiveContainer</td><td>6 GB</td><td>Opens, but we haven't tried a game</td></tr>
+<tr><td>SideStore, Sideloadly</td><td>Not known</td><td>Not tried</td></tr>
+</tbody>
+</table>
+<h2>After that</h2>
+<ul class="rows">
+<li><strong>Renew</strong><p>Tap Refresh All in AltStore's My Apps while AltServer runs on your computer (<a href="https://faq.altstore.io/altstore-classic/your-altstore">guide</a>). You can also set it up to work without the computer (<a href="https://faq.altstore.io/altstore-classic/remote-altservers">guide</a>).</p></li>
+<li><strong>Update</strong><p>Download the new test build and install it the same way. Don't delete the old one first, or your games and saves go with it.</p></li>
+<li id="delete"><strong>Delete</strong><div>
+<p>Your games and saves go with it. To keep your saves, do this first:</p>
+<ol>
+<li>In Paneport's Settings, tap Export saves.</li>
+<li>In Files, open On My iPhone &gt; Paneport Test &gt; Saves and move the folder in it somewhere else, such as iCloud Drive. Otherwise it gets deleted too.</li>
+</ol>
+<p>Some games keep their saves in their own folder. Those aren't exported, so find them on the Files tab in Paneport and share them from there. We haven't tested any of this on a phone yet.</p>
+</div></li>
+</ul>
+<p>If something goes wrong while you install, look at the <a href="questions.html#install">FAQ</a>.</p>

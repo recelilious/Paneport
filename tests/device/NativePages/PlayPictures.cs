@@ -40,7 +40,7 @@ internal static class PlayPictures
         }
 
         var phone = (SamplePhone)services.Host;
-        var sheet = name == EndWithoutSteam ? await StartWithoutSteamAsync(frame) : await StartAsync(frame);
+        var sheet = await StartAsync(frame, name == EndWithoutSteam ? SampleTitles.Triable : SampleTitles.AddedName);
         await OnTheScreenAsync<PageNavigation>(controller);
         if (name == "prepare")
         {
@@ -81,21 +81,11 @@ internal static class PlayPictures
                 && shown.GetTransitionCoordinator() is null,
             typeof(T).Name);
 
-    // The program that was added needs a word on its copy protection before its first start.
-    private static async Task<PreparationViewModel> StartAsync(FrameViewModel frame)
+    // Start goes on to the sheet: an added program asks nothing, and the choice to try a game without
+    // Steam is saved already.
+    private static async Task<PreparationViewModel> StartAsync(FrameViewModel frame, string name)
     {
-        var page = await TitlePictures.OpenAsync(frame, SampleTitles.AddedName);
-        page.ActCommand.Run();
-        await NativePageShow.UntilAsync(() => page.Question is not null, "The question");
-        page.Question!.Yes.Execute(null);
-        await NativePageShow.UntilAsync(() => frame.Preparation is not null, "The sheet");
-        return (PreparationViewModel)frame.Preparation!.Top;
-    }
-
-    // The choice to try it is saved already, so Start goes on to the sheet.
-    private static async Task<PreparationViewModel> StartWithoutSteamAsync(FrameViewModel frame)
-    {
-        var page = await TitlePictures.OpenAsync(frame, SampleTitles.Triable);
+        var page = await TitlePictures.OpenAsync(frame, name);
         await NativePageShow.UntilAsync(() => page.CanAct, "The button");
         page.ActCommand.Run();
         await NativePageShow.UntilAsync(() => frame.Preparation is not null, "The sheet");

@@ -12,14 +12,16 @@ namespace Paneport.Core.Compat;
 public enum LaunchDecision
 {
     /// <summary>
-    /// The classification lacks <c>steamApi</c> or <c>steamStub</c> and shows nothing that blocks
-    /// the Direct path yet, so the title is classified before its first launch (C-0007 section 5).
+    /// The classification lacks what the rule reads, <c>steamApi</c> and <c>steamStub</c> of a Steam
+    /// title and <c>steamApi</c> of a local one, and shows nothing that blocks the Direct path yet, so
+    /// the title is classified before its first launch (C-0007 section 5).
     /// </summary>
     Unclassified,
 
     /// <summary>
-    /// <c>steamApi</c> and <c>steamStub</c> are false and <c>ceg</c> is <c>no</c>: the title's program
-    /// starts directly in the Wine session.
+    /// The title's program starts directly in the Wine session: of a Steam title <c>steamApi</c> and
+    /// <c>steamStub</c> are false and <c>ceg</c> is <c>no</c>, and of a local title <c>steamApi</c> is
+    /// false.
     /// </summary>
     Direct,
 
@@ -30,8 +32,8 @@ public enum LaunchDecision
     Dock,
 
     /// <summary>
-    /// A local title whose classification does not allow the Direct path. A local title can take
-    /// no other path, so the app refuses to launch it (C-0008 section 5).
+    /// A local title whose <c>steamApi</c> is true. A local title can take no other path than the
+    /// Direct one, so the app refuses to launch it (C-0008 section 5).
     /// </summary>
     Refused,
 }

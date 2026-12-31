@@ -35,6 +35,51 @@ public static class GameEndTexts
         "It was started without Steam, and may need it.",
         "这次没有通过 Steam 启动。这个游戏可能离不开 Steam。");
 
+    /// <summary>The same for a game in which Steam's copy protection was found.</summary>
+    public static string MayBeProtected => UiLanguage.Pick(
+        "It was started without Steam. The game's copy protection may have stopped it.",
+        "这次没有通过 Steam 启动，可能是游戏的防拷贝保护拦住了。");
+
+    /// <summary>
+    /// Nothing of the game was seen, and its program names a graphics API that Paneport cannot show yet.
+    /// It is a guess and says so.
+    /// </summary>
+    /// <param name="graphics">The API, by the name that players know.</param>
+    /// <returns>The text.</returns>
+    public static string MayUse(string graphics) => UiLanguage.Pick(
+        $"This game may use {graphics}, which Paneport does not support yet.",
+        $"这个游戏可能用的是 {graphics}，Paneport 现在还不支持。");
+
+    /// <summary>A game did not go well with a program of its folder that the player chose.</summary>
+    public static string MayBeWrongProgram => UiLanguage.Pick(
+        "It may be the wrong program. You can choose another one on the game's page.",
+        "可能是选错了程序，可以在游戏页面换一个试试。");
+
+    /// <summary>
+    /// An added game did not start or ended within a minute, its log named a library that was not found,
+    /// and no exact cause is known. It is a guess and says so.
+    /// </summary>
+    /// <param name="name">The library's file name.</param>
+    /// <returns>The text.</returns>
+    public static string FileMayBeMissing(string name) => UiLanguage.Pick(
+        $"A file may be missing: {name}. The game's files may be incomplete; you can add it again from a complete copy.",
+        $"可能是缺了这个文件：{name}。游戏文件可能不全，可以重新导入试试。");
+
+    /// <summary>The same where the log named none.</summary>
+    public static string FilesMayBeIncomplete => UiLanguage.Pick(
+        "The game's files may be incomplete. You can add it again from a complete copy.",
+        "可能是游戏文件不全，可以重新导入试试。");
+
+    /// <summary>The same for a program that carries Steam's copy protection.</summary>
+    public static string CopyProtectionMayHaveStopped => UiLanguage.Pick(
+        "The game's copy protection may have stopped it.",
+        "可能是游戏的防拷贝保护拦住了。");
+
+    /// <summary>One sentence more where the game's folder holds more than one program.</summary>
+    public static string AnotherProgram => UiLanguage.Pick(
+        "You can also choose another program on the game's page.",
+        "也可以在游戏页面换一个程序试试。");
+
     /// <summary>The program ended soon and well, and nothing of it was seen.</summary>
     public static string NoPicture => UiLanguage.Pick(
         "Paneport saw no picture from it this time.",

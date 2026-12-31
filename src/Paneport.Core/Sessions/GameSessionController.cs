@@ -378,6 +378,7 @@ public sealed partial class GameSessionController : ObservableObject
         Title = id;
         StartRefusal = null;
         _withoutSteam = null;
+        ForgetGuess();
         Set(GameLaunchPhase.Checking, () => LaunchTexts.CheckingGame);
         try
         {
@@ -628,6 +629,8 @@ public sealed partial class GameSessionController : ObservableObject
             }
             else
             {
+                _choseProgram = _withoutSteam is null && title.Device.Entry?.Executable?.Path is { } chosen
+                    && chosen != title.Bundled.Entry?.Executable?.Path;
                 (config, problem) = DirectLaunchRequest.Create(
                     prepared.Decision, title, prepared.Install, LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
             }
@@ -653,6 +656,11 @@ public sealed partial class GameSessionController : ObservableObject
                 return null;
             }
 
+            if (id.Source == TitleSource.Local)
+            {
+                await ReadForTheEndAsync(id, title.Effective.Drm?.SteamStub == true, cancellationToken);
+            }
+
             (config, problem) = GameSessionConfig.Create(
                 title.Effective, _importer.InstallFolderOf(id), LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
         }
@@ -668,6 +676,11 @@ public sealed partial class GameSessionController : ObservableObject
 
             Set(GameLaunchPhase.Refused, () => problem!);
             return null;
+        }
+
+        if (dockPlan is null)
+        {
+            await ReadGraphicsAsync(config, cancellationToken);
         }
 
         // The session leaves out a cap that does not divide the screen's refresh rate, and one that cannot
@@ -1269,8 +1282,13 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void OnLines(object? sender, IReadOnlyList<HostLogEntry> entries)
     {
+        var guess = Guess;
         _reasons?.Add(entries);
         TellLateCause();
+        if (Guess != guess)
+        {
+            OnPropertyChanged(nameof(Guess));
+        }
     }
 
     // A Dock launch ends with its session, not with the launched program, which is the Dock host. The end
@@ -1355,7 +1373,7 @@ public sealed partial class GameSessionController : ObservableObject
     private void FinishStop(Func<string> message)
     {
         var end = Judge();
-        _endedSoonWithoutSteam = EndedSoonWithoutSteam();
+        NoteForGuess();
         var closeNow = false;
         var stopped = false;
         try

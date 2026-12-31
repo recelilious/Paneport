@@ -16,6 +16,16 @@
       "note": "The build writes it."
     },
     {
+      "path": "Assets.car",
+      "components": ["Paneport"],
+      "note": "The app icon, our own drawing, which Xcode's actool compiles from src/Paneport.iOS/AppIcon.icon (docs/design/app-icon.md)."
+    },
+    {
+      "path": "AppIcon*.png",
+      "components": ["Paneport"],
+      "note": "Flat pictures of the same icon, which actool writes beside Assets.car."
+    },
+    {
       "path": "runtimeconfig.bin",
       "components": ["Paneport"],
       "note": "The runtime's configuration, which the build writes from the head's project, the build stamp included."

@@ -75,7 +75,8 @@ Back to the [development plan](../development-plan.md).
 | S8.6.2 | The program files compared with what Steam sent | Small | Done | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.6.3 | The phone decides about CEG and the program | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.6.4 | The choice and the start without Steam | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
-| S8.6.5 | The page of such a game | Small | Planned | | |
+| S8.6.5 | The page of such a game | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
+| S8.6.6 | Warn before a start instead of refusing it | Small | In progress: only the run on the iPhone is left | `feat/s8-6-6-steam`, `feat/s8-6-6-added` | 2026-12-31 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -1426,7 +1427,7 @@ Back to the [development plan](../development-plan.md).
   - **Low, repaired:** a size of the picture that went there and back left a frame, and with it a text that an app from before cannot read; the panel promised the wrong shape for the next start over the whole screen; a title at 16:10 could not get its own shape back in a game; the page of a pasted preset did not follow a controller that comes or goes; the page of the defaults did not say that their preset names a shape; and with the largest texts the pictures of the presets were drawn too small.
   - **Found beside it.** The halves of a trackpad were those of the picture. They are those of the screen again, as the shipped preset says of itself ([control-presets.md](../control-presets.md) section 14).
   - **Left as it is.** While the player tries the controls, "Continue adjusting" stands in the place of the button of the menu. The sentence of C-0008 1.10 on that button does not except it, which is noted for the next change of the contract.
-  - **Verification.** On Windows: 8143 Core tests (8 skipped), 395 Steam tests (1 skipped) and 607 UI tests, none failed, no warning, format clean, personal-data scan 0 findings. The code of the pages and of the walk compiled against Apple's reference assemblies in run [52968160710](https://github.com/recelilious/Paneport/actions/runs/52968160710). The walks run with these repairs once the branch is joined with the start without Steam.
+  - **Verification.** On Windows: 8143 Core tests (8 skipped), 395 Steam tests (1 skipped) and 607 UI tests, none failed, no warning, format clean, personal-data scan 0 findings. The code of the pages and of the walk compiled against Apple's reference assemblies in run [52968160710](https://github.com/recelilious/Paneport/actions/runs/52968160710). In CI's simulator (iOS 27.0, run [52976438075](https://github.com/recelilious/Paneport/actions/runs/52976438075)), joined with the start without Steam, the walks of the pages, of the first start, of the presets, of a start without Steam and through a game passed. The last one chooses the button of the menu under the panel. The pictures `game-adjust`, `game-adjust-button`, `game-adjust-shape` with its eighth shape, and `game-menu-presets` with the largest texts were looked at and are right.
   - **Not yet verified on device.** That a thumb beside a picture at the edge of the screen does nothing in a game.
 
 ## M8.6 Games from Steam without Steam
@@ -1438,7 +1439,7 @@ Back to the [development plan](../development-plan.md).
 | Depends on | M7.2, M8.3; S8.5.3 and S8.5.5 of M8.5, whose pages it changes |
 | Size | M |
 | Branch | One for each Small stage, `feat/s8-6-<n>-<summary>`; the contracts and the design on `feat/m8-6-without-steam` |
-| Decisions needed | None left. recelilious chose the direction and accepted C-0007 1.8 and C-0008 1.9 on 2026-12-31. If Steam's launch options name one program for hardly any game, the rule on them comes back to recelilious before S8.6.3 ships. |
+| Decisions needed | None left. recelilious chose the direction and accepted C-0007 1.8 and C-0008 1.9 on 2026-12-31, and on the same day asked for fewer refusals and accepted C-0007 1.9 and C-0008 1.11 for it (S8.6.6). If Steam's launch options name one program for hardly any game, the rule on them comes back to recelilious before S8.6.3 ships. |
 | Design document | [start-without-steam.md](../start-without-steam.md) |
 
 **Goal.** Let the player try a game from Steam without Steam. The game runs as Steam installed it, finds no Steam, and decides itself whether it goes on. For this the phone learns from Steam which program starts a game and whether the game has CEG, which also opens the games that have no Steam file at all.
@@ -1446,7 +1447,8 @@ Back to the [development plan](../development-plan.md).
 **Scope.**
 
 - In: what Steam says of a game, kept beside its manifests; the comparison of the program files with the manifests; the values `ceg` and the program for a game without a reviewed entry; the player's choice for one game at a time, the checks before each such start, the page and its texts.
-- Out: anything that stands in Steam's place (C-0007 section 5); a game with SteamStub or CEG, or one for which they cannot be ruled out; an added program that shows a sign of Steam; a list of launch options to choose from, and arguments; cloud saves; a look at drive `C:` and the registry.
+- In since S8.6.6: a game with SteamStub or CEG, or one for which they cannot be ruled out, which may be tried like the others; the program that the player chooses; the added games, which are refused only when a file of the Steam API is in them; what the app says after a start that failed.
+- Out: anything that stands in Steam's place (C-0007 section 5); an added game with a file of the Steam API in it; arguments for a program; cloud saves; a look at drive `C:` and the registry.
 
 **Read first.**
 
@@ -1470,6 +1472,7 @@ Back to the [development plan](../development-plan.md).
 | S8.6.3 | The phone decides about CEG and the program. A game without a Steam file starts without a reviewed entry | `src/Paneport.Core` | S8.6.1; C-0007 1.8, C-0008 1.9 | Unit tests of the order of the layers and of the decision |
 | S8.6.4 | The player's choice, the start without Steam, and the sentence after a quick end | `src/Paneport.Core`, `compat/schema`, `tools/` | S8.6.2, S8.6.3 | Unit tests of the decision, the start and its guarantees; the compatibility check with a failing fixture |
 | S8.6.5 | The page: the switch, the question, the lines, the pictures, and the documents | `src/Paneport.Core`, `src/Paneport.iOS`, `tests/device`, `docs/` | S8.6.4 | View model tests, pictures and a walk. On the iPhone: the list below |
+| S8.6.6 | Warn before a start instead of refusing it: a game with copy protection, a game without a known program, the added games, and the likely causes after a start that failed | `src/Paneport.Core`, `src/Paneport.UI`, `tests/device`, `docs/` | S8.6.5; C-0007 1.9, C-0008 1.11 | Unit tests of the decision and of what stays refused; pictures and a walk. On the iPhone: the list below |
 
 **Order.** S8.6.1 and S8.6.2 change no launch rule, share no file and are written side by side. S8.6.1 goes to the iPhone first, because a game that is downloaded without it has to be downloaded again, and because its lines in the log show whether Steam's words are the ones that the design assumes. S8.6.3 follows S8.6.1, and S8.6.4 follows both. The page can be written beside S8.6.4, with stand-ins.
 
@@ -1485,8 +1488,11 @@ Back to the [development plan](../development-plan.md).
 6. The ways in between: a game without a Steam file, offline and signed out; an added library that refuses the start; a refused game that starts after a new download; a 32-bit game.
 7. The sentence after a real early end, and that it does not show after Quit.
 8. That a game with SteamStub shows the mark. One small game that is publicly known to have it, downloaded and looked at once after S8.6.3 and before S8.6.4.
+9. After S8.6.6: what a game with copy protection does without Steam, and whether what the app says after it fits.
+10. A game whose program Steam does not name: whether the list of its programs is short enough to choose from, and whether the chosen one starts.
+11. An added game that starts without a question, and one with a missing library, whose name the app says.
 
-**Done when.** The five Small stages are merged, the points above are answered on the phone or marked as open, and the change meets the definition of done in C-0012 section 1.
+**Done when.** The six Small stages are merged, the points above are answered on the phone or marked as open, and the change meets the definition of done in C-0012 section 1.
 
 **Risks and fallbacks.**
 
@@ -1494,6 +1500,7 @@ Back to the [development plan](../development-plan.md).
 - Steam's own launch options may leave a doubt for many games. The options are kept, so a later rule or a list to choose from needs no new download.
 - The comparison reads every program file at each start. If a large game takes too long on the phone, its result can be kept for files whose size and time have not changed, which needs a new look at what could be missed by it.
 - A game that needs Steam may wait at a message instead of ending. The app says so before the first try, and the menu in the game ends it.
+- Most games with copy protection will not open. The app says so before the try and after it, so that nobody takes it for a fault of the phone.
 
 **Session log.**
 
@@ -1504,6 +1511,20 @@ Back to the [development plan](../development-plan.md).
   - **Done.** What Steam says of a game is kept beside its manifests, and three lines of the log show Steam's own words with counts. The program files are compared with the manifests by the hash of each chunk. The phone decides about CEG and finds the program, so a game without a Steam file starts without a reviewed entry. The choice, the checks before each start and the sentence after a quick end are built. The page has no switch yet (S8.6.5).
   - **Found by the reviews and repaired.** Wine keeps a link to a folder as an empty folder whose name ends in a question mark, which the comparison did not see. A reviewed `steamStub` of false hid a wrapper that the scan of the same start had found. The list of the library was not asked again after the comparison.
   - **Stricter than the design was.** A program file that cannot be read counts as one with a possible wrapper. The scan's own answer on SteamStub has to be clean for such a start, whatever a reviewed entry says.
-  - **Left.** A start that waits for a download to end cannot be given up from the page (S8.6.5).
+  - **Left.** A start that waits until a download has paused cannot be given up from the page.
   - **Verification.** Unit tests with synthetic manifests, app information and program files, on Windows and Linux; every combination of the decision; twelve rules broken on purpose, each caught by a test. No real game was read.
   - **Not yet verified on device.** Everything: Steam's own words, the time of the comparison, and what a game does without Steam.
+- **2026-12-31 (UTC), branch `feat/m8-6-without-steam`: S8.6.5, the page.** Claude Sonnet 5.6 wrote, reviewed and repaired it.
+  - **Done.** A game that only its Steam files keep from starting has a section "Steam" with one switch. Start asks before the first try, and the answer is kept. The line under the button says why another game cannot be tried: a sign of copy protection, data that an older Paneport did not keep, no known program, or a game that the player's list does not have. A refused start names the file that differs, and one line of the log says which check refused it and what the comparison cost, without a name or a path. After a quick end the page says that the game may need Steam.
+  - **Reviewed once.** No fault was found in what the page does. Repaired were missing tests, above all for the moment in which the choice is saved, a walk that would have passed with a switch that cannot be touched, and two sentences of the README that promised too much.
+  - **Left for later.** The switch beside a start through Steam's own software (design section 9), and a way to give up a start that waits.
+  - **Verification.** Unit tests on Windows and Linux: each row of the table in the design, the question from both sides, the choice that cannot be saved, two taps at once, and the page that is left meanwhile. In the simulator (run 52976438075): six pictures, and a walk that taps Start, cancels, turns the switch on through its question and off again.
+  - **Not yet verified on device.** All of it.
+- **2026-12-31 (UTC), branches `feat/s8-6-6-steam`, `feat/s8-6-6-added` and `work/batch-20`: S8.6.6, warn instead of refusing.** Claude Opus 5.6 designed it and had the design checked. Claude Sonnet 5.6 wrote the two halves side by side, for the games from Steam and for the added ones. Claude Opus 5.6 joined them and added the words on graphics.
+  - **Why.** recelilious asked, in Chinese, why the app forbids a start instead of letting the player start and look at the error afterwards, and made the change the first goal. They read the Chinese text of the changed rules with the cases that stay refused, and accepted C-0007 1.9 and C-0008 1.11.
+  - **Done.** A game from Steam with a sign of SteamStub or CEG, or for which they cannot be ruled out, can be tried after a warning. The player can choose the program of a game from Steam when nobody knows it, and for every game that is tried. An added game starts without a declaration, and only a file of the Steam API in its folder refuses it. What an older version stored about an added game is checked once before its page says anything of it. After a start that failed or ended soon the page names a likely cause: a missing file, files that may be incomplete, the protection, Steam, the program that was chosen, or a graphics API that Paneport does not support yet.
+  - **Reviewed once.** One point of high weight: the warning about a protected added program went away as soon as the page had something else to say. Three of medium weight and less were repaired with it: a start from the shelf that passed the warning by, a sentence that promised that a copy from Steam starts, and a chosen program that every start would have refused once an entry named it. A second look, at the protections alone, asked whether one can be passed by, and found one way: where only the shape of a game's own program left a protection not ruled out, choosing another program took the question and the checks away. The scan now judges the title's own program beside the chosen one, and a link that Wine keeps as a file counts as a link.
+  - **Decided on the way.** The first start of a protected added program from the shelf waits on its page for a tap. DirectX 9 and the other APIs that are not supported yet are read from the import table, change no start, and are named only as a guess. A start without Steam that ends with the code 0 after a picture may still need Steam, because an engine can find no Steam and quit in good order.
+  - **Verification.** Unit tests on Windows and Linux, with synthetic manifests, app information and program files: every combination of the decision, and what stays refused. The rules were broken on purpose, and each time a test failed. In the simulator (run 52994700059): the pages that changed in both languages, and the walks over the shelf, a start, and the start without Steam.
+  - **Left.** A value of a reviewed entry that names a protection stops counting when the player chooses another program. No entry holds one yet. Before the first one is written, C-0008 section 1 has to say whether it counts for every program of the title, which is recelilious's to decide.
+  - **Not yet verified on device.** All of it.

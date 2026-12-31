@@ -125,7 +125,8 @@ public sealed class ProgramFilesCheck
         ClassificationResult walked;
         try
         {
-            walked = FolderClassifier.Classify(folder, null, (path, kind) => met.Add((path, kind)), false, cancellationToken);
+            walked = FolderClassifier.Classify(
+                folder, null, null, (path, kind) => met.Add((path, kind)), false, cancellationToken);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SecurityException)
         {

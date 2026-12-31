@@ -22,15 +22,23 @@ public static class TitlePageTexts
         string.Create(CultureInfo.InvariantCulture, $"{percent}%. Opens Downloads."),
         string.Create(CultureInfo.InvariantCulture, $"{percent}%。打开“下载”页。"));
 
-    /// <summary>Why an added program with a marker of Steam does not start.</summary>
+    /// <summary>Why an added program that holds a file of Steam's does not start.</summary>
     public static string NeedsSteam => UiLanguage.Pick(
-        "This program needs Steam, or Paneport could not rule that out. Such a game starts only when you download it from your Steam library.",
-        "它要靠 Steam 才能运行，或者没法排除这一点。这样的游戏，要从你的 Steam 里下载，Paneport 才会启动。");
+        "This game holds a file of Steam's, and Paneport cannot tell whether it is the original. You can download the game from your Steam library and try it from there.",
+        "这个游戏里有 Steam 的文件，Paneport 分不清它是不是原版。可以从你的 Steam 里下载这个游戏，再用那一份试试。");
 
-    /// <summary>Why an added program does not start for which no program was chosen.</summary>
-    public static string ChooseProgramBelow => UiLanguage.Pick(
-        "Choose below which program starts.",
-        "先在下面选好要启动的程序。");
+    /// <summary>The line under the start of an added program that carries Steam's copy protection.</summary>
+    public static string ProtectedCanBeTried => UiLanguage.Pick(
+        "This program has Steam's copy protection and will most likely not open, but you can try.",
+        "这个程序带 Steam 的防拷贝保护，多半打不开，不过可以试试。");
+
+    /// <summary>The button of a title whose program nobody knows, which opens the menu of the programs.</summary>
+    public static string ChooseProgram => UiLanguage.Pick("Choose a program", "选择程序");
+
+    /// <summary>The line under that button.</summary>
+    public static string ProgramNotKnown => UiLanguage.Pick(
+        "Paneport does not know which one to start. You can change it later.",
+        "Paneport 不知道该启动哪个，选错了可以再换。");
 
     /// <summary>What a screen reader says for the button with the three dots.</summary>
     public static string More => UiLanguage.Pick("More", "更多");
@@ -93,17 +101,6 @@ public static class TitlePageTexts
 
     /// <summary>The button that leaves a download as it is.</summary>
     public static string KeepDownloading => UiLanguage.Pick("Keep downloading", "继续下载");
-
-    /// <summary>The heading of the declaration before the first start of an added program.</summary>
-    public static string DeclarationQuestion => UiLanguage.Pick(
-        "Does it have Steam's copy protection?",
-        "它带 Steam 的防拷贝保护吗？");
-
-    /// <summary>The button that declares it.</summary>
-    public static string HasNone => UiLanguage.Pick("It has none", "它没有");
-
-    /// <summary>The button that declares it and starts the program.</summary>
-    public static string HasNoneStart => UiLanguage.Pick("It has none, start", "它没有，开始");
 
     /// <summary>The heading over the title's settings.</summary>
     public static string Settings => UiLanguage.Pick("Settings", "设定");
@@ -182,13 +179,8 @@ public static class TitlePageTexts
     /// <summary>The button that takes all of the title's own values away.</summary>
     public static string UseDefaultsForAll => UiLanguage.Pick("Use the defaults for all", "全部改回默认");
 
-    /// <summary>The heading over what only an added program has.</summary>
-    public static string Program => UiLanguage.Pick("Program", "程序");
-
-    /// <summary>The note under the switch for the declaration.</summary>
-    public static string DeclarationExplained => UiLanguage.Pick(
-        "Files cannot show it, so Paneport starts this program only while this is on. Turn it on only when you are sure.",
-        "从文件看不出来，所以打开这一项，Paneport 才会启动它。确定没有才打开。");
+    /// <summary>The heading over the program that starts and the switch of a start without Steam.</summary>
+    public static string HowItStarts => UiLanguage.Pick("How it starts", "启动");
 
     /// <summary>The line under a Start that waits for the start of another title.</summary>
     public static string AnotherIsStarting => UiLanguage.Pick("Another game is starting.", "另一个游戏正在启动。");
@@ -213,8 +205,8 @@ public static class TitlePageTexts
 
     /// <summary>What the player is told before the first start without Steam.</summary>
     public static string TryWithoutSteamExplained => UiLanguage.Pick(
-        "The game will look for Steam for Windows, which this iPhone does not have. The Steam app on your phone does not help. Paneport changes no file of the game. Whether it runs is up to the game: it may close at once, stop at a message, or miss some parts. Achievements, cloud saves and online play through Steam do not work. Play for a short while first, save, quit, and check that your save is still there.",
-        "游戏要找的是电脑版 Steam，这台 iPhone 上没有；手机上的 Steam 应用帮不上忙。Paneport 也不会改动游戏的文件。能不能玩要看游戏自己：它可能马上关掉，可能停在一条提示上，也可能少一些内容。成就、云存档和 Steam 联机都用不了。先玩一小会儿，存个档，退出再进一次，看看存档还在不在。");
+        "The game will look for Steam for Windows, and the Steam app on your phone does not help. Paneport changes none of its files, so it is up to the game: it may close at once, stop at a message, or miss some parts. Achievements, cloud saves and online play through Steam do not work. Save early, quit, and check that your save is still there.",
+        "游戏要找的是电脑版 Steam，手机上的 Steam 应用帮不上忙。Paneport 不改动游戏文件，能不能玩看它自己：可能马上关掉、停在一条提示上，或者少些内容。成就、云存档和 Steam 联机都用不了。先存个档，再进一次看看还在不在。");
 
     /// <summary>The yes of that question after a tap on Start, which starts the game too.</summary>
     public static string TryIt => UiLanguage.Pick("Try it", "试试");
@@ -224,6 +216,9 @@ public static class TitlePageTexts
 
     /// <summary>The heading over the programs of a chosen folder.</summary>
     public static string WhichStarts => UiLanguage.Pick("Which program starts", "启动哪个程序");
+
+    /// <summary>What the row of the programs shows before one is chosen.</summary>
+    public static string NotChosenYet => UiLanguage.Pick("Not chosen yet", "还没选");
 
     /// <summary>The hint at the program that is most likely the right one.</summary>
     public static string ProbablyThisOne => UiLanguage.Pick("Probably this one", "多半是这个");

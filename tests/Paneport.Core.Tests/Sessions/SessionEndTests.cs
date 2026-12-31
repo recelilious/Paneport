@@ -4,11 +4,14 @@
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Library;
+using Paneport.Core.Texts;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Sessions;
@@ -593,6 +596,7 @@ public sealed class SessionEndTests : IDisposable
         _dispatcher.RunPending();
 
         Assert.Equal(new GameEnd(GameEndKind.Ended, null), _controller.End);
+        Assert.Null(_controller.MayBeIncompleteNote);
     }
 
     [Fact]
@@ -635,6 +639,253 @@ public sealed class SessionEndTests : IDisposable
         Assert.Equal(new GameEnd(GameEndKind.NotStarted, _controller.Message), _controller.End);
     }
 
+    // What may be wrong with an added game is said only where the player cannot have played it.
+    [Theory]
+    [InlineData(0, 59, false, true)]
+    [InlineData(1, 59, false, true)]
+    [InlineData(0xC0000005, 59, false, true)]
+    [InlineData(1, 59, true, true)]
+    [InlineData(0, 59, true, false)]
+    [InlineData(0, 60, false, false)]
+    [InlineData(1, 60, false, false)]
+    [InlineData(0xC0000005, 60, true, false)]
+    public async Task AnAddedGameThatEndedSoonMayBeIncomplete(long code, int seconds, bool presented, bool told)
+    {
+        // A present of before the session is none of its pictures.
+        _frames.Present(10);
+        await RunAsync();
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+
+        await EndAsync(code);
+
+        Assert.Equal(told ? GameEndTexts.FilesMayBeIncomplete : null, _controller.MayBeIncompleteNote);
+    }
+
+    [Fact]
+    public async Task AnAddedGameWhoseStartFailedMayBeIncomplete()
+    {
+        _session.LaunchFailure = "SystemFailure";
+
+        await _controller.LaunchAsync(await PlayableAsync(), Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameEndTexts.FilesMayBeIncomplete, _controller.MayBeIncompleteNote);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-9, false)]
+    public async Task ASessionThatFailedIsACauseByItself(long status, bool told)
+    {
+        await RunAsync();
+
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, status, 0, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(told, _controller.MayBeIncompleteNote is not null);
+    }
+
+    // An exact cause says more than a guess. A crash says nothing of why, and a line that names a library
+    // says which file to look for.
+    [Theory]
+    [InlineData(0xC0000135, true, null)]
+    [InlineData(0xC0000005, true, "example.dll")]
+    [InlineData(1, false, "example.dll")]
+    public async Task ALibraryThatALineNamedIsSaidUnlessTheCauseIsExact(long code, bool crashed, string? named)
+    {
+        await RunAsync();
+        Lines(Library);
+        if (crashed)
+        {
+            Lines("wine: Unhandled page fault on read access to 0000000000000000");
+        }
+
+        await EndAsync(code);
+
+        Assert.Equal(named is null ? null : GameEndTexts.FileMayBeMissing(named), _controller.MayBeIncompleteNote);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(NotFound, false)]
+    public async Task ALibraryNamedAfterTheEndChangesTheNoteOrTakesItAway(long code, bool stays)
+    {
+        await RunAsync();
+        await EndAsync(code);
+        Assert.Equal(GameEndTexts.FilesMayBeIncomplete, _controller.MayBeIncompleteNote);
+        var changes = 0;
+        _controller.PropertyChanged += (_, change) =>
+            changes += change.PropertyName == nameof(GameSessionController.Guess) ? 1 : 0;
+
+        Lines(Library);
+        Lines(Library);
+
+        Assert.Equal(1, changes);
+        Assert.Equal(stays ? GameEndTexts.FileMayBeMissing("example.dll") : null, _controller.MayBeIncompleteNote);
+    }
+
+    [Fact]
+    public async Task AGameWithMoreThanOneProgramNamesTheOtherWayToo()
+    {
+        var id = await PlayableAsync();
+        _workspace.AddProgram(id, "bin/orchard.exe");
+        await _controller.LaunchAsync(id, Token);
+
+        await EndAsync(1);
+
+        Assert.Equal(
+            "The game's files may be incomplete. You can add it again from a complete copy. "
+            + "You can also choose another program on the game's page.",
+            _controller.MayBeIncompleteNote);
+        using (EnglishTexts.Chinese())
+        {
+            Assert.Equal("可能是游戏文件不全，可以重新导入试试。也可以在游戏页面换一个程序试试。", _controller.MayBeIncompleteNote);
+        }
+    }
+
+    // What was found in the program says more than a guess at its files.
+    [Fact]
+    public async Task AWrapperIsSaidToHaveBeenStoppedByItsProtection()
+    {
+        await _controller.LaunchAsync(await _workspace.ImportAsync("Orchard", "wrapper"), Token);
+        Lines(Library);
+
+        await EndAsync(1);
+
+        Assert.Equal(GameEndTexts.CopyProtectionMayHaveStopped, _controller.MayBeIncompleteNote);
+    }
+
+    // S8.6.6: a game that names a graphics API that Paneport cannot show yet. It is said only where nothing
+    // was seen, however long the game ran, and then nobody guesses that its files are incomplete.
+    [Theory]
+    [InlineData(0, 5, false, "This game may use DirectX 9, which Paneport does not support yet.")]
+    [InlineData(1, 5, false, "This game may use DirectX 9, which Paneport does not support yet.")]
+    [InlineData(0xC0000005, 5, false, "This game may use DirectX 9, which Paneport does not support yet.")]
+    [InlineData(1, 600, false, "This game may use DirectX 9, which Paneport does not support yet.")]
+    [InlineData(1, 5, true, "The game's files may be incomplete. You can add it again from a complete copy.")]
+    [InlineData(1, 600, true, null)]
+    [InlineData(0, 5, true, null)]
+    public async Task AGameThatNamesDirectX9AndShowsNothingMayUseIt(long code, int seconds, bool presented, string? guess)
+    {
+        await RunAsync("d3d9.dll");
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+
+        await EndAsync(code);
+
+        Assert.Equal("DirectX 9", _controller.UnsupportedGraphics);
+        Assert.Equal(guess, _controller.Guess);
+    }
+
+    [Theory]
+    [InlineData("d3d8.dll", "DirectX 8")]
+    [InlineData("d3d12.dll", "DirectX 12")]
+    [InlineData("vulkan-1.dll", "Vulkan")]
+    [InlineData("d3d11.dll", null)]
+    public async Task TheApiIsNamedAsPlayersKnowIt(string library, string? name)
+    {
+        await RunAsync(library);
+        await EndAsync(1);
+
+        Assert.Equal(name, _controller.UnsupportedGraphics);
+        Assert.Equal(name is null ? GameEndTexts.FilesMayBeIncomplete : GameEndTexts.MayUse(name), _controller.Guess);
+        Assert.Equal(
+            name is null ? 0 : 1,
+            _workspace.Log.Lines.Count(line => line.Message == $"The program names {name}, which Paneport cannot show yet."));
+    }
+
+    // A player gives up a game that shows nothing, and then wants to know why.
+    [Fact]
+    public async Task AGameWithoutAPictureThatThePlayerQuitSaysItToo()
+    {
+        await RunAsync("d3d9.dll");
+        _time.Advance(TimeSpan.FromMinutes(3));
+
+        _controller.Quit();
+        _controller.Quit();
+        _dispatcher.RunPending();
+
+        Assert.Equal(new GameEnd(GameEndKind.Ended, null), _controller.End);
+        Assert.Equal(GameEndTexts.MayUse("DirectX 9"), _controller.Guess);
+        using (EnglishTexts.Chinese())
+        {
+            Assert.Equal("这个游戏可能用的是 DirectX 9，Paneport 现在还不支持。", _controller.Guess);
+        }
+    }
+
+    [Fact]
+    public async Task AMissingFileIsSaidBesideTheApiAndAnExactCauseAlone()
+    {
+        await RunAsync("d3d9.dll");
+        Lines(Library);
+        await EndAsync(1);
+        Assert.Equal(
+            GameEndTexts.MayUse("DirectX 9") + " " + GameEndTexts.FileMayBeMissing("example.dll"), _controller.Guess);
+
+        // The exact cause comes with a line after the end.
+        using var other = new SessionEndTests();
+        await other.RunAsync("d3d9.dll");
+        await other.EndAsync(NotFound);
+        Assert.Equal(GameEndTexts.MayUse("DirectX 9"), other._controller.Guess);
+        other.Lines(Library);
+        Assert.Null(other._controller.Guess);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AProgramThatNeverRanSaysNothingOfItsPicture(bool failed)
+    {
+        // The launch fails, or the session ends during the launch and no program was seen.
+        _session.LaunchFailure = failed ? "SystemFailure" : null;
+        _session.DuringLaunch = () =>
+        {
+            if (!failed)
+            {
+                _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+            }
+        };
+
+        await _controller.LaunchAsync(await PlayableAsync("d3d9.dll"), Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameEndKind.NotStarted, _controller.End?.Kind);
+        Assert.Equal(failed ? GameEndTexts.FilesMayBeIncomplete : null, _controller.Guess);
+    }
+
+    [Fact]
+    public async Task ASessionThatTheHostEndedWithAStatusSaysNothingOfThePicture()
+    {
+        await RunAsync("d3d9.dll");
+
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 5, 0, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Null(_controller.Guess);
+    }
+
+    [Fact]
+    public async Task TheCheckProgramIsNoGameOfThePlayers()
+    {
+        _workspace.ReviewGameCheck(_workspace.BringGameCheck());
+        await _workspace.Importer.PlaceGameCheckAsync();
+        await _controller.LaunchAsync(GameCheck.Id, Token);
+
+        await EndAsync(1);
+
+        Assert.Null(_controller.MayBeIncompleteNote);
+    }
+
     private GameSessionController Controller(JitFlow jit, IFrameSource? frames, FakeCloseRequest? closer) => new(
         _workspace.Compat,
         _workspace.Importer,
@@ -651,16 +902,25 @@ public sealed class SessionEndTests : IDisposable
         frames: frames,
         closer: closer);
 
-    private async Task<Paneport.Core.Library.TitleId> PlayableAsync()
+    // An added game whose program also imports a library, or none.
+    private async Task<TitleId> PlayableAsync(string? library = null)
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
-        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        if (library is not null)
+        {
+            var image = new SyntheticImage();
+            image.Imports.Add("KERNEL32.dll");
+            image.Imports.Add(library);
+            await File.WriteAllBytesAsync(
+                Path.Combine(_workspace.Importer.InstallFolderOf(id), SyntheticFolder.MainProgram), image.Build(), Token);
+        }
+
         return id;
     }
 
-    private async Task RunAsync()
+    private async Task RunAsync(string? library = null)
     {
-        await _controller.LaunchAsync(await PlayableAsync(), Token);
+        await _controller.LaunchAsync(await PlayableAsync(library), Token);
         Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
     }
 

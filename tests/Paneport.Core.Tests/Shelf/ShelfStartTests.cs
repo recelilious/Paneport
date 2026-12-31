@@ -30,7 +30,6 @@ public sealed class ShelfStartTests : IDisposable
     public async Task StartOpensTheProgramsPageAndStartsItAndTheRowOnlyOpensThePage(bool taps)
     {
         var id = await AddAsync();
-        await _games.Workspace.Importer.DeclareNoCegAsync(id, true, Token);
         var row = _fixture.Row("Orchard");
 
         await (taps ? row.RunCommand : row.OpenCommand).ExecuteAsync(null);
@@ -41,18 +40,49 @@ public sealed class ShelfStartTests : IDisposable
         Assert.Equal(taps ? GameLaunchPhase.Running : GameLaunchPhase.Idle, _games.Controller.Phase);
     }
 
-    // The question about the copy protection comes over the page, and its yes starts the program.
+    // An older version's record may refuse or warn of a program that only what was found may, so the start
+    // waits until the files are read once more.
     [Fact]
-    public async Task StartAsksOnThePageWhatHasToBeAskedFirst()
+    public async Task StartOfAProgramWithAnOlderRecordChecksItsFilesAndThenStartsIt()
     {
-        await AddAsync();
+        var id = await AddAsync();
+        await _games.Workspace.Device.UpdateAsync(
+            id, entry => entry! with { Drm = entry.Drm! with { SteamApi = true, SteamStub = true } }, Token);
 
         await _fixture.Row("Orchard").RunCommand.ExecuteAsync(null);
 
         var page = Assert.IsType<TitlePageViewModel>(_fixture.Frame.SelectedPages.Top);
         await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
-        Assert.NotNull(page.Question);
-        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
+        Assert.Null(page.Question);
+        Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
+    }
+
+    // The page says that a protected program will most likely not open. The first start from the shelf
+    // stops there, so that the player can read it, and a later one goes on.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheFirstStartOfAProtectedProgramWaitsForATapOnItsPage(bool played)
+    {
+        var id = await AddAsync("wrapper");
+        if (played)
+        {
+            await _fixture.Store.PlayedAsync(id);
+            await _fixture.ShowAsync();
+        }
+
+        await _fixture.Row("Orchard").RunCommand.ExecuteAsync(null);
+        var page = Assert.IsType<TitlePageViewModel>(_fixture.Frame.SelectedPages.Top);
+        await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.Equal(played ? GameLaunchPhase.Running : GameLaunchPhase.Idle, _games.Controller.Phase);
+        if (!played)
+        {
+            Assert.Equal((true, TitlePageTexts.ProtectedCanBeTried), (page.CanAct, page.Line));
+            Assert.Null(page.Question);
+            await page.ActCommand.ExecuteAsync(null);
+            Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
+        }
     }
 
     // A Steam game that may be tried without Steam: Start opens its page, which asks, and the yes
@@ -79,9 +109,9 @@ public sealed class ShelfStartTests : IDisposable
         Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
     }
 
-    private async Task<TitleId> AddAsync()
+    private async Task<TitleId> AddAsync(string kind = "clean")
     {
-        var id = await _games.Workspace.ImportAsync("Orchard", "clean");
+        var id = await _games.Workspace.ImportAsync("Orchard", kind);
         _fixture.Added.Add(new Title(id, "Orchard", InstallState.Installed, LaunchPath.Direct));
         await _fixture.ShowAsync();
         return id;

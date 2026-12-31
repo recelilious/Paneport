@@ -67,7 +67,7 @@ public enum ClassificationReason
     /// <summary>
     /// A file or folder in the install folder is a link (a symbolic link or another reparse point).
     /// The classifier neither opens nor follows it, so what it points at is not ruled out as the
-    /// Steam API.
+    /// Steam API. A link under the file name of the API is <see cref="SteamApiFile"/> instead.
     /// </summary>
     LinkNotFollowed,
 }
@@ -139,7 +139,7 @@ public static class FolderClassifier
     /// <exception cref="UnauthorizedAccessException">The folder or a file could not be read.</exception>
     public static ClassificationResult Classify(
         string installFolder, string? mainProgram, CancellationToken cancellationToken = default) =>
-        Classify(installFolder, mainProgram, null, false, cancellationToken);
+        Classify(installFolder, mainProgram, null, null, false, cancellationToken);
 
     // The same classification, which also hands out each file that it met, by its relative path
     // (empty for an install folder that is a link), so that what a program file is stays decided
@@ -148,9 +148,14 @@ public static class FolderClassifier
     //
     // wrapperAnywhere is for a Steam title, whose main program may be a launcher: the wrapper's
     // section then counts in every program file (C-0007 section 5).
+    //
+    // ownProgram is the program that a Steam title starts by itself, where the user chose another: it
+    // is judged like the main one, so a choice takes no doubt about it away. One that is not in the
+    // folder is such a doubt.
     internal static ClassificationResult Classify(
         string installFolder,
         string? mainProgram,
+        string? ownProgram,
         Action<string, FolderFileKind>? met,
         bool wrapperAnywhere,
         CancellationToken cancellationToken)
@@ -164,7 +169,12 @@ public static class FolderClassifier
         var findings = new List<ClassificationFinding>();
         var appIdFile = false;
         PeImage? main = null;
-        var mainSeen = false;
+        PeImage? own = null;
+        if (ownProgram == mainProgram)
+        {
+            ownProgram = null;
+        }
+
         var filesSeen = 0;
         long bytesRead = 0;
         foreach (var entry in Walk(installFolder, cancellationToken))
@@ -188,8 +198,11 @@ public static class FolderClassifier
             if (entry.IsLink)
             {
                 // A link is neither opened nor followed: what it points at is not part of the install
-                // folder, and it might point at the Steam API, so the API is not ruled out.
-                findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, relative, false));
+                // folder, and it might point at the Steam API, so the API is not ruled out. A link under
+                // the API's file name counts as found.
+                findings.Add(IsApiFile(Path.GetFileName(file).TrimEnd(ClientFolderEntry.WineLinkSuffix))
+                    ? new(ClassificationMarker.SteamApi, ClassificationReason.SteamApiFile, relative, true)
+                    : new(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, relative, false));
                 met?.Invoke(relative, FolderFileKind.Link);
                 continue;
             }
@@ -200,20 +213,20 @@ public static class FolderClassifier
                 appIdFile = true;
             }
 
-            if (IsApiName(name) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            if (IsApiFile(name))
             {
                 findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.SteamApiFile, relative, true));
             }
 
             var isMain = mainProgram is not null && string.Equals(relative, mainProgram, StringComparison.Ordinal);
-            mainSeen |= isMain;
+            var isOwn = ownProgram is not null && string.Equals(relative, ownProgram, StringComparison.Ordinal);
             var named = s_programExtensions.Any(extension => name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
             PeImage? image;
             bool looksLikeProgram;
             var opened = true;
             try
             {
-                image = ReadProgram(file, named || isMain, out looksLikeProgram, ref bytesRead);
+                image = ReadProgram(file, named || isMain || isOwn, out looksLikeProgram, ref bytesRead);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -228,6 +241,10 @@ public static class FolderClassifier
             {
                 main = image;
             }
+            else if (isOwn)
+            {
+                own = image;
+            }
 
             var program = named || looksLikeProgram;
             met?.Invoke(relative, !opened ? FolderFileKind.Unread : program ? FolderFileKind.Program : FolderFileKind.Other);
@@ -240,9 +257,9 @@ public static class FolderClassifier
 
                 // Where the wrapper's section counts in every program file, a program whose
                 // sections cannot be read, or a file that did not open, leaves it not ruled out. A
-                // file with no PE header is no program that could be wrapped. The main program's
-                // case is below.
-                if (wrapperAnywhere && !isMain && (looksLikeProgram || !opened))
+                // file with no PE header is no program that could be wrapped. The case of the main
+                // program and of the title's own is below.
+                if (wrapperAnywhere && !isMain && !isOwn && (looksLikeProgram || !opened))
                 {
                     findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.UnreadableProgram, relative, false));
                 }
@@ -250,8 +267,8 @@ public static class FolderClassifier
                 continue;
             }
 
-            // The main program's own section is found with its other signals.
-            if (wrapperAnywhere && !isMain && HasWrapperSection(image))
+            // The section of the main program and of the title's own is found with their other signals.
+            if (wrapperAnywhere && !isMain && !isOwn && HasWrapperSection(image))
             {
                 findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.WrapperSection, relative, true));
             }
@@ -270,13 +287,14 @@ public static class FolderClassifier
         {
             findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.NoMainProgram, string.Empty, false));
         }
-        else if (!mainSeen || main is null)
-        {
-            findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.UnreadableMainProgram, mainProgram, false));
-        }
         else
         {
             ClassifyMainProgram(main, mainProgram, findings);
+        }
+
+        if (ownProgram is not null)
+        {
+            ClassifyMainProgram(own, ownProgram, findings);
         }
 
         var drm = new DrmClassification
@@ -334,7 +352,8 @@ public static class FolderClassifier
                 }
                 else
                 {
-                    yield return new WalkEntry(info.FullName, false);
+                    // Wine keeps a link to a file as a file of that name.
+                    yield return new WalkEntry(info.FullName, info.Name.EndsWith(ClientFolderEntry.WineLinkSuffix));
                 }
             }
         }
@@ -342,12 +361,19 @@ public static class FolderClassifier
 
     private readonly record struct WalkEntry(string Path, bool IsLink, bool IsKeptFolder = false);
 
-    // The signals of the main program. A named wrapper section is a finding; anything unusual about
-    // the image is a marker that cannot be ruled out, never a clean program.
-    private static void ClassifyMainProgram(PeImage image, string path, List<ClassificationFinding> findings)
+    // The signals of the main program, or of the title's own. A named wrapper section is a finding;
+    // anything unusual about the image, or no image, is a marker that cannot be ruled out, never a clean
+    // program.
+    private static void ClassifyMainProgram(PeImage? image, string path, List<ClassificationFinding> findings)
     {
         void add(ClassificationReason reason, bool certain = false) =>
             findings.Add(new(ClassificationMarker.SteamStub, reason, path, certain));
+
+        if (image is null)
+        {
+            add(ClassificationReason.UnreadableMainProgram);
+            return;
+        }
 
         if (HasWrapperSection(image))
         {
@@ -433,6 +459,10 @@ public static class FolderClassifier
         stream.ReadExactly(signature);
         return signature.SequenceEqual("PE\0\0"u8);
     }
+
+    // Whether a file, or a link, has the name of the Steam API's library.
+    private static bool IsApiFile(string name) =>
+        IsApiName(name) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
 
     // The name of an imported library or a file, with or without its extension and in any letter case.
     private static bool IsApiName(string name)

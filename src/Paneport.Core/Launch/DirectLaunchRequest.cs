@@ -71,17 +71,9 @@ public static class DirectLaunchRequest
             return (null, LaunchTexts.ProgramMissing);
         }
 
-        if (title.Device.Entry?.Executable is { } device)
+        if (title.Device.Entry?.Executable is { } device && !MayStart(device, title.Bundled.Entry?.Executable, program))
         {
-            var reviewed = title.Bundled.Entry?.Executable;
-            if (reviewed is null
-                || !string.Equals(device.Path, reviewed.Path, StringComparison.Ordinal)
-                || !(device.Arguments ?? []).SequenceEqual(reviewed.Arguments ?? [], StringComparer.Ordinal)
-                || GameSessionConfig.StartFolderOf(program, device.WorkingDirectory)
-                    != GameSessionConfig.StartFolderOf(program, reviewed.WorkingDirectory))
-            {
-                return (null, LaunchTexts.ArgumentsNotReviewed);
-            }
+            return (null, LaunchTexts.ArgumentsNotReviewed);
         }
 
         var (config, problem) = GameSessionConfig.Create(
@@ -116,4 +108,15 @@ public static class DirectLaunchRequest
         ArgumentNullException.ThrowIfNull(name);
         return name.StartsWith("steam", StringComparison.OrdinalIgnoreCase);
     }
+
+    // The reviewed program starts only as it was reviewed. One that the user chose is a path alone: no
+    // arguments, and it starts in its own folder. Where that is the reviewed one, the merge has put the
+    // reviewed arguments and folder in its place.
+    private static bool MayStart(ExecutableSpec device, ExecutableSpec? reviewed, string program) =>
+        device is { Arguments: null, WorkingDirectory: null }
+        || (reviewed is not null && string.Equals(device.Path, reviewed.Path, StringComparison.Ordinal)
+            ? (device.Arguments ?? []).SequenceEqual(reviewed.Arguments ?? [], StringComparer.Ordinal)
+                && GameSessionConfig.StartFolderOf(program, device.WorkingDirectory)
+                    == GameSessionConfig.StartFolderOf(program, reviewed.WorkingDirectory)
+            : device is { Arguments.Count: 0, WorkingDirectory: null });
 }

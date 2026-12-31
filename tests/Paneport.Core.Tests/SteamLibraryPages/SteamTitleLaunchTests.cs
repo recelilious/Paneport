@@ -63,7 +63,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
 
         var page = await OpenAsync(Installed);
 
-        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
+        Assert.Equal(SteamTitleDetailsViewModel.NeedsDock, page.LaunchText);
         Assert.Equal(
             [
                 SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound),
@@ -146,7 +146,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
 
         Assert.Equal([Id], _classification.Calls);
         Assert.False(page.IsChecking);
-        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
+        Assert.Equal(SteamTitleDetailsViewModel.NeedsDock, page.LaunchText);
         Assert.Equal(2, Lines(page).Length);
         Assert.False(page.CanCheckAgain);
     }
@@ -176,7 +176,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
 
         // Nothing changed before the UI thread ran what was queued.
         Assert.Equal(SteamTitleDetailsViewModel.NotClassifiedYet, page.LaunchText);
-        await RunUntilAsync(() => page.LaunchText == LaunchTexts.CopyProtection);
+        await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.NeedsDock);
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
     [Fact]
     public async Task ThePageHasTheFilesCheckedOnceBeforeItSaysWhyATitleCannotStart()
     {
-        await _files.DockAsync(Id);
+        await NoProgramAsync();
         var hold = _classification.Hold();
 
         var page = await OpenAsync(Installed);
@@ -225,7 +225,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
         Assert.True(page.IsChecking);
         hold.SetResult();
         await page.LineCheck;
-        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
+        Assert.Equal(LaunchTexts.NoKnownProgram, page.LaunchText);
 
         // Once for a page, also when the library tells more.
         _fixture.Publish(SteamSamples.State([Installed with { Size = 1 }]));
@@ -238,7 +238,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
     [Fact]
     public async Task ACheckForTheLineThatTheUserLeftRunsAgain()
     {
-        await _files.DockAsync(Id);
+        await NoProgramAsync();
         var hold = _classification.Hold();
         var page = await OpenAsync(Installed);
         await _classification.Entered.Task;
@@ -251,32 +251,35 @@ public sealed class SteamTitleLaunchTests : IDisposable
         await page.LineCheck;
 
         Assert.Equal([Id, Id], _classification.Calls);
-        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
+        Assert.Equal(LaunchTexts.NoKnownProgram, page.LaunchText);
     }
 
     [Fact]
     public async Task ATitleThatThisRunHasScannedIsNotCheckedAgainForItsLine()
     {
-        await _files.DockAsync(Id);
+        await NoProgramAsync();
         var drm = new DrmClassification { SteamApi = false, SteamStub = false };
-        _classification.SetLatest(Id, new SteamScan(Id, "content", new ClassificationResult(drm, [], null)));
+        _classification.SetLatest(
+            Id, new SteamScan(Id, "content", new ClassificationResult(drm, [], null)) { Programs = ["Tool.exe"] });
 
         var page = await OpenAsync(Installed);
         await page.LineCheck;
 
         Assert.Empty(_classification.Calls);
-        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
+        Assert.Equal(TitlePageTexts.ProgramNotKnown, page.LaunchText);
     }
 
+    // A download of an older Paneport kept nothing of Steam's: without a program of a reviewed entry
+    // none is known, and the page says so as for any other title.
     [Fact]
-    public async Task ADownloadThatKeptNothingOfSteamsAsksForAnUpdateInPlaceOfTheOtherLines()
+    public async Task ADownloadThatKeptNothingOfSteamsHasNoLineOfItsOwn()
     {
         await _files.DeviceAsync(Id, steamApi: false, steamStub: true);
 
         var page = await OpenAsync(Installed);
         await page.LineCheck;
 
-        Assert.Equal(LaunchTexts.OlderDownload, page.LaunchText);
+        Assert.Equal(LaunchTexts.NoKnownProgram, page.LaunchText);
         Assert.Contains(SteamLaunchDecision.TextOf(SteamLaunchReason.NoSteamFacts), Lines(page));
     }
 
@@ -288,6 +291,13 @@ public sealed class SteamTitleLaunchTests : IDisposable
         await OpenAsync(Installed);
 
         Assert.Empty(_classification.Calls);
+    }
+
+    // A title of the Dock path whose program nothing names.
+    private async Task NoProgramAsync()
+    {
+        _files.Bundled(Id, CegStatus.Unknown, program: null);
+        await _files.DeviceAsync(Id, steamApi: true, steamStub: false);
     }
 
     // The reload after a Classified event reads files, so the test lets the queue run until it

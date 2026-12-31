@@ -105,9 +105,7 @@ public sealed partial class ChinesePagesTests
             Look("imported-title-removal", harness.Window, findings);
             Press(Find<Button>(page, "KeepTitle"));
 
-            Press(Find<Button>(page, "Declare"));
             await WaitAsync(harness, () => Find<Button>(page, "Launch").IsEffectivelyEnabled);
-            Look("imported-title-declared", harness.Window, findings);
             Press(Find<Button>(page, "Launch"));
             await WaitAsync(harness, () => game.Controller.Phase == GameLaunchPhase.Running);
             game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0xC0000005, 7, 0));

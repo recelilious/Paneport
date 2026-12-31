@@ -43,7 +43,7 @@ public static class PreparationTexts
 
     /// <summary>What to check when StikDebug has not attached.</summary>
     public static string NotConnectedText => UiLanguage.Pick(
-        "Check that LocalDevVPN is on, then try again.", "看看 LocalDevVPN 开了没有，再试一次。");
+        "Check that Clash Mi or LocalDevVPN is on, then try again.", "看看 Clash Mi 或 LocalDevVPN 开了没有，再试一次。");
 
     /// <summary>The button that opens the helper app again.</summary>
     public static string TryAgain => UiLanguage.Pick("Try again", "再试一次");

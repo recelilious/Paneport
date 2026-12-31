@@ -132,6 +132,7 @@ public sealed class SteamLibraryQueueTests
         workspace.LogOn();
         var library = await workspace.StartAsync();
         using var watcher = new StateWatcher(library);
+        await watcher.WhenListedAsync(AppId);
         var hold = workspace.Server.HoldFrom(3);
         await library.InstallAsync(AppId, CancellationToken.None);
         await hold.WhenEnteredAsync(ChunkFetcher.Workers, Token);

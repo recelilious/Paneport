@@ -21,6 +21,8 @@
 = edges: set-event: pass
 = edges: layout-only: running
 = edges: layout-only: pass
+= edges: released-early: running
+= edges: released-early: pass
 = edges: no-vertex-shader: running
 = edges: no-vertex-shader: pass
 = result: pass

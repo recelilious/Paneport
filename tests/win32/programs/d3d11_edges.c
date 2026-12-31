@@ -21,6 +21,7 @@
 //   shared            textures and a fence that ask to be shared, used on their one device
 //   set-event         IDXGIDevice3::EnqueueSetEvent, which must set the event
 //   layout-only       draws between which only the input layout changes
+//   released-early    devices that go right after they draw, while their shaders are being compiled
 //   no-vertex-shader  draws with no vertex shader bound, which are left out. Only by name, and on
 //                     Windows only with --warp, because a GPU may lose its device there
 //
@@ -1960,6 +1961,78 @@ static void layout_only(struct edges *edges) {
     pp_quads_release_texture(&target);
 }
 
+// ---- released-early -------------------------------------------------------------------------
+
+#define EARLY_DEVICES 12U
+
+// One device: it draws a triangle with two shaders that no other device has, so that they are
+// compiled anew, and goes at once.
+static bool draw_and_release(struct edges *edges, unsigned index) {
+    struct pp_quads_gpu gpu = {NULL, NULL, D3D_FEATURE_LEVEL_11_0};
+    struct pp_quads_texture target = {NULL, NULL, NULL};
+    ID3D11VertexShader *vertex = NULL;
+    ID3D10Blob *code = NULL;
+    char source[512];
+    (void)snprintf(source, sizeof source,
+                   "float4 vs_own(uint id : SV_VertexID) : SV_POSITION {\n"
+                   "    return float4(id == 1 ? 3.0 : -1.0, id == 2 ? %u.0 : -1.0, 0.0, 1.0);\n"
+                   "}\n"
+                   "float4 ps_own(float4 at : SV_POSITION) : SV_TARGET {\n"
+                   "    return sin(at.x * %u.0) * float4(0.1, 0.2, 0.3, 1.0);\n"
+                   "}\n",
+                   index + 3U, index + 1U);
+    if (!pp_quads_create_device(edges->run, &gpu, edges->warp, 0U)) {
+        return false;
+    }
+    ID3D11PixelShader *pixel = pp_quads_pixel_shader(edges->run, &gpu, source, "ps_own");
+    code = pp_quads_compile(edges->run, &gpu, source, "vs_own", "vs_4_0");
+    const bool ready =
+        (pixel != NULL && code != NULL &&
+         succeeded(edges, "CreateVertexShader",
+                   ID3D11Device_CreateVertexShader(gpu.device, ID3D10Blob_GetBufferPointer(code),
+                                                   ID3D10Blob_GetBufferSize(code), NULL,
+                                                   &vertex)) &&
+         pp_quads_target(edges->run, &gpu, SIDE, SIDE, DXGI_FORMAT_R8G8B8A8_UNORM, &target)) != 0;
+    if (ready) {
+        ID3D11DeviceContext_OMSetRenderTargets(gpu.context, 1U, &target.target, NULL);
+        ID3D11DeviceContext_IASetPrimitiveTopology(gpu.context,
+                                                   D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_VSSetShader(gpu.context, vertex, NULL, 0U);
+        ID3D11DeviceContext_PSSetShader(gpu.context, pixel, NULL, 0U);
+        set_viewport(gpu.context, SIDE, SIDE);
+        ID3D11DeviceContext_Draw(gpu.context, 3U, 0U);
+    }
+    PP_QUADS_RELEASE(code);
+    PP_QUADS_RELEASE(vertex);
+    PP_QUADS_RELEASE(pixel);
+    pp_quads_release_texture(&target);
+    // This sends the draw and does not wait for it.
+    pp_quads_release_device(&gpu);
+    return ready;
+}
+
+// The devices end while DXMT compiles their shaders, as those of a game do that ends while it
+// loads. What goes wrong there ends the program or stops it, or shows in the draw after it.
+static void released_early(struct edges *edges) {
+    struct pp_quads_texture target = {NULL, NULL, NULL};
+    for (unsigned index = 0U; index < EARLY_DEVICES; index++) {
+        if (!draw_and_release(edges, index)) {
+            return;
+        }
+    }
+    if (start_target(edges, &target)) {
+        const struct painted drawn = {{8.0F, 8.0F, 40.0F, 40.0F}, green};
+        ID3D11Buffer *quad = make_quad(edges, SIDE, SIDE, drawn.place, 0.0F, drawn.color);
+        if (quad != NULL) {
+            clear_target(edges->gpu.context, target.target, grey);
+            draw_quad(edges->gpu.context, quad);
+            expect_picture(edges, "a draw after them", target.texture, grey, &drawn, 1U);
+        }
+        PP_QUADS_RELEASE(quad);
+    }
+    pp_quads_release_texture(&target);
+}
+
 // ---- no-vertex-shader -----------------------------------------------------------------------
 
 static bool runs_under_wine(void) {
@@ -2041,6 +2114,7 @@ static const struct step steps[] = {
     {"shared", shared, true},
     {"set-event", set_event, true},
     {"layout-only", layout_only, true},
+    {"released-early", released_early, true},
     {"no-vertex-shader", no_vertex_shader, false},
 };
 

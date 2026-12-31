@@ -74,9 +74,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(ValuesDiffer, "The values on the page of the new program");
         foreach (var yes in (bool[])[false, true])
         {
-            var control = Switch();
-            control.SetState(true, false);
-            control.SendActionForControlEvents(UIControlEvent.ValueChanged);
+            SwitchTo(true);
             await AnswerAsync(TitlePage(), yes);
             await UntilAsync(
                 () => TitlePage().IsSwitchOn != yes ? "the view model says otherwise"
@@ -217,7 +215,15 @@ internal sealed partial class NativePageWalk
         !TitlePage().Settings!.CanReset ? "no value is the title's own"
         : TitleDiffers() ?? (PathOnTheTitlePage(IsTheReset) is null ? "the list has no reset" : null);
 
-    // The switch of the declaration is in the last row.
+    // As a tap on the switch does it.
+    private void SwitchTo(bool on)
+    {
+        var control = Switch();
+        control.SetState(on, false);
+        control.SendActionForControlEvents(UIControlEvent.ValueChanged);
+    }
+
+    // The switch of the declaration or of a start without Steam is in the last row.
     private UISwitch Switch()
     {
         var list = ListOf(Page()!.View!)!;
@@ -288,7 +294,7 @@ internal sealed partial class NativePageWalk
         if (page.HasSection)
         {
             wanted.AddRange([page.SectionHeader, page.OffersPrograms ? page.Program.Value : string.Empty]);
-            wanted.Add(page.OffersSwitch ? page.SwitchText : string.Empty);
+            wanted.AddRange(page.OffersSwitch ? [page.SwitchText, page.SwitchNote] : []);
         }
 
         wanted.AddRange([page.Facts.Count > 0 ? page.FactsHeader : string.Empty, .. page.Facts.SelectMany(TextsOf)]);

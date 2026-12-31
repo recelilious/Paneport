@@ -20,7 +20,8 @@ namespace Paneport.DeviceTest.NativePages;
 
 // Games over invented files in a folder that is made afresh at each launch: what the pages of a title read, save,
 // add and remove there is real, and a start goes to SampleRuntime, where nothing runs. With a screen, a started game
-// shows on it as the app shows one, with the menu, the on-screen controls and the input.
+// shows on it as the app shows one, with the menu, the on-screen controls and the input. With Steam titles of its own,
+// those pages offer a start without Steam, and that start goes the same way.
 internal static class SampleGames
 {
     private const long FreeBytes = 64_000_000_000;
@@ -34,7 +35,8 @@ internal static class SampleGames
         ISettingsStore settings,
         IUserDefaultsStore userDefaults,
         IUiDispatcher dispatcher,
-        Func<RootViewController?>? screen)
+        Func<RootViewController?>? screen,
+        SampleSteamGames? steamGames)
     {
         var games = running.Games ?? throw new InvalidOperationException("The app has no games.");
         if (Directory.Exists(folder))
@@ -61,6 +63,7 @@ internal static class SampleGames
         SaveTheGameCheck(reviewed, Path.Combine(folder, GameCheck.FolderName));
         _ = importer.PlaceGameCheckAsync();
         SaveTheSteamTitle(reviewed, own);
+        steamGames?.Save(compat, reviewed, own, Path.Combine(folder, "steam"));
         SaveTheAddedProgram(importer, own);
         AddWaitingFolders(importer.ImportFolder);
         var controller = new GameSessionController(
@@ -76,6 +79,7 @@ internal static class SampleGames
             dispatcher,
             phone,
             running.Log,
+            steam: steamGames,
             ownPresets: presets);
         var records = new SessionRecordStore(Path.Combine(folder, RecordsFolderName), running.Log);
         var monitor = new SessionMonitor(
@@ -235,7 +239,7 @@ internal static class SampleGames
         AddProgram(Path.Combine(importFolder, "Plum Engine"), "Plum.exe");
     }
 
-    private static byte[] AddProgram(string folder, string path, params byte[] behind)
+    internal static byte[] AddProgram(string folder, string path, params byte[] behind)
     {
         var file = Path.Combine(folder, path);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -244,7 +248,7 @@ internal static class SampleGames
         return bytes;
     }
 
-    private static void Save(string folder, CompatLayer layer, TitleEntry entry) =>
+    internal static void Save(string folder, CompatLayer layer, TitleEntry entry) =>
         File.WriteAllBytes(Path.Combine(folder, $"{entry.Id.ToTitleId()}.json"), TitleEntryJson.Write(entry, layer));
 
     // No game takes the input.

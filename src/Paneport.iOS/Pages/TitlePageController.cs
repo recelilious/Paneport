@@ -122,7 +122,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         var sections = Wanted();
         var shape = string.Join('|', sections.Select(section => $"{section.Name}:{string.Join(',', section.Items)}"));
         var names = sections.Select(section => section.Name).ToList();
-        var footers = string.Join('|', names.Where(_contents.HasFooter));
+        var footers = string.Join('|', [.. names.Where(_contents.HasFooter), _model.SwitchNote]);
         var changed = shape != _shape;
         if (changed)
         {
@@ -139,7 +139,8 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             _source.ApplySnapshot(snapshot, ViewIfLoaded?.Window is not null);
         }
 
-        // A footer that came or went changes the layout; one that stays may say something else now.
+        // A footer that came or went changes the layout, and so does the switch's note once it says something
+        // else; a footer that stays may say something else now.
         if (footers != _footers)
         {
             _footers = footers;

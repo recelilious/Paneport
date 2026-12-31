@@ -7,6 +7,7 @@ using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
 using Paneport.IOS;
@@ -34,7 +35,11 @@ internal static class SampleServices
         });
         var jit = new JitFlow(phone, phone, running.Jit.VerifiedBuilds, "com.example.sample", 1, phone, running.Log);
         var userDefaults = new SampleUserDefaultsStore();
-        var games = SampleGames.Create(running, phone, jit, folder, settings, userDefaults, dispatcher, screen);
+        var steamGames = TitlePictures.ShowsAStartWithoutSteam(page) || page == PlayPictures.EndWithoutSteam
+            ? new SampleSteamGames { IsChosen = page is TitlePictures.WithoutSteamOn or PlayPictures.EndWithoutSteam }
+            : null;
+        var games = SampleGames.Create(
+            running, phone, jit, folder, settings, userDefaults, dispatcher, screen, steamGames);
         if (PlayPictures.HasACutGame(page))
         {
             SampleGames.LeaveACutRecord(folder, now);
@@ -76,7 +81,7 @@ internal static class SampleServices
             LastUsed = new SampleLastUsedStore(SampleTitles.Uses(now)),
             SteamLibrary = new SteamLibraryServices(steam, dispatcher, games.Compat, phone)
             {
-                Classification = new SampleRuntime(),
+                Classification = steamGames ?? (ISteamClassification)new SampleRuntime(),
                 Games = games,
                 Covers = SampleCovers.StoreFor(steam.State.Titles, folder, running.Log),
             },

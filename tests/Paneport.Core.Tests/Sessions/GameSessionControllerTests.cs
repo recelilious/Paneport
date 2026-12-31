@@ -1140,6 +1140,20 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(PrefixMode.Shared, (await _workspace.Device.LoadAsync(TestEntries.SteamId, Token)).Entry!.Prefix);
     }
 
+    // Stage S8.6.4: the note of a first start keeps the player's choice to start without Steam.
+    [Fact]
+    public async Task TheNoteOfAFirstStartKeepsTheChoiceToStartWithoutSteam()
+    {
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), SteamTitle(), SteamInstallOf());
+        await _workspace.Compat.ChooseWithoutSteamAsync(TestEntries.SteamId, chosen: true, Token);
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        var entry = (await _workspace.Device.LoadAsync(TestEntries.SteamId, Token)).Entry!;
+        Assert.Equal((PrefixMode.Shared, true), (entry.Prefix, entry.WithoutSteam));
+    }
+
     // M7.2: the Steam branch of the launch flow.
     [Fact]
     public async Task ADockDecisionIsRefusedWithItsReasonsAndStartsNothing()

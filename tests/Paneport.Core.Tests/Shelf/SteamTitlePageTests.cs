@@ -721,6 +721,21 @@ public sealed partial class SteamTitlePageTests : IDisposable
         Assert.NotNull(await _games.Workspace.Presets.FindAsync(preset.Id, TitleId.Steam(Id), Token));
     }
 
+    // It stays until the player takes it back (C-0008 section 5).
+    [Fact]
+    public async Task ARemovalLeavesTheChoiceToStartWithoutSteam()
+    {
+        await DirectAsync();
+        await _games.Files.Database.ChooseWithoutSteamAsync(TitleId.Steam(Id), chosen: true, Token);
+        var page = await OpenAsync();
+
+        page.Menu[^1].Single().Command.Execute(null);
+        page.Question!.Yes.Execute(null);
+
+        Assert.Equal([$"remove {Id}"], _fixture.Library.Calls);
+        Assert.True((await _games.Files.Database.Device.LoadAsync(TitleId.Steam(Id), Token)).Entry!.WithoutSteam);
+    }
+
     [Fact]
     public async Task APageFollowsATitleThatIsUpdatedOrRemovedWhileItIsOpen()
     {

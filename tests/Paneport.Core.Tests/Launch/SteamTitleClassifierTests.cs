@@ -159,6 +159,34 @@ public sealed class SteamTitleClassifierTests : IDisposable
         Assert.False(entry.Drm.SteamAppIdFile);
     }
 
+    // Stage S8.6.4: each scan writes the entry anew, after an update and after a failure too.
+    [Fact]
+    public async Task AScanAfterAnUpdateAndOneThatFailsKeepTheChoiceToStartWithoutSteam()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        var classifier = Classifier(builder);
+        var id = new TitleEntryId { SteamAppId = AppId, Slug = "kept-slug" };
+        await StoreAsync(new TitleEntry { Id = id, WithoutSteam = true });
+
+        await classifier.EnsureCurrentAsync(AppId, Token);
+
+        Assert.True((await DeviceEntryAsync())!.WithoutSteam);
+
+        builder.AddFile("steam_api.dll", new SyntheticImage { IsDll = true }.Build());
+        await builder.UpdateManifestAsync(1001, 112);
+        await classifier.EnsureCurrentAsync(AppId, Token);
+
+        var updated = (await DeviceEntryAsync())!;
+        Assert.Equal((true, true), (updated.Drm!.SteamApi, updated.WithoutSteam));
+
+        var gone = new FixedInstalls(new SteamInstall(AppId, _root.FileOf("not-there"), "build 1"));
+        await Classifier(gone).ClassifyAsync(AppId, Token);
+
+        var failed = (await DeviceEntryAsync())!;
+        Assert.Equal((null, true), (failed.Drm, failed.WithoutSteam));
+    }
+
     [Fact]
     public async Task ARejectedDeviceFileStaysAsItIsAndTheScanSaysSo()
     {

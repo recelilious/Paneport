@@ -69,4 +69,51 @@ public sealed class CompatDatabase
             Defaults = defaults,
         };
     }
+
+    /// <summary>
+    /// Keeps whether the user chose to start a Steam title without Steam (C-0008 section 5), in the
+    /// title's device entry. Everything else in the entry stays; a title without one gets one when
+    /// the choice is made.
+    /// </summary>
+    /// <param name="id">A Steam title's identity.</param>
+    /// <param name="chosen">True to choose it; false to take the choice back.</param>
+    /// <param name="cancellationToken">Cancels the change before the file is replaced.</param>
+    /// <returns>
+    /// False when the title's device entry is one that this build cannot read, such as one that a
+    /// newer build wrote. It stays as it is, because a new one would lose what it holds.
+    /// </returns>
+    /// <exception cref="ArgumentException">The title is not from Steam.</exception>
+    /// <exception cref="IOException">
+    /// A file cannot be read or replaced; the old one stays. Its message can hold a local path,
+    /// so a caller logs only its type.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">
+    /// A file cannot be read or replaced; the old one stays. Its message can hold a local path,
+    /// so a caller logs only its type.
+    /// </exception>
+    public async Task<bool> ChooseWithoutSteamAsync(TitleId id, bool chosen, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (id.Source != TitleSource.Steam)
+        {
+            throw new ArgumentException("Only a Steam title can be started without Steam.", nameof(id));
+        }
+
+        var slug = (await Bundled.LoadAsync(id, cancellationToken).ConfigureAwait(false)).Entry?.Id.Slug;
+        var readable = true;
+        await Device.ChangeReadAsync(
+            id,
+            loaded =>
+            {
+                readable = loaded.Status != TitleEntryStatus.Rejected;
+
+                // Taking the choice back makes no entry where there is none.
+                var written = readable && (chosen || loaded.Entry is not null);
+                return written && OwnEntry.For(id, loaded.Entry, slug) is { } entry
+                    ? entry with { WithoutSteam = chosen ? true : null }
+                    : null;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return readable;
+    }
 }

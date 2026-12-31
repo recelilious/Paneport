@@ -141,6 +141,7 @@ public sealed partial class DockSecondRoundGrammarTests
                 .Concat(report.Steps.Select(step => "step " + step))
                 .Concat(report.Calls.Select(call => "call " + call))
                 .Concat(report.Modules.Select(module => "module " + module))
+                .Concat(DockTryGrammarTests.LinesOfAFailure(report))
                 .Append("version 2")
                 .Append(string.Create(CultureInfo.InvariantCulture, $"exit {report.ExitCode}"));
             Assert.Equal(own.Order(StringComparer.Ordinal), values.Select(value => Mark + value).Order(StringComparer.Ordinal));
@@ -197,7 +198,7 @@ public sealed partial class DockSecondRoundGrammarTests
     }
 
     // A leading zero, or a number above the range that the design's tables give.
-    [GeneratedRegex("^dock-try: (?:[a-z0-9-]+ (?:entry-)?0[0-9]+|guard-[a-z0-9]+ entry-(?:1[89][0-9]|17[4-9]|[2-9][0-9][0-9])|(?:value-(?:u4|u16|a2)|exit) (?:2[5-9]|[3-9][0-9])[0-9]|(?:failure-code|value-h5) [4-9][0-9]{9}|events[a-z0-9-]* [5-9][0-9]{3}|(?:library-size|time-[a-z]+|threads-[a-z]+|modules) (?:1[89]|[2-9][0-9])[0-9]{18})$")]
+    [GeneratedRegex("^dock-try: (?:[a-z0-9-]+ (?:entry-)?0[0-9]+|guard-[a-z0-9]+ entry-(?:1[89][0-9]|17[4-9]|[2-9][0-9][0-9])|(?:value-(?:u4|u16|a2)|exit) (?:2[5-9]|[3-9][0-9])[0-9]|(?:failure-code|value-h5|loader-error) [4-9][0-9]{9}|events[a-z0-9-]* [5-9][0-9]{3}|(?:library-size|time-[a-z]+|threads-[a-z]+|modules) (?:1[89]|[2-9][0-9])[0-9]{18}|" + DockGrammar.FaultOutOfRange + ")$")]
     private static partial Regex OutOfRange();
 
     // A row of the table "answer-": one or more IDs, and then the verdicts.

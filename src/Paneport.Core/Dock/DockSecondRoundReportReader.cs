@@ -21,6 +21,8 @@ internal sealed partial class DockSecondRoundReportReader : DockReportReader
     private readonly List<string> _steps = [];
     private readonly List<string> _calls = [];
     private readonly List<string> _modules = [];
+    private readonly List<DockFault> _programFaults = [];
+    private uint? _loaderError;
     private string? _fault;
     private bool _hasVersion;
     private int? _exit;
@@ -37,6 +39,8 @@ internal sealed partial class DockSecondRoundReportReader : DockReportReader
         Steps = [.. _steps],
         Calls = [.. _calls],
         Modules = [.. _modules],
+        LoaderError = _loaderError,
+        ProgramFaults = [.. _programFaults],
         ExitCode = _exit,
     });
 
@@ -81,6 +85,8 @@ internal sealed partial class DockSecondRoundReportReader : DockReportReader
         _steps.Clear();
         _calls.Clear();
         _modules.Clear();
+        _programFaults.Clear();
+        _loaderError = null;
         _exit = null;
     }
 
@@ -122,6 +128,13 @@ internal sealed partial class DockSecondRoundReportReader : DockReportReader
             case "module":
                 _modules.Add(value);
                 return _modules.Count <= MaxModules ? null : "it names too many modules";
+            case "loader-error":
+                var isFirstError = _loaderError is null;
+                _loaderError = uint.Parse(value, CultureInfo.InvariantCulture);
+                return isFirstError ? null : "it names the error of Windows' loader twice";
+            case "fault":
+                _programFaults.Add(DockFault.Of(value));
+                return _programFaults.Count <= DockFault.Most ? null : "it names too many faults";
             case "exit":
                 _exit = int.Parse(value, CultureInfo.InvariantCulture);
                 return null;
@@ -137,6 +150,11 @@ internal sealed partial class DockSecondRoundReportReader : DockReportReader
     private static bool IsInRange(string name, string value)
     {
         const string Entry = "entry-";
+        if (name == "fault")
+        {
+            return IsFaultInRange(value);
+        }
+
         if (name.StartsWith("answer-", StringComparison.Ordinal))
         {
             return DockSecondRoundReport.IsVerdictOf(name, value);
@@ -152,7 +170,7 @@ internal sealed partial class DockSecondRoundReportReader : DockReportReader
         ulong highest = name switch
         {
             "exit" or "value-u4" or "value-u16" or "value-a2" => byte.MaxValue,
-            "failure-code" or "value-h5" => uint.MaxValue,
+            "failure-code" or "value-h5" or "loader-error" => uint.MaxValue,
             _ when isGuard => 173,
             _ when name.StartsWith("events", StringComparison.Ordinal) => 5000,
             _ => ulong.MaxValue,
@@ -182,6 +200,8 @@ internal sealed partial class DockSecondRoundReportReader : DockReportReader
         + @"|(?<name>ended-at) (?<value>none|guard-(?:x1|c[3-7])|c2|c10|c11|c1-open|c[3-7]|x2|b1|sizes|h[45]|u3|u4|u15|u16|u20|u22|a[23]|c13|c1-closed|unknown)"
         + @"|(?<name>shutdown) (?<value>whole|part|left-out|unknown)"
         + @"|(?<name>module) (?<value>[A-Za-z0-9._+-]{1,64})"
+        + @"|(?<name>loader-error) (?<value>[0-9]{1,10})"
+        + @"|(?<name>fault) (?<value>[0-9]{1,10} (?:read|write|run|read-low|write-low|run-low|other) [A-Za-z0-9._+-]{1,64} [0-9]{1,10})"
         + @"|(?<name>exit) (?<value>[0-9]{1,3}))\z",
         RegexOptions.CultureInvariant)]
     internal static partial Regex Form();

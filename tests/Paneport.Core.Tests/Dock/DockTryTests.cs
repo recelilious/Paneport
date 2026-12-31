@@ -190,6 +190,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             - threads-after: not reported
             - modules: not reported
             Other lines that the program wrote: 0 (counted only, kept nowhere)
+            What Wine's loader said: nothing
             Files in the client folder that were not unpacked, before the cleanup:
             - logs/bootstrap_log.txt
             - ssfn<digits 1>
@@ -212,7 +213,8 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             ["--try", "--client", @"C:\Program Files (x86)\Steam", "--library", "1234:" + LibrarySha], config.Arguments);
         Assert.True(config.CapturesOutput);
         Assert.Equal(ProgramRole.DockHost, config.Role);
-        Assert.Equal(["LANG", "LC_ALL"], config.Environment.Select(pair => pair.Key));
+        Assert.Equal(["LANG", "LC_ALL", "WINEDEBUG"], config.Environment.Select(pair => pair.Key));
+        Assert.Equal("warn+module,trace+loaddll", config.Environment.Single(pair => pair.Key == "WINEDEBUG").Value);
         Assert.Equal(_prefixes.PathOf("dock-try"), _session.PrefixFolder);
 
         // No title can have this prefix.

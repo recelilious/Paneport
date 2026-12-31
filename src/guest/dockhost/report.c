@@ -5,6 +5,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -306,6 +307,9 @@ static SRWLOCK lock = SRWLOCK_INIT;
 static bool reported[DOCK_FACTS];
 static bool has_version;
 static enum dock_report_version version = DOCK_REPORT_FIRST_ROUND;
+// The faults that stand in the report, as their lines.
+static struct line faults[DOCK_REPORT_FAULTS_MAX];
+static unsigned fault_count;
 
 static void add(struct line *line, const char *text) {
     // One byte stays free for the line feed.
@@ -486,16 +490,37 @@ static bool is_plain(wchar_t unit) {
     }
 }
 
-void dock_report_module(const wchar_t *name) {
+// A module's name as a line holds it.
+struct name {
     char text[DOCK_REPORT_MODULE_NAME_MAX + 1U];
+};
+
+static struct name plain_name(const wchar_t *name) {
+    struct name plain = {""};
     size_t length = 0U;
     while (length < DOCK_REPORT_MODULE_NAME_MAX && is_plain(name[length])) {
-        text[length] = (char)name[length];
+        plain.text[length] = (char)name[length];
         length++;
     }
-    text[length] = '\0';
+    if (length == 0U || name[length] != L'\0') {
+        return (struct name){"unknown"};
+    }
+    return plain;
+}
+
+void dock_report_module(const wchar_t *name) {
+    const struct name plain = plain_name(name);
     AcquireSRWLockExclusive(&lock);
-    write_words("module", length > 0U && name[length] == L'\0' ? text : "unknown");
+    write_words("module", plain.text);
+    ReleaseSRWLockExclusive(&lock);
+}
+
+void dock_report_loader_error(uint32_t error) {
+    struct line line = begin_line();
+    add(&line, "loader-error ");
+    add_number(&line, error);
+    AcquireSRWLockExclusive(&lock);
+    write_line(&line);
     ReleaseSRWLockExclusive(&lock);
 }
 
@@ -509,6 +534,42 @@ static bool take_lock_in_time(void) {
         Sleep(LOCK_INTERVAL);
     }
     return true;
+}
+
+// Whether the report has this fault already.
+static bool has_fault(const struct line *line) {
+    for (unsigned index = 0U; index < fault_count; index++) {
+        if (faults[index].length == line->length &&
+            memcmp(faults[index].text, line->text, line->length) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool dock_report_fault(uint32_t code, const char *access, const wchar_t *module, uint32_t offset) {
+    const struct name plain = plain_name(module);
+    struct line line = begin_line();
+    add(&line, "fault ");
+    add_number(&line, code);
+    add(&line, " ");
+    add(&line, access);
+    add(&line, " ");
+    add(&line, plain.text);
+    add(&line, " ");
+    add_number(&line, offset);
+    // The fault can lie in a write of this thread's own line, and then the lock never comes free.
+    if (!take_lock_in_time()) {
+        return true;
+    }
+    if (fault_count < DOCK_REPORT_FAULTS_MAX && !has_fault(&line)) {
+        faults[fault_count] = line;
+        fault_count++;
+        write_line(&line);
+    }
+    const bool more = fault_count < DOCK_REPORT_FAULTS_MAX;
+    ReleaseSRWLockExclusive(&lock);
+    return more;
 }
 
 void dock_report_end(enum dock_exit code) {

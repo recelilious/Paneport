@@ -42,13 +42,13 @@ public enum ClientInstallRefusal
     /// <summary>A package on storage does not match its pin.</summary>
     PackageMismatch,
 
-    /// <summary>A package is no zip file that can be read, or an entry of it is encrypted.</summary>
+    /// <summary>A package is no zip file that can be read, or an entry of it is encrypted or packed in an unknown way.</summary>
     PackageUnreadable,
 
     /// <summary>An entry has a name that could leave the client folder, or that Windows cannot hold.</summary>
     UnsafeName,
 
-    /// <summary>Two entries have the same path, or paths that differ only in case, or one is a file where another needs a folder.</summary>
+    /// <summary>Two files with another content have the same path, or paths that differ only in case, or one is a file where another needs a folder.</summary>
     NameClash,
 
     /// <summary>An entry is a link or another special file.</summary>
@@ -60,11 +60,8 @@ public enum ClientInstallRefusal
     /// <summary>The packages hold too many entries, too many bytes or a path with too many folders, or their list would be too long.</summary>
     TooLarge,
 
-    /// <summary>The packages do not hold the pinned library.</summary>
+    /// <summary>The packages do not hold the library at the top of the client folder.</summary>
     LibraryMissing,
-
-    /// <summary>The packages of a candidate hold more than one file with the library's name.</summary>
-    LibraryAmbiguous,
 
     /// <summary>The unpacked library does not match its pin.</summary>
     LibraryMismatch,

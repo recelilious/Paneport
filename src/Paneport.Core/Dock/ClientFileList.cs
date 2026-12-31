@@ -58,8 +58,10 @@ internal sealed class ClientFileList(string buildId, IReadOnlyList<ClientPackage
         && Files.Any(file => IsLibrary(file) && file.Size == library.Size && file.Sha256 == library.Sha256);
 
     // The library lies directly in the client folder.
-    internal static bool IsLibrary(ClientFile file) =>
-        string.Equals(file.Path, ClientLibraryPin.RequiredFile, StringComparison.OrdinalIgnoreCase);
+    internal static bool IsLibrary(ClientFile file) => IsLibrary(file.Path);
+
+    internal static bool IsLibrary(string path) =>
+        string.Equals(path, ClientLibraryPin.RequiredFile, StringComparison.OrdinalIgnoreCase);
 
     internal byte[] Write()
     {

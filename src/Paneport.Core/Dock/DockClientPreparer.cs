@@ -62,7 +62,6 @@ public sealed class DockClientPreparer : IDockClientPreparer
             or ClientInstallRefusal.DamagedEntry
             or ClientInstallRefusal.TooLarge
             or ClientInstallRefusal.LibraryMissing
-            or ClientInstallRefusal.LibraryAmbiguous
             or ClientInstallRefusal.LibraryMismatch
             or ClientInstallRefusal.ListMismatch => DockClientOutcome.ContentNotSupported,
         _ => DockClientOutcome.Failed,

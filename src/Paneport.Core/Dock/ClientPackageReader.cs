@@ -15,22 +15,32 @@ internal sealed class ClientPackageReader : IDisposable
     private const int BufferSize = 81920;
 
     // The parts of an entry's external attributes that say what it is: the Unix file type in the
-    // upper half, and the DOS attribute of a reparse point in the lower.
+    // upper half, and the DOS attributes of a reparse point and of a folder in the lower.
     private const uint UnixTypeMask = 0xF000;
     private const uint UnixRegular = 0x8000;
     private const uint UnixFolder = 0x4000;
     private const uint DosReparsePoint = 0x400;
+    private const uint DosFolder = 0x10;
+
+    // The compression methods that .NET's zip reader can read.
+    private const ushort Stored = 0;
+    private const ushort Deflate = 8;
+    private const ushort Deflate64 = 9;
 
     // The programs of Valve's client that Paneport never runs (C-0007 section 6).
     private static readonly string[] s_neverUnpacked = ["steam.exe", "steamwebhelper.exe"];
 
     private readonly IClientFolderFiles _files;
     private readonly ZipArchive _archive;
+    private readonly IReadOnlyList<ushort> _methods;
+    private readonly string _package;
 
-    private ClientPackageReader(IClientFolderFiles files, ZipArchive archive)
+    private ClientPackageReader(IClientFolderFiles files, ZipArchive archive, IReadOnlyList<ushort> methods, string package)
     {
         _files = files;
         _archive = archive;
+        _methods = methods;
+        _package = package;
     }
 
     // Checks the package and opens it. The verifier refuses a file that does not match its pin, and one
@@ -69,13 +79,27 @@ internal sealed class ClientPackageReader : IDisposable
                 throw new ClientInstallRefusedException(ClientInstallRefusal.PackageMismatch);
             }
 
-            if (ClientZipDirectory.CountEntries(stream, entryLimit) > entryLimit)
+            if (ClientZipDirectory.ReadMethods(stream, entryLimit) is not { } methods)
             {
                 throw new ClientInstallRefusedException(ClientInstallRefusal.TooLarge);
             }
 
             stream.Position = 0;
-            return new ClientPackageReader(files, new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false));
+            var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+
+            // The zip reader reads the directory with the first look at the entries.
+            if (archive.Entries.Count != methods.Count)
+            {
+                throw new InvalidDataException("The zip file's directory was not read whole.");
+            }
+
+            return new ClientPackageReader(files, archive, methods, pin.File);
+        }
+        catch (InvalidDataException)
+        {
+            stream.Dispose();
+            throw new ClientInstallRefusedException(
+                ClientInstallRefusal.PackageUnreadable, [$"- no zip file that can be read: {pin.File}"]);
         }
         catch
         {
@@ -109,8 +133,9 @@ internal sealed class ClientPackageReader : IDisposable
         }
     }
 
-    // Checks every entry of the package before any is unpacked, and gives those to unpack.
-    internal Plan ReadPlan(ClientPathClaims claims, int entriesSoFar, long bytesSoFar)
+    // Checks every entry of the package before any is unpacked, and gives those to unpack and those that
+    // refuse the build. It goes on after the first of the latter, so that one run names all of them.
+    internal Plan ReadPlan(ClientPathClaims claims, ClientPackageNames names, int entriesSoFar, long bytesSoFar)
     {
         var entries = _archive.Entries;
         if (entriesSoFar + entries.Count > ClientInstaller.MaxEntries)
@@ -119,35 +144,36 @@ internal sealed class ClientPackageReader : IDisposable
         }
 
         var planned = new List<PlannedEntry>();
+        var problems = new List<ClientEntryProblem>();
         var leftOut = 0;
         var bytes = bytesSoFar;
-        foreach (var entry in entries)
+        names.Entries += entries.Count;
+        foreach (var (entry, method) in entries.Zip(_methods))
         {
-            var isFolder = entry.FullName.EndsWith('/');
-            var name = isFolder ? entry.FullName[..^1] : entry.FullName;
-
-            // The path rules take a backslash as a separator, but a zip file's separator is '/', and
-            // what a backslash means there depends on the system that reads it.
-            if (name.Contains('\\', StringComparison.Ordinal)
-                || !InstallPath.TryParse(name, out var path)
-                || string.Equals(path, ClientMarker.FileName, StringComparison.OrdinalIgnoreCase))
+            var isFolder = IsFolder(entry);
+            names.WithBackslash += entry.FullName.Contains('\\', StringComparison.Ordinal) ? 1 : 0;
+            if (Check(entry, method, isFolder, out var path) is { } refusal)
             {
-                throw new ClientInstallRefusedException(ClientInstallRefusal.UnsafeName);
+                refuse(entry, refusal);
+                continue;
             }
 
-            CheckType(entry, isFolder);
-            if (path.Count(character => character == '/') >= ClientInstaller.MaxDepth)
+            var claim = claims.TryClaim(path, isFolder ? null : new ClientFileContent(entry.Length, entry.Crc32), out var used);
+            if (claim == ClientPathClaim.Clash)
             {
-                throw new ClientInstallRefusedException(ClientInstallRefusal.TooLarge);
+                refuse(entry, ClientInstallRefusal.NameClash);
+                continue;
             }
 
-            if (!claims.TryClaim(path, isFolder))
+            names.Respelled += used != path ? 1 : 0;
+            if (claim == ClientPathClaim.Again && !isFolder)
             {
-                throw new ClientInstallRefusedException(ClientInstallRefusal.NameClash);
+                names.Repeated++;
+                continue;
             }
 
-            if (ClientFolderView.IsOwnPath(path)
-                || (!isFolder && s_neverUnpacked.Contains(path[(path.LastIndexOf('/') + 1)..], StringComparer.OrdinalIgnoreCase)))
+            if (ClientFolderView.IsOwnPath(used)
+                || (!isFolder && s_neverUnpacked.Contains(used[(used.LastIndexOf('/') + 1)..], StringComparer.OrdinalIgnoreCase)))
             {
                 leftOut++;
                 continue;
@@ -155,18 +181,26 @@ internal sealed class ClientPackageReader : IDisposable
 
             if (entry.Length < 0 || entry.Length > ClientInstaller.MaxUnpackedBytes - bytes)
             {
-                throw new ClientInstallRefusedException(ClientInstallRefusal.TooLarge);
+                refuse(entry, ClientInstallRefusal.TooLarge);
+                continue;
             }
 
             bytes += entry.Length;
-            planned.Add(new PlannedEntry(entry, path, isFolder));
+            planned.Add(new PlannedEntry(entry, used, isFolder));
         }
 
-        return new Plan(planned, entries.Count, bytes, leftOut);
+        return new Plan(planned, problems, entries.Count, bytes, leftOut);
+
+        void refuse(ZipArchiveEntry entry, ClientInstallRefusal refusal) =>
+            problems.Add(new ClientEntryProblem(refusal, _package, entry.FullName));
     }
 
-    // The entry of a file that an earlier plan of this package gave, or null.
-    internal ZipArchiveEntry? Find(string path) => _archive.GetEntry(path);
+    // The entry of a file that an earlier plan of this package gave, or null. The plan has '/' between
+    // names, and the spelling in which a folder came first.
+    internal ZipArchiveEntry? Find(string path) => _archive.Entries.FirstOrDefault(entry =>
+        !IsFolder(entry)
+        && InstallPath.TryParse(NameOf(entry), out var name)
+        && string.Equals(name, path, StringComparison.OrdinalIgnoreCase));
 
     // Unpacks one entry to a new file, and gives its SHA-256 and whether it starts as a program does.
     internal (string Sha256, bool IsProgram) Unpack(ZipArchiveEntry entry, string destination, CancellationToken cancellationToken)
@@ -187,7 +221,7 @@ internal sealed class ClientPackageReader : IDisposable
                 size += read;
                 if (size > entry.Length)
                 {
-                    throw new ClientInstallRefusedException(ClientInstallRefusal.DamagedEntry);
+                    throw Damaged(entry);
                 }
 
                 // The zip reader may give any number of bytes at a time.
@@ -203,7 +237,7 @@ internal sealed class ClientPackageReader : IDisposable
 
             if (size != entry.Length || checksum.Value != entry.Crc32)
             {
-                throw new ClientInstallRefusedException(ClientInstallRefusal.DamagedEntry);
+                throw Damaged(entry);
             }
 
             output.Flush();
@@ -211,7 +245,7 @@ internal sealed class ClientPackageReader : IDisposable
         }
         catch (InvalidDataException)
         {
-            throw new ClientInstallRefusedException(ClientInstallRefusal.DamagedEntry);
+            throw Damaged(entry);
         }
         finally
         {
@@ -221,33 +255,59 @@ internal sealed class ClientPackageReader : IDisposable
 
     public void Dispose() => _archive.Dispose();
 
-    // Only a regular file and a folder may be unpacked. A zip file made on a system without Unix file
-    // types states none. An encrypted entry cannot be read, and nothing of Valve's needs one.
-    private static void CheckType(ZipArchiveEntry entry, bool isFolder)
+    private ClientInstallRefusedException Damaged(ZipArchiveEntry entry) => new(
+        ClientInstallRefusal.DamagedEntry,
+        ClientInstallTexts.DescribeEntries([new ClientEntryProblem(ClientInstallRefusal.DamagedEntry, _package, entry.FullName)]));
+
+    // A folder's name ends in a separator. Some zip writers leave it away and say it by the attribute.
+    private static bool IsFolder(ZipArchiveEntry entry) =>
+        entry.FullName is [.., '/' or '\\'] || ((uint)entry.ExternalAttributes & DosFolder) != 0;
+
+    private static string NameOf(ZipArchiveEntry entry) =>
+        entry.FullName is [.., '/' or '\\'] ? entry.FullName[..^1] : entry.FullName;
+
+    // What is wrong with an entry alone, or null, and its path with '/' between names. The zip format asks
+    // for '/' as well, but some zip writers on Windows put a backslash there, and Windows reads it as
+    // it is meant. No name on Windows can hold one, so it separates names here too, and the path rules
+    // check every name between two separators alike.
+    private static ClientInstallRefusal? Check(ZipArchiveEntry entry, ushort method, bool isFolder, out string path)
     {
-        if (entry.IsEncrypted)
+        if (!InstallPath.TryParse(NameOf(entry), out path)
+            || string.Equals(path, ClientMarker.FileName, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ClientInstallRefusedException(ClientInstallRefusal.PackageUnreadable);
+            return ClientInstallRefusal.UnsafeName;
         }
 
+        // An encrypted entry cannot be read, and nothing of Valve's needs one. Nor can one that is packed
+        // in a way that the zip reader does not know.
+        if (entry.IsEncrypted || method is not (Stored or Deflate or Deflate64))
+        {
+            return ClientInstallRefusal.PackageUnreadable;
+        }
+
+        // Only a regular file and a folder may be unpacked. A zip file made on a system without Unix
+        // file types states none.
         var attributes = (uint)entry.ExternalAttributes;
         var type = (attributes >> 16) & UnixTypeMask;
         var expected = isFolder ? UnixFolder : UnixRegular;
         if ((type != 0 && type != expected) || (attributes & DosReparsePoint) != 0)
         {
-            throw new ClientInstallRefusedException(ClientInstallRefusal.SpecialFile);
+            return ClientInstallRefusal.SpecialFile;
         }
 
         if (isFolder && entry.Length != 0)
         {
-            throw new ClientInstallRefusedException(ClientInstallRefusal.DamagedEntry);
+            return ClientInstallRefusal.DamagedEntry;
         }
+
+        return path.Count(character => character == '/') >= ClientInstaller.MaxDepth ? ClientInstallRefusal.TooLarge : null;
     }
 
     // One entry to unpack, with its checked path.
     internal sealed record PlannedEntry(ZipArchiveEntry Entry, string Path, bool IsFolder);
 
-    // What a package gives: the entries to unpack, how many entries it has in all, the bytes of the
-    // build up to its end, and how many entries are left out.
-    internal sealed record Plan(IReadOnlyList<PlannedEntry> Entries, int EntryCount, long BytesSoFar, int LeftOut);
+    // What a package gives: the entries to unpack, those that refuse the build, how many entries it has in
+    // all, the bytes of the build up to its end, and how many entries are left out.
+    internal sealed record Plan(
+        IReadOnlyList<PlannedEntry> Entries, IReadOnlyList<ClientEntryProblem> Problems, int EntryCount, long BytesSoFar, int LeftOut);
 }

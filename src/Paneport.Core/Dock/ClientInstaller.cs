@@ -134,7 +134,7 @@ public sealed class ClientInstaller : IDisposable
                 var target = Locate(prefixFolder);
                 return ReadReadyList(build, target) is { } list
                     ? new ClientInstallResult(null, false, 0, 0, Observe(ExpectedOf(build)!, list.Files), "The Steam client build is unpacked.")
-                    : Refused(ClientInstallRefusal.NotUnpacked);
+                    : Refused(ClientInstallRefusal.NotUnpacked, []);
             },
             Refused,
             cancellationToken);
@@ -184,20 +184,20 @@ public sealed class ClientInstaller : IDisposable
         return RunAsync(
             buildId,
             () => Check(buildId, prefixFolder, cancellationToken),
-            refusal => new ClientCheckResult(refusal, 0, 0, 0, 0, ClientInstallTexts.Describe(refusal)),
+            (refusal, _) => new ClientCheckResult(refusal, 0, 0, 0, 0, ClientInstallTexts.Describe(refusal)),
             cancellationToken);
     }
 
     /// <summary>Releases the lock that serializes the runs.</summary>
     public void Dispose() => _gate.Dispose();
 
-    private static ClientInstallResult Refused(ClientInstallRefusal refusal) =>
-        new(refusal, false, 0, 0, null, ClientInstallTexts.Describe(refusal));
+    private static ClientInstallResult Refused(ClientInstallRefusal refusal, IReadOnlyList<string> details) =>
+        new(refusal, false, 0, 0, null, ClientInstallTexts.Describe(refusal)) { Details = details };
 
     // Runs one piece of work on a worker thread, one at a time, and turns a refusal or a failure of the
-    // file system into a result.
+    // file system into a result. The log gets a refusal without its details.
     private async Task<T> RunAsync<T>(
-        string buildId, Func<T> work, Func<ClientInstallRefusal, T> refuse, CancellationToken cancellationToken)
+        string buildId, Func<T> work, Func<ClientInstallRefusal, IReadOnlyList<string>, T> refuse, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -213,18 +213,18 @@ public sealed class ClientInstaller : IDisposable
         {
             var level = exception.Refusal == ClientInstallRefusal.NotUnpacked ? LogLevel.Information : LogLevel.Warning;
             Log(level, buildId, $"Not ready: {exception.Message}");
-            return refuse(exception.Refusal);
+            return refuse(exception.Refusal, exception.Details);
         }
         catch (InvalidDataException)
         {
             Log(LogLevel.Error, buildId, "A package is no zip file that can be read.");
-            return refuse(ClientInstallRefusal.PackageUnreadable);
+            return refuse(ClientInstallRefusal.PackageUnreadable, []);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // The message can name a local path, so only the type is logged.
             Log(LogLevel.Error, buildId, $"Reading or writing a file failed with {exception.GetType().Name}.");
-            return refuse(ClientInstallRefusal.StorageFailed);
+            return refuse(ClientInstallRefusal.StorageFailed, []);
         }
         finally
         {
@@ -249,7 +249,7 @@ public sealed class ClientInstaller : IDisposable
         try
         {
             var content = UnpackAll(build, target.Staging, tally, cancellationToken);
-            var library = LibraryOf(build, content.Files);
+            var library = LibraryOf(content.Files);
             if (build.Unpacked is { } pins && library != pins.Library)
             {
                 throw new ClientInstallRefusedException(ClientInstallRefusal.LibraryMismatch);
@@ -281,7 +281,10 @@ public sealed class ClientInstaller : IDisposable
                 buildId,
                 string.Create(CultureInfo.InvariantCulture, $"Unpacked (files {content.Files.Count}, bytes {content.Bytes}, left out {content.LeftOut})."));
             return new ClientInstallResult(
-                null, true, content.Files.Count, content.LeftOut, Observe(observed, content.Files), "The Steam client build was unpacked.");
+                null, true, content.Files.Count, content.LeftOut, Observe(observed, content.Files), "The Steam client build was unpacked.")
+            {
+                Details = content.Details,
+            };
         }
         finally
         {
@@ -289,46 +292,80 @@ public sealed class ClientInstaller : IDisposable
         }
     }
 
-    // Unpacks every package into the staging folder. All entries of a package are checked before the
-    // first of them is written.
+    // Unpacks every package into the staging folder. The packages stay open together, because all
+    // entries of all of them are checked before the first is written: a build that is refused is then
+    // refused with everything that is wrong with it.
     private Content UnpackAll(ClientBuildPin build, string staging, ClientInstallTally tally, CancellationToken cancellationToken)
     {
-        var claims = new ClientPathClaims();
-        var files = new List<ClientFile>();
-        var folders = new List<string>();
-        var entryCount = 0;
-        var bytes = 0L;
-        var leftOut = 0;
-        var end = 0L;
-        foreach (var pin in build.Packages)
+        var packages = new List<ClientPackageReader>();
+        try
         {
-            using var package = OpenPackage(build, pin, MaxEntries - entryCount, tally, cancellationToken);
-            var plan = package.ReadPlan(claims, entryCount, bytes);
-            entryCount += plan.EntryCount;
-            bytes = plan.BytesSoFar;
-            leftOut += plan.LeftOut;
-            foreach (var (entry, path, isFolder) in plan.Entries)
+            var claims = new ClientPathClaims();
+            var names = new ClientPackageNames();
+            var plans = new List<ClientPackageReader.Plan>();
+            var entryCount = 0;
+            var bytes = 0L;
+            foreach (var pin in build.Packages)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var destination = InstallPath.Combine(staging, path);
-                if (isFolder)
-                {
-                    _files.CreateFolder(destination);
-                    folders.Add(path);
-                    continue;
-                }
-
-                _files.CreateFolder(Path.GetDirectoryName(destination)!);
-                var (hash, isProgram) = package.Unpack(entry, destination, cancellationToken);
-                files.Add(new ClientFile(path, entry.Length, hash, isProgram, pin.File));
-                tally.Add(entry.CompressedLength);
+                var package = OpenPackage(build, pin, MaxEntries - entryCount, tally, cancellationToken);
+                packages.Add(package);
+                var plan = package.ReadPlan(claims, names, entryCount, bytes);
+                plans.Add(plan);
+                entryCount += plan.EntryCount;
+                bytes = plan.BytesSoFar;
             }
 
-            end += 2 * pin.Size;
-            tally.MoveTo(end);
-        }
+            // The Dock host loads the library from the top of the client folder and from nowhere else. Where
+            // another file has its name, the details say so.
+            var problems = plans.SelectMany(plan => plan.Problems).ToList();
+            var libraries = build.Packages.Zip(plans)
+                .SelectMany(pair => pair.Second.Entries.Where(entry => !entry.IsFolder), (pair, entry) => (pair.First.File, entry.Path))
+                .Where(file => ClientFileList.IsLibrary(file.Path[(file.Path.LastIndexOf('/') + 1)..]))
+                .ToList();
+            var others = libraries.Where(file => !ClientFileList.IsLibrary(file.Path)).ToList();
+            IReadOnlyList<string> details =
+                [names.Describe(), .. ClientInstallTexts.DescribeEntries(problems), .. ClientInstallTexts.DescribeLibraries(others)];
+            if (problems.Count > 0 || others.Count == libraries.Count)
+            {
+                throw new ClientInstallRefusedException(
+                    problems.Count > 0 ? problems[0].Refusal : ClientInstallRefusal.LibraryMissing, details);
+            }
 
-        return new Content(files, folders, bytes, leftOut);
+            var files = new List<ClientFile>();
+            var folders = new List<string>();
+            var end = build.Packages.Sum(pin => pin.Size);
+            foreach (var (pin, package, plan) in build.Packages.Zip(packages, plans))
+            {
+                foreach (var (entry, path, isFolder) in plan.Entries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var destination = InstallPath.Combine(staging, path);
+                    if (isFolder)
+                    {
+                        _files.CreateFolder(destination);
+                        folders.Add(path);
+                        continue;
+                    }
+
+                    _files.CreateFolder(Path.GetDirectoryName(destination)!);
+                    var (hash, isProgram) = package.Unpack(entry, destination, cancellationToken);
+                    files.Add(new ClientFile(path, entry.Length, hash, isProgram, pin.File));
+                    tally.Add(entry.CompressedLength);
+                }
+
+                end += pin.Size;
+                tally.MoveTo(end);
+            }
+
+            return new Content(files, folders, bytes, plans.Sum(plan => plan.LeftOut), details);
+        }
+        finally
+        {
+            foreach (var package in packages)
+            {
+                package.Dispose();
+            }
+        }
     }
 
     // Replaces the build in the client folder. Everything that can refuse comes before the first change.
@@ -675,20 +712,11 @@ public sealed class ClientInstaller : IDisposable
         files.First(ClientFileList.IsLibrary).Package,
         [.. files.Select(file => file.Path).Append(ClientMarker.FileName).Order(StringComparer.Ordinal)]);
 
-    // The library among the unpacked files, at the top of the client folder. No pin says which file it
-    // is for a candidate, so there no other file may have its name.
-    private static ClientLibraryPin LibraryOf(ClientBuildPin build, IReadOnlyList<ClientFile> files)
+    // The library among the unpacked files, at the top of the client folder, where the plan found it.
+    private static ClientLibraryPin LibraryOf(IReadOnlyList<ClientFile> files)
     {
-        if (build.IsCandidate
-            && files.Count(file => string.Equals(
-                file.Path[(file.Path.LastIndexOf('/') + 1)..], ClientLibraryPin.RequiredFile, StringComparison.OrdinalIgnoreCase)) > 1)
-        {
-            throw new ClientInstallRefusedException(ClientInstallRefusal.LibraryAmbiguous);
-        }
-
-        return files.FirstOrDefault(ClientFileList.IsLibrary) is { } library
-            ? new ClientLibraryPin(ClientLibraryPin.RequiredFile, library.Size, library.Sha256)
-            : throw new ClientInstallRefusedException(ClientInstallRefusal.LibraryMissing);
+        var library = files.First(ClientFileList.IsLibrary);
+        return new ClientLibraryPin(ClientLibraryPin.RequiredFile, library.Size, library.Sha256);
     }
 
     // A kept list that has the expected SHA-256, and else null.
@@ -849,6 +877,7 @@ public sealed class ClientInstaller : IDisposable
     // The client folder and the staging folder beside it, and whether the client folder exists.
     private sealed record Target(string Folder, string Staging, bool Exists);
 
-    // What the packages gave.
-    private sealed record Content(IReadOnlyList<ClientFile> Files, IReadOnlyList<string> Folders, long Bytes, int LeftOut);
+    // What the packages gave, and the lines about their entries for the record of a try.
+    private sealed record Content(
+        IReadOnlyList<ClientFile> Files, IReadOnlyList<string> Folders, long Bytes, int LeftOut, IReadOnlyList<string> Details);
 }

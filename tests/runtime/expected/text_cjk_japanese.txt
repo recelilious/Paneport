@@ -9,6 +9,7 @@
 = cjk: tails pass
 = cjk: linked pass
 = cjk: region pass
+= cjk: bytes pass
 = cjk: own pass
 = cjk: walk pass
 = cjk: memory pass

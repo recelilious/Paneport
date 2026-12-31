@@ -311,6 +311,66 @@ static void check_signs(struct pp_test_run *run, IDWriteFactory *factory) {
     pp_group_end(&group);
 }
 
+// The first name of the family whose face a layout with the locale draws the letter with. It stays
+// empty when there is none.
+static void family_of(struct pp_group *group, IDWriteFactory *factory, const WCHAR *letter,
+                      const WCHAR *locale, WCHAR name[LF_FACESIZE]) {
+    struct glyphs glyphs;
+    IDWriteFontCollection *collection = NULL;
+    IDWriteFont *font = NULL;
+    IDWriteFontFamily *family = NULL;
+    IDWriteLocalizedStrings *names = NULL;
+    name[0] = L'\0';
+    if (lay_out(group, factory, letter, locale, &glyphs) && glyphs.face[0] != NULL &&
+        SUCCEEDED(IDWriteFactory_GetSystemFontCollection(factory, &collection, FALSE)) &&
+        SUCCEEDED(IDWriteFontCollection_GetFontFromFontFace(collection, glyphs.face[0], &font)) &&
+        SUCCEEDED(IDWriteFont_GetFontFamily(font, &family)) &&
+        SUCCEEDED(IDWriteFontFamily_GetFamilyNames(family, &names)) &&
+        FAILED(IDWriteLocalizedStrings_GetString(names, 0U, name, LF_FACESIZE))) {
+        name[0] = L'\0';
+    }
+    if (names != NULL) {
+        (void)IDWriteLocalizedStrings_Release(names);
+    }
+    if (family != NULL) {
+        (void)IDWriteFontFamily_Release(family);
+    }
+    if (font != NULL) {
+        (void)IDWriteFont_Release(font);
+    }
+    if (collection != NULL) {
+        (void)IDWriteFontCollection_Release(collection);
+    }
+    release_glyphs(&glyphs);
+}
+
+// Under Wine the family is that of the country too: the font's own table of languages would give
+// the shape of the country from any of its families.
+static void check_region_families(struct pp_test_run *run, struct pp_group *group,
+                                  IDWriteFactory *factory) {
+    static const struct {
+        const WCHAR *locale;
+        const WCHAR *family;
+    } countries[] = {
+        {L"ja-jp", L"Noto Sans CJK JP"},
+        {L"zh-cn", L"Noto Sans CJK SC"},
+        {L"zh-tw", L"Noto Sans CJK TC"},
+        {L"ko-kr", L"Noto Sans CJK KR"},
+    };
+    if (!pp_runs_under_wine()) {
+        pp_test_line(run, "info: cjk-directwrite region: the families are judged under Wine only");
+        return;
+    }
+    for (size_t i = 0U; i < ARRAY_COUNT(countries); i++) {
+        WCHAR name[LF_FACESIZE];
+        family_of(group, factory, BONE, countries[i].locale, name);
+        (void)pp_expect(group, wcscmp(name, countries[i].family) == 0,
+                        "cjk-directwrite region: want U+9AA8 of %s drawn with %s, found %s",
+                        pp_utf8(countries[i].locale), pp_utf8(countries[i].family),
+                        name[0] == L'\0' ? "no family" : pp_utf8(name));
+    }
+}
+
 // The same letter has the shape of the country that the locale names.
 static void check_region(struct pp_test_run *run, IDWriteFactory *factory) {
     struct pp_group group = pp_group_begin(run, "cjk-directwrite", "region");
@@ -323,6 +383,7 @@ static void check_region(struct pp_test_run *run, IDWriteFactory *factory) {
     (void)pp_expect(&group, (taiwan != japan && taiwan != china) != 0,
                     "cjk-directwrite region: want U+9AA8 of zh-tw to differ from zh-cn and ja-jp, "
                     "found one of their shapes");
+    check_region_families(run, &group, factory);
     pp_group_end(&group);
 }
 

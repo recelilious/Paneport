@@ -10,6 +10,7 @@
 
 #include "cjk.h"
 #include "cjk_names.h"
+#include "own_font.h"
 
 #define ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
@@ -520,6 +521,63 @@ static void check_region(struct pp_test_run *run, const struct pp_canvas *canvas
     pp_group_end(&group);
 }
 
+// The bytes of one letter in the code page: U+4E2D, or a letter with an accent, or a Cyrillic one,
+// in a code page of other letters.
+static const char *letter_bytes(unsigned page) {
+    switch (page) {
+    case 932U:
+        return "\x92\x86";
+    case 936U:
+        return "\xd6\xd0";
+    case 949U:
+        return "\xf1\xe9";
+    case 950U:
+        return "\xa4\xa4";
+    default:
+        return "\xe9";
+    }
+}
+
+// An old program draws with TextOutA, which reads its bytes with the code page of the session: in
+// East Asia two bytes are one letter, also in a font that has no such letter and that code page not
+// at all. In a Japanese session Windows makes an exception of the last kind (the registry's
+// FontAssoc), and so does Wine.
+static void check_bytes(struct pp_test_run *run, const struct pp_canvas *canvas) {
+    struct pp_group group = pp_group_begin(run, "cjk", "bytes");
+    const struct pp_own_font own = {
+        .family = L"Paneport Square",
+        .native = NULL,
+        .code_pages = PP_OWN_LATIN,
+    };
+    BYTE data[PP_OWN_FILE_SIZE] = {0};
+    const DWORD size = pp_write_own_font(data, &own);
+    DWORD added = 0U;
+    HANDLE resource = AddFontMemResourceEx(data, size, NULL, &added);
+    const unsigned page = GetACP();
+    const char *bytes = letter_bytes(page);
+    const int length = (int)strlen(bytes);
+    WCHAR letter = L'\0';
+    (void)pp_expect(
+        &group, MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, bytes, length, &letter, 1) == 1,
+        "cjk bytes: want one letter for %d bytes in code page %u, found error %lu", length, page,
+        GetLastError());
+    const WCHAR *const faces[] = {L"Tahoma", L"Arial", pp_session_dialog_font(page), own.family};
+    const size_t count = ARRAY_COUNT(faces) - (page == 932U ? 1U : 0U);
+    for (size_t i = 0U; i < count; i++) {
+        HFONT font = pp_hard_font(faces[i], LETTER_HEIGHT, 0);
+        const struct pp_shape wanted = pp_canvas_text(canvas, font, &letter, 1);
+        const struct pp_shape found = pp_canvas_bytes(canvas, font, bytes, length);
+        (void)pp_expect(&group, (wanted.ink > 0U && pp_same_shape(found, wanted)) != 0,
+                        "cjk bytes: want %d bytes in %s to draw U+%04X, %d wide, found %d wide",
+                        length, pp_utf8(faces[i]), (unsigned)letter, wanted.width, found.width);
+        (void)DeleteObject(font);
+    }
+    if (resource != NULL) {
+        (void)RemoveFontMemResourceEx(resource);
+    }
+    pp_group_end(&group);
+}
+
 void pp_check_cjk(struct pp_test_run *run, bool planted) {
     struct pp_canvas canvas;
     if (!pp_test_check(run, pp_canvas_open(&canvas), "GDI makes a bitmap")) {
@@ -533,6 +591,7 @@ void pp_check_cjk(struct pp_test_run *run, bool planted) {
     check_tails(run, &canvas);
     check_linked(run, &canvas);
     check_region(run, &canvas);
+    check_bytes(run, &canvas);
     // Last, because they change which fonts have the names.
     pp_check_cjk_added(run, &canvas);
     pp_canvas_close(&canvas);

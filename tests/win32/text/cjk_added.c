@@ -139,7 +139,9 @@ static int CALLBACK count_entry(const LOGFONTW *font, const TEXTMETRICW *metrics
 }
 
 // A walk over the fonts of the name, and one over all fonts, while another thread adds and removes
-// a font of the name. A walk that loses its place would end the process.
+// a font of the name. A walk that loses its place would end the process. For more than a few fonts
+// Wine's GDI asks for their number first and for the fonts after that, and gives none, and 0, when
+// their number has grown in between, so only a walk that did not end so is judged.
 static void check_walk(struct pp_test_run *run, const struct pp_canvas *canvas) {
     struct pp_group group = pp_group_begin(run, "cjk", "walk");
     const struct pp_own_font font = {.family = HEI, .native = NULL, .code_pages = PP_OWN_CHINESE};
@@ -157,8 +159,9 @@ static void check_walk(struct pp_test_run *run, const struct pp_canvas *canvas) 
             unsigned entries = 0U;
             unsigned all = 0U;
             (void)EnumFontFamiliesExW(canvas->context, &named, count_entry, (LPARAM)&entries, 0U);
-            (void)EnumFontFamiliesExW(canvas->context, &every, count_entry, (LPARAM)&all, 0U);
-            empty += entries == 0U || all <= entries ? 1U : 0U;
+            const int ended =
+                EnumFontFamiliesExW(canvas->context, &every, count_entry, (LPARAM)&all, 0U);
+            empty += entries == 0U || (ended != 0 && all <= entries) ? 1U : 0U;
             walks++;
         }
         if (thread != NULL) {

@@ -117,6 +117,16 @@ struct pp_shape pp_canvas_text(const struct pp_canvas *canvas, HFONT font, const
     return shape;
 }
 
+struct pp_shape pp_canvas_bytes(const struct pp_canvas *canvas, HFONT font, const char *bytes,
+                                int length) {
+    HGDIOBJ old_font = SelectObject(canvas->context, font);
+    pp_canvas_clear(canvas);
+    (void)TextOutA(canvas->context, PP_ORIGIN_X, PP_BASELINE, bytes, length);
+    const struct pp_shape shape = pp_canvas_shape(canvas);
+    (void)SelectObject(canvas->context, old_font);
+    return shape;
+}
+
 struct pp_shape pp_letter_shape(const struct pp_canvas *canvas, const WCHAR *face, int height,
                                 WCHAR letter) {
     struct pp_shape shape = {0, 0, 0, 0, 0U, 0U};

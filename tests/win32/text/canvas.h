@@ -55,6 +55,9 @@ HFONT pp_hard_font(const WCHAR *face, int height, int width);
 // Clears the canvas and draws the text with the font at the origin, then gives what is black.
 struct pp_shape pp_canvas_text(const struct pp_canvas *canvas, HFONT font, const WCHAR *text,
                                int length);
+// The same for text in bytes, which TextOutA reads with the code page of the font.
+struct pp_shape pp_canvas_bytes(const struct pp_canvas *canvas, HFONT font, const char *bytes,
+                                int length);
 // The same for one letter in a font of the face that lives for this call.
 struct pp_shape pp_letter_shape(const struct pp_canvas *canvas, const WCHAR *face, int height,
                                 WCHAR letter);

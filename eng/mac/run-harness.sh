@@ -1568,9 +1568,9 @@ fi
 # modules that their three ways load do not fit pool mode's image region with their debug sections.
 #
 # So do the cases of d3d11_draws.exe and d3d11_load.exe, which draw as a 2D game does, those of
-# d3d11_scenes.exe, d3d11_compute.exe, d3d11_stages.exe and swap_chains.exe, which draw as the
-# engine of a 3D game does, and d3d11_triangle_old_swap_chain, for the reason of the Direct3D cases
-# above. The cases of saves.exe ask shell32 for the folders and the C library for the region that a
+# d3d11_scenes.exe, d3d11_compute.exe, d3d11_stages.exe and swap_chains.exe,
+# which draw as the engine of a 3D game does, and d3d11_triangle_old_swap_chain, for the reason of
+# the Direct3D cases above. The cases of saves.exe ask shell32 for the folders and the C library for the region that a
 # game gets in the app, and dotnet_entry starts mscoree, which brings modules of its own. The cases
 # of the check program run from it too, since it draws with Direct3D 11 and is a game's program.
 #
@@ -1600,7 +1600,7 @@ runs_from_app() {
             d3d11_load | d3d11_load_tso_off | d3d11_triangle_old_swap_chain | \
             d3d11_scenes | d3d11_scenes_linear | d3d11_scenes_msaa | \
             d3d11_compute | d3d11_compute_refused | \
-            d3d11_stages | d3d11_stages_gaps | \
+            d3d11_stages | d3d11_stages_gaps | d3d11_layers_pass | \
             swap_chains | swap_chains_borderless | swap_chains_fullscreen | \
             saves_device | region_german | region_japanese | region_chinese | dotnet_entry | \
             x86_d3d11_draws | x86_d3d11_load | x86_d3d11_load_tso_off | \
@@ -1835,7 +1835,7 @@ show_case_details() {
                 poll_waits_*) sed -n '/ rounds in /s/^poll_waits: /    poll_waits: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 d3d11_load* | x86_d3d11_load*) sed -n -E '/ (us|ms)$/s/^load: /    load: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
-                d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | swap_chains*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+                d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | d3d11_layers_pass | swap_chains*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 region_* | x86_region_*) sed -n 's/^region: /    region: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
             esac
             ;;

@@ -285,6 +285,27 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet run tools/BuildSite.cs
 
+      # The build has checked the links inside the site. This step asks for the others, such as the
+      # guides of AltStore, up to three times like the step for Markdown. It leaves out the packages,
+      # which GitHub shows only to somebody who is signed in, and PCGamingWiki, which turns automated
+      # clients away.
+      - name: Check the links that lead out of the web site (lychee)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          for pause in 0 30 60; do
+            sleep "$pause"
+            status=0
+            lychee --config eng/lychee.toml --no-progress --extensions html --no-ignore \
+              --scheme https --root-dir "$PWD/build/site" \
+              --exclude '^https://github\.com/recelilious/Paneport/actions/runs/[0-9]+/artifacts/' \
+              --exclude '^https://www\.pcgamingwiki\.com/' build/site || status=$?
+            [ "$status" -eq 2 ] || break
+          done
+          exit "$status"
+
       # C-0011 section 2: each fork that this commit records comes from its repository beside this
       # one, and its commit is on a paneport/* branch or tag of that fork (docs/design/forks.md
       # section 4.1). GitHub serves a commit of any fork of a fork under the fork's URL, so a pointer

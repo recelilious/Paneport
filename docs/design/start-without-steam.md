@@ -247,7 +247,7 @@ Paths without a prefix are under `src/Paneport.Core/`.
 
 - C-0001 section 7, C-0007 sections 1, 5 and 8, and C-0008 sections 1, 2 and 5.
 - **The file flag:** `EDepotFileFlag` in SteamKit2's list of Steam's numbers, <https://github.com/SteamRE/SteamKit/blob/4.0.0-Beta.2/Resources/SteamLanguage/enums.steamd>. It has a name and no comment.
-- **The three keys:** a talk page of PCGamingWiki, on which an editor named the first of them in 2014 as the way to tell CEG from Steam's ordinary protection, <https://www.pcgamingwiki.com/wiki/Talk:The_big_list_of_DRM-free_games_on_Steam>. Only the fact was taken.
+- **The three keys:** a talk page of PCGamingWiki, on which an editor named the first of them in 2014 as the way to tell CEG from Steam's ordinary protection, `www.pcgamingwiki.com/wiki/Talk:The_big_list_of_DRM-free_games_on_Steam`. Only the fact was taken. The address is no link here, because the site turns the link check of CI away (403).
 - **The section `.bind`:** [pe-classifier.md](pe-classifier.md) section 3, which calls it unverified.
 - **What Valve says:** the pages on the Steamworks API, on Steam's DRM and on uploading a game, <https://partner.steamgames.com/doc/sdk/api>, <https://partner.steamgames.com/doc/api/steam_api>, <https://partner.steamgames.com/doc/features/drm> and <https://partner.steamgames.com/doc/sdk/uploading>.
 - **The Steam Subscriber Agreement,** sections 2.A and 4.B, read on 2026-12-31: <https://store.steampowered.com/subscriber_agreement/>.

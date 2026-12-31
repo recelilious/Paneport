@@ -24,8 +24,8 @@ public static class TitlePageTexts
 
     /// <summary>Why an added program that holds a file of Steam's does not start.</summary>
     public static string NeedsSteam => UiLanguage.Pick(
-        "This game holds a file of Steam's, and Paneport cannot tell whether it is the original. Download the game from your Steam library to start it here.",
-        "这个游戏里有 Steam 的文件，Paneport 分不清它是不是原版。从你的 Steam 里下载这个游戏，就能在这里启动。");
+        "This game holds a file of Steam's, and Paneport cannot tell whether it is the original. You can download the game from your Steam library and try it from there.",
+        "这个游戏里有 Steam 的文件，Paneport 分不清它是不是原版。可以从你的 Steam 里下载这个游戏，再用那一份试试。");
 
     /// <summary>The line under the start of an added program that carries Steam's copy protection.</summary>
     public static string ProtectedCanBeTried => UiLanguage.Pick(

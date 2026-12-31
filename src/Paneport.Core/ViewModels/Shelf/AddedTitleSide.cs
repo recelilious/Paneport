@@ -21,6 +21,11 @@ internal sealed class AddedTitleSide : TitleSide
 
     private bool IsInstalled => _model.Title.Title.InstallState.Status != InstallStatus.NotInstalled;
 
+    // Whether the player is told before the start that the program will most likely not open. A
+    // wrapper does not keep the start back.
+    public bool Warns =>
+        _model.CanLaunch && _model.Entries?.Effective.Drm?.SteamStub == true && !_model.Title.Title.IsBuiltIn;
+
     // A record of another build says so in the place of its notes.
     private string Notes => _model.Note.Length > 0 ? _model.Note : _model.Entries?.Effective.LatestNotes ?? string.Empty;
 
@@ -118,10 +123,7 @@ internal sealed class AddedTitleSide : TitleSide
 
         if (_model.CanLaunch)
         {
-            // A wrapper does not keep the start back, and the player is told what to expect.
-            var isProtected = _model.Status.Length == 0 && _model.Entries.Effective.Drm?.SteamStub == true
-                && !_model.Title.Title.IsBuiltIn;
-            return Start(canAct: true, isProtected ? TitlePageTexts.ProtectedCanBeTried : _model.Status);
+            return Start(canAct: true, Lines(_model.Status, Warns ? TitlePageTexts.ProtectedCanBeTried : string.Empty));
         }
 
         if (!_model.CouldStart)

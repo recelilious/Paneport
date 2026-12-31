@@ -215,6 +215,23 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Equal(TitleTexts.ProgramChanged, page.Line);
     }
 
+    // The line that the program was changed does not take the place of what to expect of the new one.
+    [Fact]
+    public async Task AProtectedProgramThatIsChosenIsWarnedOfBesideTheChange()
+    {
+        var id = await _games.Workspace.ImportAsync(Name, "clean");
+        var wrapped = new SyntheticImage { EntrySection = 2 };
+        wrapped.ExtraSections.Add(".bind");
+        await File.WriteAllBytesAsync(_games.Workspace.AddProgram(id, "bin/orchard.exe"), wrapped.Build(), Token);
+        var page = await OpenAsync(id);
+        Assert.Empty(page.Line);
+
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.Program.Menu[0][1].Command).ExecuteAsync(null);
+
+        Assert.Equal(("orchard.exe", true), (page.Program.Value, page.CanAct));
+        Assert.Equal(TitleTexts.ProgramChanged + Environment.NewLine + TitlePageTexts.ProtectedCanBeTried, page.Line);
+    }
+
     [Fact]
     public async Task TheDeveloperModeAddsTheProgramAndTheReasonsInTheWordsOfTheDatabase()
     {

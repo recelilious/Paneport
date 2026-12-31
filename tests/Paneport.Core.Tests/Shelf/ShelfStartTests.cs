@@ -57,6 +57,34 @@ public sealed class ShelfStartTests : IDisposable
         Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
     }
 
+    // The page says that a protected program will most likely not open. The first start from the shelf
+    // stops there, so that the player can read it, and a later one goes on.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheFirstStartOfAProtectedProgramWaitsForATapOnItsPage(bool played)
+    {
+        var id = await AddAsync("wrapper");
+        if (played)
+        {
+            await _fixture.Store.PlayedAsync(id);
+            await _fixture.ShowAsync();
+        }
+
+        await _fixture.Row("Orchard").RunCommand.ExecuteAsync(null);
+        var page = Assert.IsType<TitlePageViewModel>(_fixture.Frame.SelectedPages.Top);
+        await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.Equal(played ? GameLaunchPhase.Running : GameLaunchPhase.Idle, _games.Controller.Phase);
+        if (!played)
+        {
+            Assert.Equal((true, TitlePageTexts.ProtectedCanBeTried), (page.CanAct, page.Line));
+            Assert.Null(page.Question);
+            await page.ActCommand.ExecuteAsync(null);
+            Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
+        }
+    }
+
     // A Steam game that may be tried without Steam: Start opens its page, which asks, and the yes
     // saves the choice and starts it (docs/design/start-without-steam.md section 6).
     [Fact]
@@ -81,9 +109,9 @@ public sealed class ShelfStartTests : IDisposable
         Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
     }
 
-    private async Task<TitleId> AddAsync()
+    private async Task<TitleId> AddAsync(string kind = "clean")
     {
-        var id = await _games.Workspace.ImportAsync("Orchard", "clean");
+        var id = await _games.Workspace.ImportAsync("Orchard", kind);
         _fixture.Added.Add(new Title(id, "Orchard", InstallState.Installed, LaunchPath.Direct));
         await _fixture.ShowAsync();
         return id;

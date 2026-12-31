@@ -12,6 +12,9 @@ public static class ClientInstallTexts
     internal const int MaxNamed = 20;
     internal const int MaxNameLength = 200;
 
+    // Stands before the entries that refuse a pinned build when a candidate was unpacked without them.
+    internal const string LeftOutOfTry = "Left out of this try. A build that is pinned is refused for each of these:";
+
     /// <summary>Describes a refusal.</summary>
     /// <param name="refusal">The refusal.</param>
     /// <returns>A sentence.</returns>
@@ -32,6 +35,7 @@ public static class ClientInstallTexts
         ClientInstallRefusal.UnsafeName => "A package holds a file name that is not allowed.",
         ClientInstallRefusal.NameClash => "Two files of the packages have the same name.",
         ClientInstallRefusal.SpecialFile => "A package holds a link or another special file.",
+        ClientInstallRefusal.EntryUnreadable => "A package holds a file that is encrypted or packed in a way that cannot be read.",
         ClientInstallRefusal.DamagedEntry => "A file in a package does not match what the package says about it.",
         ClientInstallRefusal.TooLarge => "The packages hold more than the app allows.",
         ClientInstallRefusal.LibraryMissing => "The packages do not hold the Steam client library where it belongs.",
@@ -64,7 +68,7 @@ public static class ClientInstallTexts
         ClientInstallRefusal.UnsafeName => "a name that is not allowed",
         ClientInstallRefusal.NameClash => "another file or folder has this name",
         ClientInstallRefusal.SpecialFile => "a link or another special file",
-        ClientInstallRefusal.PackageUnreadable => "encrypted, or packed in a way that cannot be read",
+        ClientInstallRefusal.EntryUnreadable => "encrypted, or packed in a way that cannot be read",
         ClientInstallRefusal.DamagedEntry => "damaged",
         ClientInstallRefusal.TooLarge => "too large, or in too many folders",
         _ => "refused",

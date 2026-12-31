@@ -211,8 +211,16 @@ public sealed class ClientInstaller : IDisposable
         }
         catch (ClientInstallRefusedException exception)
         {
-            var level = exception.Refusal == ClientInstallRefusal.NotUnpacked ? LogLevel.Information : LogLevel.Warning;
-            Log(level, buildId, $"Not ready: {exception.Message}");
+            if (exception.InnerException is { } failure)
+            {
+                LogStorageFailure(buildId, failure);
+            }
+            else
+            {
+                var level = exception.Refusal == ClientInstallRefusal.NotUnpacked ? LogLevel.Information : LogLevel.Warning;
+                Log(level, buildId, $"Not ready: {exception.Message}");
+            }
+
             return refuse(exception.Refusal, exception.Details);
         }
         catch (InvalidDataException)
@@ -222,8 +230,7 @@ public sealed class ClientInstaller : IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // The message can name a local path, so only the type is logged.
-            Log(LogLevel.Error, buildId, $"Reading or writing a file failed with {exception.GetType().Name}.");
+            LogStorageFailure(buildId, exception);
             return refuse(ClientInstallRefusal.StorageFailed, []);
         }
         finally
@@ -231,6 +238,10 @@ public sealed class ClientInstaller : IDisposable
             _gate.Release();
         }
     }
+
+    // The message can name a local path, so only the type is logged.
+    private void LogStorageFailure(string buildId, Exception exception) =>
+        Log(LogLevel.Error, buildId, $"Reading or writing a file failed with {exception.GetType().Name}.");
 
     private ClientInstallResult Install(
         string buildId, string prefixFolder, IProgress<ClientInstallProgress>? progress, CancellationToken cancellationToken)
@@ -246,9 +257,12 @@ public sealed class ClientInstaller : IDisposable
 
         var tally = new ClientInstallTally(build.Packages.Sum(package => 2 * package.Size), progress);
         PrepareStaging(target);
+
+        // What is known of the packages' entries once all of them were read, for the record of a try.
+        var details = new List<string>();
         try
         {
-            var content = UnpackAll(build, target.Staging, tally, cancellationToken);
+            var content = UnpackAll(build, target.Staging, tally, details, cancellationToken);
             var library = LibraryOf(content.Files);
             if (build.Unpacked is { } pins && library != pins.Library)
             {
@@ -283,8 +297,16 @@ public sealed class ClientInstaller : IDisposable
             return new ClientInstallResult(
                 null, true, content.Files.Count, content.LeftOut, Observe(observed, content.Files), "The Steam client build was unpacked.")
             {
-                Details = content.Details,
+                Details = details,
             };
+        }
+        catch (ClientInstallRefusedException exception) when (exception.InnerException is null)
+        {
+            throw new ClientInstallRefusedException(exception.Refusal, [.. details, .. exception.Details]);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ClientInstallRefusedException(ClientInstallRefusal.StorageFailed, details, exception);
         }
         finally
         {
@@ -294,8 +316,9 @@ public sealed class ClientInstaller : IDisposable
 
     // Unpacks every package into the staging folder. The packages stay open together, because all
     // entries of all of them are checked before the first is written: a build that is refused is then
-    // refused with everything that is wrong with it.
-    private Content UnpackAll(ClientBuildPin build, string staging, ClientInstallTally tally, CancellationToken cancellationToken)
+    // refused with everything that is wrong with it. The details get their lines before that.
+    private Content UnpackAll(
+        ClientBuildPin build, string staging, ClientInstallTally tally, List<string> details, CancellationToken cancellationToken)
     {
         var packages = new List<ClientPackageReader>();
         try
@@ -323,12 +346,22 @@ public sealed class ClientInstaller : IDisposable
                 .Where(file => ClientFileList.IsLibrary(file.Path[(file.Path.LastIndexOf('/') + 1)..]))
                 .ToList();
             var others = libraries.Where(file => !ClientFileList.IsLibrary(file.Path)).ToList();
-            IReadOnlyList<string> details =
-                [names.Describe(), .. ClientInstallTexts.DescribeEntries(problems), .. ClientInstallTexts.DescribeLibraries(others)];
-            if (problems.Count > 0 || others.Count == libraries.Count)
+
+            // Nobody knows the packages of a candidate before they are tried, and only a test build has one.
+            // So what refuses a pinned build is only left out there, and the details name it: a try then
+            // shows more than the name of a file.
+            var isTried = build.IsCandidate && others.Count < libraries.Count;
+            details.Add(names.Describe());
+            if (isTried && problems.Count > 0)
             {
-                throw new ClientInstallRefusedException(
-                    problems.Count > 0 ? problems[0].Refusal : ClientInstallRefusal.LibraryMissing, details);
+                details.Add(ClientInstallTexts.LeftOutOfTry);
+            }
+
+            details.AddRange(ClientInstallTexts.DescribeEntries(problems));
+            details.AddRange(ClientInstallTexts.DescribeLibraries(others));
+            if (others.Count == libraries.Count || (problems.Count > 0 && !isTried))
+            {
+                throw new ClientInstallRefusedException(problems.Count > 0 ? problems[0].Refusal : ClientInstallRefusal.LibraryMissing);
             }
 
             var files = new List<ClientFile>();
@@ -357,7 +390,7 @@ public sealed class ClientInstaller : IDisposable
                 tally.MoveTo(end);
             }
 
-            return new Content(files, folders, bytes, plans.Sum(plan => plan.LeftOut), details);
+            return new Content(files, folders, bytes, plans.Sum(plan => plan.LeftOut) + problems.Count);
         }
         finally
         {
@@ -877,7 +910,6 @@ public sealed class ClientInstaller : IDisposable
     // The client folder and the staging folder beside it, and whether the client folder exists.
     private sealed record Target(string Folder, string Staging, bool Exists);
 
-    // What the packages gave, and the lines about their entries for the record of a try.
-    private sealed record Content(
-        IReadOnlyList<ClientFile> Files, IReadOnlyList<string> Folders, long Bytes, int LeftOut, IReadOnlyList<string> Details);
+    // What the packages gave.
+    private sealed record Content(IReadOnlyList<ClientFile> Files, IReadOnlyList<string> Folders, long Bytes, int LeftOut);
 }

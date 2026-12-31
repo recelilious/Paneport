@@ -326,8 +326,17 @@ public static class ControlPresetTexts
     /// <summary>The switch of the direction of the wheel.</summary>
     public static string WheelFollows => UiLanguage.Pick("The wheel follows the finger", "滚轮跟着手指");
 
-    /// <summary>How large the smaller picture is.</summary>
-    public static string PictureSize => UiLanguage.Pick("Size of the picture", "画面大小");
+    /// <summary>The shape of the screen, for the picture beside the controls. The other shapes are named by their sides.</summary>
+    public static string ShapeOfTheScreen => UiLanguage.Pick("Screen", "屏幕");
+
+    /// <summary>The shape of the screen, turned.</summary>
+    public static string ShapeOfTheScreenTurned => UiLanguage.Pick("Upright", "竖屏幕");
+
+    /// <summary>Puts the picture beside the controls back in the middle.</summary>
+    public static string PutInTheMiddle => UiLanguage.Pick("Put it in the middle", "放回中间");
+
+    /// <summary>Instead of the shape in a title's settings, where the preset in use has one of its own.</summary>
+    public static string SetByThePreset => UiLanguage.Pick("Set by the control preset", "由操作预设决定");
 
     /// <summary>Above the colors around the smaller picture.</summary>
     public static string Border => UiLanguage.Pick("Border", "边框");
@@ -342,9 +351,13 @@ public static class ControlPresetTexts
         _ => UiLanguage.Pick("Matcha", "抹茶"),
     };
 
-    /// <summary>Says when a change of the picture reaches the game.</summary>
+    /// <summary>Says when another size of the picture reaches the game.</summary>
     public static string PictureNextStart =>
         UiLanguage.Pick("The game draws in the new size from its next start", "下次开始游戏时，按新的大小重新画");
+
+    /// <summary>Says when another shape of the picture reaches the game.</summary>
+    public static string ShapeNextStart =>
+        UiLanguage.Pick("The game draws in this shape from its next start", "下次开始游戏时，按这个比例重新画");
 
     /// <summary>The title of the page of a stick.</summary>
     public static string FeelOf(string stick) => UiLanguage.Pick($"{stick} · feel", $"{stick} · 手感");

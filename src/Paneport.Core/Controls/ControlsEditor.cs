@@ -1,24 +1,27 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Input;
+using Paneport.Core.Sessions;
 
 namespace Paneport.Core.Controls;
 
 /// <summary>
 /// Changes the controls of a preset in a game: fingers choose a control, drag it and size it, other calls change what
-/// belongs to all controls or to the chosen one, and every change can be undone. The button of the menu is moved and
-/// sized in the same way, but it is no control of the list: it cannot be copied or taken away.
+/// belongs to all controls or to the chosen one, and every change can be undone. The button of the menu and the
+/// title's picture beside the controls are moved and sized in the same way, but they are no controls of the list:
+/// they cannot be copied or taken away.
 /// </summary>
 /// <remarks>
 /// A change that would break a limit of a preset is not taken (C-0008 section 7). Used from one thread.
 /// </remarks>
 public sealed class ControlsEditor
 {
-    // How near its handle a finger takes the size of the chosen control, and how far around the control the frame
-    // lies at whose corner that handle is.
+    // How near its handle a finger takes the size of the chosen control, and how far around the control the lines
+    // lie at whose corner that handle is.
     private const double ReachOfTheHandle = 22;
-    private const double Frame = 7;
+    private const double Beside = 7;
 
     // A finger that moves less than this only chooses.
     private const double LeastDrag = 4;
@@ -43,6 +46,15 @@ public sealed class ControlsEditor
     // What can be chosen besides a control, which is chosen by its place in the list.
     private const int Nothing = -1;
     private const int TheMenuButton = -2;
+    private const int ThePicture = -3;
+
+    // The screens of the target devices have so many pixels for a point, and a picture begins on a whole one.
+    private const double PixelsOfAPoint = 3;
+
+    // The handle of the picture stays so far inside the safe area, also where the picture goes on to the edge of the
+    // screen, and the lines around the picture so far inside it.
+    private const double InsideTheSafeArea = 8;
+    private const double InsideThePicture = 1;
 
     private readonly List<(ControlPreset Preset, int Chosen)> _undo = [];
     private readonly List<(ControlPreset Preset, int Chosen)> _redo = [];
@@ -50,6 +62,10 @@ public sealed class ControlsEditor
     private ControlGuide[] _guides = [];
     private ControlScreen _screen;
     private int _chosen = Nothing;
+
+    // The shape of the running title, and where its picture stood as it began.
+    private AspectRatio _shape = AspectRatio.Screen;
+    private PresetPicture _started = new();
 
     // What the latest step was made by, so that the next change of the same goes into it.
     private string? _what;
@@ -102,6 +118,32 @@ public sealed class ControlsEditor
     /// <summary>Gets whether the button of the menu is chosen.</summary>
     public bool IsMenuButtonChosen => _chosen == TheMenuButton;
 
+    /// <summary>Gets whether the title's picture beside the controls is chosen.</summary>
+    public bool IsPictureChosen => _chosen == ThePicture;
+
+    /// <summary>Gets the room of the picture beside the controls, or null while it fills the screen.</summary>
+    public PadRect? Picture { get; private set; }
+
+    /// <summary>
+    /// Gets the shape, the size and the place of the picture beside the controls, also where the preset leaves them to
+    /// the title.
+    /// </summary>
+    public PictureFrame Frame => PictureFrames.Of(Pixels, _shape, Preset.Picture);
+
+    /// <summary>Gets whether the picture stands in the middle, where it usually stands.</summary>
+    public bool IsPictureInItsPlace => Frame == PictureFrames.AtItsPlace(Pixels, _shape, Frame);
+
+    // The one of the shapes of a preset that the picture beside the controls has, or null for a shape of the title that
+    // no preset can name.
+    internal PictureShape? ShapeOfThePicture =>
+        Frame.Shape == PictureShape.OfTheTitle ? PictureFrames.ShapeOf(_shape) : Frame.Shape;
+
+    // The size of the monitor that the running game has, and of the one that it would get at its next start.
+    internal (PictureArea Now, PictureArea Next) Monitors => (
+        PictureArea.OfTheMonitor(Pixels, _shape, _started),
+        PictureArea.OfTheMonitor(
+            Pixels, PictureFrames.TitleBeside(_shape, Preset.Picture), Preset.Picture));
+
     /// <summary>Gets where what is chosen stands, or null.</summary>
     public ControlPlace? ChosenPlace => _chosen switch
     {
@@ -112,8 +154,14 @@ public sealed class ControlsEditor
             MenuButtonPlaces.Drawn * Preset.MenuButton.Size / 100,
             MenuButtonPlaces.Drawn * Preset.MenuButton.Size / 100,
             IsRound: true),
+        ThePicture => PlaceOf(Picture!.Value),
         _ => Places.All[_chosen],
     };
+
+    /// <summary>Gets the lines around what is chosen, or null.</summary>
+    public PadRect? Outline => ChosenPlace is { } place
+        ? Grown(place.Rect, IsPictureChosen ? -InsideThePicture : Beside)
+        : null;
 
     /// <summary>Gets whether the chosen control lies on another one.</summary>
     public bool IsCrowded => Chosen >= 0 && LiesOnAnother(Places.All[Chosen], Preset.Controls[Chosen].Face, Chosen);
@@ -125,9 +173,10 @@ public sealed class ControlsEditor
     public IReadOnlyList<ControlGuide> Guides => _guides;
 
     /// <summary>Gets the dot that a finger drags for the size of what is chosen, or null.</summary>
-    public (double X, double Y)? Handle => ChosenPlace is { } place
-        ? (place.X + (place.Width / 2) + Frame, place.Y + (place.Height / 2) + Frame)
-        : null;
+    public (double X, double Y)? Handle => Outline is not { } around ? null
+        : !IsPictureChosen ? (around.Right, around.Bottom)
+        : (Math.Min(around.Right, _screen.Width - _screen.Right - InsideTheSafeArea),
+            Math.Min(around.Bottom, _screen.Height - _screen.Bottom - InsideTheSafeArea));
 
     /// <summary>Gets whether there is a step to undo.</summary>
     public bool CanUndo => _undo.Count > 0;
@@ -148,6 +197,13 @@ public sealed class ControlsEditor
     public void Fit(double width, double height, double left, double top, double right, double bottom) => Tell(() =>
     {
         _screen = new(width, height, left, top, right, bottom);
+        Place();
+    });
+
+    // Takes what a game is running with, which says where its picture is.
+    internal void TakeGame(AspectRatio shape, PresetPicture started) => Tell(() =>
+    {
+        (_shape, _started) = (shape, started);
         Place();
     });
 
@@ -272,6 +328,35 @@ public sealed class ControlsEditor
     /// <summary>Chooses the button of the menu.</summary>
     public void ChooseMenuButton() => Tell(() => Select(TheMenuButton));
 
+    /// <summary>Chooses the picture beside the controls. While it fills the screen that is nothing.</summary>
+    public void ChoosePicture() => Tell(() => Select(Picture is null ? Nothing : ThePicture));
+
+    /// <summary>Gives the picture beside the controls another size. Sizes that follow each other are one step.</summary>
+    /// <param name="size">The size in percent of the largest picture of its shape.</param>
+    public void SizePicture(int size) => ChangeFrame(
+        "picture size", frame => PictureFrames.Sized(Pixels, _shape, frame, size));
+
+    /// <summary>
+    /// Gives it another shape. The one that the title has by itself is left to the title, so that a preset does not
+    /// stand in the way of the title's own setting.
+    /// </summary>
+    /// <param name="shape">The shape.</param>
+    public void ShapePicture(PictureShape shape)
+    {
+        _what = null;
+        ChangeFrame("picture shape", frame => PictureFrames.Shaped(
+            Pixels, _shape, frame, shape == PictureFrames.ShapeOf(_shape) ? PictureShape.OfTheTitle : shape));
+        _what = null;
+    }
+
+    /// <summary>Puts it back in the middle, with its shape and its size.</summary>
+    public void PutPictureBack()
+    {
+        _what = null;
+        ChangeFrame("picture back", frame => PictureFrames.AtItsPlace(Pixels, _shape, frame));
+        _what = null;
+    }
+
     /// <summary>Changes the preset. Changes of the same thing that follow each other are one step.</summary>
     /// <param name="what">What is changed.</param>
     /// <param name="change">Gives the changed preset.</param>
@@ -393,6 +478,20 @@ public sealed class ControlsEditor
     private static double Distance(double x, double y, double toX, double toY) =>
         Math.Sqrt(((x - toX) * (x - toX)) + ((y - toY) * (y - toY)));
 
+    private static ControlPlace PlaceOf(PadRect room) =>
+        new(room.Center.X, room.Center.Y, room.Width, room.Height, IsRound: false);
+
+    private static PadRect Grown(PadRect rect, double by) =>
+        new(rect.Left - by, rect.Top - by, rect.Width + (2 * by), rect.Height + (2 * by));
+
+    private static PadRect InPoints(PictureArea area) => new(
+        area.X / PixelsOfAPoint, area.Y / PixelsOfAPoint, area.Width / PixelsOfAPoint, area.Height / PixelsOfAPoint);
+
+    private static ControlPreset With(ControlPreset preset, PictureFrame frame) =>
+        preset with { Picture = preset.Picture with { Size = 100, Frame = frame } };
+
+    private ScreenPixels Pixels => ScreenPixels.Of(_screen.Width, _screen.Height, PixelsOfAPoint);
+
     private Finger? Find(long id) => _fingers.Find(finger => finger.Id == id);
 
     private void Place()
@@ -400,6 +499,21 @@ public sealed class ControlsEditor
         Places = new ControlPlaces(
             Preset, _screen.Width, _screen.Height, _screen.Left, _screen.Top, _screen.Right, _screen.Bottom);
         MenuButton = PlaceOf(Preset.MenuButton);
+        Picture = Preset.Picture.IsBesideControls && Pixels.IsKnown
+            ? InPoints(PictureArea.Of(Pixels, _shape, Preset.Picture, _started).Room)
+            : null;
+        if (IsPictureChosen && Picture is null)
+        {
+            _chosen = Nothing;
+        }
+    }
+
+    private void ChangeFrame(string what, Func<PictureFrame, PictureFrame> change)
+    {
+        if (Picture is not null)
+        {
+            Change(what, preset => change(Frame) is var next && next == Frame ? preset : With(preset, next));
+        }
     }
 
     // Where the button would stand among the controls as they are.
@@ -417,8 +531,17 @@ public sealed class ControlsEditor
     }
 
     // What a finger means. The button of the menu lies above the controls and gives way to them, so a finger on it
-    // means it.
-    private int ThingAt(double x, double y) => MenuButton.Contains(x, y) ? TheMenuButton : Places.At(x, y);
+    // means it, and the picture lies below all of them.
+    private int ThingAt(double x, double y)
+    {
+        if (MenuButton.Contains(x, y))
+        {
+            return TheMenuButton;
+        }
+
+        var control = Places.At(x, y);
+        return control < 0 && Picture is { } picture && picture.Contains(x, y) ? ThePicture : control;
+    }
 
     // Raises the event once if the call changed anything that can be seen from outside.
     private void Tell(Action call)
@@ -540,10 +663,27 @@ public sealed class ControlsEditor
         finger.Size = SizeOfTheChosen;
     }
 
-    private int SizeOfTheChosen => IsMenuButtonChosen ? Preset.MenuButton.Size : Preset.Controls[Chosen].Size;
+    private int SizeOfTheChosen => _chosen switch
+    {
+        TheMenuButton => Preset.MenuButton.Size,
+        ThePicture => Frame.Size,
+        _ => Preset.Controls[_chosen].Size,
+    };
 
     private void SizeChosen(double size)
     {
+        if (IsPictureChosen)
+        {
+            var sized = PictureFrames.Sized(
+                Pixels, _shape, Frame, within(ControlPresetRules.MinFrameSize, ControlPresetRules.MaxFrameSize));
+            if (sized != Frame)
+            {
+                ChangeByFinger(With(Preset, sized));
+            }
+
+            return;
+        }
+
         ChangeByFinger(IsMenuButtonChosen
             ? Preset with
             {
@@ -570,7 +710,7 @@ public sealed class ControlsEditor
     private void SizeByHandle(Finger finger)
     {
         var place = finger.Place;
-        var (across, down) = ((place.Width / 2) + Frame, (place.Height / 2) + Frame);
+        var (across, down) = ((place.Width / 2) + Beside, (place.Height / 2) + Beside);
 
         // Nearer to the handle than to the middle, a finger begins at half of the way or further out.
         SizeChosen(finger.Size * reach(finger.X, finger.Y) / reach(finger.StartX, finger.StartY));
@@ -586,6 +726,12 @@ public sealed class ControlsEditor
         }
 
         finger.IsDragging = true;
+        if (IsPictureChosen)
+        {
+            DragPicture(finger);
+            return;
+        }
+
         var place = finger.Place;
         var wanted = _screen.Keep(
             place.X + finger.X - finger.StartX, place.Y + finger.Y - finger.StartY, place.Width, place.Height);
@@ -618,6 +764,30 @@ public sealed class ControlsEditor
             : IsMenuButtonChosen
                 ? Preset with { MenuButton = Preset.MenuButton with { Spot = _screen.SpotAt(x, y) } }
             : With(Preset, Chosen, _screen.Put(Preset.Controls[Chosen], x, y)));
+    }
+
+    // The picture stays on the screen, and stops where its middle is that of the screen.
+    private void DragPicture(Finger finger)
+    {
+        var frame = PictureFrames.Of(Pixels, _shape, finger.Preset.Picture);
+        var room = InPoints(PictureFrames.Place(Pixels, _shape, frame));
+        var (middleX, middleY) = (_screen.Width / 2, _screen.Height / 2);
+        var (x, y) = (
+            room.Center.X + finger.X - finger.StartX,
+            room.Center.Y + finger.Y - finger.StartY);
+        var (isAcross, isDown) = (Math.Abs(x - middleX) <= SnapWithin, Math.Abs(y - middleY) <= SnapWithin);
+        var moved = PictureFrames.At(
+            Pixels,
+            _shape,
+            frame,
+            ((isAcross ? middleX : x) - (room.Width / 2)) * PixelsOfAPoint,
+            ((isDown ? middleY : y) - (room.Height / 2)) * PixelsOfAPoint);
+        _guides =
+        [
+            .. isAcross ? [new ControlGuide(true, middleX)] : Array.Empty<ControlGuide>(),
+            .. isDown ? [new ControlGuide(false, middleY)] : Array.Empty<ControlGuide>(),
+        ];
+        ChangeByFinger(moved == frame ? finger.Preset : With(Preset, moved));
     }
 
     private static double? Nearest(double at, IEnumerable<double> lines) => lines

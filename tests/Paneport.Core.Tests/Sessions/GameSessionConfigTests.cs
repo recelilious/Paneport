@@ -512,6 +512,31 @@ public sealed class GameSessionConfigTests
         Assert.Equal(config.Environment.Select(pair => pair.Key), smaller.Environment.Select(pair => pair.Key));
     }
 
+    // S8.5.26: a frame can have a shape of its own, which goes before the title's. The monitor of a small picture is
+    // larger than the picture, and so is what MetalFX upscales to.
+    [Theory]
+    [InlineData(PictureShape.OfTheTitle, 81, "1302x976", "4:3")]
+    [InlineData(PictureShape.Square, 80, "964x964", "1:1")]
+    [InlineData(PictureShape.Square, 30, "724x724", "1:1")]
+    [InlineData(PictureShape.Screen, 100, "2622x1206", "screen")]
+    [InlineData(PictureShape.ScreenTurned, 100, "554x1206", "screenTurned")]
+    public void AFrameGivesTheMonitorItsShape(PictureShape shape, int size, string target, string name)
+    {
+        var settings = Settings() with { AspectRatio = AspectRatio.Ratio4x3, MetalFx = MetalFxMode.Spatial };
+        var pixels = new ScreenPixels(2622, 1206);
+        var (config, _) = Create(settings, "en-US", refreshRate: 120, pixels);
+
+        var framed = config!.WithPicture(
+            new PresetPicture { IsBesideControls = true, Frame = new(shape, size, 0, 0) }, pixels);
+
+        Assert.Equal(AspectRatio.Ratio4x3, framed.Graphics.AspectRatio);
+        Assert.Equal(name, framed.Graphics.NameOfTheShape);
+        Assert.EndsWith(
+            ";d3d11.metalSpatialUpscaleSize=" + target,
+            Assert.Single(framed.Environment, pair => pair.Key == "DXMT_CONFIG").Value,
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WithoutMetalFxASmallerPictureChangesTheShapeAloneAndAFullOneNothing()
     {

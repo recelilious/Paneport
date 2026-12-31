@@ -34,7 +34,18 @@ public sealed class MenuButtonPlacesTests
         var above = MenuButtonPlaces.Of(places, areShown: true, isAbovePicture: true);
 
         Assert.Equal(new PadRect(width - Math.Max(48, right + 8) - 48, top + 8, 48, 44), usual);
-        Assert.Equal(new PadRect(((left + width - right) / 2) - 24, top + 8, 48, 44), above);
+        Assert.Equal(new PadRect(((left + width - right) / 2) - 24, top + 6, 48, 44), above);
+    }
+
+    [Fact]
+    public void AboveASmallerPictureItIsOnOneLineWithTheControlsBesideIt()
+    {
+        var places = Lying(ShippedPresets.Find(ShippedPresets.BesidePicture)!);
+
+        var button = MenuButtonPlaces.Of(places, areShown: true, isAbovePicture: true);
+
+        var beside = places.All.Where(place => Math.Abs(place.X - button.Center.X) is > 0 and < 100 && place.Y < 60);
+        Assert.Equal([button.Center.Y, button.Center.Y], beside.Select(place => place.Y));
     }
 
     // The picture can be changed alone, and the sides can be swapped. Then the controls are not those that leave the
@@ -261,7 +272,7 @@ public sealed class MenuButtonPlacesTests
     private static string NameOf(PadRect button, double width) => (button.Top, button.Left) switch
     {
         (8, var left) when left == width - 118 => "Right",
-        (8, var left) when left == (width / 2) - 24 => "Middle",
+        (6, var left) when left == (width / 2) - 24 => "Middle",
         (8, 70) => "Left",
         _ => $"at {button.Left}/{button.Top}",
     };

@@ -1980,14 +1980,30 @@ static void gamecheck_cases_match_script(void) {
         pp_case_input_t input;
         pp_case_audio_t audio;
     } k_cases[] = {
-        {"cases/gamecheck_input.json", "gamecheck_test.exe", PP_CASE_INPUT_GAMECHECK,
-         PP_CASE_AUDIO_NONE},
-        {"planted/gamecheck_wrong_line.json", "gamecheck_test.exe", PP_CASE_INPUT_GAMECHECK,
-         PP_CASE_AUDIO_NONE},
-        {"cases/gamecheck_product.json", "gamecheck.exe", PP_CASE_INPUT_GAMECHECK_PRODUCT,
-         PP_CASE_AUDIO_UNCHECKED},
-        {"cases/gamecheck_quit_only.json", "gamecheck.exe", PP_CASE_INPUT_GAMECHECK_QUIT,
-         PP_CASE_AUDIO_UNCHECKED},
+        {
+            "cases/gamecheck_input.json",
+            "gamecheck_test.exe",
+            PP_CASE_INPUT_GAMECHECK,
+            PP_CASE_AUDIO_NONE,
+        },
+        {
+            "planted/gamecheck_wrong_line.json",
+            "gamecheck_test.exe",
+            PP_CASE_INPUT_GAMECHECK,
+            PP_CASE_AUDIO_NONE,
+        },
+        {
+            "cases/gamecheck_product.json",
+            "gamecheck.exe",
+            PP_CASE_INPUT_GAMECHECK_PRODUCT,
+            PP_CASE_AUDIO_UNCHECKED,
+        },
+        {
+            "cases/gamecheck_quit_only.json",
+            "gamecheck.exe",
+            PP_CASE_INPUT_GAMECHECK_QUIT,
+            PP_CASE_AUDIO_UNCHECKED,
+        },
     };
     for (size_t index = 0U; index < sizeof k_cases / sizeof k_cases[0]; index++) {
         char path[1024];

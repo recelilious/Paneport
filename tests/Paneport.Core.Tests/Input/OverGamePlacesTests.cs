@@ -106,7 +106,7 @@ public sealed class OverGamePlacesTests
                     Assert.False(texts.Overlaps(button), $"{name}{sides}: {top}");
                     Assert.DoesNotContain(places.All, place => texts.Overlaps(place.Rect));
                     var side = button.Center.X == width / 2 ? "Middle" : button.Center.X < width / 2 ? "Left" : "Right";
-                    tops.Add($"{side} {(top == 8 ? "at the edge" : top == 60 ? "below the button" : "below the keys")}");
+                    tops.Add($"{side} {(top == 8 ? "at the edge" : top == 58 ? "below the button" : "below the keys")}");
                 }
 
                 editor.Mirror();

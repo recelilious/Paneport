@@ -777,8 +777,10 @@ static void audio_member(void) {
             PP_CASE_AUDIO_CHILDREN,
         },
         {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_NONE},
-        {"{\"program\": \"a.exe\", \"audio\": \"unchecked\", " PP_TAIL_PROGRAM,
-         PP_CASE_AUDIO_UNCHECKED},
+        {
+            "{\"program\": \"a.exe\", \"audio\": \"unchecked\", " PP_TAIL_PROGRAM,
+            PP_CASE_AUDIO_UNCHECKED,
+        },
     };
     pp_case_t result;
     char error[256] = "";

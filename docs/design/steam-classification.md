@@ -68,6 +68,7 @@ The main program of a Steam title may be a launcher, so the section `.bind` also
 | Named, and an unusual image (M6.5's shape signals) | true | the signal's reason, not certain |
 | Named, but missing, in another letter case, or not a PE image | true | `UnreadableMainProgram`, not certain |
 | Any other program file with a `.bind` section, whatever the main program is | true | `WrapperSection`, certain |
+| Any other file that did not open, or that has a PE header and cannot be read as a PE image (S8.6.4) | true | `UnreadableProgram`, not certain |
 | **No program is known**: no entry names one, and Steam's facts leave none | true | `NoMainProgram`, not certain (new in M7.2) |
 
 The brief asks that the marker stays unknown without a main program. `drm.steamStub` holds only true and false, and a missing member means "not classified yet" (compat-db.md section 3), so the device file records true and the classifier's finding says that it was not ruled out. Such a title cannot take the Direct path in any case, because the Direct path needs a known program (compat-db.md section 5). C-0008's `drm.steamStub` has no value for "unknown"; a later change of C-0008 could add one, and then this case would record it. No page, log or reason says that a program is wrapped when the finding is `NoMainProgram` or another uncertain one: they say "not ruled out" (section 8).
@@ -77,6 +78,8 @@ The brief asks that the marker stays unknown without a main program. `drm.steamS
 ## 5. The marker for a file that cannot be parsed
 
 A link in the folder gives the finding `LinkNotFollowed` with `Certain` false, and the walk goes on. A program file that cannot be opened or read, or cannot be read as a PE image, or whose import tables cannot be read to their end without naming `steam_api`, gives the finding `UnreadableProgram` or `UnreadableImports` with `Certain` false, and the walk goes on. In each case `steamApi` is true in the device file (compat-db.md section 3). The decision's reasons say "the Steam API could not be ruled out" and name the reason, never the file's path in a log. The title takes the Dock path.
+
+**A file whose wrapper could not be ruled out** (S8.6.4). For a Steam title, a file that did not open, and a program with a PE header that cannot be read as a PE image, set `steamStub` too: the section `.bind` counts in every program file, and theirs cannot be seen. So such a title is not offered a start without Steam. A file of a program's name that has no PE header is no program that could be wrapped, and sets `steamApi` alone. So do a link and import tables that cannot be followed; a link also refuses a start without Steam by its comparison (section 9).
 
 **A folder that cannot be listed.** A single file that cannot be opened is not this case: it counts as `steamApi` true, as above. Only when a folder cannot be listed does the scan store nothing new and remove the computed members `steamApi`, `steamStub` and `steamAppIdFile` from the device entry, which keeps every other field. The title is then Unclassified and cannot start (section 8), and its reason says that its files could not be read. The scan is tried again after a minute, up to three failures in a row, and at every launch (section 6); the Not classified page offers "Check again" (section 11). A stale result of the old files never stands for the new ones.
 
@@ -147,6 +150,10 @@ A device file that the reader rejects, such as one that a newer build wrote, is 
 | 5 | Effective `launch` is Dock | Dock | Every reason that applies, below |
 | 6 | Effective `launch` is Direct | Direct | none |
 
+**A start without Steam** (S8.6.4; C-0007 section 5, C-0008 section 5, [start-without-steam.md](start-without-steam.md) section 2). In row 5 the decision also says whether the player may choose to start the title without Steam (`OffersWithoutSteam`). It may where the Steam API, found or not ruled out, is all that keeps the title from the Direct path: effective `steamApi` true, `steamStub` false, `ceg` `no`, a known program, and no device `executable` that names another one than the bundled entry's. Where the player's choice is on as well (`withoutSteam`, compat-db.md section 3), the verdict is **Without Steam** in place of Dock. Its reasons are those of the Steam API without `NeedsDockPath`, and it can launch. It changes neither `drm` nor `launch`, and no other row ever gives it.
+
+The page needs no more than the decision and what lies beside it: `OffersWithoutSteam` says whether the choice may be offered, `EffectiveTitleSettings.WithoutSteam` whether it is on, `SteamTitle.IsOwned` whether the list holds the title, `SteamLaunchDecision.StartLineOf` why a protection or a missing fact keeps the choice from counting, and `GameSessionController.StartRefusal` what refused the last start, with the file's name.
+
 The reasons of a Dock verdict, each one line on the title page:
 
 | Reason | When |
@@ -188,7 +195,7 @@ After a restart, the device file holds true for both a found and an uncertain ma
 
 ## 9. Direct launch
 
-**The request.** `DirectLaunchRequest.Create` turns a Direct verdict into M6.5's `GameSessionConfig`:
+**The request.** `DirectLaunchRequest.Create` turns a Direct verdict, or one of Without Steam, into M6.5's `GameSessionConfig`; the two requests are the same:
 
 | What | From |
 |---|---|
@@ -199,11 +206,27 @@ After a restart, the device file holds true for both a found and an uncertain ma
 | Working directory | Section 10. When the device layer names an `executable` with the reviewed path, it must start in the reviewed folder too, or the request is refused |
 | Environment, prefix, shader cache, memory, JIT pool | As for an imported title ([session-flow.md](session-flow.md) section 4) |
 
-The request is refused, with a reason for the page, when the verdict is not Direct, when the install folder or the program file is missing, or when the environment that would reach the session names a Steam variable. That last check is defence in depth: the environment allow-list of C-0008 section 5 never holds one, and the session adds only `LANG`, `LC_ALL` and `WINEDLLOVERRIDES`. The check refuses `SteamAppId`, `SteamGameId`, `SteamAppPath`, `SteamClientLaunch`, `SteamEnv`, `SteamPath`, `SteamOverlayGameId`, `SteamNoOverlayUIDrawing` and any other name that starts with `Steam`, in any letter case.
+The request is refused, with a reason for the page, when the verdict cannot launch, when the install folder or the program file is missing, or when the environment that would reach the session names a Steam variable. That last check is defence in depth: the environment allow-list of C-0008 section 5 never holds one, and the session adds only `LANG`, `LC_ALL` and `WINEDLLOVERRIDES`. The check refuses `SteamAppId`, `SteamGameId`, `SteamAppPath`, `SteamClientLaunch`, `SteamEnv`, `SteamPath`, `SteamOverlayGameId`, `SteamNoOverlayUIDrawing` and any other name that starts with `Steam`, in any letter case.
 
-**The launch flow.** `GameSessionController.PrepareAsync` takes a Steam title through the same phases as an imported one ([session-flow.md](session-flow.md) section 3): the classifier makes sure the title's result is current (section 6; if the app manifest vanished while the scan waited, the launch sees the title as not installed, and the update state is read again after the scan), the decision runs, the request is made, the memory check and JIT follow, then the prefix and the session. A Steam title on any verdict but Direct ends in `Refused` with the decision's reasons. The controller gets the Steam side through `ISteamLaunchSource`, which is null where no Steam library exists, such as on the desktop and in M6.5's tests; there a Steam title is refused as before.
+**The launch flow.** `GameSessionController.PrepareAsync` takes a Steam title through the same phases as an imported one ([session-flow.md](session-flow.md) section 3): the classifier makes sure the title's result is current (section 6; if the app manifest vanished while the scan waited, the launch sees the title as not installed, and the update state is read again after the scan), the decision runs, the request is made, the memory check and JIT follow, then the prefix and the session. A Steam title on a verdict that cannot launch ends in `Refused` with the decision's reasons, except one of Dock where the head has that path. The controller gets the Steam side through `ISteamLaunchSource`, which is null where no Steam library exists, such as on the desktop and in M6.5's tests; there a Steam title is refused as before.
 
-**Downloads during a game.** From the moment a launch prepares its prefix, downloads pause, because a game needs the memory and the cores ([library-and-downloads.md](library-and-downloads.md) section 12). M7.1's hold, which pauses downloads for a game (PR #96), does it for every title. M7.2 adds nothing to it.
+**Downloads during a game.** From the moment a launch prepares its prefix, downloads pause, because a game needs the memory and the cores ([library-and-downloads.md](library-and-downloads.md) section 12). M7.1's hold, which pauses downloads for a game (PR #96), does it for every title. M7.2 adds nothing to it. A start without Steam holds them earlier (below).
+
+**Before a start without Steam** (S8.6.4; [start-without-steam.md](start-without-steam.md) section 5). `SteamLaunchSource` prepares a title whose choice is on in this order, anew for each start. No other title gets the steps 3 and 4.
+
+1. It holds the downloads (`ISteamLibrary.HoldAsync`), which stops the one that runs and waits out a commit.
+2. It scans the folder again, whatever this run scanned before, and decides as in section 8. Anything but Without Steam ends here as that verdict does, and the hold is given back.
+3. The latest list of the account must hold the title (`SteamTitle.IsOwned`). Offline the last list counts, and after a sign-out there is none.
+4. `ProgramFilesCheck` must answer that the program files are as the installed manifests give them ([start-without-steam.md](start-without-steam.md) section 5).
+5. An update that became known during the comparison makes the verdict Update pending.
+
+A refusal of step 3 or 4 is kept as `GameSessionController.StartRefusal`, and its line is the launch's message (the texts T4 and T6 of start-without-steam.md section 6; T6 without its parenthesis where no one file can be named, as without installed manifests). A verdict of Without Steam whose checks did not pass starts nothing.
+
+**What keeps the folder still.** The comparison cannot keep a writer out, so nothing may write to the title's folder from before the scan until the session ends. The file manager refuses every change while a launch checks or a game runs (`FileManager.IsSession`), and the launch first waits out a change that was under way (`FileWorkGate.PassAsync`). Downloads, updates and their commits wait on the hold of step 1, which the controller gives back only when the launch gets no session. A removal only takes files away, and the title's page offers none while a launch runs.
+
+**The log and the record.** A started session of this kind logs one line: that the game was started without Steam, and how long the comparison took, over how many files and bytes. No path or name is in it. The session record names no launch path of any title, so it gains nothing.
+
+**After the game** the page may say that it may need Steam ([session-flow.md](session-flow.md) section 3.3).
 
 ## 10. How the library folder appears in the Wine session
 
@@ -228,6 +251,7 @@ The page of a Steam title shows its launch state where a local title has its Pla
 | State | Shows | Buttons |
 |---|---|---|
 | Direct | "Starts directly." | Play |
+| Without Steam | No line of its own; the launch path reads "Without Steam", and the reason of the Steam API stays in the list | Play |
 | Dock, and no build of Valve's client is supported, which is so today | Why the title does not start (below), and the decision's reasons | None |
 | Dock, and something else is missing | The refusal of [dock-host.md](dock-host.md) section 6, and the decision's reasons | For missing packages Download with their size; while they download, their progress and Cancel |
 | Dock, and nothing is missing | "Starts with Steam's own software.", and the decision's reasons | Play |
@@ -271,6 +295,7 @@ The texts are English, as on M7.1's pages. A headless UI test shows that a Dock 
 | The `installdir` check and the build ID of an install | `AppManifestInstallsTests.cs` |
 | The cost log line; a throwing `Classified` handler; a cancelled scan stores nothing; joined and skipped requests | `SteamTitleClassifierTests.cs` |
 | The launch source: not installed, update pending, a failed scan, a manifest that vanishes or an update that becomes known during the scan | `SteamLaunchSourceTests.cs` |
+| A start without Steam: the offer and the verdict over every combination; the hold, the fresh scan, the list and the comparison; the launch flow's refusals, hold, log line and the sentence after an early end; and the whole way over the real parts | `SteamLaunchDecisionTests.cs`, `SteamLaunchSourceTests.cs`, `WithoutSteamLaunchTests.cs`, `SteamGuaranteeTests.cs`, `SteamFlowTests.cs` |
 | When the scan runs: install, update, start, launch, the run's record of content, the retry after a minute and its limit of three | `SteamTitleClassifierTests.cs` |
 | `LaunchRefusal` lines of a Steam title and of a decision (section 8) | `SteamLaunchDecisionTests.cs` |
 | The session record's `gameBuild` is the Steam build ID | `DirectLaunchRequestTests.cs`, `GameSessionControllerTests.cs` |

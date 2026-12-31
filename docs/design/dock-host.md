@@ -291,7 +291,7 @@ The session can end during any of these steps: the title quit, or the player sto
 
 There is no progress report from inside the session. The app shows one text, "Steam is preparing the game", until a process of the title runs. The menu of the game screen can stop the session from the first moment, with Quit.
 
-**A title whose `ceg` is unknown** does not get step 6, because C-0007 section 5 has the Dock host ask only for CEG titles. The app writes `unknown` for nearly every Steam title. Such a title goes to step 7, and if it has CEG after all, Valve's code refuses it there or its program does not run. The player reads that the launch failed, and the title's entry then gets `ceg: yes` by the usual review. Asking for unknown titles too would need a change of the contract, which a record that shows the library's answer for a title without CEG could justify.
+**A title whose `ceg` is unknown** does not get step 6, because C-0007 section 5 has the Dock host ask only for CEG titles. The value stays `unknown` where no reviewed entry sets it and Steam's facts do not give it ([compat-db.md](compat-db.md) section 4). Such a title goes to step 7, and if it has CEG after all, Valve's code refuses it there or its program does not run. The player reads that the launch failed, and the title's entry then gets `ceg: yes` by the usual review. Asking for unknown titles too would need a change of the contract, which a record that shows the library's answer for a title without CEG could justify.
 
 ### 4.4 After the session
 

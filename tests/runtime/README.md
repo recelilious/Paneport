@@ -46,6 +46,7 @@ These cases run programs that do what games do ([tests/win32](../win32/README.md
 | `swap_chains`, `x86_swap_chains` | The swap chains of an engine, with a display and `graphics_checks`. It runs the row `target` too, because no person waits for the focus on a runner |
 | `swap_chains_fullscreen`, `swap_chains_borderless` and their `x86_` forms | Full screen through DXGI, and a window without a frame over the monitor, each with a swap chain resized to it and back |
 | `screen_sizes`, `x86_screen_sizes` | A game that switches to the usual full-screen sizes, with GDI, Direct3D 11 and DirectDraw, on a display of 874 by 402 points at scale 3, with `graphics_checks`; the harness compares the picture in the layer and the places of its touches |
+| `screen_sizes_ended` | A second process sets a mode and ends without restoring it, twice (`screen_sizes.exe --ended`): the program must see the monitor's own size and depth again |
 | `d3d11_load`, `d3d11_load_tso_off` and their `x86_` forms | What one of 1,500 draws of a frame costs, with the translator's memory ordering and without it (`FEX_TSOENABLED=0`), in pool mode alone. No time is judged |
 | `d3d11_triangle_old_swap_chain` | The picture of a program with the swap chain of older engines, after a change of its size |
 | `saves_device`, `x86_saves_device` | What a game writes into its files and the registry is there in the next session (`expected_later`) |

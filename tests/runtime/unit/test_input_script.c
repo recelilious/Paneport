@@ -1550,8 +1550,10 @@ static void window_cases_match_script(void) {
 
 // The pixel of a mode that a position of 65536 across the layer is, by the rule of
 // display-driver.md section 6: the mode as large as fits in a drawable of the screen's shape and
-// centered, and a place beside it the nearest pixel of its edge. whole makes the drawable's size
-// and the black beside the mode whole numbers, as the driver's image has them.
+// centered, and a place beside it the nearest pixel of its edge. The driver maps a touch with the
+// exact sizes (whole false). whole rounds the drawable's size and cuts the black beside the mode
+// down to whole pixels, only as a margin: no position of the script may lie so near the edge of a
+// pixel that this changes it.
 static int mode_pixel(int position, int mode, int other, bool horizontal, bool whole) {
     const double shape = (double)SIZES_WIDTH / SIZES_HEIGHT;
     const int width = horizontal ? mode : other;

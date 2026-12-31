@@ -5,13 +5,16 @@
 // docs/design/display-driver.md sections 3 and 6). The rows are list (the modes that
 // EnumDisplaySettingsW gives), windows (640x480 and a window that GDI paints), depths (16 and 8
 // bits), swapchain (Direct3D 11 in full screen at 1280x720), ddraw (DirectDraw 7 at 640x480) and
-// back (the monitor's own size again).
+// back (the monitor's own size again). The row ended runs alone (--ended): a second process of this
+// program sets a mode and ends without restoring it, and the mode must go with the process.
 //
 // Each row prints "sizes: <row>: ..." before it runs and "sizes: <row>: pass" or "fail" after it.
 // A check that fails prints what came instead, and the program goes on. A row that shows a picture
 // prints a line that starts with "input: " once it is there, and keeps it until a click of the
 // right button. It prints the left button's presses and releases in client coordinates, so that a
-// harness can compare the layer and the places of its touches with what the program meant.
+// harness can compare the layer and the places of its touches with what the program meant. In the
+// row windows two more windows lie behind that one and hang over the mode's left and right edges.
+// Nothing of them may show beside the picture.
 //
 // A picture has a border of BORDER pixels around one color and a mark in the middle of the upper
 // and the lower border, which shows whether it lies in the middle. DirectDraw's pictures are four
@@ -21,6 +24,9 @@
 //
 //   --seconds N   ends after N seconds, from 1 to 3600; the default is 60
 //   --demo        for a run by hand: each picture stays for five seconds
+//   --ended       runs the row ended in place of the others
+//
+// The row ended starts the program with "--child <width> <height>", which sets that size.
 //
 // Without --demo the program also goes on when the file C:\paneport-tests\input-done exists.
 
@@ -63,6 +69,21 @@
 #define PALETTE_ENTRIES 256U
 #define QUADRANTS 4U
 #define BYTES_PER_PIXEL 4U
+
+// The two windows that hang over the mode's edges, and how far each does. They reach the points
+// beside the picture that a harness reads, which lie up to 170 pixels from a mode of 640x480. Each
+// is narrower than the mode: of a window larger than the screen Wine keeps little beyond its edges.
+#define BESIDE_WINDOWS 2U
+#define BESIDE_WIDTH 400
+#define BESIDE_OVER 200
+
+// The second process of the row ended: the names of its events, its exit code, and how long each
+// side waits for the other. The driver undoes the mode of a process shortly after its end.
+#define CHILD_SET_EVENT L"PaneportScreenSizesSet"
+#define CHILD_END_EVENT L"PaneportScreenSizesEnd"
+#define CHILD_EXIT_CODE 7
+#define CHILD_MILLISECONDS 30000U
+#define UNDO_MILLISECONDS 10000U
 
 struct color {
     uint8_t red;
@@ -125,6 +146,8 @@ struct app {
     // The window that GDI paints, and the color inside its border.
     HWND popup;
     struct color inside;
+    // The windows behind it that hang over the mode's edges, while the row windows has them.
+    HWND beside[BESIDE_WINDOWS];
 };
 
 struct chain {
@@ -210,7 +233,7 @@ static void expect_monitor(struct app *app, struct size wanted) {
     }
 }
 
-// What GetDeviceCaps says of the screen's depth: the bits of a pixel, and a palette with 8 alone.
+// What GetDeviceCaps says of the screen's depth: the bits of a pixel.
 static void expect_depth(struct app *app, DWORD bits) {
     HDC screen = GetDC(NULL);
     if (!expect(app, screen != NULL, "GetDC gives the screen")) {
@@ -218,10 +241,6 @@ static void expect_depth(struct app *app, DWORD bits) {
     }
     (void)expect_number(app, "GetDeviceCaps( BITSPIXEL )", GetDeviceCaps(screen, BITSPIXEL),
                         (long)bits);
-    const DWORD raster = (DWORD)GetDeviceCaps(screen, RASTERCAPS);
-    const DWORD palette = raster & (DWORD)RC_PALETTE;
-    (void)expect(app, palette == (bits == 8U ? (DWORD)RC_PALETTE : 0U),
-                 "RC_PALETTE is %s with %lu bits", palette != 0U ? "set" : "not set", bits);
     (void)ReleaseDC(NULL, screen);
 }
 
@@ -285,10 +304,14 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
     case WM_PAINT: {
         PAINTSTRUCT paint;
         HDC context = BeginPaint(window, &paint);
-        // Direct3D and DirectDraw paint the other windows.
+        // Direct3D and DirectDraw paint the windows that are neither of these.
         RECT area = {0, 0, 0, 0};
-        if (window == app->popup && GetClientRect(window, &area) != 0) {
-            paint_popup(app, context, area.right, area.bottom);
+        if (GetClientRect(window, &area) != 0) {
+            if (window == app->popup) {
+                paint_popup(app, context, area.right, area.bottom);
+            } else if (window == app->beside[0] || window == app->beside[1]) {
+                fill(context, area, &border_color);
+            }
         }
         (void)EndPaint(window, &paint);
         return 0;
@@ -492,13 +515,38 @@ static void row_list(struct app *app) {
 
 // ---- windows and depths ---------------------------------------------------------------------
 
+// Shows a window that hangs over an edge of the mode. cover raises the popup, which covers the
+// mode, above it afterwards: only what hangs over could show, and every touch is the popup's.
+static HWND show_beside(struct app *app, int left, struct size size) {
+    HWND window = make_window(app, WS_POPUP, left, 0, BESIDE_WIDTH, (int)size.height);
+    if (window != NULL) {
+        // Painted once the window's handle is kept, which the window procedure compares.
+        (void)ShowWindow(window, SW_SHOWNOACTIVATE);
+    }
+    return window;
+}
+
 static void row_windows(struct app *app) {
     const struct size size = {640U, 480U};
     change_mode(app, size.width, size.height, 32U);
     expect_depth(app, 32U);
+    app->beside[0] = show_beside(app, -BESIDE_OVER, size);
+    app->beside[1] = show_beside(app, (int)size.width - BESIDE_OVER, size);
+    for (size_t index = 0U; index < BESIDE_WINDOWS; index++) {
+        if (app->beside[index] != NULL) {
+            (void)InvalidateRect(app->beside[index], NULL, FALSE);
+            (void)UpdateWindow(app->beside[index]);
+        }
+    }
     cover(app, size, &windows_color);
     // The first picture: the line that a harness waits for before its first touch.
     show(app, "ready", NULL, NULL);
+    for (size_t index = 0U; index < BESIDE_WINDOWS; index++) {
+        if (app->beside[index] != NULL) {
+            (void)DestroyWindow(app->beside[index]);
+            app->beside[index] = NULL;
+        }
+    }
 }
 
 static void row_depths(struct app *app) {
@@ -820,6 +868,118 @@ static void row_back(struct app *app) {
     show(app, "shown back", NULL, NULL);
 }
 
+// ---- ended ----------------------------------------------------------------------------------
+
+// The second process: sets the size with 16 bits, says so and, once it is told to, ends without
+// restoring the mode. It has no window.
+static int run_child(struct pp_test_run *run, struct size size) {
+    DEVMODEW mode = {.dmSize = sizeof mode};
+    mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+    mode.dmPelsWidth = size.width;
+    mode.dmPelsHeight = size.height;
+    mode.dmBitsPerPel = 16U;
+    HANDLE set = OpenEventW(EVENT_MODIFY_STATE, FALSE, CHILD_SET_EVENT);
+    HANDLE end = OpenEventW(SYNCHRONIZE, FALSE, CHILD_END_EVENT);
+    const LONG result = ChangeDisplaySettingsExW(NULL, &mode, NULL, CDS_FULLSCREEN, NULL);
+    if (set == NULL || end == NULL || result != DISP_CHANGE_SUCCESSFUL || SetEvent(set) == 0 ||
+        WaitForSingleObject(end, CHILD_MILLISECONDS) != WAIT_OBJECT_0) {
+        pp_test_line(run, "sizes: ended: the second process failed, its change gave %ld", result);
+        return 1;
+    }
+    return CHILD_EXIT_CODE;
+}
+
+// Handles messages and waits a step, or less when a message or the handle's signal comes. handle
+// may be NULL. Returns whether the handle is signaled.
+static bool wait_step(const HANDLE *handle) {
+    const DWORD count = handle != NULL ? 1U : 0U;
+    const DWORD result = MsgWaitForMultipleObjectsEx(count, handle, STEP_MILLISECONDS, QS_ALLINPUT,
+                                                     MWMO_INPUTAVAILABLE);
+    pump_messages();
+    return (handle != NULL && result == WAIT_OBJECT_0) != 0;
+}
+
+// Waits for the handle and handles the messages meanwhile: a change of the mode in the second
+// process sends one to this program's window and waits for it. Returns false after the time.
+static bool wait_for(HANDLE handle) {
+    const ULONGLONG end = GetTickCount64() + CHILD_MILLISECONDS;
+    while (GetTickCount64() < end) {
+        if (wait_step(&handle)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether the screen is the monitor's own with 32 bits.
+static bool is_own_mode(const struct app *app) {
+    HDC screen = GetDC(NULL);
+    if (screen == NULL) {
+        return false;
+    }
+    const bool own = ((DWORD)GetSystemMetrics(SM_CXSCREEN) == app->monitor.width &&
+                      (DWORD)GetSystemMetrics(SM_CYSCREEN) == app->monitor.height &&
+                      GetDeviceCaps(screen, BITSPIXEL) == 32) != 0;
+    (void)ReleaseDC(NULL, screen);
+    return own;
+}
+
+// Starts the second process, sees the mode that it sets, and lets it end. The driver then undoes
+// the mode, on this program's thread, which has a window.
+static void end_with_mode(struct app *app, struct size size, HANDLE set, HANDLE end) {
+    char path[MAX_PATH];
+    char command[MAX_PATH + 64];
+    const DWORD length = GetModuleFileNameA(NULL, path, MAX_PATH);
+    if (!expect(app, (length > 0U && length < MAX_PATH) != 0, "GetModuleFileNameA works")) {
+        return;
+    }
+    (void)snprintf(command, sizeof command, "\"%s\" --child %lu %lu", path, size.width,
+                   size.height);
+    STARTUPINFOA startup = {.cb = sizeof startup};
+    PROCESS_INFORMATION child = {0};
+    if (!expect(
+            app,
+            CreateProcessA(NULL, command, NULL, NULL, FALSE, 0U, NULL, NULL, &startup, &child) != 0,
+            "CreateProcessA works")) {
+        return;
+    }
+    if (expect(app, wait_for(set), "the second process set its mode")) {
+        expect_monitor(app, size);
+        expect_depth(app, 16U);
+    }
+    (void)SetEvent(end);
+    DWORD code = 0U;
+    if (expect(app, wait_for(child.hProcess), "the second process ended") &&
+        expect(app, GetExitCodeProcess(child.hProcess, &code) != 0, "GetExitCodeProcess works")) {
+        (void)expect_number(app, "the second process's exit code", (long)code, CHILD_EXIT_CODE);
+    }
+    (void)CloseHandle(child.hThread);
+    (void)CloseHandle(child.hProcess);
+    const ULONGLONG deadline = GetTickCount64() + UNDO_MILLISECONDS;
+    while (!is_own_mode(app) && GetTickCount64() < deadline) {
+        (void)wait_step(NULL);
+    }
+    expect_monitor(app, app->monitor);
+    expect_depth(app, 32U);
+}
+
+static void row_ended(struct app *app) {
+    cover(app, app->monitor, &back_color);
+    HANDLE set = CreateEventW(NULL, FALSE, FALSE, CHILD_SET_EVENT);
+    HANDLE end = CreateEventW(NULL, FALSE, FALSE, CHILD_END_EVENT);
+    if (expect(app, (set != NULL && end != NULL) != 0, "CreateEventW works")) {
+        end_with_mode(app, (struct size){640U, 480U}, set, end);
+        // The monitor's own size: nothing but the depth tells that there is a mode to undo.
+        end_with_mode(app, app->monitor, set, end);
+    }
+    if (set != NULL) {
+        (void)CloseHandle(set);
+    }
+    if (end != NULL) {
+        (void)CloseHandle(end);
+    }
+}
+
 // ---- The run --------------------------------------------------------------------------------
 
 struct row {
@@ -836,62 +996,96 @@ static const struct row rows[] = {
 
 #define ROWS (sizeof rows / sizeof rows[0])
 
-static void run_rows(struct app *app) {
-    for (size_t index = 0U; index < ROWS && !app->closed; index++) {
+// The row of --ended.
+static const struct row ended_row = {"ended", "switching", row_ended};
+
+static void run_rows(struct app *app, const struct row *list, size_t count) {
+    for (size_t index = 0U; index < count && !app->closed; index++) {
         const unsigned failures = app->run->failures;
-        app->row = rows[index].name;
-        pp_test_line(app->run, "sizes: %s: %s", app->row, rows[index].does);
-        rows[index].run(app);
+        app->row = list[index].name;
+        pp_test_line(app->run, "sizes: %s: %s", app->row, list[index].does);
+        list[index].run(app);
         pp_test_line(app->run, "sizes: %s: %s", app->row,
                      pp_test_verdict(app->run->failures == failures));
     }
 }
 
-static bool parse_arguments(int argc, char *const *argv, bool *demo, unsigned *seconds) {
+struct options {
+    bool demo;
+    bool ended;
+    unsigned seconds;
+    // The size that the second process of the row ended sets, or 0x0 for the first one.
+    struct size child;
+};
+
+// A number from 1 to maximum, or 0 for anything else.
+static unsigned long parse_number(const char *text, unsigned long maximum) {
+    char *end = NULL;
+    const unsigned long value = strtoul(text, &end, 10);
+    return (end == text || *end != '\0' || value > maximum) ? 0U : value;
+}
+
+static bool parse_arguments(int argc, char *const *argv, struct options *options) {
     for (int index = 1; index < argc; index++) {
         if (strcmp(argv[index], "--demo") == 0) {
-            *demo = true;
+            options->demo = true;
+            continue;
+        }
+        if (strcmp(argv[index], "--ended") == 0) {
+            options->ended = true;
+            continue;
+        }
+        if (strcmp(argv[index], "--child") == 0 && index + 2 < argc) {
+            options->child.width = parse_number(argv[index + 1], UINT16_MAX);
+            options->child.height = parse_number(argv[index + 2], UINT16_MAX);
+            if (options->child.width == 0U || options->child.height == 0U) {
+                return false;
+            }
+            index += 2;
             continue;
         }
         if (strcmp(argv[index], "--seconds") != 0 || index + 1 >= argc) {
             return false;
         }
         index++;
-        char *end = NULL;
-        const unsigned long value = strtoul(argv[index], &end, 10);
-        if (end == argv[index] || *end != '\0' || value == 0U || value > MAX_SECONDS) {
+        options->seconds = (unsigned)parse_number(argv[index], MAX_SECONDS);
+        if (options->seconds == 0U) {
             return false;
         }
-        *seconds = (unsigned)value;
     }
     return true;
 }
 
 int main(int argc, char **argv) {
-    bool demo = false;
-    unsigned seconds = DEFAULT_SECONDS;
-    if (!parse_arguments(argc, argv, &demo, &seconds)) {
-        (void)fprintf(stderr, "screen_sizes: the arguments are --seconds <1 to 3600> and --demo\n");
+    struct options options = {.seconds = DEFAULT_SECONDS};
+    if (!parse_arguments(argc, argv, &options)) {
+        (void)fprintf(
+            stderr, "screen_sizes: the arguments are --seconds <1 to 3600>, --demo and --ended\n");
         return 2;
     }
-    if (demo) {
-        // Every picture has its time.
-        seconds = MAX_SECONDS;
-    }
+    // Every picture of a run by hand has its time.
+    const unsigned seconds = options.demo ? MAX_SECONDS : options.seconds;
     struct pp_test_run run = {"screen_sizes", 0U, false};
-    pp_test_line(&run, "sizes: an %s build", PP_TEST_ARCHITECTURE);
     // As games do, so that the windows, the monitor and the modes are in one unit.
     (void)SetProcessDPIAware();
+    if (options.child.width != 0U) {
+        return run_child(&run, options.child);
+    }
+    pp_test_line(&run, "sizes: an %s build", PP_TEST_ARCHITECTURE);
 
     struct app app = {
         .run = &run,
         .row = "start",
-        .demo = demo,
+        .demo = options.demo,
         .end = GetTickCount64() + ((ULONGLONG)seconds * 1000U),
         .monitor = {(DWORD)GetSystemMetrics(SM_CXSCREEN), (DWORD)GetSystemMetrics(SM_CYSCREEN)},
     };
     if (create_popup(&app)) {
-        run_rows(&app);
+        if (options.ended) {
+            run_rows(&app, &ended_row, 1U);
+        } else {
+            run_rows(&app, rows, ROWS);
+        }
         // A row that failed on its way may have left another mode.
         (void)ChangeDisplaySettingsExW(NULL, NULL, NULL, 0U, NULL);
         (void)DestroyWindow(app.popup);

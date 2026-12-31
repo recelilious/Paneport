@@ -7,6 +7,7 @@ using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Compat;
+using Paneport.Core.Texts;
 using Xunit;
 using Reason = Paneport.Core.Launch.SteamLaunchReason;
 using Verdict = Paneport.Core.Launch.SteamLaunchVerdict;
@@ -33,6 +34,18 @@ public sealed class SteamLaunchDecisionTests
             device is null ? TitleEntryResult.Missing : TitleEntryResult.Loaded(device),
             CompatPrecedence.Merge(id, bundled, device));
     }
+
+    // As CompatDatabase merges a title whose facts were read.
+    private static CompatTitle Title(TitleEntry? bundled, TitleEntry? device, SteamFactsLayer? facts) => new(
+        bundled is null ? TitleEntryResult.Missing : TitleEntryResult.Loaded(bundled),
+        device is null ? TitleEntryResult.Missing : TitleEntryResult.Loaded(device),
+        CompatPrecedence.MergeWithSteamFacts(TestEntries.SteamId, bundled, device, null, facts))
+    {
+        SteamFacts = facts,
+    };
+
+    private static SteamFactsLayer Read(CegStatus ceg, bool program = true) =>
+        new(ceg, false, program ? new ExecutableSpec { Path = ReviewedPath } : null);
 
     private static TitleEntry Bundled(CegStatus? ceg, bool? steamApi = null, bool? steamStub = null, string? path = ReviewedPath) =>
         TestEntries.Steam() with
@@ -101,6 +114,7 @@ public sealed class SteamLaunchDecisionTests
             Reason.SteamStubNotRuledOut,
             Reason.NoMainProgram,
             Reason.CegUnknown,
+            Reason.NoSteamFacts,
             Reason.NeedsDockPath);
 
         // After a restart there is no scan, and the same device file reads as found.
@@ -110,6 +124,7 @@ public sealed class SteamLaunchDecisionTests
             Reason.SteamStubFound,
             Reason.NoMainProgram,
             Reason.CegUnknown,
+            Reason.NoSteamFacts,
             Reason.NeedsDockPath);
     }
 
@@ -166,7 +181,76 @@ public sealed class SteamLaunchDecisionTests
             Verdict.Dock,
             Reason.NoMainProgram,
             Reason.CegUnknown,
+            Reason.NoSteamFacts,
             Reason.NeedsDockPath);
+    }
+
+    [Fact]
+    public void WithoutAnEntryTheFactsAndACleanFolderGiveDirect()
+    {
+        var title = Title(null, Device(false, false), Read(CegStatus.No));
+
+        Check(SteamLaunchDecision.Decide(true, false, title, CleanScan()), Verdict.Direct);
+    }
+
+    [Fact]
+    public void TheReasonsSayWhatSteamsFactsLeftOpen()
+    {
+        var title = Title(null, Device(false, false), Read(CegStatus.Unknown, program: false));
+
+        Check(
+            SteamLaunchDecision.Decide(true, false, title, CleanScan()),
+            Verdict.Dock,
+            Reason.NoProgramFromSteam,
+            Reason.CegNotRuledOutBySteam,
+            Reason.NeedsDockPath);
+    }
+
+    // The order of the table of start-without-steam.md section 6.
+    [Theory]
+    // T1: a sign that was found, whatever else is missing.
+    [InlineData("none", "clean", CegStatus.Yes, false, "T1")]
+    [InlineData("reviewed-yes", "clean", null, false, "T1")]
+    [InlineData("none", "stub-found", null, false, "T1")]
+    // T2: CEG or the program is not known because there are no facts.
+    [InlineData("none", "stub-not-ruled-out", null, false, "T2")]
+    [InlineData("none", "clean", null, false, "T2")]
+    // T3: no program.
+    [InlineData("none", "clean", CegStatus.No, false, "T3")]
+    [InlineData("none", "clean", CegStatus.Unknown, false, "T3")]
+    // T1: a protection that could not be ruled out.
+    [InlineData("none", "clean", CegStatus.Unknown, true, "T1")]
+    [InlineData("none", "stub-not-ruled-out", CegStatus.No, true, "T1")]
+    // A complete reviewed entry never asks for an update.
+    [InlineData("reviewed-unknown", "clean", null, false, "T1")]
+    // Nothing but the Steam file stands in the way.
+    [InlineData("none", "clean", CegStatus.No, true, null)]
+    [InlineData("reviewed-no", "clean", null, false, null)]
+    public void TheLineOfThePageFollowsTheOrderOfTheTable(
+        string review, string files, CegStatus? read, bool program, string? expected)
+    {
+        var bundled = review switch
+        {
+            "reviewed-yes" => Bundled(CegStatus.Yes),
+            "reviewed-unknown" => Bundled(CegStatus.Unknown),
+            "reviewed-no" => Bundled(CegStatus.No),
+            _ => null,
+        };
+        var stub = files != "clean";
+        var title = Title(bundled, Device(true, stub), read is { } ceg ? Read(ceg, program && bundled is null) : null);
+        var scan = stub ? Scan(true, true, certain: files == "stub-found") : Scan(true, false, certain: true);
+
+        var line = SteamLaunchDecision.StartLineOf(title, scan);
+
+        Assert.Equal(
+            expected switch
+            {
+                "T1" => LaunchTexts.CopyProtection,
+                "T2" => LaunchTexts.OlderDownload,
+                "T3" => LaunchTexts.NoKnownProgram,
+                _ => null,
+            },
+            line);
     }
 
     [Fact]
@@ -278,6 +362,7 @@ public sealed class SteamLaunchDecisionTests
             SteamLaunchDecision.Decide(true, false, title, CleanScan()),
             Verdict.Dock,
             Reason.CegUnknown,
+            Reason.NoSteamFacts,
             Reason.OtherProgram,
             Reason.NeedsDockPath);
     }
@@ -331,6 +416,7 @@ public sealed class SteamLaunchDecisionTests
                 true, false, Title(Bundled(CegStatus.No), Device(false, false, OtherPath)), CleanScan()),
             Verdict.Dock,
             Reason.CegUnknown,
+            Reason.NoSteamFacts,
             Reason.OtherProgram,
             Reason.NeedsDockPath);
     }
@@ -544,6 +630,11 @@ public sealed class SteamLaunchDecisionTests
         Assert.Equal(effectiveCeg == CegStatus.Unknown, decision.Reasons.Contains(Reason.CegUnknown));
         Assert.Equal(
             ceg != 0 && !reviewedCounts, decision.Reasons.Contains(Reason.OtherProgram));
+
+        // These titles have no facts of Steam's, which matters only where no reviewed ceg counts:
+        // every bundled entry here states one, and names the program or none at all.
+        Assert.Equal(
+            !reviewedCounts, decision.Reasons.Contains(Reason.NoSteamFacts));
         Assert.Equal(decision.Reasons.Distinct().Count(), decision.Reasons.Count);
         Assert.Equal(
             decision.Reasons.OrderBy(reason => (int)reason),

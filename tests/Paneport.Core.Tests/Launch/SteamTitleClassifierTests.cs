@@ -372,6 +372,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
         await StoreAsync(new TitleEntry
         {
             Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Architecture = TitleArchitecture.X64,
             Drm = TestEntries.Clean,
         });
         var library = new FakeSteamLibrary();
@@ -437,6 +438,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
         await StoreAsync(new TitleEntry
         {
             Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Architecture = TitleArchitecture.X64,
             Drm = new DrmClassification { SteamApi = false, SteamStub = true, Ceg = CegStatus.Unknown },
         });
         var library = new FakeSteamLibrary();
@@ -447,6 +449,110 @@ public sealed class SteamTitleClassifierTests : IDisposable
 
         Assert.Equal(scans, _scans);
         Assert.Equal(scans == 0, (await DeviceEntryAsync())!.Drm!.SteamStub);
+    }
+
+    [Fact]
+    public async Task WithoutAnEntryTheProgramOfTheFactsIsTheMainProgram()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        await WriteFactsAsync(builder, SyntheticFolder.MainProgram);
+
+        await Classifier(builder).ClassifyAsync(AppId, Token);
+
+        var entry = await DeviceEntryAsync();
+        Assert.False(entry!.Drm!.SteamStub);
+        Assert.Equal(TitleArchitecture.X64, entry.Architecture);
+        Assert.Null(entry.Executable);
+        Assert.Equal(CegStatus.Unknown, entry.Drm.Ceg);
+    }
+
+    // The main program may be a launcher, so the wrapper's section counts in every program file.
+    [Fact]
+    public async Task AWrapperSectionInAnotherProgramFileCountsForASteamTitle()
+    {
+        var builder = Install("clean");
+        var wrapped = new SyntheticImage();
+        wrapped.ExtraSections.Add(".bind");
+        builder.AddFile("tools/helper.exe", wrapped.Build());
+        await builder.SaveManifestAsync();
+        WriteBundled(cegNo: true);
+
+        var scan = await Classifier(builder).ClassifyAsync(AppId, Token);
+
+        Assert.True((await DeviceEntryAsync())!.Drm!.SteamStub);
+        var finding = Assert.Single(scan!.Result!.Findings, one => one.Marker == ClassificationMarker.SteamStub);
+        Assert.True(finding.Certain);
+        Assert.Equal("tools/helper.exe", finding.Path);
+
+        // An added program is judged by its main program alone, as before.
+        var local = FolderClassifier.Classify(builder.InstallFolder, SyntheticFolder.MainProgram, Token);
+        Assert.False(local.Drm.SteamStub);
+    }
+
+    [Fact]
+    public async Task AResultStoredWithoutAProgramIsScannedAgainOnceOneIsKnown()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        await WriteFactsAsync(builder, SyntheticFolder.MainProgram);
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Drm = new DrmClassification { SteamApi = false, SteamStub = true, Ceg = CegStatus.Unknown },
+        });
+        var classifier = Classifier(builder);
+        var library = new FakeSteamLibrary();
+        library.Publish(FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+
+        classifier.Follow(library);
+        await classifier.WhenIdleAsync();
+
+        Assert.Equal(1, _scans);
+        Assert.False((await DeviceEntryAsync())!.Drm!.SteamStub);
+    }
+
+    // So that the check above tells such a result: no architecture of an earlier program stays.
+    [Fact]
+    public async Task AScanWithoutAProgramLeavesNoArchitecture()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Architecture = TitleArchitecture.X64,
+            Drm = TestEntries.Clean,
+        });
+
+        await Classifier(builder).ClassifyAsync(AppId, Token);
+
+        var entry = await DeviceEntryAsync();
+        Assert.Null(entry!.Architecture);
+        Assert.True(entry.Drm!.SteamStub);
+    }
+
+    // As with another version of the app, whose entry names another program.
+    [Fact]
+    public async Task EnsuringScansAgainWhenTheProgramChangedUnderTheSameContent()
+    {
+        var builder = Install("clean");
+        var wrapped = new SyntheticImage();
+        wrapped.ExtraSections.Add(".bind");
+        wrapped.EntrySection = 2;
+        builder.AddFile("other.exe", new SyntheticImage().Build());
+        await builder.SaveManifestAsync();
+        WriteBundled(cegNo: true);
+        var classifier = Classifier(builder);
+        await classifier.EnsureCurrentAsync(AppId, Token);
+        await classifier.EnsureCurrentAsync(AppId, Token);
+        Assert.Equal(1, _scans);
+
+        WriteBundled(cegNo: true, program: "other.exe");
+        var scan = await classifier.EnsureCurrentAsync(AppId, Token);
+
+        Assert.Equal(2, _scans);
+        Assert.Equal("other.exe", scan!.Program);
     }
 
     [Fact]
@@ -558,6 +664,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
         await StoreAsync(new TitleEntry
         {
             Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Architecture = TitleArchitecture.X64,
             Drm = TestEntries.Clean,
         });
         var held = await HoldOtherTitleAsync(builder, FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
@@ -577,6 +684,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
         await StoreAsync(new TitleEntry
         {
             Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Architecture = TitleArchitecture.X64,
             Drm = TestEntries.Clean,
         });
         var held = await HoldOtherTitleAsync(builder, FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
@@ -869,6 +977,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
         await StoreAsync(new TitleEntry
         {
             Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Architecture = TitleArchitecture.X64,
             Drm = TestEntries.Clean,
         });
         var held = await HoldOtherTitleAsync(builder);
@@ -963,25 +1072,42 @@ public sealed class SteamTitleClassifierTests : IDisposable
 
     private async Task StoreAsync(TitleEntry entry) => await DeviceStore().SaveAsync(entry, Token);
 
-    private void WriteBundled(bool cegNo)
+    // What a download left of Steam's: one depot with no mark of CEG, and one way to start the
+    // game.
+    private static async Task WriteFactsAsync(SteamInstallBuilder builder, string program)
+    {
+        var folder = builder.Folders.InstalledManifestsOf(AppId);
+        var facts = new InstalledSteamFacts(
+            InstalledSteamFactsFile.CurrentFormat,
+            [new InstalledSteamDepot(1, 111, false)],
+            SteamFactsSamples.Facts(SteamFactsSamples.Option(program)),
+            [program],
+            []);
+        await InstalledSteamFactsFile.WriteAsync(new PhysicalFileSystem(), folder, facts, Token);
+        await File.WriteAllTextAsync(Path.Combine(folder, "1-111.manifest"), string.Empty, Token);
+    }
+
+    private void WriteBundled(bool cegNo, string program = SyntheticFolder.MainProgram)
     {
         Directory.CreateDirectory(BundledFolder);
         var entry = new TitleEntry
         {
             Id = new TitleEntryId { SteamAppId = AppId, Slug = BundledSlug },
             Name = "Copper Orchard",
-            Executable = new ExecutableSpec { Path = SyntheticFolder.MainProgram },
+            Executable = new ExecutableSpec { Path = program },
             Drm = new DrmClassification { Ceg = cegNo ? CegStatus.No : CegStatus.Unknown },
         };
         File.WriteAllBytes(Path.Combine(BundledFolder, $"steam-{AppId}.json"), TitleEntryJson.Write(entry, CompatLayer.Bundled));
     }
 
-    private SteamTitleClassifier Classifier(SteamInstallBuilder builder) =>
-        Classifier(new AppManifestInstalls(builder.Folders, new PhysicalFileSystem(), _log));
+    private SteamTitleClassifier Classifier(SteamInstallBuilder builder) => Classifier(
+        new AppManifestInstalls(builder.Folders, new PhysicalFileSystem(), _log),
+        facts: new InstalledSteamFactsSource(new PhysicalFileSystem(), builder.Folders));
 
-    private SteamTitleClassifier Classifier(ISteamInstalls installs, TimeProvider? time = null)
+    private SteamTitleClassifier Classifier(
+        ISteamInstalls installs, TimeProvider? time = null, InstalledSteamFactsSource? facts = null)
     {
-        var compat = new CompatDatabase(new BundledSnapshot(BundledFolder), DeviceStore());
+        var compat = new CompatDatabase(new BundledSnapshot(BundledFolder), DeviceStore(), steamFacts: facts);
         var classifier = new SteamTitleClassifier(compat, installs, _log, time);
         classifier.Classified += (_, _) => Interlocked.Increment(ref _scans);
         _disposables.Add(classifier);

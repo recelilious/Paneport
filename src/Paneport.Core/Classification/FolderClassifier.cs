@@ -13,7 +13,9 @@ public enum ClassificationMarker
     /// <summary>The Steam API.</summary>
     SteamApi,
 
-    /// <summary>A SteamStub wrapper on the main program.</summary>
+    /// <summary>
+    /// A SteamStub wrapper on the main program, or for a Steam title on any program.
+    /// </summary>
     SteamStub,
 }
 
@@ -35,7 +37,10 @@ public enum ClassificationReason
     /// <summary>A program file's import tables could not be read to their end.</summary>
     UnreadableImports,
 
-    /// <summary>The main program has a section named as SteamStub's wrapper section.</summary>
+    /// <summary>
+    /// The main program, or for a Steam title any program file, has a section named as SteamStub's
+    /// wrapper section.
+    /// </summary>
     WrapperSection,
 
     /// <summary>The main program could not be read as a PE image.</summary>
@@ -134,16 +139,20 @@ public static class FolderClassifier
     /// <exception cref="UnauthorizedAccessException">The folder or a file could not be read.</exception>
     public static ClassificationResult Classify(
         string installFolder, string? mainProgram, CancellationToken cancellationToken = default) =>
-        Classify(installFolder, mainProgram, null, cancellationToken);
+        Classify(installFolder, mainProgram, null, false, cancellationToken);
 
     // The same classification, which also hands out each file that it met, by its relative path
     // (empty for an install folder that is a link), so that what a program file is stays decided
     // here. A folder that Wine keeps as a link is handed out as one too and counts for nothing
     // else: it is empty, so no file's path would show it.
+    //
+    // wrapperAnywhere is for a Steam title, whose main program may be a launcher: the wrapper's
+    // section then counts in every program file (C-0007 section 5).
     internal static ClassificationResult Classify(
         string installFolder,
         string? mainProgram,
         Action<string, FolderFileKind>? met,
+        bool wrapperAnywhere,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installFolder);
@@ -230,6 +239,12 @@ public static class FolderClassifier
                 }
 
                 continue;
+            }
+
+            // The main program's own section is found with its other signals.
+            if (wrapperAnywhere && !isMain && HasWrapperSection(image))
+            {
+                findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.WrapperSection, relative, true));
             }
 
             if (image.Imports.Any(IsApiName))
@@ -325,7 +340,7 @@ public static class FolderClassifier
         void add(ClassificationReason reason, bool certain = false) =>
             findings.Add(new(ClassificationMarker.SteamStub, reason, path, certain));
 
-        if (image.Sections.Any(section => string.Equals(section.Name, WrapperSectionName, StringComparison.OrdinalIgnoreCase)))
+        if (HasWrapperSection(image))
         {
             add(ClassificationReason.WrapperSection, certain: true);
         }
@@ -353,6 +368,9 @@ public static class FolderClassifier
             add(ClassificationReason.EntryInLastSection);
         }
     }
+
+    private static bool HasWrapperSection(PeImage image) =>
+        image.Sections.Any(section => string.Equals(section.Name, WrapperSectionName, StringComparison.OrdinalIgnoreCase));
 
     // Reads a file that is named like a program, or that starts like one. looksLikeProgram says
     // that the file starts with the signatures of a PE image, so a file that fails to read counts

@@ -52,11 +52,13 @@ internal sealed class SteamCompatFiles : IDisposable
 
     // What a scan stored on the device: the two markers, with CEG left unknown as the device leaves it, and
     // the program that the device starts when it is not the reviewed one.
-    public async Task<SteamCompatFiles> DeviceAsync(uint appId, bool steamApi, bool steamStub, string? program = null)
+    public async Task<SteamCompatFiles> DeviceAsync(
+        uint appId, bool steamApi, bool steamStub, string? program = null, TitleArchitecture? architecture = null)
     {
         var entry = EntryOf(appId) with
         {
             Executable = program is null ? null : new ExecutableSpec { Path = program },
+            Architecture = architecture,
             Drm = new DrmClassification { SteamApi = steamApi, SteamStub = steamStub, Ceg = CegStatus.Unknown },
         };
         await _device.SaveAsync(entry, CancellationToken.None);

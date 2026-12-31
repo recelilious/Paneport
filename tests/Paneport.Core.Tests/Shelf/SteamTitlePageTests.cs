@@ -263,6 +263,21 @@ public sealed partial class SteamTitlePageTests : IDisposable
         Assert.Contains($"install {Id}", _fixture.Library.Calls);
     }
 
+    // A tap on Start on the shelf waits for the open check, so the check for the line belongs to it.
+    [Fact]
+    public async Task TheOpenCheckLastsAsLongAsTheCheckForTheLine()
+    {
+        await DockAsync();
+        var check = _classification.Hold();
+
+        var page = await OpenAsync(starts: false);
+
+        Assert.False(page.OpenCheck.IsCompleted);
+        check.SetResult();
+        await page.OpenCheck;
+        Assert.Equal([Id], _classification.Calls);
+    }
+
     [Fact]
     public async Task TheDownloadOfSteamsSoftwareTakesTheAnswerToAnEarlierRequestAway()
     {

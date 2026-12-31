@@ -324,6 +324,7 @@ internal sealed partial class NativePageWalk
                 ? "its page does not show"
             : IsElsewhere(over) is { } elsewhere ? elsewhere
             : !NearlySame(menu.Frame.Width, WidthOfThePresets) ? $"the sheet is {menu.Frame.Width} wide"
+            : !over.Texts.Hidden ? "the texts still show"
             : ButtonsIn(page).Count() != buttons + 2 ? $"it has {ButtonsIn(page).Count()} buttons"
             : TextsDiffer(menu, [model.PastedTitle, model.Resume.Text, .. words])
                 ?? ButtonsDiffer(menu)

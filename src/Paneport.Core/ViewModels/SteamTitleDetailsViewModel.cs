@@ -762,10 +762,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             // start. Before it does, this run has looked at the files (start-without-steam.md
             // section 6): an old stored result would otherwise keep a wrong line, as after an
             // update whose scan iOS ended with the app.
-            var why = decision.Verdict == SteamLaunchVerdict.Dock && dockReadiness is { Refusal: DockRefusal.NoSupportedBuild }
-                ? SteamLaunchDecision.StartLineOf(_compat, latest)
-                : null;
-            checksForLine = why is not null && latest is null && classifies && !scanning && _shown && !_checkedForLine;
+            var refusal = decision.Verdict == SteamLaunchVerdict.Dock ? dockReadiness?.Refusal : null;
+            var why = refusal == DockRefusal.NoSupportedBuild ? SteamLaunchDecision.StartLineOf(_compat, latest) : null;
+
+            // A 32-bit line rests on the stored architecture, which may be that of another program
+            // than the one that would start now. It offers no start, so no launch would read it.
+            var restsOnStored = why is not null || refusal is DockRefusal.ThirtyBit or DockRefusal.ThirtyBitSteam;
+            checksForLine = restsOnStored && latest is null && classifies && !scanning && _shown && !_checkedForLine;
             scanning |= checksForLine;
 
             LaunchText = decision.Verdict switch

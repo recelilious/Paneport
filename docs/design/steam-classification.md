@@ -239,7 +239,7 @@ The page of a Steam title shows its launch state where a local title has its Pla
 
 **Why a title does not start.** Where no build of Valve's client is supported, the first line that fits counts, by the order of [start-without-steam.md](start-without-steam.md) section 6, which holds the words: CEG was found, or the scan of this run found SteamStub (T1); Steam's facts were not read, and CEG or the program is not known because of that (T2); no program is known (T3); SteamStub or CEG could not be ruled out (T1). Otherwise only the title's Steam files are in the way, and the line stays "This game needs Steam's own software to run, and this version of Paneport does not support it yet.". A 32-bit game keeps its own line.
 
-Before one of T1 to T3 shows, the page has the files checked once, if this run of the app has not scanned them: an old stored result would otherwise keep a wrong line, for example when iOS ended the app between an update and its scan. The page shows "Checking the game's files." meanwhile.
+Before one of T1 to T3 or the line of a 32-bit game shows, the page has the files checked once, if this run of the app has not scanned them: an old stored result would otherwise keep a wrong line, for example when iOS ended the app between an update and its scan. A 32-bit line rests on the stored architecture, which may be that of an earlier program; it stays where the new scan still finds 32 bits. The page shows "Checking the game's files." meanwhile.
 
 Each reason is its own item in a list. The "Launch path" row of the facts follows the decision (Direct, Dock, Not classified yet) and is hidden for a title that is not installed or waits for an update.
 

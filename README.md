@@ -33,7 +33,7 @@ A sideloaded iOS app built from four layers:
 - **Windows compatibility layer:** an ARM64 build of upstream Wine, with the whole runtime inside one iOS process.
 - **CPU translation:** dynamic translation of x86 and x86-64 machine code to ARM64, which needs JIT.
 - **Graphics:** Direct3D calls translated to Metal.
-- **Steam integration:** sign in to the user's own account, manage the library, and keep each game's Steam features and DRM working as intended. While Paneport cannot run Steam's own software, a game that only its Steam API keeps from starting, with no sign of copy protection, may be tried without Steam, if the user says so: the game then finds no Steam, its Steam features do not work, and no check is skipped or answered. This is built and has not run on the phone yet. A game that needs Steam itself still waits for Valve's client.
+- **Steam integration:** sign in to the user's own account, manage the library, and keep each game's Steam features and DRM working as intended. While Paneport cannot run Steam's own software, a game that needs it may be tried without Steam, if the user says so: the game then finds no Steam, its Steam features do not work, and no check is skipped or answered. A game with Steam's copy protection will most likely end at once, and the app says so before the start. This is built and has not run on the phone yet. A game that does not open without Steam still waits for Valve's client.
 
 The UI shell is Avalonia (.NET). [C-0004](docs/contracts/C-0004-architecture-and-layout.md) and [C-0010](docs/contracts/C-0010-languages-and-style.md) record the technology choices.
 

@@ -3,6 +3,8 @@
 = stages: gaps: drawing
 = stages: gaps: gap-wire: drawing
 ~ stages: gaps: gap-wire: (pass|left out|wrong)
+= stages: gaps: gap-cascades: drawing
+~ stages: gaps: gap-cascades: (pass|left out|wrong)
 = stages: gaps: gap-fine: drawing
 ~ stages: gaps: gap-fine: (pass|left out|wrong)
 = stages: gaps: gap-tess-geometry: drawing
@@ -13,6 +15,8 @@
 ~ stages: gaps: gap-instances: (pass|left out|wrong)
 = stages: gaps: gap-large: drawing
 ~ stages: gaps: gap-large: (pass|left out|wrong)
+= stages: gaps: gap-points: drawing
+~ stages: gaps: gap-points: (pass|left out|wrong)
 = stages: gaps: gap-so-geometry: drawing
 ~ stages: gaps: gap-so-geometry: (pass|left out|wrong)
 = stages: gaps: gap-so-buffers: drawing

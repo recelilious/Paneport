@@ -19,11 +19,12 @@
 //                 command list and before a stream output draw
 //   gaps          what games use and DXMT, by reading, gets wrong, leaves out or refuses. Not run
 //                 unless named. Each step has a device of its own and a name that runs it alone:
-//                 gap-wire, gap-fine, gap-tess-geometry, gap-primitive-id, gap-instances,
-//                 gap-large, gap-so-geometry, gap-so-buffers, gap-so-packed, gap-so-strides,
-//                 gap-so-strip, gap-so-auto, gap-so-loop, gap-so-query, gap-so-untargeted,
-//                 gap-so-append and gap-so-raster. gap-short, a patch draw with too few points,
-//                 runs by its name alone, because it may hang the GPU
+//                 gap-wire, gap-cascades, gap-fine, gap-tess-geometry, gap-primitive-id,
+//                 gap-instances, gap-large, gap-points, gap-so-geometry, gap-so-buffers,
+//                 gap-so-packed, gap-so-strides, gap-so-strip, gap-so-auto, gap-so-loop,
+//                 gap-so-query, gap-so-untargeted, gap-so-append and gap-so-raster.
+//                 gap-short, a patch draw with too few points, runs by its name alone,
+//                 because it may hang the GPU
 //
 // Each step ends in one of three words. pass: everything judged is right. left out: nothing of the
 // step was drawn or written, and the normal draws around it are right. fail, in the row gaps
@@ -125,6 +126,8 @@ struct stages {
     // The shaders of the step that did not compile and the objects of it that were not made.
     unsigned cannot;
     bool normal_wrong;
+    // The failures of the run when the step began.
+    unsigned failures_before;
 };
 
 // ---- Shaders --------------------------------------------------------------------------------
@@ -147,6 +150,9 @@ static const char base_hlsl[] =
     "}\n"
     "float2 corner_of(uint corner) {\n"
     "    return float2(corner & 1, corner >> 1);\n"
+    "}\n"
+    "uint list_corner(uint vertex) {\n"
+    "    return vertex < 3 ? vertex : (vertex == 5 ? 3 : 5 - vertex);\n"
     "}\n"
     "float2 cell_at(uint cell) {\n"
     "    return float2(cell % 8, cell / 8) * 8.0;\n"
@@ -297,9 +303,6 @@ static const char layers_hlsl[] =
     "};\n"
     "TextureCube sky : register(t0);\n"
     "SamplerState nearest : register(s0);\n"
-    "uint list_corner(uint vertex) {\n"
-    "    return vertex < 3 ? vertex : (vertex == 5 ? 3 : 5 - vertex);\n"
-    "}\n"
     "shaded vs_square(uint vertex : SV_VertexID) {\n"
     "    float2 at = lerp(value[0].xy, value[0].zw, corner_of(list_corner(vertex)));\n"
     "    shaded result;\n"
@@ -351,6 +354,18 @@ static const char more_layers_hlsl[] =
     "}\n"
     "[maxvertexcount(9)]\n"
     "void gs_cascades(triangle shaded input[3], inout TriangleStream<deep> stream) {\n"
+    "    [unroll] for (uint layer = 0; layer < 3; layer++) {\n"
+    "        [unroll] for (uint v = 0; v < 3; v++) {\n"
+    "            deep result;\n"
+    "            result.position = float4(input[v].position.xy, value[2][layer], 1.0);\n"
+    "            result.layer = layer;\n"
+    "            stream.Append(result);\n"
+    "        }\n"
+    "        stream.RestartStrip();\n"
+    "    }\n"
+    "}\n"
+    "[maxvertexcount(9)]\n"
+    "void gs_fixed_cascades(triangle shaded input[3], inout TriangleStream<deep> stream) {\n"
     "    [unroll] for (uint layer = 0; layer < 3; layer++) {\n"
     "        [unroll] for (uint v = 0; v < 3; v++) {\n"
     "            deep result;\n"
@@ -563,6 +578,22 @@ static const char stream_hlsl[] =
     "    result.color = float4(data / 255.0, 128.0 / 255.0, 1.0);\n"
     "    return result;\n"
     "}\n"
+    // From the center of a pixel to its corners, so that a quad covers that pixel alone.
+    "float2 around(uint corner) {\n"
+    "    return (corner_of(corner) - 0.5) * float2(1.0, -1.0) / 32.0;\n"
+    "}\n"
+    "shaded vs_written_quad(float2 at : POSITION, float2 data : DATA,\n"
+    "                       uint corner : SV_VertexID) {\n"
+    "    shaded result = vs_written(at, data);\n"
+    "    result.position.xy += around(corner);\n"
+    "    return result;\n"
+    "}\n"
+    // Two triangles around each of those pixels.
+    "shaded vs_corners(uint vertex : SV_VertexID) {\n"
+    "    shaded result = vs_stream(vertex / 6);\n"
+    "    result.position.xy += around(list_corner(vertex % 6));\n"
+    "    return result;\n"
+    "}\n"
     "struct moving {\n"
     "    float2 position : POSITION;\n"
     "    float2 speed : SPEED;\n"
@@ -667,10 +698,12 @@ static const char gap_hlsl[] =
     "    float4 color : COLOR0;\n"
     "    float2 data : DATA;\n"
     "};\n"
-    "marked vs_marked(uint number : NUMBER) {\n"
+    "marked vs_marked(uint vertex : NUMBER) {\n"
+    "    uint quad = vertex / 6;\n"
+    "    float2 at = float2(8 + 4 * quad, 12 + 4 * quad) + corner_of(list_corner(vertex % 6));\n"
     "    marked result;\n"
-    "    result.position = to_clip(float2(8 + 4 * number, 12 + 4 * number) + 0.5, 0.0);\n"
-    "    result.data = float2(40 + 16 * number, 200.0 - 16.0 * number);\n"
+    "    result.position = to_clip(at, 0.0);\n"
+    "    result.data = float2(40 + 16 * quad, 200.0 - 16.0 * quad);\n"
     "    result.color = float4(result.data / 255.0, 128.0 / 255.0, 1.0);\n"
     "    return result;\n"
     "}\n"
@@ -816,6 +849,7 @@ static void begin_step(struct stages *stages, const char *name) {
     stages->wrong = 0U;
     stages->cannot = 0U;
     stages->normal_wrong = false;
+    stages->failures_before = stages->run->failures;
     pp_test_line(stages->run, "stages: %s: %s: drawing", stages->row, name);
 }
 
@@ -823,11 +857,14 @@ static void begin_step(struct stages *stages, const char *name) {
 static void end_step(struct stages *stages) {
     const bool absent = (stages->missing > 0U || stages->cannot > 0U) != 0;
     const bool partial = (absent && stages->drawn > 0U) != 0;
+    // A call that failed, such as one that makes a buffer, counted only as a failure of the
+    // run. A step that it stopped must not pass.
+    const bool failed = stages->run->failures > stages->failures_before;
     const char *word = "pass";
     char what[160];
-    if (stages->normal_wrong || stages->wrong > 0U || partial) {
+    if (stages->normal_wrong || stages->wrong > 0U || partial || (failed && stages->drawn > 0U)) {
         word = stages->gap ? "wrong" : "fail";
-    } else if (absent) {
+    } else if (absent || failed) {
         word = "left out";
     }
     if (partial) {
@@ -1016,9 +1053,10 @@ static struct verdict judge_pixels(const struct comparison *comparison) {
             continue;
         }
         verdict.right = (verdict.right && pixel_right(comparison, x, y)) != 0;
-        verdict.absent =
-            (verdict.absent && close_color(pixel_of(comparison, x, y), picture.without[index],
-                                           comparison->tolerance)) != 0;
+        // A planted value is not to pass as a draw that is left out.
+        verdict.absent = (verdict.absent && index != comparison->planted &&
+                          close_color(pixel_of(comparison, x, y), picture.without[index],
+                                      comparison->tolerance)) != 0;
         verdict.empty =
             (verdict.empty && close_color(picture.at[index], picture.without[index], 0U)) != 0;
     }
@@ -2159,13 +2197,23 @@ static void expect_cascades(struct stages *stages, const struct depth_layers *de
     }
 }
 
-static void cascades(struct stages *stages) {
+static void draw_cascades(struct stages *stages, const char *geometry) {
     const struct recipe recipe = {
         .parts = {layers_hlsl, more_layers_hlsl},
         .vs = "vs_square",
-        .gs = "gs_cascades",
+        .gs = geometry,
     };
     const struct box box = {8U, 16U, 56U, 48U};
+    // The corners of the square and, in value[2], the depth of each slice.
+    float values[VALUES] = {
+        (float)box.left,
+        (float)box.top,
+        (float)box.right,
+        (float)box.bottom,
+    };
+    for (unsigned slice = 0U; slice < CASCADES; slice++) {
+        values[8U + slice] = 0.25F * (float)(slice + 1U);
+    }
     struct pipeline pipeline;
     struct depth_layers depth = {NULL, NULL};
     if (make_pipeline(stages, &recipe, &pipeline) && make_depth_layers(stages, CASCADES, &depth)) {
@@ -2173,7 +2221,7 @@ static void cascades(struct stages *stages) {
         ID3D11DeviceContext_ClearDepthStencilView(stages->gpu.context, depth.view,
                                                   D3D11_CLEAR_DEPTH, 1.0F, 0U);
         use_target(stages, NULL, depth.view, SIDE);
-        set_square(stages, box);
+        set_values(stages, values);
         draw_square(stages, &pipeline);
         back_to_screen(stages);
         finish_frame(stages);
@@ -2183,6 +2231,10 @@ static void cascades(struct stages *stages) {
     release_depth_layers(&depth);
     release_pipeline(&pipeline);
 }
+
+// The geometry shader reads the depth of each slice from the constants, as it reads the matrix
+// of each cascade in a game.
+static void cascades(struct stages *stages) { draw_cascades(stages, "gs_cascades"); }
 
 #define VIEWPORTS 4U
 
@@ -2969,15 +3021,19 @@ static void into_a_buffer(struct stages *stages) {
     release_writer(&writer);
 }
 
-// A pipeline that draws the records of the stream row's buffer as points.
-static bool make_reader(struct stages *stages, struct pipeline *pipeline) {
-    static const D3D11_INPUT_ELEMENT_DESC elements[2] = {
-        {"POSITION", 0U, DXGI_FORMAT_R32G32_FLOAT, 0U, 0U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
-        {"DATA", 0U, DXGI_FORMAT_R32G32_FLOAT, 0U, 12U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
+// A pipeline that reads the records of the stream row's buffer: one for each vertex, or one
+// for each instance, which it draws as a quad of one pixel.
+static bool make_reader(struct stages *stages, D3D11_INPUT_CLASSIFICATION data,
+                        struct pipeline *pipeline) {
+    const bool instances = data == D3D11_INPUT_PER_INSTANCE_DATA;
+    const UINT step = instances ? 1U : 0U;
+    const D3D11_INPUT_ELEMENT_DESC elements[2] = {
+        {"POSITION", 0U, DXGI_FORMAT_R32G32_FLOAT, 0U, 0U, data, step},
+        {"DATA", 0U, DXGI_FORMAT_R32G32_FLOAT, 0U, 12U, data, step},
     };
     const struct recipe recipe = {
         .parts = {stream_hlsl},
-        .vs = "vs_written",
+        .vs = instances ? "vs_written_quad" : "vs_written",
         .ps = "ps_color",
         .elements = elements,
         .element_count = 2U,
@@ -2985,18 +3041,18 @@ static bool make_reader(struct stages *stages, struct pipeline *pipeline) {
     return make_pipeline(stages, &recipe, pipeline);
 }
 
-static void bind_records(struct stages *stages, const struct pipeline *reader,
-                         ID3D11Buffer *buffer) {
+static void bind_records(struct stages *stages, const struct pipeline *reader, ID3D11Buffer *buffer,
+                         D3D11_PRIMITIVE_TOPOLOGY topology) {
     ID3D11DeviceContext *context = stages->gpu.context;
     const UINT stride = STREAM_STRIDE;
     const UINT offset = 0U;
     bind_pipeline(context, reader);
     ID3D11DeviceContext_IASetVertexBuffers(context, 0U, 1U, &buffer, &stride, &offset);
-    ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
+    ID3D11DeviceContext_IASetPrimitiveTopology(context, topology);
 }
 
-// The pixels of the points that the records of count vertices from first give.
-static void picture_points(unsigned first, unsigned count) {
+// The pixels that the records of count numbers from first give, one each.
+static void picture_records(unsigned first, unsigned count) {
     for (unsigned vertex = 0U; vertex < count; vertex++) {
         const unsigned number = first + vertex;
         const unsigned x = 8U + (4U * number);
@@ -3006,20 +3062,22 @@ static void picture_points(unsigned first, unsigned count) {
     }
 }
 
+// The records are data of instances and each is drawn as a quad, so that the step needs no
+// more than stream output.
 static void as_vertices(struct stages *stages) {
     struct writer writer;
     struct pipeline reader;
     ID3D11Buffer *buffer = make_stream_buffer(stages, 512U);
     const bool writes = make_stream_writer(stages, &writer);
-    if (make_reader(stages, &reader) && writes && buffer != NULL) {
+    if (make_reader(stages, D3D11_INPUT_PER_INSTANCE_DATA, &reader) && writes && buffer != NULL) {
         start_screen(stages);
         write_points(stages, &writer, buffer, 0U, 8U, 4U);
-        bind_records(stages, &reader, buffer);
-        ID3D11DeviceContext_Draw(stages->gpu.context, 8U, 0U);
+        bind_records(stages, &reader, buffer, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        ID3D11DeviceContext_DrawInstanced(stages->gpu.context, PP_QUADS_STRIP_VERTICES, 8U, 0U, 0U);
         finish_frame(stages);
         picture_frame(background);
-        picture_points(4U, 8U);
-        judge_screen(stages, "8 points from the buffer");
+        picture_records(4U, 8U);
+        judge_screen(stages, "8 quads from the buffer");
     }
     PP_QUADS_RELEASE(buffer);
     release_pipeline(&reader);
@@ -3529,6 +3587,11 @@ static void gap_wire(struct stages *stages) {
     release_pipeline(&pipeline);
 }
 
+// The three depths of the row layers, written in the shader's own code. DXMT, by its source,
+// takes a geometry shader that has no bindings, only moves values and writes no more outputs
+// than it reads, in the same registers, for one that only passes its triangles on.
+static void gap_cascades(struct stages *stages) { draw_cascades(stages, "gs_fixed_cascades"); }
+
 // One quad patch with factors of 64. Each pixel center lies midway between two of its points,
 // whose red differs.
 static void gap_fine(struct stages *stages) {
@@ -3735,6 +3798,27 @@ static void gap_large(struct stages *stages) {
     release_pipeline(&pipeline);
 }
 
+// A list of points from a vertex shader, which Direct3D draws one pixel large. DXMT, by its
+// source, gives such a point no size, and Metal then leaves the size open.
+static void gap_points(struct stages *stages) {
+    uint32_t words[8U * STREAM_WORDS];
+    fill_words(words, 8U * STREAM_WORDS);
+    expected_stream(words, 4U, 8U);
+    struct pipeline reader;
+    ID3D11Buffer *buffer = make_buffer(stages, D3D11_BIND_VERTEX_BUFFER, sizeof words, words);
+    if (make_reader(stages, D3D11_INPUT_PER_VERTEX_DATA, &reader) && buffer != NULL) {
+        start_screen(stages);
+        bind_records(stages, &reader, buffer, D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
+        ID3D11DeviceContext_Draw(stages->gpu.context, 8U, 0U);
+        finish_frame(stages);
+        picture_frame(background);
+        picture_records(4U, 8U);
+        judge_screen(stages, "8 points");
+    }
+    PP_QUADS_RELEASE(buffer);
+    release_pipeline(&reader);
+}
+
 #define OUTPUT_WORDS 64U
 #define OUTPUT_BYTES (OUTPUT_WORDS * 4U)
 
@@ -3921,21 +4005,24 @@ static void gap_so_strip(struct stages *stages) {
     release_writer(&writer);
 }
 
-// DrawAuto draws as many vertices as the stream output wrote.
+// DrawAuto draws as many vertices as the stream output wrote last: 30, which make five quads
+// of two triangles. A sixth quad is still in the buffer from the write before.
 static void gap_so_auto(struct stages *stages) {
+    const struct recipe recipe = {.parts = {stream_hlsl}, .vs = "vs_corners"};
     struct writer writer;
     struct pipeline reader;
-    ID3D11Buffer *buffer = make_stream_buffer(stages, 16U * STREAM_STRIDE);
-    const bool writes = make_stream_writer(stages, &writer);
-    if (make_reader(stages, &reader) && writes && buffer != NULL) {
+    ID3D11Buffer *buffer = make_stream_buffer(stages, 36U * STREAM_STRIDE);
+    const bool writes = make_writer(stages, recipe, NULL, &stream_output, &writer);
+    if (make_reader(stages, D3D11_INPUT_PER_VERTEX_DATA, &reader) && writes && buffer != NULL) {
         start_screen(stages);
-        write_points(stages, &writer, buffer, 0U, 5U, 0U);
-        bind_records(stages, &reader, buffer);
+        write_points(stages, &writer, buffer, 0U, 36U, 0U);
+        write_points(stages, &writer, buffer, 0U, 30U, 0U);
+        bind_records(stages, &reader, buffer, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ID3D11DeviceContext_DrawAuto(stages->gpu.context);
         finish_frame(stages);
         picture_frame(background);
-        picture_points(0U, 5U);
-        judge_screen(stages, "the 5 points that were written");
+        picture_records(0U, 5U);
+        judge_screen(stages, "the 5 quads that were written");
     }
     PP_QUADS_RELEASE(buffer);
     release_pipeline(&reader);
@@ -4157,7 +4244,8 @@ static void gap_so_append(struct stages *stages) {
     release_writer(&writer);
 }
 
-// Stream output of vertex shader code whose points are drawn as well.
+// Stream output of vertex shader code whose triangles are drawn as well: two quads of one
+// pixel.
 static void gap_so_raster(struct stages *stages) {
     static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
         {0U, "SV_POSITION", 0U, 0U, 2U, 0U},
@@ -4176,17 +4264,27 @@ static void gap_so_raster(struct stages *stages) {
     ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
     if (make_writer(stages, recipe, NULL, &output, &writer) && buffer != NULL) {
         start_screen(stages);
-        write_points(stages, &writer, buffer, 0U, 8U, 0U);
+        bind_writer(stages, &writer);
+        ID3D11DeviceContext_IASetPrimitiveTopology(stages->gpu.context,
+                                                   D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        set_target_buffer(stages, buffer, 0U);
+        ID3D11DeviceContext_Draw(stages->gpu.context, 12U, 0U);
+        no_target_buffer(stages);
         finish_frame(stages);
         picture_frame(background);
-        picture_points(0U, 8U);
-        judge_screen(stages, "the drawn points");
+        picture_records(0U, 2U);
+        judge_screen(stages, "the drawn triangles");
+        static const unsigned corners[6] = {0U, 1U, 2U, 2U, 1U, 3U};
         uint32_t wanted[OUTPUT_WORDS];
         fill_words(wanted, OUTPUT_WORDS);
-        expect_positions(wanted, 8U, 4U);
-        for (unsigned number = 0U; number < 8U; number++) {
-            wanted[(number * 4U) + 2U] = bits_of((float)(40U + (16U * number)));
-            wanted[(number * 4U) + 3U] = bits_of(200.0F - (16.0F * (float)number));
+        for (unsigned vertex = 0U; vertex < 12U; vertex++) {
+            const unsigned quad = vertex / 6U;
+            const unsigned corner = corners[vertex % 6U];
+            uint32_t *record = &wanted[(size_t)vertex * 4U];
+            record[0] = bits_of(((float)(8U + (4U * quad) + (corner & 1U)) / 32.0F) - 1.0F);
+            record[1] = bits_of(1.0F - ((float)(12U + (4U * quad) + (corner >> 1U)) / 32.0F));
+            record[2] = bits_of((float)(40U + (16U * quad)));
+            record[3] = bits_of(200.0F - (16.0F * (float)quad));
         }
         expect_buffer(stages, "the buffer", buffer, wanted, OUTPUT_WORDS, false);
     }
@@ -4222,11 +4320,13 @@ struct gap {
 // program, and gap-short, which may hang the GPU, comes last and runs by its name alone.
 static const struct gap gaps[] = {
     {"gap-wire", gap_wire},
+    {"gap-cascades", gap_cascades},
     {"gap-fine", gap_fine},
     {"gap-tess-geometry", gap_tess_geometry},
     {"gap-primitive-id", gap_primitive_id},
     {"gap-instances", gap_instances},
     {"gap-large", gap_large},
+    {"gap-points", gap_points},
     {"gap-so-geometry", gap_so_geometry},
     {"gap-so-buffers", gap_so_buffers},
     {"gap-so-packed", gap_so_packed},

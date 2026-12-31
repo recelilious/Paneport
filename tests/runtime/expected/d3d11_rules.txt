@@ -1,0 +1,68 @@
+= rules: an x86-64 build
+~ info: feature level 1[12]_[01]
+= rules: float3: drawing
+= rules: float3: support: drawing
+~ info: rules: float3: support: format 6 has 0x[0-9A-F]+
+~ info: rules: float3: support: format 7 has 0x[0-9A-F]+
+~ info: rules: float3: support: format 8 has 0x[0-9A-F]+
+= rules: float3: support: pass
+= rules: float3: float: drawing
+= rules: float3: float: pass
+= rules: float3: uint: drawing
+= rules: float3: uint: pass
+= rules: float3: sint: drawing
+= rules: float3: sint: pass
+= rules: float3: dynamic: drawing
+= rules: float3: dynamic: pass
+= rules: float3: unbound: drawing
+= rules: float3: unbound: pass
+= rules: float3: pass
+= rules: vertices-end: drawing
+= rules: vertices-end: float4: drawing
+= rules: vertices-end: float4: pass
+= rules: vertices-end: float3: drawing
+= rules: vertices-end: float3: pass
+= rules: vertices-end: narrow: drawing
+= rules: vertices-end: narrow: pass
+= rules: vertices-end: offsets: drawing
+= rules: vertices-end: offsets: pass
+= rules: vertices-end: no-buffer: drawing
+= rules: vertices-end: no-buffer: pass
+= rules: vertices-end: draws: drawing
+= rules: vertices-end: draws: pass
+= rules: vertices-end: pass
+= rules: atomics-end: drawing
+= rules: atomics-end: typed: drawing
+~ info: rules: atomics-end: typed: view from 0: past the end gave .*
+~ info: rules: atomics-end: typed: view from 4: past the end gave .*
+= rules: atomics-end: typed: pass
+= rules: atomics-end: structured: drawing
+~ info: rules: atomics-end: structured: view from 0: past the end gave .*
+~ info: rules: atomics-end: structured: view from 4: past the end gave .*
+= rules: atomics-end: structured: pass
+= rules: atomics-end: raw: drawing
+= rules: atomics-end: raw: left out
+= rules: atomics-end: pass
+= rules: bias-lod: drawing
+= rules: bias-lod: grad: drawing
+= rules: bias-lod: grad: pass
+= rules: bias-lod: level: drawing
+= rules: bias-lod: level: left out
+= rules: bias-lod: pass
+= rules: clear-uav: drawing
+= rules: clear-uav: rgba8: drawing
+= rules: clear-uav: rgba8: pass
+= rules: clear-uav: rgba16f: drawing
+= rules: clear-uav: rgba16f: pass
+= rules: clear-uav: r32f: drawing
+= rules: clear-uav: r32f: pass
+= rules: clear-uav: r11g11b10f: drawing
+= rules: clear-uav: r11g11b10f: pass
+= rules: clear-uav: typed-buffer: drawing
+= rules: clear-uav: typed-buffer: pass
+= rules: clear-uav: raw-buffer: drawing
+= rules: clear-uav: raw-buffer: pass
+= rules: clear-uav: structured-buffer: drawing
+= rules: clear-uav: structured-buffer: pass
+= rules: clear-uav: pass
+= result: pass

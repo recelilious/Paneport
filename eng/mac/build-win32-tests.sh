@@ -333,8 +333,8 @@ for source in "${libraries[@]}" "${programs[@]}"; do
     #
     # d3d11_triangle.exe, d3d11_load.exe and smoke.exe import Direct3D 11, DXGI and the shader
     # compiler; dxguid holds the interface IDs they ask for. d3d11_draws.exe, d3d11_scenes.exe,
-    # d3d11_compute.exe and d3d11_stages.exe, which have no window, leave DXGI out. d3d11_calls.exe
-    # imports Direct3D 11 alone, and small_window.exe, dxgi_calls.exe and swap_chains.exe Direct3D
+    # d3d11_compute.exe, d3d11_stages.exe and d3d11_rules.exe, which have no window, leave DXGI
+    # out. d3d11_calls.exe imports Direct3D 11 alone, and small_window.exe, dxgi_calls.exe and swap_chains.exe Direct3D
     # 11 and DXGI. d3d10_stream.exe imports Direct3D 10 and the shader compiler.
     # saves.exe imports COM, whose memory the known folders'
     # paths come in, and uuid holds the IDs of those folders. missing_dll.exe imports
@@ -358,7 +358,7 @@ for source in "${libraries[@]}" "${programs[@]}"; do
         sockets) program_libraries=(-lws2_32) ;;
         d3d11_calls) program_libraries=(-ld3d11 -ldxguid) ;;
         d3d10_stream) program_libraries=(-ld3d10 -ld3dcompiler_47 -ldxguid) ;;
-        d3d11_draws | d3d11_scenes | d3d11_compute | d3d11_stages) program_libraries=(-ld3d11 -ld3dcompiler_47 -ldxguid) ;;
+        d3d11_draws | d3d11_scenes | d3d11_compute | d3d11_stages | d3d11_rules) program_libraries=(-ld3d11 -ld3dcompiler_47 -ldxguid) ;;
         d3d11_load) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         missing_dll) program_libraries=("$out/libpaneport_absent.a") ;;
         saves) program_libraries=(-lole32 -luuid) ;;

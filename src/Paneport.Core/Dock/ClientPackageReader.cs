@@ -282,7 +282,7 @@ internal sealed class ClientPackageReader : IDisposable
         // in a way that the zip reader does not know.
         if (entry.IsEncrypted || method is not (Stored or Deflate or Deflate64))
         {
-            return ClientInstallRefusal.PackageUnreadable;
+            return ClientInstallRefusal.EntryUnreadable;
         }
 
         // Only a regular file and a folder may be unpacked. A zip file made on a system without Unix

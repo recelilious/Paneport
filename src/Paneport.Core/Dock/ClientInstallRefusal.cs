@@ -42,7 +42,7 @@ public enum ClientInstallRefusal
     /// <summary>A package on storage does not match its pin.</summary>
     PackageMismatch,
 
-    /// <summary>A package is no zip file that can be read, or an entry of it is encrypted or packed in an unknown way.</summary>
+    /// <summary>A package is no zip file that can be read.</summary>
     PackageUnreadable,
 
     /// <summary>An entry has a name that could leave the client folder, or that Windows cannot hold.</summary>
@@ -53,6 +53,9 @@ public enum ClientInstallRefusal
 
     /// <summary>An entry is a link or another special file.</summary>
     SpecialFile,
+
+    /// <summary>An entry is encrypted, or packed in a way that cannot be read.</summary>
+    EntryUnreadable,
 
     /// <summary>An entry's data does not have the size or the checksum that its header states.</summary>
     DamagedEntry,

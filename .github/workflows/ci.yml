@@ -1067,8 +1067,8 @@ jobs:
             exit 1
           fi
           # S8.4.8: the program expects U+E0FF, which no font has, not to be the box of a missing
-          # letter, so the check of the letters must see the box, in line 3.
-          if ! grep -qE "^FAIL text_cjk_box: line 3 differs: expected = cjk: letters pass, printed text: check failed: cjk letters: want U\+E0FF of Tahoma to have a shape, found (nothing|the box of a missing letter)$" <<< "$output"; then
+          # letter, so the check of the letters must see the box, in line 3. The program then ends with 1.
+          if ! grep -qxF "FAIL text_cjk_box: line 3 differs: expected = cjk: letters pass, printed text: check failed: cjk letters: want U+E0FF of Tahoma to have a shape, found the box of a missing letter; exited with 1, not 0" <<< "$output"; then
             echo "::error title=Planted cases::The run did not name text_cjk_box and the box that its check found."
             exit 1
           fi

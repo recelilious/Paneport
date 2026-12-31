@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Avalonia.Headless.XUnit;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Input;
@@ -10,6 +11,7 @@ using Xunit;
 namespace Paneport.UI.Tests;
 
 // S8.5.15: what the panel that adjusts the on-screen controls shows, over the shipped gamepad.
+// The view models work on one thread, as in the app, and so these tests run on that of the headless app.
 public sealed class ControlsEditorViewModelTests
 {
     // The places of controls in the preset "Full screen".
@@ -19,7 +21,7 @@ public sealed class ControlsEditorViewModelTests
     private const int A = 6;
     private const int View = 13;
 
-    [Fact]
+    [AvaloniaFact]
     public async Task WithNothingChosenThePageShowsWhatBelongsToAllControls()
     {
         using var panel = await Panel.OpenAsync();
@@ -36,7 +38,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((120, 30), (panel.Preset.Size, panel.Preset.Strength));
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(A, "A", "Sends A")]
     [InlineData(View, "View button", "Sends View")]
     [InlineData(LeftStick, "Left stick", "Sends LS")]
@@ -50,7 +52,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((ControlsPage.One, name, sends), (panel.Editor.Page, panel.Editor.Title, panel.Editor.Detail));
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(A, true, true, false, false)]
     [InlineData(DPad, false, false, false, false)]
     [InlineData(LeftStick, false, false, true, true)]
@@ -68,7 +70,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(stick, editor.Feel.Command.CanExecute(null));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheOwnValuesFollowTheChosenControlAndUndo()
     {
         using var panel = await Panel.OpenAsync();
@@ -93,7 +95,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(0, editor.Press.Chosen);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("  Hit  ", "Hit")]
     [InlineData("abcdefg", "abcde")]
     [InlineData("abcd😀", "abcd")]
@@ -115,7 +117,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(label ?? "Automatic", editor.Word.ButtonText);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheWordIsAskedForWithWhatStandsThereSelected()
     {
         using var panel = await Panel.OpenAsync();
@@ -135,7 +137,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal("Hit", editor.Title);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task FeelAndAddOpenTheirPagesAndBackGoesWhereTheyCameFrom()
     {
         using var panel = await Panel.OpenAsync();
@@ -153,7 +155,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(ControlsPage.One, editor.Page);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ThePageFollowsAChoiceByAFinger(bool stick)
@@ -176,7 +178,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((ControlsPage.One, "A"), (editor.Page, editor.Title));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AnAddedControlIsChosenAndHasItsPage()
     {
         using var panel = await Panel.OpenAsync();
@@ -191,7 +193,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((ControlsPage.One, "View button", 15), (editor.Page, editor.Title, editor.Controls.Chosen));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task APresetOfKeysAddsKeysRatherThanFacesAndRestoresItsOwnKind()
     {
         using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse);
@@ -203,7 +205,7 @@ public sealed class ControlsEditorViewModelTests
             panel.Editor.Restore.Select(entry => entry.Text));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AKeyOrAButtonOfTheMouseIsAddedFromTheGroups()
     {
         using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse);
@@ -242,7 +244,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(count, panel.Preset.Controls.Count);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(ControlPresetKind.Gamepad)]
     [InlineData(ControlPresetKind.KeyboardMouse)]
     public async Task AnEmptyButtonOpensThePageOfWhatItSends(ControlPresetKind kind)
@@ -267,7 +269,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((ControlsPage.One, "Empty button"), (editor.Page, editor.Title));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task WhatAButtonSendsIsChosenInOneStepAndTheSameAgainOnlyGoesBack()
     {
         using var panel = await Panel.OpenAsync();
@@ -308,7 +310,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(ControlAction.Pad(PadPart.A), panel.Preset.Controls[A].Action);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AStickHasOneShortListAndAtItsEdgeHoldsAKeyWhileItSendsKeys()
     {
         using var panel = await Panel.OpenAsync();
@@ -341,7 +343,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((false, ControlAction.None), (editor.HasEdge, panel.Preset.Controls[LeftStick].EdgeAction));
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task APresetThatComesToSendAGamepadAloneGetsItsMouseBackInTheSameStep(bool byRemoving)
@@ -376,7 +378,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(MouseMovement.Off, panel.Preset.Mouse.Movement);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task RestoreTakesAllOfAShippedPresetButTheNameAndCanBeUndone()
     {
         using var panel = await Panel.OpenAsync();
@@ -391,7 +393,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((80, false), (panel.Preset.Size, panel.Preset.Picture.IsBesideControls));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AControlIsCopiedAndTakenAway()
     {
         using var panel = await Panel.OpenAsync();
@@ -406,7 +408,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((15, ControlsPage.All), (panel.Preset.Controls.Count, editor.Page));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task CurveAndDeadZoneShowByNameAndCustomOpensThemWithoutAChange()
     {
         using var panel = await Panel.OpenAsync();
@@ -434,7 +436,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(StickCurve.Line, panel.Preset.LeftStick.Curve);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheRowsOfTheDeadZoneChangeIt()
     {
         using var panel = await Panel.OpenAsync();
@@ -450,7 +452,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((40, 60, 15), (editor.Inner.Number, editor.Outer.Number, editor.Start.Number));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task OneDragOfAPointIsOneStep()
     {
         using var panel = await Panel.OpenAsync();
@@ -473,7 +475,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(StickCurve.Line, panel.Preset.LeftStick.Curve);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(LeftStick, "Double tap presses L3")]
     [InlineData(RightStick, "Double tap presses R3")]
     public async Task TheMiddleAndTheDoubleTapBelongToTheFeelOfTheStick(int stick, string name)
@@ -490,7 +492,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((name, false, 1), (editor.DoubleTap.Name, editor.DoubleTap.IsOn, editor.Middle.Chosen));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task NothingCanBeChangedOnceThePanelIsClosed()
     {
         using var panel = await Panel.OpenAsync();
@@ -509,7 +511,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((100, PressMode.Hold), (panel.Preset.Controls[A].Size, panel.Preset.Controls[A].Press));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ThePageOfThePictureShowsWhatThePresetHasAndBackLeavesIt()
     {
         using var panel = await Panel.OpenAsync();
@@ -532,7 +534,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(ControlsPage.All, editor.Page);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ThePageOfThePictureStaysUntilAControlIsChosen()
     {
         using var panel = await Panel.OpenAsync();
@@ -547,7 +549,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal((ControlsPage.One, "View button"), (editor.Page, editor.Title));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheOtherWayBringsTheShippedControlsAlongInOneStep()
     {
         using var panel = await Panel.OpenAsync();
@@ -572,7 +574,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(ControlsPage.Picture, editor.Page);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task MovedControlsAndAPresetOfKeysChangeTheirPictureAlone()
     {
         foreach (var kind in Enum.GetValues<ControlPresetKind>())
@@ -591,7 +593,7 @@ public sealed class ControlsEditorViewModelTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task SlidingTheSizeIsOneStepAndEachColorIsItsOwn()
     {
         using var panel = await Panel.OpenAsync();
@@ -614,7 +616,7 @@ public sealed class ControlsEditorViewModelTests
     }
 
     // The game's monitor was made for the picture of its start.
-    [Fact]
+    [AvaloniaFact]
     public async Task ANoteSaysThatAnotherSizeCountsFromTheNextStart()
     {
         using var panel = await Panel.OpenAsync();
@@ -629,7 +631,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal("", editor.PictureNote);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ABorderCountsAtOnceAndASizeAtTheNextStart()
     {
         using var panel = await Panel.OpenAsync(preset: ShippedPresets.BesidePicture);
@@ -644,7 +646,7 @@ public sealed class ControlsEditorViewModelTests
     }
 
     // The switches in the order: staying clicks right, fast goes further, pointer above, wheel follows.
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(MouseMovement.Direct, true, false, true, false, true, true)]
     [InlineData(MouseMovement.Trackpad, true, true, true, true, false, true)]
     [InlineData(MouseMovement.Look, true, true, true, false, false, true)]
@@ -669,7 +671,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(ControlsPage.All, editor.Page);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(ShippedPresets.Trackpad, MouseMovement.Direct, MouseClicks.Fingers)]
     [InlineData(ShippedPresets.Trackpad, MouseMovement.Look, MouseClicks.ControlsOnly)]
     [InlineData(ShippedPresets.Halves, MouseMovement.Direct, MouseClicks.TapAndHold)]
@@ -693,7 +695,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.False(editor.Undo.Command.CanExecute(null));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheValuesOfTheMouseReachTheInputAtOnce()
     {
         using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse, ShippedPresets.Trackpad);
@@ -719,7 +721,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(expected, panel.Reaching);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ThePageOfAGamepadHasTheSwitchOfTheMenuAndNothingElseWhileItIsOn()
     {
         using var panel = await Panel.OpenAsync();

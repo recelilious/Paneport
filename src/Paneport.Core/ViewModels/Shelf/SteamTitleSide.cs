@@ -227,7 +227,7 @@ internal sealed class SteamTitleSide : TitleSide
         // A title that would start directly says why this head cannot start it, not that it starts.
         if (_model is
             {
-                Decision.Verdict: SteamLaunchVerdict.Direct or SteamLaunchVerdict.NotClassified,
+                Decision.Verdict: SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam or SteamLaunchVerdict.NotClassified,
                 ShowsPlay: false,
                 LaunchReasons.Length: > 0,
             })

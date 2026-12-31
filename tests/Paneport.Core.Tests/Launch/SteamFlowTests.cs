@@ -109,6 +109,46 @@ public sealed class SteamFlowTests : IAsyncDisposable
         await RefusedAsync(run, SteamLaunchReason.CegYes);
     }
 
+    // S8.6.4 over the real parts: the list that says who owns the title, the manifests that the
+    // download wrote, the holds of the queue and the launch flow.
+    [Fact]
+    public async Task ATitleWithASteamFileStartsWithoutSteamOnlyByChoiceAndWithSteamsOwnFiles()
+    {
+        var depot = SteamFlow.WithSteamApi(manifestId: 1);
+        depot.HasCustomExecutable = false;
+        _flow.Offer(depot, build: 100, facts: Facts());
+        _flow.LogOn();
+        var run = await InstalledAsync();
+
+        await RefusedAsync(run, SteamLaunchReason.SteamApiFound);
+        var id = TitleId.Steam(AppId);
+        Assert.True(await _flow.Workspace.Compat.ChooseWithoutSteamAsync(id, chosen: true, Token));
+        var page = await OpenAsync(run);
+        await UntilAsync(() => page.CanLaunch, "a title that may be tried");
+        Assert.Equal("Without Steam", page.LaunchPathText);
+
+        // A file that Steam did not send stands in the way, and the page names it.
+        var added = Path.Combine(_flow.InstallFolder, "bin", "extra.dll");
+        await File.WriteAllBytesAsync(added, SteamFlow.Image(isDll: true), Token);
+        await page.LaunchCommand.ExecuteAsync(null);
+
+        Assert.Equal(GameLaunchPhase.Refused, run.Controller.Phase);
+        Assert.Equal(new SteamStartRefusal(SteamStartRefusalKind.FilesNotAsSent, "bin/extra.dll"), run.Controller.StartRefusal);
+        Assert.Equal(SteamTitleDetailsViewModel.NotStarted, page.LaunchText);
+        Assert.Contains("bin/extra.dll", page.LaunchStatus, StringComparison.Ordinal);
+        Assert.Empty(run.Session.Calls);
+
+        File.Delete(added);
+        await UntilAsync(() => page.CanLaunch, "a second try");
+        await page.LaunchCommand.ExecuteAsync(null);
+
+        Assert.Equal((GameLaunchPhase.Running, ""), (run.Controller.Phase, run.Controller.Message));
+        Assert.Equal(["Show", "Start", "Launch"], run.Session.Calls);
+        Assert.DoesNotContain(run.Session.Config!.Environment, pair => DirectLaunchRequest.IsSteamVariable(pair.Key));
+        Assert.Single(
+            _flow.Workspace.Log.Lines, line => line.Message.Contains("without Steam", StringComparison.Ordinal));
+    }
+
     private string FactsFile => Path.Combine(_flow.Folders.InstalledManifestsOf(AppId), "facts.json");
 
     // A version of the title whose manifest says that no file of it is marked for CEG.

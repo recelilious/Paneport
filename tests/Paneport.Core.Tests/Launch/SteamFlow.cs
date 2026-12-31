@@ -120,7 +120,7 @@ internal sealed class SteamFlow : IAsyncDisposable
         Workspace.Dispose();
     }
 
-    private static byte[] Image(bool isDll)
+    internal static byte[] Image(bool isDll)
     {
         var image = new SyntheticImage { IsDll = isDll };
         image.Imports.Add("KERNEL32.dll");

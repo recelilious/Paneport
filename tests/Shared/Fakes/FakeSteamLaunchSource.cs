@@ -7,6 +7,18 @@ using Paneport.Core.Library;
 
 namespace Paneport.Tests.Fakes;
 
+// The hold of the downloads that a start without Steam takes, and whether it was given back.
+internal sealed class FakeDownloadsHold : IAsyncDisposable
+{
+    public int Releases { get; private set; }
+
+    public ValueTask DisposeAsync()
+    {
+        Releases++;
+        return ValueTask.CompletedTask;
+    }
+}
+
 // A Steam side of a launch for the controller's tests of stage M7.2: the preparation a test sets.
 internal sealed class FakeSteamLaunchSource : ISteamLaunchSource
 {
@@ -30,6 +42,25 @@ internal sealed class FakeSteamLaunchSource : ISteamLaunchSource
     // The same for a Direct decision.
     public Task SetDirectAsync(uint appId, CompatDatabase compat, string installFolder) =>
         SetAsync(appId, new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), compat, installFolder);
+
+    // A start without Steam whose checks passed, with the hold of the downloads that came with it.
+    public async Task<FakeDownloadsHold> SetWithoutSteamAsync(uint appId, CompatDatabase compat, string installFolder)
+    {
+        var decision = new SteamLaunchDecision(SteamLaunchVerdict.WithoutSteam, [SteamLaunchReason.SteamApiFound])
+        {
+            OffersWithoutSteam = true,
+        };
+        await SetAsync(appId, decision, compat, installFolder);
+        var hold = new FakeDownloadsHold();
+        var files = new ProgramFilesComparison(ProgramFilesVerdict.Same, string.Empty)
+        {
+            Files = 3,
+            BytesRead = 8192,
+            Milliseconds = 17,
+        };
+        Preparation = Preparation! with { WithoutSteam = new SteamStartWithoutSteam(files, hold) };
+        return hold;
+    }
 
     public Task<SteamLaunchPreparation> PrepareAsync(uint appId, CancellationToken cancellationToken)
     {

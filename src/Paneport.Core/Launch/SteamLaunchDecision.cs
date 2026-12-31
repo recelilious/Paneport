@@ -12,11 +12,24 @@ namespace Paneport.Core.Launch;
 /// section 8): C-0008 sections 1 and 5 through <see cref="LaunchRule"/>, after the install state.
 /// </summary>
 /// <param name="Verdict">What the title may do.</param>
-/// <param name="Reasons">Why it does not take the Direct path; empty for <see cref="SteamLaunchVerdict.Direct"/>.</param>
+/// <param name="Reasons">
+/// Why its classification keeps it from the Direct path; empty for
+/// <see cref="SteamLaunchVerdict.Direct"/>.
+/// </param>
 public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyList<SteamLaunchReason> Reasons)
 {
-    /// <summary>Gets whether the title may start now.</summary>
-    public bool CanLaunch => Verdict == SteamLaunchVerdict.Direct;
+    /// <summary>
+    /// Gets whether the title may start now. A start without Steam has checks of its own besides,
+    /// which its preparation makes (<see cref="SteamLaunchPreparation"/>).
+    /// </summary>
+    public bool CanLaunch => Verdict is SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam;
+
+    /// <summary>
+    /// Gets whether the player may choose to start the title without Steam (C-0007 section 5 (a)):
+    /// the Steam API, found or not ruled out, is all that keeps it from the Direct path. It stays
+    /// true once they have chosen.
+    /// </summary>
+    public bool OffersWithoutSteam { get; init; }
 
     /// <summary>Decides a title's launch path.</summary>
     /// <param name="installed">Whether the title is installed, with no download of it unfinished.</param>
@@ -58,7 +71,21 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
             case LaunchDecision.Direct:
                 return new SteamLaunchDecision(SteamLaunchVerdict.Direct, []);
             case LaunchDecision.Dock:
-                return new SteamLaunchDecision(SteamLaunchVerdict.Dock, DockReasons(title, scan));
+                var reasons = DockReasons(title, scan);
+                if (!OnlySteamApiInTheWay(title))
+                {
+                    return new SteamLaunchDecision(SteamLaunchVerdict.Dock, reasons);
+                }
+
+                if (!settings.WithoutSteam)
+                {
+                    return new SteamLaunchDecision(SteamLaunchVerdict.Dock, reasons) { OffersWithoutSteam = true };
+                }
+
+                // Nobody knows that a title that may be tried needs Steam's software, so a start
+                // without Steam does not say so.
+                reasons.Remove(SteamLaunchReason.NeedsDockPath);
+                return new SteamLaunchDecision(SteamLaunchVerdict.WithoutSteam, reasons) { OffersWithoutSteam = true };
             default:
                 // A Steam title is never refused (C-0008 section 5).
                 throw new ArgumentException("The title's launch decision is not one of a Steam title.", nameof(title));
@@ -117,6 +144,14 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
 
         return settings.Drm is { SteamStub: not true, Ceg: CegStatus.No } ? null : LaunchTexts.CopyProtection;
     }
+
+    // C-0007 section 5 (a): with the Steam API taken away, the rule would start the title directly.
+    // A sign of SteamStub or CEG, a marker that is missing and a program that is not known or not
+    // the reviewed one all keep it closed.
+    private static bool OnlySteamApiInTheWay(CompatTitle title) =>
+        title.Effective is { Drm: { SteamApi: true } drm, Executable: not null }
+        && LaunchRule.AllowsDirect(drm with { SteamApi = false })
+        && !CompatPrecedence.NamesAnotherProgram(title.Bundled.Entry, title.Device.Entry);
 
     private static SteamLaunchDecision Of(SteamLaunchVerdict verdict, SteamLaunchReason reason) =>
         new(verdict, [reason]);

@@ -27,6 +27,14 @@ public static class GameEndTexts
         "To try again, close Paneport and open it again.",
         "想再试一次，要先关闭 Paneport 再打开。");
 
+    /// <summary>
+    /// A game that was started without Steam ended soon, and no other cause is known
+    /// (start-without-steam.md section 7). It is a guess and says so.
+    /// </summary>
+    public static string MayNeedSteam => UiLanguage.Pick(
+        "It was started without Steam, and may need it.",
+        "这次没有通过 Steam 启动。这个游戏可能离不开 Steam。");
+
     /// <summary>The program ended soon and well, and nothing of it was seen.</summary>
     public static string NoPicture => UiLanguage.Pick(
         "Paneport saw no picture from it this time.",

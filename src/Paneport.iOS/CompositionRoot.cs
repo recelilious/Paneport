@@ -245,7 +245,8 @@ internal static partial class CompositionRoot
             {
                 var installs = new AppManifestInstalls(libraryFolders, files, log);
                 classifier = new SteamTitleClassifier(compat, installs, log);
-                steamLaunch = new SteamLaunchSource(steamTitles, classifier, compat, installs);
+                var programFiles = new ProgramFilesCheck(libraryFolders, files, log);
+                steamLaunch = new SteamLaunchSource(steamTitles, classifier, compat, installs, programFiles);
                 classifier.Follow(steamTitles);
             }
             catch (Exception exception)

@@ -93,7 +93,102 @@ public sealed class SteamLaunchDecisionTests
     {
         Assert.Equal(verdict, decision.Verdict);
         Assert.Equal(reasons, decision.Reasons);
-        Assert.Equal(verdict == Verdict.Direct, decision.CanLaunch);
+        Assert.Equal(verdict is Verdict.Direct or Verdict.WithoutSteam, decision.CanLaunch);
+    }
+
+    // The device entry with the player's choice to start the title without Steam.
+    private static TitleEntry Chosen(TitleEntry device) => device with { WithoutSteam = true };
+
+    [Fact]
+    public void OnlyTheSteamApiInTheWayOffersTheStartWithoutSteamAndTheChoiceTakesIt()
+    {
+        var bundled = Bundled(CegStatus.No);
+        var scan = Scan(true, false, certain: true);
+
+        var offered = SteamLaunchDecision.Decide(true, false, Title(bundled, Device(true, false)), scan);
+        var chosen = SteamLaunchDecision.Decide(true, false, Title(bundled, Chosen(Device(true, false))), scan);
+
+        Check(offered, Verdict.Dock, Reason.SteamApiFound, Reason.NeedsDockPath);
+        Assert.True(offered.OffersWithoutSteam);
+        Check(chosen, Verdict.WithoutSteam, Reason.SteamApiFound);
+        Assert.True(chosen.OffersWithoutSteam);
+    }
+
+    [Fact]
+    public void ASteamApiThatWasOnlyNotRuledOutIsOfferedToo()
+    {
+        var title = Title(Bundled(CegStatus.No), Chosen(Device(true, false)));
+
+        var decision = SteamLaunchDecision.Decide(true, false, title, Scan(true, false, certain: false));
+
+        Check(decision, Verdict.WithoutSteam, Reason.SteamApiNotRuledOut);
+    }
+
+    [Fact]
+    public void AReviewedSteamApiDoesNotCloseTheChoiceAndSteamsFactsCanOpenIt()
+    {
+        var reviewed = Title(Bundled(CegStatus.No, steamApi: true, steamStub: false), Chosen(Device(false, true)));
+        var fromSteam = Title(null, Chosen(Device(true, false)), Read(CegStatus.No));
+
+        Assert.Equal(
+            Verdict.WithoutSteam,
+            SteamLaunchDecision.Decide(true, false, reviewed, Scan(false, true, certain: true)).Verdict);
+        Assert.Equal(
+            Verdict.WithoutSteam,
+            SteamLaunchDecision.Decide(true, false, fromSteam, Scan(true, false, certain: true)).Verdict);
+    }
+
+    [Theory]
+    [InlineData(CegStatus.Yes)]
+    [InlineData(CegStatus.Unknown)]
+    public void SteamsFactsThatDoNotRuleCegOutOfferNothing(CegStatus ceg)
+    {
+        var title = Title(null, Chosen(Device(true, false)), Read(ceg));
+
+        var decision = SteamLaunchDecision.Decide(true, false, title, Scan(true, false, certain: true));
+
+        Assert.Equal(Verdict.Dock, decision.Verdict);
+        Assert.False(decision.OffersWithoutSteam);
+        Assert.False(decision.CanLaunch);
+    }
+
+    // The device layer names a program where the bundled entry has another one, and no reviewed
+    // value that would be dropped with it, so only the program tells.
+    [Fact]
+    public void AProgramThatTheDeviceNamesInPlaceOfTheReviewedOneIsNotOffered()
+    {
+        var bundled = Bundled(null);
+        var title = Title(bundled, Chosen(Device(true, false, OtherPath)), Read(CegStatus.No));
+
+        var decision = SteamLaunchDecision.Decide(true, false, title, Scan(true, false, certain: true));
+
+        Assert.Equal(Verdict.Dock, decision.Verdict);
+        Assert.False(decision.OffersWithoutSteam);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void ATitleThatIsNotReadyOffersNothing(bool installed, bool pending)
+    {
+        var title = Title(Bundled(CegStatus.No), Chosen(Device(true, false)));
+
+        var decision = SteamLaunchDecision.Decide(installed, pending, title, Scan(true, false, certain: true));
+
+        Assert.False(decision.OffersWithoutSteam);
+        Assert.False(decision.CanLaunch);
+    }
+
+    [Fact]
+    public void AFailedScanOffersNothing()
+    {
+        var title = Title(Bundled(CegStatus.No), Chosen(Device(true, false)));
+
+        var decision = SteamLaunchDecision.Decide(
+            true, false, title, new SteamScan(TestEntries.SteamAppId, "build 1", null));
+
+        Check(decision, Verdict.NotClassified, Reason.FilesUnreadable);
+        Assert.False(decision.OffersWithoutSteam);
     }
 
     [Fact]
@@ -541,9 +636,9 @@ public sealed class SteamLaunchDecisionTests
         Assert.Throws<ArgumentNullException>(() => SteamLaunchDecision.Decide(true, false, null!, null));
     }
 
-    public static TheoryData<bool?, bool?, int, int, int, bool> Combinations()
+    public static TheoryData<bool?, bool?, int, int, int, bool, bool> Combinations()
     {
-        var data = new TheoryData<bool?, bool?, int, int, int, bool>();
+        var data = new TheoryData<bool?, bool?, int, int, int, bool, bool>();
         bool?[] markers = [false, true, null];
         foreach (var api in markers)
         {
@@ -560,7 +655,10 @@ public sealed class SteamLaunchDecisionTests
                         {
                             foreach (var pending in new[] { false, true })
                             {
-                                data.Add(api, stub, ceg, bundledProgram, deviceProgram, pending);
+                                foreach (var chosen in new[] { false, true })
+                                {
+                                    data.Add(api, stub, ceg, bundledProgram, deviceProgram, pending, chosen);
+                                }
                             }
                         }
                     }
@@ -574,12 +672,12 @@ public sealed class SteamLaunchDecisionTests
     [Theory]
     [MemberData(nameof(Combinations))]
     public void EveryCombinationFollowsTheRuleOfC0008(
-        bool? api, bool? stub, int ceg, int bundledProgram, int deviceProgram, bool pending)
+        bool? api, bool? stub, int ceg, int bundledProgram, int deviceProgram, bool pending, bool chosen)
     {
         CegStatus?[] cegs = [null, CegStatus.No, CegStatus.Unknown, CegStatus.Yes];
         var bundled = ceg == 0 ? null : Bundled(cegs[ceg], path: bundledProgram == 1 ? ReviewedPath : null);
         var devicePath = deviceProgram switch { 1 => OtherPath, 2 => ReviewedPath, _ => null };
-        var device = Device(api, stub, devicePath);
+        var device = Device(api, stub, devicePath) with { WithoutSteam = chosen ? true : null };
         var scan = api is null || stub is null ? null : Scan(api.Value, stub.Value, certain: true);
         var title = Title(bundled, device);
 
@@ -590,10 +688,18 @@ public sealed class SteamLaunchDecisionTests
         var effectiveCeg = reviewedCounts ? cegs[ceg] : CegStatus.Unknown;
         var named = devicePath is not null || (ceg != 0 && bundledProgram == 1);
         var blocked = api == true || stub == true || effectiveCeg != CegStatus.No;
+
+        // Only the Steam API in the way, with a program that is the reviewed one.
+        var mayBeTried = !pending && api == true && stub == false && effectiveCeg == CegStatus.No && named
+            && (devicePath is null || (bundledProgram == 1 && devicePath == ReviewedPath));
         Verdict expected;
         if (pending)
         {
             expected = Verdict.UpdatePending;
+        }
+        else if (mayBeTried && chosen)
+        {
+            expected = Verdict.WithoutSteam;
         }
         else if (blocked)
         {
@@ -609,9 +715,24 @@ public sealed class SteamLaunchDecisionTests
         }
 
         Assert.Equal(expected, decision.Verdict);
+        Assert.Equal(mayBeTried, decision.OffersWithoutSteam);
+
+        // No protection and no value that is not known may launch, whatever the player chose.
+        if (decision.CanLaunch)
+        {
+            Assert.Equal((false, CegStatus.No, true), (stub, effectiveCeg, named));
+            Assert.NotNull(api);
+        }
+
         if (expected == Verdict.Direct)
         {
             Assert.Empty(decision.Reasons);
+            return;
+        }
+
+        if (expected == Verdict.WithoutSteam)
+        {
+            Assert.Equal([Reason.SteamApiFound], decision.Reasons);
             return;
         }
 

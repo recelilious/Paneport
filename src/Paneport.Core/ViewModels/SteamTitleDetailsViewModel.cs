@@ -718,9 +718,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             ShowsLaunchPath = decision.Verdict is not (SteamLaunchVerdict.NotInstalled or SteamLaunchVerdict.UpdatePending);
             switch (decision.Verdict)
             {
-                case SteamLaunchVerdict.Direct:
-                    LaunchPathText = TitleTexts.Direct;
+                case SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam:
+                    var withoutSteam = decision.Verdict == SteamLaunchVerdict.WithoutSteam;
+                    LaunchPathText = withoutSteam ? TitleTexts.WithoutSteam : TitleTexts.Direct;
                     showsPlay = starts;
+                    lines.AddRange(TextsOf(decision, SteamLaunchReason.NeedsDockPath));
                     if (!starts)
                     {
                         lines.Add(classifies ? StartsNoGames : noClassifier);
@@ -773,7 +775,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
             LaunchText = decision.Verdict switch
             {
-                SteamLaunchVerdict.Direct or SteamLaunchVerdict.Dock or SteamLaunchVerdict.NotClassified when scanning => Checking,
+                SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam or SteamLaunchVerdict.Dock
+                    or SteamLaunchVerdict.NotClassified when scanning => Checking,
                 SteamLaunchVerdict.Direct => StartsDirectly,
                 SteamLaunchVerdict.Dock => why ?? dockReadiness?.Text ?? Checking,
                 SteamLaunchVerdict.NotClassified => NotClassifiedYet,

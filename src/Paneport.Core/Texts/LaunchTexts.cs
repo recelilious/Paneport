@@ -132,6 +132,23 @@ public static class LaunchTexts
         "Paneport does not know which program starts this game, so it cannot start it yet.",
         "Paneport 还不知道该启动这个游戏的哪个程序，所以启动不了它。");
 
+    /// <summary>A start without Steam of a game that the account's list does not hold.</summary>
+    public static string NotInSteamLibrary => UiLanguage.Pick(
+        "Paneport does not find this game in your Steam library, so it cannot start now. Sign in to Steam, go online, and open this page again.",
+        "在你的 Steam 里没找到这个游戏，所以现在不能启动。先登录 Steam、连上网，再打开这一页看看。");
+
+    /// <summary>A start without Steam over program files that are not as Steam sent them.</summary>
+    /// <param name="file">The file that stands in the way, relative to the game's folder.</param>
+    /// <returns>The line, which names the file.</returns>
+    public static string FolderNotAsSent(string file) => UiLanguage.Pick(
+        $"The game's folder is not as Steam sent it (“{file}”). Remove what was added, or remove the game and download it again.",
+        $"游戏文件夹和 Steam 下载来的不一样（“{file}”）。把加进去的文件删掉，或者把游戏删了重新下载。");
+
+    /// <summary>The same where no one file can be named.</summary>
+    public static string FolderNotAsSentUnnamed => UiLanguage.Pick(
+        "The game's folder is not as Steam sent it. Remove what was added, or remove the game and download it again.",
+        "游戏文件夹和 Steam 下载来的不一样。把加进去的文件删掉，或者把游戏删了重新下载。");
+
     /// <summary>The device starts another program.</summary>
     public static string OtherProgram => UiLanguage.Pick(
         "The device starts another program than the reviewed one, so the reviewed values do not count.",

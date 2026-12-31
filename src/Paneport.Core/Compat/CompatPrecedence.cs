@@ -96,9 +96,7 @@ public static class CompatPrecedence
 
         // Without a program there is nothing to start. A Steam title's program is the reviewed one
         // or Steam's, so one that the device layer names instead is never started directly.
-        var closed = executable is null
-            || (id.Source == TitleSource.Steam
-                && device?.Executable?.Path is { } named && named != bundled?.Executable?.Path);
+        var closed = executable is null || (id.Source == TitleSource.Steam && NamesAnotherProgram(bundled, device));
         var user = userDefaults ?? UserDefaults.Empty;
         return new EffectiveTitleSettings
         {
@@ -147,6 +145,10 @@ public static class CompatPrecedence
             Reports = bundled?.Reports ?? [],
         };
     }
+
+    // Whether the device layer of a Steam title names a program that the bundled entry does not.
+    internal static bool NamesAnotherProgram(TitleEntry? bundled, TitleEntry? device) =>
+        device?.Executable?.Path is { } named && named != bundled?.Executable?.Path;
 
     // Whether the device runs the program that the bundled entry was reviewed for. For a Steam title
     // that is the program at the entry's path, so a device executable with another path, or with one

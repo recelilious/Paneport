@@ -7,8 +7,8 @@
 // without one the first five rows run.
 //
 //   float3        Buffer<float3> and its uint and int forms: the views, a start beyond the first
-//                 element, reads past the end, and what CheckFormatSupport promises for the
-//                 formats of three numbers
+//                 element, reads past the end, the number of elements, and what
+//                 CheckFormatSupport promises for the formats of three numbers
 //   vertices-end  vertex attributes past the end of their vertex buffer, and from a slot without a
 //                 buffer: zeros, and the default of a number that the format does not have
 //   atomics-end   atomics past the end of a view, which leave the memory as it is
@@ -25,8 +25,9 @@
 //
 // Each step ends in one of three words. pass: everything judged is right. wrong: something judged
 // is not. left out: the compiler cannot build a shader of the step, or nothing was drawn. The
-// compiler of Wine has no CalculateLevelOfDetail, no atomic methods of a raw buffer and no append,
-// consume or counter, so the parts that need them are left out under Wine.
+// compiler of Wine has no CalculateLevelOfDetail, no GetDimensions of a buffer, no atomic methods
+// of a raw buffer and no append, consume or counter, so the parts that need them are left out under
+// Wine.
 //
 //   --warp         uses Microsoft's software device
 //   --wrong-value  the first comparison of the run expects another value, so that the run must fail
@@ -55,9 +56,9 @@
 // bytes behind a buffer show.
 #define VERTEX_BYTES 256U
 #define VERTEX_WORDS 64U
-// How often a dynamic buffer is discarded before the values that are read, so that other values lie
-// behind them.
-#define DISCARDS 8U
+// The parts into which DXMT cuts a page of 16 KiB for a dynamic buffer of at most 256 bytes. A
+// discard takes the next part, and after the last one a page that the GPU no longer uses.
+#define PAGE_PARTS 64U
 
 // The elements of a buffer of the atomics: the views hold four, from 0 or from 4.
 #define ATOMIC_ELEMENTS 12U
@@ -276,30 +277,6 @@ static void discard(struct rules *rules, ID3D11Buffer *buffer, const void *data,
     }
 }
 
-// A dynamic buffer of at most VERTEX_BYTES that holds data. Before that it is discarded with other
-// floats several times, so that a read past its end finds values that are not zero.
-static ID3D11Buffer *marked_buffer(struct rules *rules, UINT bind, UINT bytes, const void *data) {
-    const D3D11_BUFFER_DESC description = {
-        .ByteWidth = bytes,
-        .Usage = D3D11_USAGE_DYNAMIC,
-        .BindFlags = bind,
-        .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE,
-    };
-    ID3D11Buffer *buffer = make_buffer(rules, &description, NULL);
-    if (buffer == NULL) {
-        return NULL;
-    }
-    float markers[VERTEX_WORDS];
-    for (unsigned round = 0U; round < DISCARDS; round++) {
-        for (unsigned index = 0U; index < VERTEX_WORDS; index++) {
-            markers[index] = (float)(1000U + (round * VERTEX_WORDS) + index);
-        }
-        discard(rules, buffer, markers, bytes);
-    }
-    discard(rules, buffer, data, bytes);
-    return buffer;
-}
-
 // Reads the first bytes of a buffer through a staging buffer.
 static bool read_buffer(struct rules *rules, ID3D11Buffer *buffer, void *data, UINT bytes) {
     D3D11_BUFFER_DESC description;
@@ -324,6 +301,42 @@ static bool read_buffer(struct rules *rules, ID3D11Buffer *buffer, void *data, U
     }
     RELEASE(staging);
     return read;
+}
+
+// Discards a buffer once for each part of a page, each time with floats that no data has.
+static void write_markers(struct rules *rules, ID3D11Buffer *buffer, UINT bytes) {
+    float markers[VERTEX_WORDS];
+    for (unsigned round = 0U; round < PAGE_PARTS; round++) {
+        for (unsigned index = 0U; index < VERTEX_WORDS; index++) {
+            markers[index] = (float)(1000U + (round * VERTEX_WORDS) + index);
+        }
+        discard(rules, buffer, markers, bytes);
+    }
+}
+
+// A dynamic buffer of at most VERTEX_BYTES that holds data and that has floats which are not zero
+// behind it, so that a read past its end which DXMT does not stop gives a wrong value. The first
+// round of markers writes the parts of one page and moves on to another. The read waits for the
+// GPU, without which DXMT does not use the first page again, and the second round brings the first
+// page back. The data then lies in its second part, with the markers of the first round behind it
+// and one of the second before it, where a view that starts at the page would look.
+static ID3D11Buffer *marked_buffer(struct rules *rules, UINT bind, UINT bytes, const void *data) {
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = bytes,
+        .Usage = D3D11_USAGE_DYNAMIC,
+        .BindFlags = bind,
+        .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE,
+    };
+    ID3D11Buffer *buffer = make_buffer(rules, &description, NULL);
+    if (buffer == NULL) {
+        return NULL;
+    }
+    write_markers(rules, buffer, bytes);
+    uint32_t waited = 0U;
+    (void)read_buffer(rules, buffer, &waited, sizeof waited);
+    write_markers(rules, buffer, bytes);
+    discard(rules, buffer, data, bytes);
+    return buffer;
 }
 
 // Reads every subresource of a 2D texture, rows of row_bytes without a gap, one subresource after
@@ -452,42 +465,35 @@ static const char float3_hlsl[] =
     "cbuffer picked : register(b0) {\n"
     "    uint4 picks;\n"
     "};\n"
-    "void put(uint at, uint3 three, uint4 four, uint count) {\n"
+    "void put(uint at, uint3 three, uint4 four) {\n"
     "    results[at] = three.x;\n"
     "    results[at + 1] = three.y;\n"
     "    results[at + 2] = three.z;\n"
-    "    results[at + 3] = count;\n"
-    "    results[at + 4] = four.x;\n"
-    "    results[at + 5] = four.y;\n"
-    "    results[at + 6] = four.z;\n"
-    "    results[at + 7] = four.w;\n"
+    "    results[at + 3] = four.x;\n"
+    "    results[at + 4] = four.y;\n"
+    "    results[at + 5] = four.z;\n"
+    "    results[at + 6] = four.w;\n"
     "}\n"
     "[numthreads(1, 1, 1)]\n"
     "void cs_float(uint3 id : SV_DispatchThreadID) {\n"
-    "    uint count;\n"
-    "    three_f.GetDimensions(count);\n"
     "    uint element = picks[id.x];\n"
-    "    put(id.x * 8, asuint(three_f[element]), asuint(four_f[element]), count);\n"
+    "    put(id.x * 7, asuint(three_f[element]), asuint(four_f[element]));\n"
     "}\n"
     "[numthreads(1, 1, 1)]\n"
     "void cs_uint(uint3 id : SV_DispatchThreadID) {\n"
-    "    uint count;\n"
-    "    three_u.GetDimensions(count);\n"
     "    uint element = picks[id.x];\n"
-    "    put(id.x * 8, three_u[element], four_u[element], count);\n"
+    "    put(id.x * 7, three_u[element], four_u[element]);\n"
     "}\n"
     "[numthreads(1, 1, 1)]\n"
     "void cs_int(uint3 id : SV_DispatchThreadID) {\n"
-    "    uint count;\n"
-    "    three_i.GetDimensions(count);\n"
     "    uint element = picks[id.x];\n"
-    "    put(id.x * 8, asuint(three_i[element]), asuint(four_i[element]), count);\n"
+    "    put(id.x * 7, asuint(three_i[element]), asuint(four_i[element]));\n"
     "}\n";
 
 #define THREE_NUMBERS 12U
 #define THREE_ELEMENTS 3U
 #define THREE_READS 4U
-#define THREE_WORDS 8U
+#define THREE_WORDS 7U
 
 struct three_kind {
     const char *entry;
@@ -524,13 +530,12 @@ static void read_three(struct rules *rules, const char *part, const struct three
         uint32_t wanted[THREE_READS * THREE_WORDS] = {0U};
         for (unsigned read = 0U; read < THREE_READS; read++) {
             uint32_t *record = &wanted[(size_t)read * THREE_WORDS];
-            record[3] = view != NULL ? THREE_ELEMENTS : 0U;
             // Past the end of a view the three numbers are 0 and w is still 1.
-            record[7] = view != NULL ? kind->one : 0U;
+            record[6] = view != NULL ? kind->one : 0U;
             if (view != NULL && picks[read] < THREE_ELEMENTS) {
                 const uint32_t *element = &numbers[(size_t)(first + picks[read]) * 3U];
                 memcpy(record, element, 3U * sizeof *element);
-                memcpy(&record[4], element, 3U * sizeof *element);
+                memcpy(&record[3], element, 3U * sizeof *element);
             }
         }
         if (read_buffer(rules, results.buffer, is, sizeof is)) {
@@ -588,6 +593,49 @@ static void float3_unbound(struct rules *rules) {
     if (shader != NULL) {
         read_three(rules, "without a view", &three_kinds[0], shader, NULL, NULL, 0U);
     }
+    RELEASE(shader);
+}
+
+// Apart from the reads, because the compiler of Wine cannot build it.
+static const char count_hlsl[] = "RWStructuredBuffer<uint> results : register(u0);\n"
+                                 "Buffer<float3> three_f : register(t0);\n"
+                                 "[numthreads(1, 1, 1)]\n"
+                                 "void cs_count() {\n"
+                                 "    uint count;\n"
+                                 "    three_f.GetDimensions(count);\n"
+                                 "    results[0] = count;\n"
+                                 "}\n";
+
+// Reads the number of elements of a view, NULL for none, and compares it.
+static void read_count(struct rules *rules, const char *part, ID3D11ComputeShader *shader,
+                       ID3D11ShaderResourceView *view, uint32_t wanted) {
+    struct results results;
+    if (make_results(rules, &results)) {
+        ID3D11DeviceContext_CSSetShaderResources(rules->gpu.context, 0U, 1U, &view);
+        set_uav(rules, 0U, results.view);
+        dispatch(rules, shader, 1U);
+        uint32_t is = 0U;
+        if (read_buffer(rules, results.buffer, &is, sizeof is)) {
+            expect_words(rules, part, &is, &wanted, 1U);
+        }
+    }
+    release_results(&results);
+}
+
+// A view of three numbers counts its elements and not its numbers.
+static void float3_count(struct rules *rules) {
+    static const uint32_t numbers[THREE_NUMBERS] = {0U};
+    ID3D11ComputeShader *shader = compute_shader(rules, count_hlsl, "cs_count", true);
+    ID3D11Buffer *buffer =
+        shader != NULL ? plain_buffer(rules, D3D11_BIND_SHADER_RESOURCE, sizeof numbers, numbers)
+                       : NULL;
+    ID3D11ShaderResourceView *view = three_view(rules, buffer, DXGI_FORMAT_R32G32B32_FLOAT, 1U);
+    if (view != NULL) {
+        read_count(rules, "of a view", shader, view, THREE_ELEMENTS);
+        read_count(rules, "without a view", shader, NULL, 0U);
+    }
+    RELEASE(view);
+    RELEASE(buffer);
     RELEASE(shader);
 }
 
@@ -2146,6 +2194,8 @@ static void constants_range(struct rules *rules, ID3D11ComputeShader *shader) {
     RELEASE(buffer);
 }
 
+// DXMT gives a shader the address of a constant buffer and no length. Until that is repaired, both
+// parts read what lies behind: the markers of the small buffer and the later rows of the large one.
 static void ask_constants_end(struct rules *rules) {
     ID3D11ComputeShader *shader = compute_shader(rules, constants_hlsl, "cs_constants", false);
     float rows[16U * 4U];
@@ -2729,6 +2779,7 @@ static const struct step steps[] = {
     {ROW_FLOAT3, "sint", float3_sint},
     {ROW_FLOAT3, "dynamic", float3_dynamic},
     {ROW_FLOAT3, "unbound", float3_unbound},
+    {ROW_FLOAT3, "count", float3_count},
     {ROW_VERTICES, "float4", vertices_float4},
     {ROW_VERTICES, "float3", vertices_float3},
     {ROW_VERTICES, "narrow", vertices_narrow},

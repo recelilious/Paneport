@@ -8,7 +8,7 @@
 = rules: ask: constants-end: drawing
 ~ info: rules: ask: constants-end: buffer of 16: .*
 ~ info: rules: ask: constants-end: range of 16: .*
-= rules: ask: constants-end: pass
+= rules: ask: constants-end: wrong
 = rules: ask: gather: drawing
 ~ info: rules: ask: gather: constant -32: .*
 ~ info: rules: ask: gather: constant -9: .*

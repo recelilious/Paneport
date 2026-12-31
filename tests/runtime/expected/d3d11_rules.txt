@@ -16,6 +16,8 @@
 = rules: float3: dynamic: pass
 = rules: float3: unbound: drawing
 = rules: float3: unbound: pass
+= rules: float3: count: drawing
+= rules: float3: count: left out
 = rules: float3: pass
 = rules: vertices-end: drawing
 = rules: vertices-end: float4: drawing

@@ -18,6 +18,11 @@ internal sealed class ControlsPanel : OverGameSheet
     private const int LeastHeight = 44;
     private const int Narrow = 344;
 
+    // Beside others a button keeps to its words, more than a stack view asks for (GameMenuRow). Alone in a column it is
+    // as wide as the sheet, whose own width counts more than this (Yielding): else its words would hold the whole sheet
+    // to them.
+    private const float LessThanTheSheet = 998;
+
     private readonly ControlsEditorViewModel _model;
     private readonly ModelFollower _follower;
     private readonly ModelFollower _macroFollower;
@@ -191,7 +196,7 @@ internal sealed class ControlsPanel : OverGameSheet
     {
         configuration.Title = item.Text;
         var button = UIButton.GetButton(configuration, MenuActions.For(item));
-        button.SetContentHuggingPriority((float)UILayoutPriority.Required, UILayoutConstraintAxis.Horizontal);
+        button.SetContentHuggingPriority(LessThanTheSheet, UILayoutConstraintAxis.Horizontal);
         button.HeightAnchor.ConstraintGreaterThanOrEqualTo(LeastHeight).Active = true;
         return button;
     }

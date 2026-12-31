@@ -79,7 +79,8 @@ internal sealed class OverGameView : UIView
     private bool _isTouched;
 
     // What the place of the panel was found for.
-    private (ControlsPage Page, int Chosen, double X, double Y, nfloat Width, UIEdgeInsets SafeArea) _placed;
+    private (ControlsPage Page, int Chosen, bool IsPicture, double X, double Y, nfloat Width, UIEdgeInsets SafeArea)
+        _placed;
 
     public OverGameView(GameOverlayViewModel model, RootViewController screen, GameInputRouter router)
     {
@@ -397,8 +398,9 @@ internal sealed class OverGameView : UIView
         var isTouched = editor.Controls.IsTouched;
 
         // The picture changes its middle with its size, and the panel stays under the finger on its slider then.
-        var place = editor.Controls.IsPictureChosen ? default : editor.Controls.ChosenPlace ?? default;
-        var wanted = (editor.Page, editor.Controls.Chosen, place.X, place.Y, Bounds.Width, SafeAreaInsets);
+        var isPicture = editor.Controls.IsPictureChosen;
+        var place = isPicture ? default : editor.Controls.ChosenPlace ?? default;
+        var wanted = (editor.Page, editor.Controls.Chosen, isPicture, place.X, place.Y, Bounds.Width, SafeAreaInsets);
         var hasRested = _isTouched && !isTouched;
         _isTouched = isTouched;
         if (_isAdjusting && !isTouched && (hasRested || wanted != _placed))

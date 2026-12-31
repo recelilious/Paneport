@@ -325,6 +325,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(
             () => editor.Page != ControlsPage.Picture ? $"the panel shows {editor.Page}"
                 : view.PictureFrame.Width > whole.Width * 0.7f ? $"it is {view.PictureFrame.Width} wide"
+                : NearlySame(over.Panel.Center.X, view.PictureFrame.GetMidX()) ? "the panel covers its middle"
                 : layerDiffers(view.PictureFrame),
             "The smaller picture");
         await UntilAsync(
@@ -418,7 +419,9 @@ internal sealed partial class NativePageWalk
             "The button of the menu at another place");
         page.PutBack.PerformPrimaryAction();
         await UntilAsync(
-            () => !NearlySame(over.Button.Frame.Y, at.Y) ? $"the button is at {over.Button.Frame}" : null,
+            () => !IsAt(over.Button, PlaceOfTheButton(over)) || over.Button.Frame.Y > at.Y
+                ? $"the button is at {over.Button.Frame}"
+                : null,
             "The button of the menu where it usually stands");
 
         // Its size, its strength, its place and the way back.
@@ -657,8 +660,8 @@ internal sealed partial class NativePageWalk
     {
         var (panel, editor) = (over.Panel, over.Model.Controls.Editor);
         var preset = over.Controls.Touches.Places.Preset;
-        return panel.Hidden || !over.Menu.Hidden || !over.Button.Hidden || !Router.IsBlocked
-                ? "the panel does not show"
+        return panel.Hidden || !over.Menu.Hidden || !Router.IsBlocked ? "the panel does not show"
+            : over.Button.Hidden || over.Button.UserInteractionEnabled ? "the button of the menu cannot be moved"
             : panel.Frame.Bottom > over.Bounds.Height * 0.9f ? $"it is at {panel.Frame}"
             : (preset.Size, preset.Strength) != (size, opacity)
                 ? $"the controls have {preset.Size} and {preset.Strength}"

@@ -19,8 +19,10 @@ public static class MenuButtonPlaces
     private const double Width = 48;
     private const double Height = 44;
 
-    // What the button keeps at its usual places from the safe area, and from the sides of the screen at the least.
+    // What the button keeps at its usual places from the safe area, and from the sides of the screen at the least. In
+    // the middle it stands on one line with the small controls that the shipped preset has beside it there.
     private const double Usual = 8;
+    private const double UsualInTheMiddle = 6;
     private const double LeastBeside = 48;
 
     // What it keeps elsewhere: from a control, and from the edge of the safe area where the user puts it there.
@@ -85,12 +87,12 @@ public static class MenuButtonPlaces
     // At the upper edge: at the right, above a smaller picture in the middle, and else at one of the others.
     private static PadRect[] UsualPlaces(bool isAbovePicture, ControlScreen screen, double width, double height)
     {
-        PadRect right = at(screen.Width - Math.Max(LeastBeside, screen.Right + Usual) - width);
-        PadRect middle = at(screen.Middle - (width / 2));
-        PadRect left = at(Math.Max(LeastBeside, screen.Left + Usual));
+        PadRect right = at(screen.Width - Math.Max(LeastBeside, screen.Right + Usual) - width, Usual);
+        PadRect middle = at(screen.Middle - (width / 2), UsualInTheMiddle);
+        PadRect left = at(Math.Max(LeastBeside, screen.Left + Usual), Usual);
         return isAbovePicture ? [middle, right, left] : [right, middle, left];
 
-        PadRect at(double x) => new(x, screen.Top + Usual, width, height);
+        PadRect at(double x, double below) => new(x, screen.Top + below, width, height);
     }
 
     // The nearest place that is free. The middle of the button has to stay out of all that is taken, made larger by

@@ -193,7 +193,7 @@ static const struct box scene_boxes[] = {
 };
 
 // The gradient from black at x 24 to white at x 88: along a row it never falls, its ends and
-// middle are near their values, and a column has one value.
+// middle are near their values, and a column has one value. x 25.5 is 1.5 of 64 along it.
 static void judge_gradient(struct test *t) {
     const uint8_t *row = pixels + ((size_t)84U * SIDE * 4U);
     unsigned before = 0U;
@@ -211,8 +211,8 @@ static void judge_gradient(struct test *t) {
             }
         }
     }
-    (void)expect_pixel(t, 25U, 84U, (struct color){0U, 0U, 0U}, 6);
-    (void)expect_pixel(t, 86U, 84U, (struct color){255U, 255U, 255U}, 6);
+    (void)expect_pixel(t, 25U, 84U, (struct color){6U, 6U, 6U}, 3);
+    (void)expect_pixel(t, 86U, 84U, (struct color){249U, 249U, 249U}, 3);
     (void)expect_pixel(t, 56U, 84U, (struct color){130U, 130U, 130U}, 8);
 }
 
@@ -439,7 +439,45 @@ static void surface_step(struct test *t) {
     }
 }
 
-// Grayscale text stays in its box, and each pixel of it lies between background and brush.
+// Grayscale text stays in its box, each pixel there lies between background and brush with 2 to
+// spare, and the ink is that of thin letters: some of it near the brush's color, and stems apart.
+static void judge_text(struct test *t) {
+    unsigned ink = 0U;
+    unsigned full = 0U;
+    unsigned strokes = 0U;
+    unsigned most = 0U;
+    for (unsigned at = 0U; at < SIDE * SIDE; at++) {
+        const unsigned x = at % SIDE;
+        const unsigned y = at / SIDE;
+        const uint8_t *is = pixels + ((size_t)at * 4U);
+        if (x < 8U || x >= 90U || y < 64U || y >= 94U) {
+            if (!expect_pixel(t, x, y, background, 1)) {
+                return;
+            }
+        } else if (is[2] < 18U || is[2] > 202U || is[1] < 38U || is[1] > 102U || is[0] < 48U ||
+                   is[0] > 92U) {
+            (void)expect_pixel(t, x, y, fill, 2);
+            return;
+        } else {
+            // Ink has more than 2 of red over the background. A stroke starts where the pixel to
+            // the left, checked above when it is outside the box, has none.
+            const bool inked = is[2] > background.red + 2;
+            strokes = x == 8U ? 0U : strokes;
+            strokes += (unsigned)(inked && is[-2] <= background.red + 2);
+            most = strokes > most ? strokes : most;
+            ink += (unsigned)inked;
+            full += (unsigned)(is[2] >= 168U);
+        }
+    }
+    pp_test_line(t->run, "info: text: %u pixels of ink, %u near the brush, %u strokes in a row",
+                 ink, full, most);
+    // HHHH has eight stems.
+    if (ink <= 60U || ink > 1000U || full == 0U || most < 6U) {
+        report(t, "the ink in the box is not that of thin letters in the brush's color");
+    }
+}
+
+// DrawText of four letters into a box, with DirectWrite's font.
 static void text_step(struct test *t) {
     struct surface surface = {NULL, NULL, NULL, NULL};
     HMODULE module = LoadLibraryW(L"dwrite.dll");
@@ -472,33 +510,8 @@ static void text_step(struct test *t) {
     ID2D1RenderTarget_DrawText(surface.target, L"HHHH", 4U, format, &place, solid,
                                D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
     end(t, surface.target);
-    if (!read_surface(t, &surface)) {
-        return;
-    }
-    unsigned ink = 0U;
-    for (unsigned at = 0U; at < SIDE * SIDE; at++) {
-        const unsigned x = at % SIDE;
-        const unsigned y = at / SIDE;
-        const uint8_t *is = pixels + ((size_t)at * 4U);
-        const bool changed =
-            (is[2] != background.red || is[1] != background.green || is[0] != background.blue) != 0;
-        if (x < 8U || x >= 90U || y < 64U || y >= 94U) {
-            if (!expect_pixel(t, x, y, background, 1)) {
-                return;
-            }
-        } else if (changed) {
-            ink++;
-            // Between the two colors, with 2 to spare.
-            if (is[2] < 18U || is[2] > 202U || is[1] < 38U || is[1] > 102U || is[0] < 48U ||
-                is[0] > 92U) {
-                (void)expect_pixel(t, x, y, fill, 2);
-                return;
-            }
-        }
-    }
-    pp_test_line(t->run, "info: text: %u pixels of ink", ink);
-    if (ink <= 60U) {
-        report(t, "fewer than 61 pixels of ink in the box");
+    if (read_surface(t, &surface)) {
+        judge_text(t);
     }
 }
 

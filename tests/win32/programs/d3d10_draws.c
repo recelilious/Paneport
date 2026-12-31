@@ -680,7 +680,7 @@ static void event(struct gpu *g) {
 
 // ---- The row block --------------------------------------------------------------------------
 
-// Apply puts back what Capture took: the draw after it, without a set call, is as before.
+// Apply puts back what Capture took, even after ClearState: the draw after it is as before.
 static void block(struct gpu *g) {
     D3D10_STATE_BLOCK_MASK mask;
     ID3D10StateBlock *stored = NULL;
@@ -705,6 +705,7 @@ static void block(struct gpu *g) {
     ID3D10Device_PSSetShader(g->device, greens);
     ID3D10Device_OMSetBlendState(g->device, other, factor, 0xFFFFFFFFU);
     ID3D10Device_Draw(g->device, 4U, 0U);
+    ID3D10Device_ClearState(g->device);
     (void)TRY(g, ID3D10StateBlock_Apply(stored));
     ID3D10PixelShader *shader = NULL;
     ID3D10BlendState *blending = NULL;
@@ -866,18 +867,8 @@ static void gap_view_released(struct gpu *g) {
     static const GUID key = {0x7d1c9a52, 0x2f43, 0x4e0b, {0x9a, 0x6e, 1, 2, 3, 4, 5, 6}};
     ID3D10Texture2D *textures[2] = {NULL, NULL};
     ID3D10RenderTargetView *view = NULL;
-    const D3D10_TEXTURE2D_DESC description = {
-        4U,
-        4U,
-        1U,
-        1U,
-        DXGI_FORMAT_R8G8B8A8_UNORM,
-        {1U, 0U},
-        D3D10_USAGE_DEFAULT,
-        D3D10_BIND_RENDER_TARGET,
-        0U,
-        0U,
-    };
+    D3D10_TEXTURE2D_DESC description;
+    ID3D10Texture2D_GetDesc(g->texture, &description);
     for (unsigned index = 0U; index < 3U; index++) {
         counters[index] = (struct counter){{&counter_table}, 1};
     }
@@ -901,6 +892,7 @@ static void gap_view_released(struct gpu *g) {
                  "info: gap-view-released: references: the texture %ld, its view %ld, a texture "
                  "without a view %ld",
                  counters[0].count, counters[1].count, counters[2].count);
+    expect_value(g, "the control, a texture without a view", (unsigned long)counters[2].count, 1U);
     expect_value(g, "the references on the texture", (unsigned long)counters[0].count, 1U);
     expect_value(g, "the references on the view", (unsigned long)counters[1].count, 1U);
 }
@@ -930,11 +922,12 @@ static void gap_predicate(struct gpu *g) {
     }
 }
 
-// The structure of Direct3D 10 has 8 counters. The buffer is larger than any answer.
+// The structure of Direct3D 10 has 8 counters, and a quad counts 4 vertices, 2 triangles and a
+// pixel shader run for each pixel. The buffer is larger than any answer.
 static void gap_statistics(struct gpu *g) {
     ID3D10Query *query = query_of(g, D3D10_QUERY_PIPELINE_STATISTICS);
     const UINT size = sizeof(D3D10_QUERY_DATA_PIPELINE_STATISTICS);
-    UINT64 data[32];
+    D3D10_QUERY_DATA_PIPELINE_STATISTICS data[4] = {{0U}};
     if (query == NULL) {
         return;
     }
@@ -945,7 +938,11 @@ static void gap_statistics(struct gpu *g) {
     ID3D10Query_Begin(query);
     draw_quad(g, box(0.0F, 0.0F, 32.0F, 32.0F), 0.5F, red);
     ID3D10Query_End(query);
-    (void)wait_data(g, query, data, size, 2U);
+    if (wait_data(g, query, data, size, 2U)) {
+        expect_value(g, "the vertices", data[0].IAVertices, 4U);
+        expect_value(g, "the primitives", data[0].IAPrimitives, 2U);
+        expect_value(g, "1024 pixel shader runs or more", data[0].PSInvocations >= 1024U, 1U);
+    }
 }
 
 // ---- The row window -------------------------------------------------------------------------

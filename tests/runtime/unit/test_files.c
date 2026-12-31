@@ -151,9 +151,9 @@ static void cases_are_valid(void) {
         (1U << (unsigned)PP_CASE_SECOND_START) | (1U << (unsigned)PP_CASE_JIT_NOT_READY) |
         (1U << (unsigned)PP_CASE_DISPATCHER_CHECK);
     PP_CHECK_EQUAL(kinds, every_kind);
-    // The planted cases run a program, whose wrong line, wrong exit code and wrong colors the
-    // runtime job looks for in their lines, or a second process with a wrong exit code.
-    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 9);
+    // The planted cases run a program, whose wrong line, wrong exit code, wrong colors and failed
+    // check the runtime job looks for in their lines, or a second process with a wrong exit code.
+    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 10);
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 

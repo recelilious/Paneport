@@ -1,0 +1,7 @@
+= text: an x86-64 build
+= cjk-gdiplus: code page 1252 pass
+= cjk-gdiplus: boxes pass
+= cjk-gdiplus: region pass
+= cjk-gdiplus: other pass
+= cjk-gdiplus: path pass
+= result: pass

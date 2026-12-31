@@ -993,7 +993,7 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/planted-map
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all nine.
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all ten.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
@@ -1049,6 +1049,12 @@ jobs:
           # expects, in line 4 of the expected output.
           if ! grep -qxF "FAIL gamecheck_wrong_line: line 4 differs: expected = input: lit key 002, printed input: lit key 001" <<< "$output"; then
             echo "::error title=Planted cases::The run did not name gamecheck_wrong_line and its wrong line."
+            exit 1
+          fi
+          # S8.4.8: the program expects U+E0FF, which no font has, not to be the box of a missing
+          # letter, so the check of the letters must see the box, in line 3.
+          if ! grep -qE "^FAIL text_cjk_box: line 3 differs: expected = cjk: letters pass, printed text: check failed: cjk letters: want U\+E0FF of Tahoma to have a shape, found (nothing|the box of a missing letter)$" <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name text_cjk_box and the box that its check found."
             exit 1
           fi
           # M8.1: an abort of the C library's own on a program's thread ends the app, with a record.

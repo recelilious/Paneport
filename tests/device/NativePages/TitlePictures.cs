@@ -45,7 +45,8 @@ internal static class TitlePictures
         "title-presets" => OpenAtThePresetsAsync(frame, controller),
         "title-question" or "title-question-own" => AskAsync(frame),
         "title-menu" => OpenTheMenuAsync(frame, controller),
-        "title-without-steam" or WithoutSteamOn => OpenAtTheSwitchAsync(frame, controller),
+        "title-without-steam" => OpenTheTriableAsync(frame),
+        WithoutSteamOn => OpenAtTheSwitchAsync(frame, controller),
         "title-without-steam-question" => AskToTryAsync(frame),
         "title-protected" => OpenAsync(frame, SampleTitles.Protected),
         "title-older-download" => OpenAsync(frame, SampleTitles.OlderDownload),
@@ -88,16 +89,33 @@ internal static class TitlePictures
         await SettingsPictures.ScrollToTheEndAsync(controller);
     }
 
-    // The page of the game that may be tried, at its end: the switch's note stands under the
-    // switch, in the section's footer.
-    private static async Task OpenAtTheSwitchAsync(FrameViewModel frame, FrameController controller)
+    // The page of the game that may be tried, at its top: Start and the line under it.
+    private static async Task OpenTheTriableAsync(FrameViewModel frame)
     {
         var page = await OpenAsync(frame, SampleTitles.Triable);
         await NativePageShow.UntilAsync(() => page.OffersSwitch && page.CanAct, "The switch");
+    }
+
+    // The same page at its end: the switch's note stands under the switch, in the section's footer. What lies
+    // below the screen has an estimated height until the list lays it out, so the end moves on while the list goes
+    // there.
+    private static async Task OpenAtTheSwitchAsync(FrameViewModel frame, FrameController controller)
+    {
+        await OpenTheTriableAsync(frame);
         var list = await SettingsPictures.ListAsync(controller);
-        var end = list.ContentSize.Height + list.AdjustedContentInset.Bottom - list.Bounds.Height;
-        var top = -list.AdjustedContentInset.Top;
-        list.SetContentOffset(new CGPoint(list.ContentOffset.X, end > top ? end : top), false);
+        for (var round = 0; round < 10; round++)
+        {
+            var top = -list.AdjustedContentInset.Top;
+            var end = list.ContentSize.Height + list.AdjustedContentInset.Bottom - list.Bounds.Height;
+            var place = end > top ? end : top;
+            if (Math.Abs(list.ContentOffset.Y - place) < 1)
+            {
+                return;
+            }
+
+            list.SetContentOffset(new CGPoint(list.ContentOffset.X, place), false);
+            list.LayoutIfNeeded();
+        }
     }
 
     // A tap on Start asks before anything starts.

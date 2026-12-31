@@ -564,6 +564,7 @@ public sealed class GamePageTests
             Find<TextBlock>(next.Page<LibraryPage>(), "ExportStatus").Text);
         var export = Assert.Single(game.Share.Shared);
         Assert.StartsWith("paneport-session-", Path.GetFileName(export), StringComparison.Ordinal);
+        Assert.Equal(".txt", Path.GetExtension(export));
         var text = await File.ReadAllTextAsync(export, TestContext.Current.CancellationToken);
         Assert.StartsWith("{\"type\":\"session\"", text, StringComparison.Ordinal);
         Assert.Contains("\"session\":true}", text, StringComparison.Ordinal);

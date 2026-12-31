@@ -77,6 +77,16 @@ public enum ClassificationReason
 public sealed record ClassificationFinding(
     ClassificationMarker Marker, ClassificationReason Reason, string Path, bool Certain);
 
+// What the walk took a file for, as it hands them out to the check before a start without Steam
+// (Launch/ProgramFilesCheck). A file that it could not open might be a program.
+internal enum FolderFileKind
+{
+    Program,
+    Other,
+    Unread,
+    Link,
+}
+
 /// <summary>What the classifier computed for an install folder (C-0007 section 5).</summary>
 /// <param name="Drm">
 /// The computed classification: a marker that could not be ruled out is true, and <c>ceg</c> is
@@ -103,7 +113,7 @@ public static class FolderClassifier
     /// <summary>The section name that marks SteamStub's wrapper, a community report (pe-classifier.md).</summary>
     public const string WrapperSectionName = ".bind";
 
-    private const string AppIdFileName = "steam_appid.txt";
+    internal const string AppIdFileName = "steam_appid.txt";
 
     private static readonly string[] s_apiNames = ["steam_api", "steam_api64"];
 
@@ -122,7 +132,17 @@ public static class FolderClassifier
     /// <exception cref="IOException">The folder or a file could not be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The folder or a file could not be read.</exception>
     public static ClassificationResult Classify(
-        string installFolder, string? mainProgram, CancellationToken cancellationToken = default)
+        string installFolder, string? mainProgram, CancellationToken cancellationToken = default) =>
+        Classify(installFolder, mainProgram, null, cancellationToken);
+
+    // The same classification, which also hands out each file that it met, by its relative path
+    // (empty for an install folder that is a link), so that what a program file is stays decided
+    // here.
+    internal static ClassificationResult Classify(
+        string installFolder,
+        string? mainProgram,
+        Action<string, FolderFileKind>? met,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installFolder);
         if (mainProgram is not null)
@@ -153,6 +173,7 @@ public static class FolderClassifier
                 // A link is neither opened nor followed: what it points at is not part of the install
                 // folder, and it might point at the Steam API, so the API is not ruled out.
                 findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, relative, false));
+                met?.Invoke(relative, FolderFileKind.Link);
                 continue;
             }
 
@@ -191,9 +212,11 @@ public static class FolderClassifier
                 main = image;
             }
 
+            var program = named || looksLikeProgram;
+            met?.Invoke(relative, !opened ? FolderFileKind.Unread : program ? FolderFileKind.Program : FolderFileKind.Other);
             if (image is null)
             {
-                if (named || looksLikeProgram || !opened)
+                if (program || !opened)
                 {
                     findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.UnreadableProgram, relative, false));
                 }

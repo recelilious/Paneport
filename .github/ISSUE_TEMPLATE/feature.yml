@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+# SPDX-License-Identifier: MIT
+
+name: Suggest a feature
+description: Something you'd like to have, or something that's awkward to use
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [中文](https://github.com/recelilious/Paneport/issues/new?template=feature_zh_CN.yml)
+
+        Everyone can read what you write here. Don't post your Steam account, e-mail address, passwords or pairing file.
+  - type: textarea
+    id: wish
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: When would you use it?
+      description: You can leave this empty.

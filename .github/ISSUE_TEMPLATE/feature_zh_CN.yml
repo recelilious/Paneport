@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+# SPDX-License-Identifier: MIT
+
+name: 功能建议
+description: 想加什么功能，或者觉得哪里不好用
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [English](https://github.com/recelilious/Paneport/issues/new?template=feature.yml)
+
+        这里写的内容所有人都能看到，不要发 Steam 账号、邮箱、密码和配对文件。
+  - type: textarea
+    id: wish
+    attributes:
+      label: 想要什么功能？
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: 什么时候会用到？
+      description: 不写也可以。

@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Library;
+using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.SteamLibraryPages;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels.Shelf;
 using Xunit;
 
@@ -88,6 +91,26 @@ public sealed class FrameGameEndTests : IDisposable
         End();
 
         Assert.Contains(Sentence, frame.GameEnd!.Text, StringComparison.Ordinal);
+        Assert.Null(_games.Controller.MayBeIncompleteNote);
+    }
+
+    [Fact]
+    public async Task AnAddedGameThatEndedAtOnceSaysWhatMayBeWrongAndFollowsALaterLine()
+    {
+        var id = await PlayableAsync();
+        var frame = _fixture.Frame;
+        await _games.Controller.LaunchAsync(id, Token);
+        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 1, _games.Session.Process, 0));
+        _games.Dispatcher.RunPending();
+        var page = frame.GameEnd!;
+        Assert.Contains(GameEndTexts.FilesMayBeIncomplete, page.Text, StringComparison.Ordinal);
+
+        const string Line = HostLogEntry.CapturedPrefix + "Library example.dll (which is needed by \"x\") not found";
+        _games.Fakes.Host.RaiseLines([new(LogLevel.Warning, 1, Line, HostLineSource.Runtime)]);
+
+        Assert.Same(page, frame.GameEnd);
+        Assert.Contains(GameEndTexts.FileMayBeMissing("example.dll"), page.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(GameEndTexts.FilesMayBeIncomplete, page.Text, StringComparison.Ordinal);
     }
 
     private async Task<TitleId> PlayableAsync()

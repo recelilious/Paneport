@@ -1,0 +1,4 @@
+= d3d10: an i686 build
+= d3d10: window: present: drawing
+= d3d10: window: present: pass
+= result: pass

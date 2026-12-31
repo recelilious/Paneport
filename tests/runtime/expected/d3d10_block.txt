@@ -1,0 +1,4 @@
+= d3d10: an x86-64 build
+= d3d10: block: block: drawing
+= d3d10: block: block: pass
+= result: pass

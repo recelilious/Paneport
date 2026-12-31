@@ -1,0 +1,12 @@
+= direct2d: an x86-64 build
+= direct2d: surface: shapes: drawing
+= direct2d: surface: shapes: pass
+= direct2d: surface: bitmap: drawing
+= direct2d: surface: bitmap: pass
+= direct2d: surface: gradient: drawing
+= direct2d: surface: gradient: pass
+= direct2d: surface: clip-transform: drawing
+= direct2d: surface: clip-transform: pass
+= direct2d: mixed: before-after: drawing
+= direct2d: mixed: before-after: pass
+= result: pass

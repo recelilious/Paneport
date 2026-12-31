@@ -1,0 +1,1 @@
+{"program": "d3d10_draws.exe", "arguments": ["block"], "graphics_checks": true, "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "d3d10_block.txt"}

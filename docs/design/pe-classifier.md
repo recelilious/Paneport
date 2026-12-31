@@ -30,7 +30,7 @@ Names of files and of imported libraries match in any letter case, with or witho
 | Any other link in the folder, to a file or to a folder: a symbolic link, a junction or another reparse point, neither opened nor followed, the install folder itself included (`LinkNotFollowed`; an import copies without links or moves only a folder that holds none, so only a later refresh of a local title can meet a link) | `steamApi` | no | Our rule: what it points at might be the Steam API |
 | A program whose import tables cannot be read to their end, and name neither file in what was read | `steamApi` | no | Our rule |
 | A section named `.bind`, in any letter case, of the main program, and for a Steam title of any program file, whose main program may be a launcher (C-0007 section 5) | `steamStub` | yes | A community report, which the research calls **unverified**: one forum comment with one example ([steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6) |
-| The main program is missing or is not a PE image | `steamStub` | no | Our rule |
+| The main program is missing or is not a PE image. This row and the shapes below count for a Steam title's own program too, where the player chose another ([steam-classification.md](steam-classification.md) section 4) | `steamStub` | no | Our rule |
 | No main program is known (`NoMainProgram`) | `steamStub` | no | Our rule; M7.2: no entry names one, and for a Steam title Steam's launch options leave none |
 | The main program has no entry point or no sections, a section reaches past the file's end, or it is a library | `steamStub` | no | Our rule: an unusual image |
 | Its entry point lies outside every section, or in a section that is not executable | `steamStub` | no | Our rule |
@@ -38,7 +38,7 @@ Names of files and of imported libraries match in any letter case, with or witho
 | Its entry point lies in its last section, of more than one | `steamStub` | no | Our rule |
 | A file named `steam_appid.txt` anywhere in the folder | `steamAppIdFile` | yes | Steamworks' `steam_api` documentation, as the research cites it. The app records it and never creates it (C-0007 section 5) |
 
-The signals of our own rules look at the shape of the image only. They are not derived from any knowledge of how a wrapper is built, and they refuse some programs that carry none, such as programs packed by an ordinary executable packer. A wrapper that leaves an ordinary-looking image and another section name would pass the `steamStub` signals. A Steam title with such a wrapper still needs `ceg` to be `no`, from a reviewed entry or from Steam's facts, to take the Direct path by its classification, and the marker of the Steam API does not depend on these signals.
+The signals of our own rules look at the shape of the image only. They are not derived from any knowledge of how a wrapper is built, and they mark some programs that carry none, such as programs packed by an ordinary executable packer. A Steam title with such a program is not refused for it: the app says that a protection is not ruled out, and the player may try the title. A wrapper that leaves an ordinary-looking image and another section name would pass the `steamStub` signals. A Steam title with such a wrapper still needs `ceg` to be `no`, from a reviewed entry or from Steam's facts, to take the Direct path by its classification, and the marker of the Steam API does not depend on these signals.
 
 ## 4. The result
 

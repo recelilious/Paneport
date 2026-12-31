@@ -101,7 +101,7 @@ public sealed class SteamFolderScanTests : IDisposable
         BinaryPrimitives.WriteUInt16LittleEndian(broken.AsSpan(header + 6), ushort.MaxValue);
         File.WriteAllBytes(_folder.FileOf("launcher.exe"), broken);
 
-        var result = FolderClassifier.Classify(_folder.Path, Main, null, true, TestContext.Current.CancellationToken);
+        var result = FolderClassifier.Classify(_folder.Path, Main, null, null, true, TestContext.Current.CancellationToken);
 
         Assert.Equal(
             [
@@ -121,7 +121,7 @@ public sealed class SteamFolderScanTests : IDisposable
     {
         SyntheticFolder.Write(_folder.Path, "unparseable-program");
 
-        var result = FolderClassifier.Classify(_folder.Path, Main, null, true, TestContext.Current.CancellationToken);
+        var result = FolderClassifier.Classify(_folder.Path, Main, null, null, true, TestContext.Current.CancellationToken);
 
         Assert.True(result.Drm.SteamApi);
         Assert.False(result.Drm.SteamStub);
@@ -242,7 +242,7 @@ public sealed class SteamFolderScanTests : IDisposable
             Assert.False(result.Drm.SteamAppIdFile);
 
             // Of a Steam title the file might be a program with the wrapper's section.
-            var steam = FolderClassifier.Classify(_folder.Path, Main, null, true, TestContext.Current.CancellationToken);
+            var steam = FolderClassifier.Classify(_folder.Path, Main, null, null, true, TestContext.Current.CancellationToken);
             Assert.True(steam.Drm.SteamStub);
         }
         finally
@@ -383,6 +383,77 @@ public sealed class SteamFolderScanTests : IDisposable
             new ClassificationFinding(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, "dangling.dll", false),
             link);
         Assert.True(result.Drm.SteamApi);
+    }
+
+    // S8.6.6: where the user chose another program, the one that the title starts by itself is judged
+    // like it, so the choice takes no doubt away.
+    [Theory]
+    [InlineData("clean", null)]
+    [InlineData("writable", ClassificationReason.WritableEntry)]
+    [InlineData("missing", ClassificationReason.UnreadableMainProgram)]
+    [InlineData("no program", ClassificationReason.UnreadableMainProgram)]
+    [InlineData("wrapped", ClassificationReason.WrapperSection)]
+    public void TheTitlesOwnProgramIsJudgedBesideTheChosenOne(string own, ClassificationReason? expected)
+    {
+        SyntheticFolder.Write(_folder.Path, "clean");
+        var image = new SyntheticImage { WritableCode = own == "writable" };
+        if (own == "wrapped")
+        {
+            image.ExtraSections.Add(".bind");
+        }
+
+        if (own != "missing")
+        {
+            File.WriteAllBytes(_folder.FileOf("own.exe"), own == "no program" ? new byte[100] : image.Build());
+        }
+
+        var result = FolderClassifier.Classify(
+            _folder.Path, Main, "own.exe", null, true, TestContext.Current.CancellationToken);
+
+        var stub = result.Findings.Where(finding => finding.Marker == ClassificationMarker.SteamStub).ToArray();
+        Assert.Equal(
+            expected is { } reason
+                ? [new ClassificationFinding(
+                    ClassificationMarker.SteamStub, reason, "own.exe", reason == ClassificationReason.WrapperSection)]
+                : [],
+            stub);
+        Assert.Equal(expected is not null, result.Drm.SteamStub);
+
+        // The program that starts gives the machine.
+        Assert.Equal(PeMachine.Amd64, result.Machine);
+    }
+
+    [Fact]
+    public void AProgramThatIsAlsoTheTitlesOwnIsJudgedOnce()
+    {
+        SyntheticFolder.Write(_folder.Path, "clean");
+        File.WriteAllBytes(_folder.FileOf(Main), new SyntheticImage { WritableCode = true }.Build());
+
+        var result = FolderClassifier.Classify(
+            _folder.Path, Main, Main, null, true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ClassificationReason.WritableEntry, Assert.Single(result.Findings).Reason);
+    }
+
+    // Wine keeps a link to a file as a file whose name ends in a question mark.
+    [Theory]
+    [InlineData("steam_api64.dll?", ClassificationReason.SteamApiFile, true)]
+    [InlineData("plugin.dll?", ClassificationReason.LinkNotFollowed, false)]
+    public void ALinkToAFileThatWineKeptCountsAsALink(string name, ClassificationReason reason, bool certain)
+    {
+        SyntheticFolder.Write(_folder.Path, "clean");
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows allows no name with a question mark, so there is nothing to read here.
+            Assert.ThrowsAny<IOException>(() => File.WriteAllBytes(_folder.FileOf(name), []));
+            return;
+        }
+
+        File.WriteAllBytes(_folder.FileOf(name), []);
+
+        Assert.Equal(
+            new ClassificationFinding(ClassificationMarker.SteamApi, reason, name, certain),
+            Assert.Single(Classify().Findings));
     }
 
     [Fact]

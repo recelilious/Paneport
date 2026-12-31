@@ -20,4 +20,8 @@ public sealed record CompatTitle(TitleEntryResult Bundled, TitleEntryResult Devi
 
     // What the phone worked out of a Steam title's facts, or null where there are none that count.
     internal SteamFactsLayer? SteamFacts { get; init; }
+
+    // The program that a Steam title starts by itself, or null: the bundled entry's, else the one that
+    // Steam names, which is there only without a bundled entry.
+    internal string? OwnProgram => Bundled.Entry?.Executable?.Path ?? SteamFacts?.Program?.Path;
 }

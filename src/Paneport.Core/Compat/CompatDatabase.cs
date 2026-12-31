@@ -181,10 +181,7 @@ public sealed class CompatDatabase
         }
 
         var title = await LoadAsync(id, cancellationToken).ConfigureAwait(false);
-
-        // Steam's program is there only for a title without a bundled entry.
-        var usual = title.Bundled.Entry?.Executable?.Path ?? title.SteamFacts?.Program?.Path;
-        var chosen = program is null || program == usual ? null : new ExecutableSpec { Path = program };
+        var chosen = program is null || program == title.OwnProgram ? null : new ExecutableSpec { Path = program };
         var slug = title.Bundled.Entry?.Id.Slug;
         var readable = true;
         await Device.ChangeReadAsync(

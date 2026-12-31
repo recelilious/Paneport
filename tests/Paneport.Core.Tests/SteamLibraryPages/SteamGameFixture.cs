@@ -124,6 +124,10 @@ internal sealed class SteamGameFixture : IDisposable
     public Task PrepareAsync(uint appId, SteamLaunchDecision decision) =>
         Source.SetAsync(appId, decision, Workspace.Compat, InstallFolderOf(appId));
 
+    // The same for a start without Steam whose checks passed.
+    public Task<FakeDownloadsHold> PrepareWithoutSteamAsync(uint appId) =>
+        Source.SetWithoutSteamAsync(appId, Workspace.Compat, InstallFolderOf(appId));
+
     private string InstallFolderOf(uint appId) => Path.Combine(_steamFolder.Path, "common", $"app-{appId}");
 
     // Makes the JIT status say that JIT is off, so that a launch waits for it.

@@ -406,6 +406,8 @@ The refusals that come before the session (section 4.1) have messages of their o
 | The host does not take the token | "The saved sign-in could not be handed to Steam's part of this game. Try again." |
 | The build has no `dockhost.exe` | As for code 64 |
 
+While no build is pinned, the title page says more than the line of that refusal: why the title does not start, or the offer to start it without Steam ([steam-classification.md](steam-classification.md) section 11).
+
 A launch call that fails for `dockhost.exe` itself reads as code 64 too. If the stop call fails, "The Windows session could not be stopped. Close Paneport now." follows the message.
 
 There is no way around any of them, by design: on an unknown build the Dock host refuses, and there is no fallback (C-0007 section 6).

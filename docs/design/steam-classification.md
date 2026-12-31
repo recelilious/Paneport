@@ -18,6 +18,8 @@ This document describes how the app classifies an installed Steam title by readi
 | Direct launch request and its place in the launch flow | S7.2.4 | Built |
 | Classification and launch states of the title page | S7.2.4 | Built |
 | CEG and the program from Steam's facts, `.bind` in every program file, the page's lines on why a game cannot start | S8.6.3 | Built |
+| The start without Steam: the choice in the decision and the checks before each such start | S8.6.4 | Built |
+| The title page's offer of it: the switch, its question and the lines | S8.6.5 | Built |
 
 Out of scope: the Dock path itself (M8.2), imported titles (M6.5), new SteamStub logic, and the compatibility check in CI (M8.3).
 
@@ -152,7 +154,7 @@ A device file that the reader rejects, such as one that a newer build wrote, is 
 
 **A start without Steam** (S8.6.4; C-0007 section 5, C-0008 section 5, [start-without-steam.md](start-without-steam.md) section 2). In row 5 the decision also says whether the player may choose to start the title without Steam (`OffersWithoutSteam`). It may where the Steam API, found or not ruled out, is all that keeps the title from the Direct path: effective `steamApi` true, `steamStub` false, `ceg` `no`, a known program, and no device `executable` that names another one than the bundled entry's. The scan's own `steamStub`, which the device entry holds, has to be false as well, whatever a reviewed entry says: C-0007 section 5 (a) allows the start only where the app found no sign of a wrapper, a reviewed false describes the build that was reviewed, and an update can add one. A title that no scan has read is therefore not offered it yet. This is narrower than the table of [start-without-steam.md](start-without-steam.md) section 2, which gives a reviewed `steamStub` for every use; on the plain Direct path the reviewed value still wins (compat-db.md section 4). Where the player's choice is on as well (`withoutSteam`, compat-db.md section 3), the verdict is **Without Steam** in place of Dock. Its reasons are those of the Steam API without `NeedsDockPath`, and it can launch. It changes neither `drm` nor `launch`, and no other row ever gives it.
 
-The page needs no more than the decision and what lies beside it: `OffersWithoutSteam` says whether the choice may be offered, `EffectiveTitleSettings.WithoutSteam` whether it is on, `SteamTitle.IsOwned` whether the list holds the title, `SteamLaunchDecision.StartLineOf` why a protection or a missing fact keeps the choice from counting, and `GameSessionController.StartRefusal` what refused the last start, with the file's name.
+The page needs no more than the decision and what lies beside it: `OffersWithoutSteam` says whether the choice may be offered, `EffectiveTitleSettings.WithoutSteam` whether it is on, `SteamTitle.IsOwned` whether the list holds the title, `SteamLaunchDecision.StartLineOf` why a protection or a missing fact keeps the choice from counting, and `GameSessionController.StartRefusal` what refused the last start, with the file's name. What the page does with these stands in section 11.
 
 The reasons of a Dock verdict, each one line on the title page:
 
@@ -165,7 +167,7 @@ The reasons of a Dock verdict, each one line on the title page:
 | `CegUnknown` / `CegNotRuledOutBySteam` | Effective `ceg` is `unknown` or missing; the second when Steam's facts were read and no reviewed value stands |
 | `NoSteamFacts` | Steam's facts were not read, as after a download by an older version, and `ceg` or the program is not known because of that. A title whose reviewed entry states `ceg` and names the program never has it |
 | `OtherProgram` | `ReviewedClassification` is `OtherProgram`: the device names another program, so the reviewed values do not count |
-| `NeedsDockPath` | Always, last: "The game needs Steam's own software to run." The page's headline says it instead, with what is missing (section 11) |
+| `NeedsDockPath` | Always, last: "The game needs Steam's own software to run." The page's headline says it instead, with what is missing, and says nothing of the kind for a title that may be tried without Steam (section 11) |
 
 After a restart, the device file holds true for both a found and an uncertain marker, and without a scan of this run the reason is given as found; the scan that every launch makes (section 6) tells the two apart again. The reasons come in the order of this table.
 
@@ -226,6 +228,8 @@ A refusal of step 3 or 4 is kept as `GameSessionController.StartRefusal`, and it
 
 **The log and the record.** A started session of this kind logs one line: that the game was started without Steam, and how long the comparison took, over how many files and bytes. No path or name is in it. The session record names no launch path of any title, so it gains nothing.
 
+A start without Steam that is refused logs one line as well (S8.6.5): which check refused it and, where the program files were compared, the comparison's verdict, how long it took, and over how many files and bytes. It holds no path and no name either.
+
 **After the game** the page may say that it may need Steam ([session-flow.md](session-flow.md) section 3.3).
 
 ## 10. How the library folder appears in the Wine session
@@ -252,7 +256,8 @@ The page of a Steam title shows its launch state where a local title has its Pla
 |---|---|---|
 | Direct | "Starts directly." | Play |
 | Without Steam | No line of its own; the launch path reads "Without Steam", and the reason of the Steam API stays in the list | Play |
-| Dock, and no build of Valve's client is supported, which is so today | Why the title does not start (below), and the decision's reasons | None |
+| Dock, no build of Valve's client is supported, which is so today, and the title may be tried without Steam | On the iPhone's page "This game may need Steam. You can try it without.", the decision's reasons, and the switch (below) | Play, which asks first |
+| Dock, and no build of Valve's client is supported | Why the title does not start (below), and the decision's reasons | None |
 | Dock, and something else is missing | The refusal of [dock-host.md](dock-host.md) section 6, and the decision's reasons | For missing packages Download with their size; while they download, their progress and Cancel |
 | Dock, and nothing is missing | "Starts with Steam's own software.", and the decision's reasons | Play |
 | Not classified | "Not classified yet.", and the reasons other than "not classified" itself, such as a folder that could not be read or a device entry from another version | Check again, which calls `ClassifyAsync` |
@@ -261,9 +266,17 @@ The page of a Steam title shows its launch state where a local title has its Pla
 | Update pending | Nothing in this place: M7.1's line "An update is needed before this game can start." and its Update button speak | None |
 | Not installed | Nothing in this place: the install controls of M7.1 speak | None |
 
-**Why a title does not start.** Where no build of Valve's client is supported, the first line that fits counts, by the order of [start-without-steam.md](start-without-steam.md) section 6, which holds the words: CEG was found, or the scan of this run found SteamStub (T1); Steam's facts were not read, and CEG or the program is not known because of that (T2); no program is known (T3); SteamStub or CEG could not be ruled out (T1). Otherwise only the title's Steam files are in the way, and the line stays "This game needs Steam's own software to run, and this version of Paneport does not support it yet.". A 32-bit game keeps its own line.
+**Why a title does not start.** Where no build of Valve's client is supported, the first line that fits counts, by the order of [start-without-steam.md](start-without-steam.md) section 6, which holds the words: CEG was found, or the scan of this run found SteamStub (T1); Steam's facts were not read, and CEG or the program is not known because of that (T2); no program is known (T3); SteamStub or CEG could not be ruled out (T1). Otherwise only the title's Steam files are in the way, and the page offers the start without Steam (below). A head that starts no games offers nothing, and there the line stays "This game needs Steam's own software to run, and this version of Paneport does not support it yet.". A 32-bit game that may not be tried keeps its own line.
 
 Before one of T1 to T3 or the line of a 32-bit game shows, the page has the files checked once, if this run of the app has not scanned them: an old stored result would otherwise keep a wrong line, for example when iOS ended the app between an update and its scan. A 32-bit line rests on the stored architecture, which may be that of an earlier program; it stays where the new scan still finds 32 bits. The page shows "Checking the game's files." meanwhile.
+
+**The start without Steam** (S8.6.5; [start-without-steam.md](start-without-steam.md) section 6, which holds the table and the words). The page offers it where the head starts games, `OffersWithoutSteam` is true and the files are not being checked, and either the choice is on or no build of Valve's client can start the title. A 32-bit title, which no build takes, is offered it like the others. The offer is `SteamTitleDetailsViewModel.WithoutSteam`: whether the choice is on, whether the list holds the title, and whether the launch flow is free.
+
+- The switch shows while the choice is on, or while the list holds the title, so that a choice can always be taken back while the offer stands. It is not shown while a start of the title is checked, prepares or runs.
+- Turning it on asks first, from Play or from the switch, and only the yes saves (`CompatDatabase.ChooseWithoutSteamAsync`). A yes after Play also starts the title, if the page is still shown and the flow is free. Turning it off asks nothing.
+- A choice that cannot be saved puts "The settings could not be saved." under the button, and nothing starts. The log gets the type of the error only.
+- With a build of Valve's client the page offers no new choice. It keeps the switch only while the choice is on. The second way of [start-without-steam.md](start-without-steam.md) section 9 beside a start through Steam is not built.
+- Only the iPhone's page draws the offer. The model's own headline stays that of the Dock path, and the Avalonia page, whose desktop head starts no games, shows it as before.
 
 Each reason is its own item in a list. The "Launch path" row of the facts follows the decision (Direct, Dock, Not classified yet) and is hidden for a title that is not installed or waits for an update.
 
@@ -298,6 +311,7 @@ The texts are English, as on M7.1's pages. A headless UI test shows that a Dock 
 | A start without Steam: the offer and the verdict over every combination; the hold, the fresh scan, the list and the comparison; the launch flow's refusals, hold, log line and the sentence after an early end; and the whole way over the real parts | `SteamLaunchDecisionTests.cs`, `SteamLaunchSourceTests.cs`, `WithoutSteamLaunchTests.cs`, `SteamGuaranteeTests.cs`, `SteamFlowTests.cs` |
 | When the scan runs: install, update, start, launch, the run's record of content, the retry after a minute and its limit of three | `SteamTitleClassifierTests.cs` |
 | `LaunchRefusal` lines of a Steam title and of a decision (section 8) | `SteamLaunchDecisionTests.cs` |
+| The title page of a title that may be tried without Steam: each row of the table of start-without-steam.md section 6, the question, a choice that cannot be saved, a double tap, the page left while asking, a list that loses the title, an update; the start from the shelf | `SteamTitlePageTests.WithoutSteam.cs`, `ShelfStartTests.cs` |
 | The session record's `gameBuild` is the Steam build ID | `DirectLaunchRequestTests.cs`, `GameSessionControllerTests.cs` |
 | The decision table of section 8, every combination of markers, reviewed `ceg`, entry presence, device overrides and pending update; the order of the page's lines | `SteamLaunchDecisionTests.cs` |
 | `ceg` and the program from Steam's facts, the order of the layers, facts that do not count | `SteamFactsLayerTests.cs` |

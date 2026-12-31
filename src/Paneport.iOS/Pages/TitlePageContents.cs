@@ -23,7 +23,7 @@ internal sealed class TitlePageContents : NSObject
     public const string HeadItem = "head";
     public const string ResetItem = "reset";
     public const string ProgramItem = "choose";
-    public const string DeclareItem = "declare";
+    public const string SwitchItem = "switch";
     public const string SettingItem = "setting";
     public const string PresetsItem = "presets";
     public const string AdvancedItem = "advanced";
@@ -33,7 +33,7 @@ internal sealed class TitlePageContents : NSObject
     private const string SettingsCell = "setting";
     private const string PresetsCell = "presets";
     private const string ResetCell = "reset";
-    private const string DeclareCell = "declare";
+    private const string ToggleCell = "toggle";
     private const string FactCell = "fact";
     private const string Header = "header";
     private const string Footer = "footer";
@@ -65,7 +65,7 @@ internal sealed class TitlePageContents : NSObject
         list.RegisterClassForCell(typeof(SettingCell), SettingsCell);
         list.RegisterClassForCell(typeof(PresetCardCell), PresetsCell);
         list.RegisterClassForCell(typeof(UICollectionViewListCell), ResetCell);
-        list.RegisterClassForCell(typeof(UICollectionViewListCell), DeclareCell);
+        list.RegisterClassForCell(typeof(UICollectionViewListCell), ToggleCell);
         list.RegisterClassForCell(typeof(PlainRowCell), FactCell);
         list.RegisterClassForSupplementaryView(
             typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Header, Header);
@@ -80,7 +80,7 @@ internal sealed class TitlePageContents : NSObject
         {
             HeadItem => HeadCell,
             ResetItem => ResetCell,
-            DeclareItem => DeclareCell,
+            SwitchItem => ToggleCell,
             PresetsItem => PresetsCell,
             AdvancedItem => FactCell,
             _ => item.StartsWith(FactItem, StringComparison.Ordinal) ? FactCell : SettingsCell,
@@ -113,7 +113,7 @@ internal sealed class TitlePageContents : NSObject
         else if (cell is UICollectionViewListCell list)
         {
             var content = UIListContentConfiguration.CellConfiguration;
-            content.Text = item == ResetItem ? _model.Settings?.ResetText : _model.DeclarationText;
+            content.Text = item == ResetItem ? _model.Settings?.ResetText : _model.SwitchText;
             content.TextProperties.Color = UIColor.Label;
             list.ContentConfiguration = content;
             if (item == ResetItem)
@@ -136,7 +136,7 @@ internal sealed class TitlePageContents : NSObject
     public bool HasFooter(string section) => section switch
     {
         SettingsSection => _model.Settings?.Note.Length > 0,
-        ProgramSection => _model.OffersDeclaration,
+        ProgramSection => _model.OffersSwitch,
         _ => false,
     };
 
@@ -165,9 +165,9 @@ internal sealed class TitlePageContents : NSObject
             (SettingsSection, true) => _model.Settings?.Header,
             (SettingsSection, false) => _model.Settings?.Note,
             (PresetsSection, true) => _model.Settings?.Presets?.Name,
-            (ProgramSection, true) => _model.ProgramHeader,
+            (ProgramSection, true) => _model.SectionHeader,
             (FactsSection, true) => _model.FactsHeader,
-            (ProgramSection, false) => _model.DeclarationNote,
+            (ProgramSection, false) => _model.SwitchNote,
             _ => null,
         };
         view.ContentConfiguration = content;
@@ -206,14 +206,14 @@ internal sealed class TitlePageContents : NSObject
 
     private static void DrawSwitch(UISwitch control, TitlePageViewModel model)
     {
-        control.SetState(model.IsDeclared, control.Window is not null);
-        control.Enabled = model.CanDeclare;
-        control.AccessibilityLabel = model.DeclarationText;
+        control.SetState(model.IsSwitchOn, control.Window is not null);
+        control.Enabled = model.CanSwitch;
+        control.AccessibilityLabel = model.SwitchText;
     }
 
     private static void OnSwitched(UISwitch control, TitlePageViewModel model)
     {
-        var command = model.DeclareCommand;
+        var command = model.SwitchCommand;
         var on = control.On;
         if (command.CanExecute(on))
         {

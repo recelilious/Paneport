@@ -105,7 +105,10 @@ public sealed class WithoutSteamLaunchTests : IDisposable
     {
         await ChosenAsync();
         var refusal = new SteamStartRefusal(kind, file);
-        _steam.Preparation = _steam.Preparation! with { WithoutSteam = null, Refusal = refusal };
+        var compared = kind == SteamStartRefusalKind.FilesNotAsSent
+            ? new ProgramFilesComparison(ProgramFilesVerdict.Added, file) { Files = 3, BytesRead = 8192, Milliseconds = 17 }
+            : null;
+        _steam.Preparation = _steam.Preparation! with { WithoutSteam = null, Refusal = refusal, Compared = compared };
 
         await _controller.LaunchAsync(TitleId.Steam(AppId), Token);
 
@@ -114,8 +117,13 @@ public sealed class WithoutSteamLaunchTests : IDisposable
         Assert.Equal(refusal, _controller.StartRefusal);
         Assert.Empty(_session.Calls);
         Assert.DoesNotContain(_workspace.Log.Lines, line => line.Message.Contains("extra", StringComparison.Ordinal));
-        Assert.DoesNotContain(
+        var logged = Assert.Single(
             _workspace.Log.Lines, line => line.Message.Contains("without Steam", StringComparison.Ordinal));
+        Assert.Equal(
+            compared is null
+                ? "A start without Steam was refused by the check NotInLibrary, before its program files were compared."
+                : "A start without Steam was refused by the check FilesNotAsSent. Comparing its program files said Added and took 17 ms, 3 files, 8192 bytes read.",
+            logged.Message);
 
         // The next launch starts from nothing.
         await ChosenAsync();
@@ -148,6 +156,50 @@ public sealed class WithoutSteamLaunchTests : IDisposable
 
         Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
         Assert.Empty(_session.Calls);
+    }
+
+    // The decision can refuse too, as when the scan of the start finds what the page's did not, and
+    // an update can become known while the files are compared.
+    [Theory]
+    [InlineData(SteamLaunchVerdict.Dock, false)]
+    [InlineData(SteamLaunchVerdict.UpdatePending, true)]
+    public async Task ARefusalOfTheDecisionIsLoggedForAChosenGame(SteamLaunchVerdict verdict, bool afterTheComparison)
+    {
+        await _workspace.Compat.ChooseWithoutSteamAsync(TitleId.Steam(AppId), chosen: true, Token);
+        await ChosenAsync();
+        var decision = new SteamLaunchDecision(verdict, [SteamLaunchReason.UpdatePending]);
+        var compared = afterTheComparison
+            ? new ProgramFilesComparison(ProgramFilesVerdict.Same, string.Empty) { Files = 3, BytesRead = 8192, Milliseconds = 17 }
+            : null;
+        _steam.Preparation = _steam.Preparation! with { Decision = decision, WithoutSteam = null, Compared = compared };
+
+        await _controller.LaunchAsync(TitleId.Steam(AppId), Token);
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        var logged = Assert.Single(
+            _workspace.Log.Lines, line => line.Message.Contains("without Steam", StringComparison.Ordinal));
+        Assert.Equal(
+            compared is null
+                ? $"A start without Steam was refused by the check {verdict}, before its program files were compared."
+                : $"A start without Steam was refused by the check {verdict}. Comparing its program files said Same and took 17 ms, 3 files, 8192 bytes read.",
+            logged.Message);
+    }
+
+    // The checks passed, and what the start is made of refuses it.
+    [Fact]
+    public async Task ARefusalOfTheLaunchSettingsIsLogged()
+    {
+        await ChosenAsync();
+        File.Delete(Path.Combine(_install.Path, "Orchard.exe"));
+
+        await _controller.LaunchAsync(TitleId.Steam(AppId), Token);
+
+        Assert.Equal((GameLaunchPhase.Refused, LaunchTexts.ProgramMissing), (_controller.Phase, _controller.Message));
+        var logged = Assert.Single(
+            _workspace.Log.Lines, line => line.Message.Contains("without Steam", StringComparison.Ordinal));
+        Assert.Equal(
+            "A start without Steam was refused by the check LaunchSettings. Comparing its program files said Same and took 17 ms, 3 files, 8192 bytes read.",
+            logged.Message);
     }
 
     [Theory]

@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Input;
+using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Dock;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
@@ -16,6 +18,16 @@ internal sealed class SteamTitleSide : TitleSide
     private readonly SteamLibraryServices _steam;
     private readonly Action _showDownloads;
     private readonly Func<CancellationToken, Task> _signIn;
+    private readonly AsyncRelayCommand _tryIt;
+    private readonly AsyncRelayCommand _turnOn;
+    private readonly RelayCommand _keepOff;
+
+    // The question before the choice turns on, while it is asked: whether its yes also starts the
+    // title.
+    private bool? _asksToStart;
+
+    // The choice that is being saved, which the switch shows meanwhile.
+    private bool? _saving;
 
     public SteamTitleSide(
         SteamTitleDetailsViewModel model,
@@ -27,6 +39,16 @@ internal sealed class SteamTitleSide : TitleSide
         _steam = steam;
         _showDownloads = showDownloads;
         _signIn = signIn;
+        _tryIt = new AsyncRelayCommand(() => TurnOnAsync(start: true));
+        _turnOn = new AsyncRelayCommand(() => TurnOnAsync(start: false));
+        _keepOff = new RelayCommand(() =>
+        {
+            _asksToStart = null;
+            RaiseChanged(redrawSwitch: true);
+        });
+
+        // The page follows the model after this, so the question is gone before the page reads it.
+        model.PropertyChanged += OnOfferChanged;
     }
 
     public override PageViewModel Model => _model;
@@ -50,6 +72,14 @@ internal sealed class SteamTitleSide : TitleSide
             HasSettings = _model.IsOnDevice && _steam is { Games: not null, Compat: not null },
             Menu = Menu(),
             Question = Question(),
+            SectionHeader = "Steam",
+            OffersSwitch = OffersSwitch,
+            IsSwitchOn = _saving ?? _model.WithoutSteam?.IsOn == true,
+            SwitchText = OffersSwitch ? TitlePageTexts.WithoutSteamSwitch : string.Empty,
+            SwitchNote = !OffersSwitch ? string.Empty
+                : _model.WithoutSteam!.IsOn ? TitlePageTexts.WithoutSteamWhileOn
+                : TitlePageTexts.WithoutSteamWhileOff,
+            CanChange = _saving is null,
             Facts =
             [
                 new("App ID", _model.AppId.ToString(CultureInfo.InvariantCulture)),
@@ -81,6 +111,11 @@ internal sealed class SteamTitleSide : TitleSide
                 return Task.CompletedTask;
             case TitleAction.SignIn:
                 return _signIn(cancellationToken);
+            case TitleAction.Start when _model.WithoutSteam is { IsOn: false }:
+                // Nothing starts before the player has read what a start without Steam means.
+                _asksToStart = true;
+                RaiseChanged(redrawSwitch: false);
+                return Task.CompletedTask;
             case TitleAction.Start:
                 return _model.LaunchCommand.ExecuteAsync(null);
             default:
@@ -91,6 +126,82 @@ internal sealed class SteamTitleSide : TitleSide
     // A check that the model began by itself counts as the page's own.
     public override Task CheckOnOpenAsync() =>
         _model.CanCheckAgain ? _model.CheckAgainCommand.ExecuteAsync(null) : _model.LineCheck;
+
+    public override Task SwitchAsync(bool on)
+    {
+        if (_model.WithoutSteam is { IsOn: true } && !on)
+        {
+            // Taking the choice back asks nothing.
+            return SaveAsync(chosen: false);
+        }
+
+        if (on && _model.WithoutSteam is { IsOn: false, IsInLibrary: true })
+        {
+            _asksToStart = false;
+        }
+
+        // The switch moves back to what is saved until the question is answered.
+        RaiseChanged(redrawSwitch: true);
+        return Task.CompletedTask;
+    }
+
+    public override void Leave()
+    {
+        if (_asksToStart is not null)
+        {
+            _asksToStart = null;
+            RaiseChanged(redrawSwitch: false);
+        }
+    }
+
+    // The section stands where the game may be tried: also while the choice is on and the game is
+    // not in the player's list any more, so that it can be taken back.
+    private bool OffersSwitch => _model.WithoutSteam is { } offer && (offer.IsOn || offer.IsInLibrary);
+
+    // The question goes once there is nothing left to ask, and does not come back by itself.
+    private void OnOfferChanged(object? sender, PropertyChangedEventArgs change)
+    {
+        if (change.PropertyName == nameof(SteamTitleDetailsViewModel.WithoutSteam)
+            && _model.WithoutSteam is not { IsOn: false, IsInLibrary: true })
+        {
+            _asksToStart = null;
+        }
+    }
+
+    // The yes of the question. A second tap on it, or one after the question was given up, does
+    // nothing.
+    private async Task TurnOnAsync(bool start)
+    {
+        if (_asksToStart is null)
+        {
+            return;
+        }
+
+        if (await SaveAsync(chosen: true) && start
+            && _model is { IsShown: true, CanLaunch: true, WithoutSteam: { IsOn: true, IsInLibrary: true } })
+        {
+            await _model.LaunchCommand.ExecuteAsync(null);
+        }
+    }
+
+    private async Task<bool> SaveAsync(bool chosen)
+    {
+        _asksToStart = null;
+        _saving = chosen;
+        RaiseChanged(redrawSwitch: false);
+        bool saved;
+        try
+        {
+            saved = await _model.ChooseWithoutSteamAsync(chosen);
+        }
+        finally
+        {
+            _saving = null;
+        }
+
+        RaiseChanged(redrawSwitch: true);
+        return saved;
+    }
 
     // The first row that fits counts.
     private TitleState Button()
@@ -159,6 +270,29 @@ internal sealed class SteamTitleSide : TitleSide
             };
         }
 
+        if (_saving is not null)
+        {
+            return Start(canAct: false, string.Empty) with { IsBusy = true };
+        }
+
+        if (_model.WithoutSteam is { } offer)
+        {
+            // Nothing starts for a game that the player's list does not have. The line says so also
+            // where the model's headline is that of a refused start.
+            if (!offer.IsInLibrary)
+            {
+                return Start(canAct: false, LaunchTexts.NotInSteamLibrary);
+            }
+
+            // The button asks first. While the flow is not free, the line says why.
+            if (!offer.IsOn)
+            {
+                return offer.CanStart
+                    ? Start(canAct: true, LaunchTexts.CanBeTriedWithoutSteam)
+                    : Start(canAct: false, WhyNotTried());
+            }
+        }
+
         if (_model.CanLaunch)
         {
             return Start(canAct: true, _model.HasOutcome ? Lines(_model.LaunchText, _model.LaunchStatus) : string.Empty);
@@ -212,6 +346,13 @@ internal sealed class SteamTitleSide : TitleSide
 
     private TitleState Start(bool canAct, string line) =>
         new(TitleAction.Start, ShelfTexts.Start, canAct) { ActionLabel = ShelfTexts.StartOf(Name), Line = line };
+
+    // Why a game that may be tried cannot start now. The model's headline is that of a start
+    // through Steam's software, which says nothing of this one.
+    private string WhyNotTried() =>
+        _steam.Games?.Controller is { IsBusy: true, SessionUsed: false } ? TitlePageTexts.AnotherIsStarting
+        : _model.LaunchStatus.Length > 0 ? _model.LaunchStatus
+        : LaunchTexts.CanBeTriedWithoutSteam;
 
     // The line under a button that says why the title does not start.
     private string WhyNot()
@@ -296,6 +437,18 @@ internal sealed class SteamTitleSide : TitleSide
 
     private TitleQuestion? Question()
     {
+        if (_asksToStart is { } start && !_model.ConfirmsRemoval && !_model.ConfirmsCancel)
+        {
+            return new(
+                TitlePageTexts.TryWithoutSteamQuestion,
+                TitlePageTexts.TryWithoutSteamExplained,
+                start ? TitlePageTexts.TryIt : DeveloperTexts.TurnOn,
+                start ? _tryIt : _turnOn,
+                CommonTexts.Cancel,
+                _keepOff,
+                IsDestructive: false);
+        }
+
         if (_model.ConfirmsRemoval)
         {
             var hasOwnFiles = _steam.Games?.Importer.HasOwnWindowsFiles(TitleId.Steam(_model.AppId)) == true;

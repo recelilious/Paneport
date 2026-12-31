@@ -145,8 +145,16 @@ public sealed class SteamFlowTests : IAsyncDisposable
         Assert.Equal((GameLaunchPhase.Running, ""), (run.Controller.Phase, run.Controller.Message));
         Assert.Equal(["Show", "Start", "Launch"], run.Session.Calls);
         Assert.DoesNotContain(run.Session.Config!.Environment, pair => DirectLaunchRequest.IsSteamVariable(pair.Key));
-        Assert.Single(
-            _flow.Workspace.Log.Lines, line => line.Message.Contains("without Steam", StringComparison.Ordinal));
+        // One line for the refused start and one for the started one, and neither names the file.
+        var said = _flow.Workspace.Log.Lines
+            .Select(line => line.Message)
+            .Where(message => message.Contains("without Steam", StringComparison.Ordinal))
+            .ToList();
+        Assert.Collection(
+            said,
+            line => Assert.StartsWith("A start without Steam was refused by the check FilesNotAsSent.", line),
+            line => Assert.StartsWith("A game was started without Steam.", line));
+        Assert.DoesNotContain(said, line => line.Contains("extra.dll", StringComparison.Ordinal));
     }
 
     private string FactsFile => Path.Combine(_flow.Folders.InstalledManifestsOf(AppId), "facts.json");

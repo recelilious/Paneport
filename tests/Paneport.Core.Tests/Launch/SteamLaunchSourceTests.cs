@@ -203,6 +203,7 @@ public sealed class SteamLaunchSourceTests : IDisposable
 
         Assert.Equal(new SteamStartRefusal(SteamStartRefusalKind.NotInLibrary, string.Empty), prepared.Refusal);
         Assert.Null(prepared.WithoutSteam);
+        Assert.Null(prepared.Compared);
         Assert.Equal(0, _library.Held);
     }
 
@@ -227,6 +228,7 @@ public sealed class SteamLaunchSourceTests : IDisposable
         var prepared = await Source(Installs(builder)).PrepareAsync(AppId, Token);
 
         Assert.Equal(new SteamStartRefusal(SteamStartRefusalKind.NotInLibrary, string.Empty), prepared.Refusal);
+        Assert.Equal(ProgramFilesVerdict.Same, prepared.Compared?.Verdict);
         Assert.Null(prepared.WithoutSteam);
         Assert.Equal(0, _library.Held);
     }
@@ -260,6 +262,7 @@ public sealed class SteamLaunchSourceTests : IDisposable
         var prepared = await Source(Installs(builder)).PrepareAsync(AppId, Token);
 
         Assert.Equal(new SteamStartRefusal(SteamStartRefusalKind.FilesNotAsSent, named), prepared.Refusal);
+        Assert.Equal(ProgramFilesVerdict.Added, prepared.Compared?.Verdict);
         Assert.Null(prepared.WithoutSteam);
         Assert.Equal(0, _library.Held);
         Assert.DoesNotContain(_log.Lines, line => line.Message.Contains(named, StringComparison.Ordinal));
@@ -296,6 +299,7 @@ public sealed class SteamLaunchSourceTests : IDisposable
         var prepared = await Source(Installs(builder)).PrepareAsync(AppId, Token);
 
         Assert.Equal(SteamLaunchVerdict.UpdatePending, prepared.Decision.Verdict);
+        Assert.Equal(ProgramFilesVerdict.Same, prepared.Compared?.Verdict);
         Assert.Null(prepared.WithoutSteam);
         Assert.Equal(0, _library.Held);
     }

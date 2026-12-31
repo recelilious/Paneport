@@ -193,6 +193,32 @@ public static class TitlePageTexts
     /// <summary>The line under a Start that waits for the start of another title.</summary>
     public static string AnotherIsStarting => UiLanguage.Pick("Another game is starting.", "另一个游戏正在启动。");
 
+    /// <summary>The switch of a Steam game that may be tried without Steam.</summary>
+    public static string WithoutSteamSwitch => UiLanguage.Pick("Start it without Steam", "不通过 Steam 启动");
+
+    /// <summary>The note under that switch while it is off.</summary>
+    public static string WithoutSteamWhileOff => UiLanguage.Pick(
+        "Paneport cannot run Steam's own software yet. Some games may run without it.",
+        "Paneport 现在还运行不了 Steam 自己的软件，不过有些游戏没有它也许也能玩。");
+
+    /// <summary>The note under that switch while it is on.</summary>
+    public static string WithoutSteamWhileOn => UiLanguage.Pick(
+        "Achievements, cloud saves and online play through Steam do not work this way.",
+        "这样启动，成就、云存档和 Steam 联机都用不了。");
+
+    /// <summary>The heading of the question before the switch turns on.</summary>
+    public static string TryWithoutSteamQuestion => UiLanguage.Pick(
+        "Try it without Steam?",
+        "不通过 Steam，直接试试？");
+
+    /// <summary>What the player is told before the first start without Steam.</summary>
+    public static string TryWithoutSteamExplained => UiLanguage.Pick(
+        "The game will look for Steam for Windows, which this iPhone does not have. The Steam app on your phone does not help. Paneport changes no file of the game. Whether it runs is up to the game: it may close at once, stop at a message, or miss some parts. Achievements, cloud saves and online play through Steam do not work. Play for a short while first, save, quit, and check that your save is still there.",
+        "游戏要找的是电脑版 Steam，这台 iPhone 上没有；手机上的 Steam 应用帮不上忙。Paneport 也不会改动游戏的文件。能不能玩要看游戏自己：它可能马上关掉，可能停在一条提示上，也可能少一些内容。成就、云存档和 Steam 联机都用不了。先玩一小会儿，存个档，退出再进一次，看看存档还在不在。");
+
+    /// <summary>The yes of that question after a tap on Start, which starts the game too.</summary>
+    public static string TryIt => UiLanguage.Pick("Try it", "试试");
+
     /// <summary>The heading of the sheet that adds a program.</summary>
     public static string AddProgram => UiLanguage.Pick("Add a program", "添加程序");
 

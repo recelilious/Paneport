@@ -662,11 +662,12 @@ jobs:
     # Two parts on two Macs (C-0011 section 4): "single" runs the cases of single-process mode, the
     # planted cases and every check that belongs to no mode, and "pool" the cases with the JIT code pool
     # and those of multi mode. Each part builds and restores what it runs.
+    # The checks are named "runtime (single)" and "runtime (pool)" by GitHub's own rule; a name of our
+    # own would show its expression where the job is skipped.
     strategy:
       fail-fast: false
       matrix:
         part: [single, pool]
-    name: runtime (${{ matrix.part }})
     # D14: the job's steps other than the builds took 68 to 76 minutes with one case at a time
     # (runs 51425153265, 51445595027, 51450580823 and 51496334348) and 57 in a run with two cases
     # at once (run 51485746188). The limit has room for a runner that takes 40 percent longer than

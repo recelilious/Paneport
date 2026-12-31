@@ -136,7 +136,7 @@ public sealed class TestProgramsTests : IDisposable
     [Fact]
     public void ThePageOffersWhatGamesDrawSaveAndFailWith()
     {
-        Put("console.exe", "saves.exe", "missing_dll.exe", "failures.exe", "d3d11_draws.exe", "d3d11_load.exe", "x86_d3d11_draws.exe", "x86_d3d11_load.exe", "d3d11_scenes.exe", "d3d11_compute.exe", "d3d11_stages.exe", "d3d10_stream.exe", "d3d11_edges.exe", "d3d10_draws.exe", "direct2d.exe", "swap_chains.exe");
+        Put("console.exe", "saves.exe", "missing_dll.exe", "failures.exe", "d3d11_draws.exe", "d3d11_load.exe", "x86_d3d11_draws.exe", "x86_d3d11_load.exe", "d3d11_scenes.exe", "d3d11_compute.exe", "d3d11_stages.exe", "d3d11_rules.exe", "d3d10_stream.exe", "d3d11_edges.exe", "d3d10_draws.exe", "direct2d.exe", "swap_chains.exe");
 
         var programs = TestPrograms.Read(_folder);
 
@@ -158,6 +158,9 @@ public sealed class TestProgramsTests : IDisposable
                 "d3d11_stages.exe",
                 "d3d11_stages.exe gaps",
                 "d3d11_stages.exe gap-short",
+                "d3d11_rules.exe",
+                "d3d11_rules.exe --survive ask",
+                "d3d11_rules.exe --survive vertices-stages",
                 "d3d10_stream.exe",
                 "d3d11_edges.exe",
                 "d3d11_edges.exe no-vertex-shader",

@@ -1,0 +1,47 @@
+= rules: an x86-64 build
+~ info: feature level 1[12]_[01]
+= rules: ask: drawing
+= rules: ask: nan: drawing
+~ info: rules: ask: nan: compute: .*
+~ info: rules: ask: nan: pixel: .*
+= rules: ask: nan: pass
+= rules: ask: constants-end: drawing
+~ info: rules: ask: constants-end: buffer of 16: .*
+~ info: rules: ask: constants-end: range of 16: .*
+= rules: ask: constants-end: wrong
+= rules: ask: gather: drawing
+~ info: rules: ask: gather: constant -32: .*
+~ info: rules: ask: gather: constant -9: .*
+~ info: rules: ask: gather: constant -8: .*
+~ info: rules: ask: gather: constant 7: .*
+~ info: rules: ask: gather: constant 8: .*
+~ info: rules: ask: gather: constant 31: .*
+~ info: rules: ask: gather: compare -32 and 31: .*
+~ info: rules: ask: gather: computed -32: .*
+~ info: rules: ask: gather: computed 8: .*
+~ info: rules: ask: gather: computed 31: .*
+~ info: rules: ask: gather: computed 32: .*
+~ info: rules: ask: gather: computed -33: .*
+= rules: ask: gather: pass
+= rules: ask: bias-depth: drawing
+~ info: rules: ask: bias-depth: D24, no clamp: .*
+~ info: rules: ask: bias-depth: D32, no clamp: .*
+~ info: rules: ask: bias-depth: D24, clamp 0.001: .*
+~ info: rules: ask: bias-depth: D32, clamp 0.001: .*
+~ info: rules: ask: bias-depth: D24, MaxDepth 0.5: .*
+~ info: rules: ask: bias-depth: D32, MaxDepth 0.5: .*
+= rules: ask: bias-depth: pass
+= rules: ask: vertices-far: drawing
+~ info: rules: ask: vertices-far: vertex 100000: .*
+~ info: rules: ask: vertices-far: base vertex 100000: .*
+~ info: rules: ask: vertices-far: instance 100000: .*
+~ info: rules: ask: vertices-far: vertex 2\^28, not judged: .*
+= rules: ask: vertices-far: pass
+= rules: ask: atomics-unbound: drawing
+~ info: rules: ask: atomics-unbound: far past a view: .*
+~ info: rules: ask: atomics-unbound: without a view: .*
+~ info: rules: ask: atomics-unbound: raw without a view: .*
+~ info: rules: ask: atomics-unbound: counters without a view: .*
+= rules: ask: atomics-unbound: pass
+= rules: ask: pass
+= result: pass

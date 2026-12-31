@@ -505,8 +505,13 @@ static bool gpu_make(struct gpu *g, ID3D10Device *device) {
     return g->wrong == before;
 }
 
+// The read back waits for all that was drawn. DXMT frees the shaders of a device that is released
+// under the threads that still compile them (docs/design/graphics-dxmt.md).
 static void gpu_free(struct gpu *g) {
     if (g->device != NULL) {
+        if (g->texture != NULL && g->staging != NULL) {
+            (void)read_back(g, g->texture, 0U, 0U, 1U, 1U);
+        }
         ID3D10Device_ClearState(g->device);
     }
     while (g->holding > 0U) {
@@ -1076,9 +1081,6 @@ static void run_step(struct gpu *g, unsigned row, const char *name, void (*step)
     if (TRY(g, D3D10CreateDevice(NULL, g->type, NULL, 0U, D3D10_SDK_VERSION, &device)) &&
         gpu_make(g, device)) {
         step(g);
-        // A read back waits for all that the step drew. DXMT frees the shaders of a device that is
-        // released under the threads that still compile them (docs/design/graphics-dxmt.md).
-        (void)read_back(g, g->texture, 0U, 0U, 1U, 1U);
     }
     if (g->device != NULL) {
         (void)succeeded(g, "the device after the step",

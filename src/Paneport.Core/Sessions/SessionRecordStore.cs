@@ -427,13 +427,24 @@ public sealed class SessionRecordStore
 
     // The share sheet of an earlier export has closed before the next one is written, so nothing reads the old files.
     // The new one stays whatever the clock says of the others.
-    private void PruneExports(string folder, string written) => Delete(
-        new DirectoryInfo(folder).GetFiles(ExportPrefix + "*")
-            .Where(file => file.FullName != Path.GetFullPath(written))
-            .OrderByDescending(file => file.LastWriteTimeUtc)
-            .Skip(KeptExports - 1)
-            .Select(file => file.FullName),
-        "export");
+    private void PruneExports(string folder, string written)
+    {
+        try
+        {
+            Delete(
+                new DirectoryInfo(folder).GetFiles(ExportPrefix + "*")
+                    .Where(file => file.FullName != Path.GetFullPath(written))
+                    .OrderByDescending(file => file.LastWriteTimeUtc)
+                    .Skip(KeptExports - 1)
+                    .Select(file => file.FullName),
+                "export");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The new report is written, so it is shared all the same.
+            _log.Write(LogLevel.Warning, LogSource, $"Listing the old exports failed with {exception.GetType().Name}.");
+        }
+    }
 
     private void Delete(IEnumerable<string> paths, string what)
     {

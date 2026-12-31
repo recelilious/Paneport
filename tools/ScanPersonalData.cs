@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// Fails on personal data in docs/evidence/, compat/ and tests/, and on tracked files that
+// Fails on personal data in the folders that Scanner.ScannedFolders names, and on tracked files that
 // C-0002 section 6 forbids anywhere in the repository (C-0011 section 2). The content rules,
 // their patterns and excuses, and the reading of a file's text and lines live in
 // tools/Shared/PersonalData.cs, which tools/ScanPackage.cs includes too.
@@ -277,7 +277,7 @@ internal static class Report
 internal static class Scanner
 {
     // The folders that C-0011 section 2 names. A folder that does not exist yet is skipped.
-    public static readonly string[] ScannedFolders = ["docs/evidence/", "compat/", "tests/"];
+    public static readonly string[] ScannedFolders = ["docs/evidence/", "docs/site/", "compat/", "tests/", ".github/ISSUE_TEMPLATE/"];
 
     public static int ScanRepository()
     {

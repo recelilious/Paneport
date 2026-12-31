@@ -10,6 +10,8 @@
 #   delegate, every key of C-0009 section 4 with its value, the entry that permits the background
 #   download task (M7.1), which both flavors share, and the languages of the app's texts:
 #   CFBundleDevelopmentRegion en and CFBundleLocalizations en and zh-Hans (app-shell.md section 5.1).
+# - The app icon (docs/design/app-icon.md): Info.plist names AppIcon, and Assets.car holds it in
+#   layers for the light, the dark and the tinted look.
 # - The executable: arm64 code only, linked against @rpath/paneport_host.framework/paneport_host
 #   with @executable_path/Frameworks among its run paths, and exporting Mono's
 #   mono_set_crash_chaining for the import of Paneport.Interop (S2.2.5).
@@ -93,6 +95,12 @@ done
 # so the only entry is the wildcard that covers both. Both flavors share it with the bundle identifier.
 expect "$plist" BGTaskSchedulerPermittedIdentifiers.0 "$bundle_id.*"
 expect "$plist" BGTaskSchedulerPermittedIdentifiers.1 "(none)"
+# The app icon, with the layers from which iOS draws each of its looks.
+expect "$plist" CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName AppIcon
+icon_looks=$(xcrun assetutil --info "$app/Assets.car" 2>/dev/null \
+    | jq -r '[.[] | select(.AssetType == "IconImageStack" and .Name == "AppIcon") | .Appearance] | sort | join(" ")' || true)
+[ "$icon_looks" = "ISAppearanceTintable UIAppearanceDark UIAppearanceLight" ] \
+    || problem "Assets.car holds the layers of AppIcon for the looks ${icon_looks:-(none)}, not for light, dark and tinted."
 short_version=$(value "$plist" CFBundleShortVersionString)
 build_number=$(value "$plist" CFBundleVersion)
 echo "Version: $short_version ($build_number)"

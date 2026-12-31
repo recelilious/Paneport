@@ -19,11 +19,11 @@
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
-# page. The pages "walk", "first-start-walk", "play-walk", "files-walk", "presets-walk" and "game-walk" work the pages
-# first, as a player would, and fail when a step shows something else than it should. A page that reports an error
-# fails the script, and so does an app that ends early or takes more memory than any page needs. A page that does not
-# come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also the one that it was
-# given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
+# page. The pages "walk", "first-start-walk", "play-walk", "files-walk", "presets-walk" and "game-walk-landscape" work
+# the pages first, as a player would, and fail when a step shows something else than it should. A page that reports an
+# error fails the script, and so does an app that ends early or takes more memory than any page needs. A page that does
+# not come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also the one that it
+# was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
 # stopped answering, which says nothing of a page. On GitHub's runner a second attempt follows that one.

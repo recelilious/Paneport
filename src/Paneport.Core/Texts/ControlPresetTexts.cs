@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using Paneport.Core.Controls;
 
 namespace Paneport.Core.Texts;
@@ -64,6 +65,36 @@ public static class ControlPresetTexts
 
     /// <summary>On a control that sends nothing.</summary>
     public static string Nothing => UiLanguage.Pick("Off", "不发");
+
+    /// <summary>The row of what a control sends.</summary>
+    public static string SendsRow => UiLanguage.Pick("Sends", "发送");
+
+    /// <summary>The title of the page of what a control sends.</summary>
+    public static string SendsTitle => UiLanguage.Pick("What it sends", "发什么");
+
+    /// <summary>The group of the parts of a gamepad.</summary>
+    public static string GamepadGroup => UiLanguage.Pick("Gamepad", "手柄");
+
+    /// <summary>The group of the main keys.</summary>
+    public static string KeysGroup => UiLanguage.Pick("Keyboard", "键盘");
+
+    /// <summary>The group of the keys of the second page.</summary>
+    public static string MoreKeysGroup => UiLanguage.Pick("More keys", "更多按键");
+
+    /// <summary>The last group of what a control sends.</summary>
+    public static string MouseAndApp => UiLanguage.Pick("Mouse and app", "鼠标和应用");
+
+    /// <summary>The last group of the controls that are added.</summary>
+    public static string MouseAndMore => UiLanguage.Pick("Mouse and more", "鼠标和其他");
+
+    /// <summary>The row of what a stick holds down as well at its edge.</summary>
+    public static string Edge => UiLanguage.Pick("At the edge also", "推到底再按");
+
+    /// <summary>A button that sends nothing yet.</summary>
+    public static string EmptyButton => UiLanguage.Pick("Empty button", "空按键");
+
+    /// <summary>The word on that button where it can be added.</summary>
+    public static string Empty => UiLanguage.Pick("Empty", "空的");
 
     /// <summary>A part of the gamepad, on a key.</summary>
     public static string OfTheGamepad(string part) => UiLanguage.Pick($"Pad {part}", $"手柄 {part}");
@@ -402,6 +433,10 @@ public static class ControlPresetTexts
         ? UiLanguage.Pick("My gamepad", "我的手柄")
         : UiLanguage.Pick("My keys", "我的键鼠");
 
+    /// <summary>Below the presets of the gamepad.</summary>
+    public static string ControllerExplained =>
+        UiLanguage.Pick("A real controller works by the default one of these.", "接上真手柄时，按这里默认的那一份来。");
+
     /// <summary>Below the presets of keys.</summary>
     public static string PresetsExplained => UiLanguage.Pick(
         "Built-in presets do not change: a change of one becomes your own. A change of a shared one counts for every "
@@ -512,7 +547,112 @@ public static class ControlPresetTexts
     public static string HoldDown(string what) => UiLanguage.Pick($"hold {what}", $"按住 {what}");
 
     /// <summary>A step of a macro that lets a key or button go.</summary>
-    public static string LetGo(string what) => UiLanguage.Pick($"release {what}", $"松开 {what}");
+    public static string LetGo(string what) => UiLanguage.Pick($"let go of {what}", $"松开 {what}");
+
+    /// <summary>The group of the preset's macros.</summary>
+    public static string Macros => UiLanguage.Pick("Macros", "宏");
+
+    /// <summary>Makes a macro.</summary>
+    public static string NewMacro => UiLanguage.Pick("New macro", "新的宏");
+
+    /// <summary>The name that a new macro gets.</summary>
+    public static string MacroNumber(int number) => UiLanguage.Pick($"Macro {number}", $"宏 {number}");
+
+    /// <summary>Opens the page of a macro.</summary>
+    public static string EditMacro => UiLanguage.Pick("Edit macro", "改宏");
+
+    /// <summary>The row and the question of a macro's name.</summary>
+    public static string MacroName => UiLanguage.Pick("Name", "名称");
+
+    /// <summary>The row of how often a macro runs.</summary>
+    public static string MacroRuns => UiLanguage.Pick("Runs", "运行方式");
+
+    /// <summary>The row of what the chosen step does.</summary>
+    public static string MacroStepRow => UiLanguage.Pick("Step", "这一步");
+
+    /// <summary>The row of how long the chosen wait is.</summary>
+    public static string MacroWait => UiLanguage.Pick("Wait", "等待");
+
+    /// <summary>A macro that runs once.</summary>
+    public static string Once => UiLanguage.Pick("Once", "一次");
+
+    /// <summary>A macro that runs while the control is held.</summary>
+    public static string WhileHeld => UiLanguage.Pick("While held", "按住重复");
+
+    /// <summary>A macro that runs from one press to the next.</summary>
+    public static string OnAndOff => UiLanguage.Pick("On and off", "点开点停");
+
+    /// <summary>What a way of running a macro does.</summary>
+    public static string PlayExplained(MacroPlay play) => play switch
+    {
+        MacroPlay.WhileHeld => UiLanguage.Pick("Runs again and again while you hold it.", "按住时一直重复。"),
+        MacroPlay.UntilNextTouch => UiLanguage.Pick(
+            "A press starts it, and the next one stops it.", "按一下开始，再按一下停。"),
+        _ => UiLanguage.Pick("Runs once for each press.", "按一下跑一次。"),
+    };
+
+    /// <summary>The limits of a macro.</summary>
+    public static string MacroLimits => UiLanguage.Pick(
+        "At most 32 steps and 10 seconds. Opening the menu or the keyboard, or leaving the app, stops it.",
+        "最多 32 步、10 秒。打开菜单、键盘或者离开应用就停。");
+
+    /// <summary>What a player should know before using a macro.</summary>
+    public static string MacroWarning => UiLanguage.Pick(
+        "Some online games do not allow macros.", "有的联网游戏不允许用宏。");
+
+    /// <summary>Records a macro anew.</summary>
+    public static string Record => UiLanguage.Pick("Record", "录一遍");
+
+    /// <summary>Adds keys to a macro.</summary>
+    public static string AddKeys => UiLanguage.Pick("Add keys", "加按键");
+
+    /// <summary>Adds a wait to a macro.</summary>
+    public static string AddWait => UiLanguage.Pick("Add a wait", "加等待");
+
+    /// <summary>Takes a macro out of the preset.</summary>
+    public static string DeleteMacro => UiLanguage.Pick("Delete macro", "删掉宏");
+
+    /// <summary>What a screen reader says of the button that takes a step away.</summary>
+    public static string DeleteStep(int number) => UiLanguage.Pick($"Delete step {number}", $"删掉第 {number} 步");
+
+    /// <summary>What to do while a macro is recorded.</summary>
+    public static string PressToRecord => UiLanguage.Pick(
+        "Press the keys in their order. The pauses count too.", "按顺序按键，间隔也会记下来。");
+
+    /// <summary>What to do while keys are added.</summary>
+    public static string PressToAdd => UiLanguage.Pick("Press the keys that you want to add.", "按你想加的键。");
+
+    /// <summary>A step that presses a key and lets it go.</summary>
+    public static string StepTap => UiLanguage.Pick("Tap", "点一下");
+
+    /// <summary>A step that keeps a key down.</summary>
+    public static string StepHold => UiLanguage.Pick("Hold", "按住");
+
+    /// <summary>A step that lets a key go.</summary>
+    public static string StepLetGo => UiLanguage.Pick("Let go", "松开");
+
+    /// <summary>A macro without steps.</summary>
+    public static string NoSteps => UiLanguage.Pick(
+        "Nothing yet. \"Record\" takes the keys as you press them.", "还没有步骤。点“录一遍”，按顺序按键就行。");
+
+    /// <summary>A macro takes no more.</summary>
+    public static string MacroIsFull => UiLanguage.Pick("The macro is full.", "宏已经满了。");
+
+    /// <summary>The length of a macro that did not take a change, because its time is used up.</summary>
+    public static string LengthOfAFullMacro(string length) =>
+        UiLanguage.Pick($"{length}. {MacroIsFull}", $"{length}。{MacroIsFull}");
+
+    /// <summary>A time in milliseconds.</summary>
+    public static string Milliseconds(int milliseconds) => UiLanguage.Pick(
+        $"{milliseconds} ms", $"{milliseconds} 毫秒");
+
+    /// <summary>How many steps a macro has, and how long they take.</summary>
+    public static string MacroLength(int steps, int milliseconds)
+    {
+        var seconds = (milliseconds / 1000.0).ToString("0.#", CultureInfo.InvariantCulture);
+        return UiLanguage.Pick(
+            $"{(steps == 1 ? "1 step" : $"{steps} steps")} · {seconds} s", $"{steps} 步 · {seconds} 秒");
+    }
 
     /// <summary>A pause of a macro.</summary>
     public static string Pause(int milliseconds) => UiLanguage.Pick(

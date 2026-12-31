@@ -44,6 +44,7 @@ internal sealed partial class NativePageWalk
         await AdjustTheControlsAsync(root, over);
         await ChangeThePresetAsync(root, over);
         await ChangeASharedPresetAsync(root, over);
+        await TypeOnTheKeyboardAsync(root, over);
         await UseAControllerAsync(root, over);
         await EndTheGameAsync(root, over);
         if (_differences > 0)
@@ -110,19 +111,25 @@ internal sealed partial class NativePageWalk
         await AdjustOneControlAsync(over);
         await AdjustAStickAsync(over);
         await AddAControlAsync(over);
+        await ChangeWhatAControlSendsAsync(over);
         await WriteOnAControlAsync(root, over);
         await MakeThePictureSmallerAsync(root, over);
         await ChangeTheMouseAsync(over);
+
+        // Its keys take the switch of the touch mouse away, which the page of the mouse needs.
+        await MakeAMacroAsync(over);
         await TryTheControlsAsync(over);
         PressOn(over, over.Model.Controls.Editor.Done);
         await UntilAsync(
             () => !over.Panel.Hidden ? "the panel still shows" : GameDiffers(root, over), "The game after the panel");
+        await RunTheMacroAsync(over);
         await LookForItsOwnAsync(
             entry => entry?.ControlPresets?.Gamepad?.Preset is { } preset && !ShippedPresets.Names.Contains(preset),
             "The preset of the title's own");
     }
 
-    // View and Menu held together open the menu and close it, which a player with a controller alone needs.
+    // View and Menu held together open the menu and close it, which a player with a controller alone needs. A preset
+    // that is chosen in that menu counts for the controller: its button holds a key of the game.
     private async Task UseAControllerAsync(RootViewController root, OverGameView over)
     {
         var controls = over.Model.Menu.Rows.OfType<SwitchRowViewModel>().First();
@@ -137,20 +144,28 @@ internal sealed partial class NativePageWalk
         Router.Update(pad, PadState.Neutral);
         Router.Update(pad, new PadState(PadButtons.View | PadButtons.Menu));
         await UntilAsync(() => GameDiffers(root, over), "The game after the controller closed the menu");
+        Router.Update(pad, PadState.Neutral);
+        await OpenTheMenuAsync(over);
+        await ChooseInTheMenuAsync(over, ShippedPresets.Find(ShippedPresets.ToKeyboardMouse)!.Name, () => null);
+        Tap(over.Beside);
+        await UntilAsync(() => GameDiffers(root, over), "The game with a controller that sends keys");
+        Router.Update(pad, new PadState(PadButtons.A));
+        await UntilAsync(() => HeldDiffer(KeySpace), "The key that the controller holds");
         Router.Disconnected(pad);
+        await UntilAsync(() => HeldDiffer() ?? GameDiffers(root, over), "The game after the controller has gone");
     }
 
-    // With the phone's keyboard open, which the question closes for good.
+    // With the app's keyboard open, which the question closes for good.
     private async Task EndTheGameAsync(RootViewController root, OverGameView over)
     {
         await GamePictures.OpenTheKeyboardAsync(over);
         over.Button.PerformPrimaryAction();
         await UntilAsync(
             () => over.Menu.Hidden ? "the menu does not show"
-                : !GamePictures.HasKeyboard(over) ? "the phone's keyboard is gone"
+                : !GamePictures.HasKeyboard(over) ? "the keyboard is gone"
                 : ButtonsIn(over.Menu).Any(button => button.Configuration?.Title == OverlayTexts.CloseKeyboard) ? null
                 : "its button does not say that it hides the keyboard",
-            "The menu above the phone's keyboard");
+            "The menu above the keyboard");
         foreach (var yes in (bool[])[false, true])
         {
             ButtonOf(over, over.Model.Menu.End).PerformPrimaryAction();
@@ -169,11 +184,9 @@ internal sealed partial class NativePageWalk
                         : MenuDiffers(over),
                     "The menu after \"no\"");
 
-                // iOS gives the keyboard back only once the question is gone.
-                await Task.Delay(500);
                 await UntilAsync(
-                    () => GamePictures.HasKeyboard(over) ? "the phone's keyboard is back" : MenuDiffers(over),
-                    "The menu without the phone's keyboard");
+                    () => GamePictures.HasKeyboard(over) ? "the keyboard is back" : MenuDiffers(over),
+                    "The menu without the keyboard");
             }
         }
 
@@ -446,12 +459,18 @@ internal sealed partial class NativePageWalk
             "The panel after the trial");
     }
 
-    // Every text of the page can be read and reached.
+    // Every text of the page can be read and reached. A wide page needs nothing on the screen, so it stands in the
+    // middle.
     private static string? PageDiffers(OverGameView over)
     {
         var (panel, page) = (over.Panel, over.Panel.Shown);
+        var middle = over.SafeAreaLayoutGuide.LayoutFrame.GetMidX();
         return panel.Hidden || page.Window is null ? "the page does not show"
             : panel.Frame.Bottom > over.Bounds.Height || panel.Frame.Y < 0 ? $"the panel is at {panel.Frame}"
+            : Math.Abs((double)panel.Frame.Width - page.Width) > 1
+                ? $"the panel is {panel.Frame.Width} wide and not {page.Width}"
+            : !panel.LeavesTheChosenInSight && Math.Abs((double)(panel.Center.X - middle)) > 1
+                ? $"the middle of the panel is at {panel.Center.X} and not at {middle}"
             : ButtonsDiffer(panel) ?? OutOfReach(over, LabelsBesideChoices(panel));
     }
 
@@ -486,11 +505,21 @@ internal sealed partial class NativePageWalk
                 || GamePictures.HasDrawnControls(over) == over.Controls.Hidden
                 ? $"the on-screen controls {(over.Controls.Hidden ? "still show" : "do not show")}"
             : over.Controls.Hidden ? null
-            : over.Controls.Touches.Places.All
+            : TextsDiffer(over) ?? over.Controls.Touches.Places.All
                 .Where(place => !ReferenceEquals(over.HitTest(new CGPoint(place.X, place.Y), null), over.Controls))
                 .Select(place => $"a touch at {place.X}, {place.Y} misses its control")
                 .FirstOrDefault();
     }
+
+    // The numbers and the notices stand on no control and not on the button of the menu.
+    private static string? TextsDiffer(OverGameView over) => over.Texts.Hidden ? null
+        : over.Texts.Frame.IntersectsWith(over.Button.Frame)
+            ? $"the texts at {over.Texts.Frame} lie on the button of the menu at {over.Button.Frame}"
+        : over.Controls.Touches.Places.All
+            .Where(place => over.Texts.Frame.IntersectsWith(new CGRect(
+                place.X - (place.Width / 2), place.Y - (place.Height / 2), place.Width, place.Height)))
+            .Select(place => $"the texts at {over.Texts.Frame} lie on the control at {place.X}, {place.Y}")
+            .FirstOrDefault();
 
     // The view passes a finger on a control on, its end above all: a control that stayed held would stay down in the
     // game. iOS hands out its touches itself, so the walk makes one of its own.

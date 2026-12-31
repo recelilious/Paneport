@@ -34,6 +34,9 @@ public sealed partial class StepperRowViewModel : RowViewModel
     /// <summary>Gets the number with its unit.</summary>
     public string Value => _say(Number);
 
+    /// <summary>Gets the highest number with its unit, for which a view keeps room.</summary>
+    public string Widest => _say(Maximum);
+
     /// <summary>Gets whether the number can be changed now.</summary>
     [ObservableProperty]
     public partial bool CanChange { get; internal set; }

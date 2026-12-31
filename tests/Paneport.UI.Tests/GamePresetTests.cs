@@ -7,6 +7,7 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Xunit;
@@ -47,6 +48,65 @@ public sealed class GamePresetTests
     }
 
     [Fact]
+    public async Task WithAControllerTheMenuChangesThePresetThatTheControllerWorksBy()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        overlay.OpenMenuCommand.Execute(null);
+        var row = Assert.IsType<SettingRowViewModel>(overlay.Menu.Rows[0]);
+        await UntilAsync(() => row.CanChange);
+        row.Menu[1].Single(item => item.Text == "Trackpad").Command.Execute(null);
+        await UntilAsync(async () => await OwnAsync(game, id) is { Kind: ControlPresetKind.KeyboardMouse });
+
+        // It connects while the menu is open.
+        game.Input.HasOnScreenGamepad = false;
+
+        Assert.Same(row, overlay.Menu.Rows[0]);
+        await UntilAsync(() => row.CanChange);
+        Assert.Equal(("Full screen", 1), (row.Value, row.Menu.Count));
+        row.Menu[0].Single(item => item.Text == ControlPresetTexts.ToKeyboardMouse).Command.Execute(null);
+
+        Assert.Equal(ControlPresetTexts.ToKeyboardMouse, row.Value);
+        Assert.Equal(ControlPresetTexts.ToKeyboardMouse, game.Input.ControllerPreset?.Name);
+        Assert.Equal("Trackpad", overlay.Controls.Preset.Name);
+        await UntilAsync(async () => await OwnAsync(game, id) is
+        {
+            Kind: ControlPresetKind.KeyboardMouse,
+            KeyboardMouse.Preset: ShippedPresets.Trackpad,
+            Gamepad.Preset: ShippedPresets.ToKeyboardMouse,
+        });
+
+        // It goes while the menu is closed.
+        overlay.Menu.Resume.Command.Execute(null);
+        game.Input.HasOnScreenGamepad = true;
+        overlay.OpenMenuCommand.Execute(null);
+        Assert.Equal("Trackpad", row.Value);
+        await UntilAsync(() => row.CanChange);
+        Assert.Equal(("Trackpad", 2), (row.Value, row.Menu.Count));
+    }
+
+    [Fact]
+    public async Task AControllerAndTheScreenShareAPresetOfTheGamepad()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        game.Input.HasOnScreenGamepad = false;
+        overlay.OpenMenuCommand.Execute(null);
+        var row = Assert.IsType<SettingRowViewModel>(overlay.Menu.Rows[0]);
+        await UntilAsync(() => row.CanChange);
+
+        row.Menu[0].Single(item => item.Text == "Beside the picture").Command.Execute(null);
+
+        Assert.Equal("Beside the picture", game.Input.ControllerPreset?.Name);
+        Assert.Equal("Beside the picture", overlay.Controls.Preset.Name);
+        await UntilAsync(async () => await OwnAsync(game, id) is { Gamepad.Preset: ShippedPresets.BesidePicture });
+    }
+
+    [Fact]
     public async Task AControlChangesToTheOtherKindAndBack()
     {
         using var game = new GameFixture();
@@ -63,6 +123,26 @@ public sealed class GamePresetTests
         controls.Ask(AppControl.ChangePreset);
         await UntilAsync(() => controls.Preset.Kind == ControlPresetKind.Gamepad);
         await UntilAsync(async () => await OwnAsync(game, id) is null);
+    }
+
+    // The kind on the screen would change without a sign, and show only once the controller has gone.
+    [Fact]
+    public async Task AButtonOfAControllerDoesNotChangeTheKindAndSaysWhy()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        game.Input.HasOnScreenGamepad = false;
+        var (screen, controller) = (overlay.Controls.Preset, game.Input.ControllerPreset);
+
+        game.Input.AskFromController(AppControl.ChangePreset);
+        await Task.Delay(50, Token);
+
+        Assert.Same(screen, overlay.Controls.Preset);
+        Assert.Same(controller, game.Input.ControllerPreset);
+        Assert.Null(await OwnAsync(game, id));
+        Assert.StartsWith("A controller always works by", overlay.NoticeText, StringComparison.Ordinal);
     }
 
     // The other kind is asked for anew each time, because the player may have chosen another one of it in the menu.

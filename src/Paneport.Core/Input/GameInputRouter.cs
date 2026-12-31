@@ -22,6 +22,19 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private const int LeftAltUsage = 0xE2;
     private const int F4Usage = 0x3D;
 
+    // CapsLock, NumLock, and the keys of the number pad that need NumLock: the digits 1 to 0 and the point.
+    private const int CapsLockUsage = 0x39;
+    private const int NumLockUsage = 0x53;
+    private const int FirstPadDigit = 0x59;
+    private const int PadPoint = 0x63;
+
+    // In the order in which they go down with a key.
+    private static readonly (KeyModifiers Modifier, int Usage)[] s_modifiers =
+    [
+        (KeyModifiers.Control, 0xE0), (KeyModifiers.Shift, UsKeyboard.LeftShift), (KeyModifiers.Alt, LeftAltUsage),
+        (KeyModifiers.Windows, 0xE3),
+    ];
+
     private readonly IInputSink _sink;
     private readonly Func<TimeSpan, Action, IDisposable> _runLater;
     private readonly PlayerSlots _slots = new();
@@ -38,6 +51,12 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private readonly Dictionary<object, string> _categories = [];
     private readonly Dictionary<InputEventKind, long> _taken = [];
     private ControlOutput? _output;
+    private readonly ControllerPlay?[] _plays = new ControllerPlay?[PlayerSlots.Count];
+    private readonly ControllerMouse _controllerMouse = new();
+    private ControllerParts _parts = new(null);
+
+    // While this is true, what a controller's play makes of the gamepad is not sent at once but with what follows.
+    private bool _isPlaying;
     private long? _onScreenSince;
     private TimeSpan _onScreenTime;
     private long _controllerStates;
@@ -46,6 +65,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private bool _isActive;
     private bool _isBlocked;
     private bool _isTyping;
+    private bool _isNumLockPressed;
     private bool _showsOnScreenGamepad = true;
     private bool _onScreenSendsGamepad = true;
     private bool _menuPending;
@@ -90,7 +110,8 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     /// <summary>
     /// Raised after everything that the game holds was let go of: by <see cref="ReleaseAll"/>, when the
-    /// menu opened, and when no game shows any more.
+    /// menu opened, and when no game shows any more. Raised as well when a controller came or went. What the controls
+    /// and the app's keyboard hold is let go of then, and the other gamepads and a hardware keyboard stay as they are.
     /// </summary>
     public event EventHandler? Released;
 
@@ -117,9 +138,17 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
             var before = Snapshot();
             _isActive = value;
-            if (!value)
+            if (value)
+            {
+                // A game starts with both off, and another game is another Windows.
+                IsCapsLockOn = false;
+                IsNumLockOn = false;
+                _isNumLockPressed = false;
+            }
+            else
             {
                 ReleaseHeld();
+                LetGoAll();
             }
 
             Apply(before);
@@ -146,6 +175,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             if (value)
             {
                 ReleaseHeld();
+                LetGoAll();
             }
 
             UpdateAll();
@@ -160,9 +190,8 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     }
 
     /// <summary>
-    /// Gets or sets whether the phone's keyboard types (<see cref="TypeKey"/>). The keys of a hardware
-    /// keyboard are dropped meanwhile, because iOS gives them to the text view as well, and the game would
-    /// get each one twice. A change lets go of what is held, so that nothing stays pressed.
+    /// Gets or sets whether the app's keyboard is open. The on-screen controls are away meanwhile. A change lets go of
+    /// what is held, so that nothing stays pressed.
     /// </summary>
     public bool IsTyping
     {
@@ -182,10 +211,16 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             }
             else
             {
-                ReleaseKeys();
+                LetGoOfKeys();
             }
         }
     }
+
+    /// <summary>Gets whether Windows takes CapsLock for on: each press that reached the game turned it.</summary>
+    public bool IsCapsLockOn { get; private set; }
+
+    /// <summary>Gets whether Windows takes NumLock for on, by the same rule.</summary>
+    public bool IsNumLockOn { get; private set; }
 
     /// <inheritdoc/>
     public bool HasOnScreenGamepad => _isActive && _slots.Connected == 0;
@@ -244,12 +279,69 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     /// <inheritdoc/>
     public event EventHandler? TouchIgnored;
 
+    /// <inheritdoc/>
+    public event EventHandler<AppControlEventArgs>? ControllerAsked;
+
+    /// <inheritdoc/>
+    public ControlPreset? ControllerPreset
+    {
+        get => _parts.Preset;
+        set
+        {
+            if (ReferenceEquals(value, _parts.Preset))
+            {
+                return;
+            }
+
+            var before = _parts;
+            _parts = new ControllerParts(value);
+            var changed = _parts.ChangedFrom(before);
+            for (var slot = 0; slot < PlayerSlots.Count; slot++)
+            {
+                if (_controllers[slot] is { } state)
+                {
+                    // A button that does something else from now on counts only after it was up.
+                    _ignored[slot] |= state.Buttons & (PadButtons)changed;
+                    LetGo(slot);
+                }
+            }
+
+            UpdateAll();
+            Finish();
+        }
+    }
+
     private bool Passing => _isActive && !_isBlocked;
 
     // The one holder of the keys and buttons that the controls and the fingers on the picture press, so that neither
     // lets go of what the other holds.
     internal ControlOutput OutputFor(TimeProvider time, Func<TimeSpan, Action, IDisposable> runLater) =>
         _output ??= new ControlOutput(this, time, runLater);
+
+    // As the app's keyboard closes, and before it types a text. That begins with everything up: a key that is down
+    // already would not be pressed again, and a held Shift would change what is typed.
+    internal void LetGoOfKeys()
+    {
+        ReleaseHeldKeys(InputHolders.Device | InputHolders.Typed);
+        LetGoOfControllers();
+    }
+
+    // The shared output let everything go, or a keyboard's keys went up, which takes what the controllers hold by the
+    // preset with it.
+    internal void LetGoOfControllers()
+    {
+        _controllerMouse.Forget(_output);
+        for (var slot = 0; slot < PlayerSlots.Count; slot++)
+        {
+            if (_plays[slot] is { HoldsAnything: true })
+            {
+                LetGo(slot);
+                UpdateSlot(slot);
+            }
+        }
+
+        Finish();
+    }
 
     // What turns the touches into mouse input tells of a finger that it leaves alone.
     internal void IgnoreTouch() => TouchIgnored?.Invoke(this, EventArgs.Empty);
@@ -260,10 +352,17 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     public void Connected(object key, string? category = null)
     {
         var before = Snapshot();
+        var isNew = _slots.SlotOf(key) < 0;
         var slot = _slots.Connect(key);
         if (slot < 0)
         {
             return;
+        }
+
+        // What the controllers hold by the preset is let go when another one connects.
+        if (isNew)
+        {
+            LetGoAll();
         }
 
         if (category is not null)
@@ -274,6 +373,10 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         _controllers[slot] ??= PadState.Neutral;
         Apply(before);
         Finish();
+        if (isNew)
+        {
+            LetGoOfControls();
+        }
     }
 
     /// <summary>Takes a controller's new state. A controller that has no slot is ignored.</summary>
@@ -295,8 +398,13 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         }
 
         FeedChord(_chords[slot], state.Buttons);
+        var asked = Play(slot, state);
         UpdateSlot(slot);
         Finish();
+        foreach (var control in asked)
+        {
+            ControllerAsked?.Invoke(this, new AppControlEventArgs(control));
+        }
     }
 
     /// <summary>Frees a controller's slot. When it was the last controller, the on-screen gamepad may return.</summary>
@@ -310,11 +418,15 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             return;
         }
 
+        // The keys and locks of the other controllers go as well (C-0008 section 7).
+        LetGoAll();
+        _plays[slot] = null;
         _controllers[slot] = null;
         _categories.Remove(key);
         ResetChord(_chords[slot]);
         Apply(before);
         Finish();
+        LetGoOfControls();
     }
 
     /// <summary>Finds the controller of a player slot.</summary>
@@ -338,16 +450,15 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     }
 
     /// <summary>
-    /// Takes a key of a hardware keyboard, or of a control on the screen. A key that is already down, a release
-    /// of one that is not or that another still holds, and every key while <see cref="IsTyping"/> is true are
-    /// dropped.
+    /// Takes a key of a hardware keyboard, or one that a control or the app's keyboard holds. A key that is already
+    /// down, and a release of one that is not or that another still holds, are dropped.
     /// </summary>
     /// <param name="usage">The usage on the HID page 7, 1 to 65535.</param>
     /// <param name="down">Whether it went down.</param>
     /// <param name="holder">Who holds it.</param>
     public void Key(int usage, bool down, InputHolders holder = InputHolders.Device)
     {
-        if (!Passing || _isTyping || usage is < 1 or > ushort.MaxValue)
+        if (!Passing || usage is < 1 or > ushort.MaxValue)
         {
             return;
         }
@@ -357,8 +468,8 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     }
 
     /// <summary>
-    /// Takes a key of the phone's keyboard while <see cref="IsTyping"/> is true. Shift goes down before
-    /// the key and up after it, in one batch with it.
+    /// Takes a key that the app's keyboard types while <see cref="IsTyping"/> is true. What is held with it goes down
+    /// before it and up after it, in one batch with it.
     /// </summary>
     /// <param name="key">The key.</param>
     /// <param name="down">Whether it went down.</param>
@@ -369,15 +480,27 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             return;
         }
 
-        if (down && key.Shift)
+        if (down)
         {
-            SetKey(UsKeyboard.LeftShift, true);
+            foreach (var (modifier, usage) in s_modifiers)
+            {
+                if (key.Modifiers.HasFlag(modifier))
+                {
+                    SetKey(usage, true, InputHolders.Typed);
+                }
+            }
         }
 
-        SetKey(key.Usage, down);
-        if (!down && key.Shift)
+        SetKey(key.Usage, down, InputHolders.Typed);
+        if (!down)
         {
-            SetKey(UsKeyboard.LeftShift, false);
+            for (var at = s_modifiers.Length - 1; at >= 0; at--)
+            {
+                if (key.Modifiers.HasFlag(s_modifiers[at].Modifier))
+                {
+                    SetKey(s_modifiers[at].Usage, false, InputHolders.Typed);
+                }
+            }
         }
 
         Finish();
@@ -385,7 +508,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     /// <summary>
     /// Lets go of what is held, then presses Alt and F4 and releases them, in one batch, also while the
-    /// phone's keyboard types. No key stays held.
+    /// app's keyboard is open. No key stays held.
     /// </summary>
     /// <returns>False, with nothing sent, when no input passes to the game.</returns>
     public bool TryAskToClose()
@@ -489,6 +612,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     public void ReleaseAll()
     {
         ReleaseHeld();
+        LetGoAll();
         for (var slot = 0; slot < PlayerSlots.Count; slot++)
         {
             if (SourceState(slot) is not { } state)
@@ -540,6 +664,90 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
     private static int ToPosition(float value) =>
         (int)Math.Round(Math.Clamp(value, 0f, 1f) * PositionMax, MidpointRounding.AwayFromZero);
 
+    private ControllerPlay PlayOf(int slot) => _plays[slot] ??= new ControllerPlay(
+        this,
+        _time,
+        _runLater,
+        OutputFor(_time, _runLater),
+        _controllerMouse,
+        () =>
+        {
+            if (!_isPlaying)
+            {
+                UpdateSlot(slot);
+                Finish();
+            }
+        });
+
+    // Takes a controller's new state into the preset. What it gives back is what it asks of the app.
+    private List<AppControl> Play(int slot, PadState state)
+    {
+        List<AppControl> asked = [];
+        if (_parts.Preset is null)
+        {
+            return asked;
+        }
+
+        if (!Passing)
+        {
+            LetGo(slot);
+            return asked;
+        }
+
+        var wasPlaying = _isPlaying;
+        _isPlaying = true;
+        try
+        {
+            PlayOf(slot).Take(state, _parts, asked);
+        }
+        finally
+        {
+            _isPlaying = wasPlaying;
+        }
+
+        return asked;
+    }
+
+    // Lets go of what a slot's controller holds by the preset. The caller brings the slot up to date.
+    private void LetGo(int slot)
+    {
+        if (_controllers[slot] is not { } state || (_plays[slot] is null && _parts.Preset is null))
+        {
+            return;
+        }
+
+        var wasPlaying = _isPlaying;
+        _isPlaying = true;
+        try
+        {
+            PlayOf(slot).LetGo(state);
+        }
+        finally
+        {
+            _isPlaying = wasPlaying;
+        }
+    }
+
+    // What the controls and the app's keyboard hold goes when a controller comes or goes (C-0008 section 7), whether or
+    // not it is the only one.
+    private void LetGoOfControls()
+    {
+        if (_isActive)
+        {
+            ReleaseHeldKeys(InputHolders.Typed);
+            Finish();
+            Released?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void LetGoAll()
+    {
+        for (var slot = 0; slot < PlayerSlots.Count; slot++)
+        {
+            LetGo(slot);
+        }
+    }
+
     private (bool Has, bool Visible) Snapshot() => (HasOnScreenGamepad, IsOnScreenGamepadVisible);
 
     // Called after a change that can alter which source a slot has.
@@ -559,7 +767,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
         }
     }
 
-    // The overlay leaves the on-screen gamepad out while the phone's keyboard is open.
+    // The overlay leaves the on-screen gamepad out while the app's keyboard is open.
     private void TrackOnScreen()
     {
         if (IsOnScreenGamepadVisible && !_isTyping)
@@ -617,6 +825,19 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
             {
                 target = _isBlocked ? PadState.Neutral : source with { Buttons = source.Buttons & ~_ignored[slot] };
             }
+
+            if (kind == Source.Controller && _parts.Preset is not null)
+            {
+                // While the preset sends no part of a gamepad, the game sees none in this slot.
+                if (!_parts.SendsGamepad)
+                {
+                    target = null;
+                }
+                else if (target is { } plain && !_isBlocked)
+                {
+                    target = PlayOf(slot).Compose(plain, _parts);
+                }
+            }
         }
         else
         {
@@ -634,10 +855,29 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     private void SetKey(int usage, bool down, InputHolders holder = InputHolders.Device)
     {
-        if (Changes(_heldKeys, usage, down, holder))
+        // Windows starts with NumLock off, and without it the digits of the number pad move the cursor.
+        if (down && usage is >= FirstPadDigit and <= PadPoint && !_isNumLockPressed)
         {
-            Emit(InputEvent.Key(usage, down));
+            SetKey(NumLockUsage, true);
+            SetKey(NumLockUsage, false);
         }
+
+        if (!Changes(_heldKeys, usage, down, holder))
+        {
+            return;
+        }
+
+        if (down && usage == CapsLockUsage)
+        {
+            IsCapsLockOn = !IsCapsLockOn;
+        }
+        else if (down && usage == NumLockUsage)
+        {
+            IsNumLockOn = !IsNumLockOn;
+            _isNumLockPressed = true;
+        }
+
+        Emit(InputEvent.Key(usage, down));
     }
 
     // Takes down who holds a key or button now, and says whether that turns it for the game.
@@ -660,7 +900,7 @@ public sealed class GameInputRouter : IGameInput, IInputUse, IGameCloseRequest
 
     private void ReleaseHeld()
     {
-        const InputHolders Everybody = InputHolders.Device | InputHolders.Screen;
+        const InputHolders Everybody = InputHolders.Device | InputHolders.Screen | InputHolders.Typed;
         ReleaseHeldKeys(Everybody);
         ReleaseHeldButtons(Everybody);
     }

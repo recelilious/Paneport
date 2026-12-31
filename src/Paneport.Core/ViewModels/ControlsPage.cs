@@ -23,4 +23,13 @@ public enum ControlsPage
 
     /// <summary>What a finger on the picture does as the mouse.</summary>
     Mouse,
+
+    /// <summary>What the chosen control sends.</summary>
+    Sends,
+
+    /// <summary>The macro that the chosen control sends.</summary>
+    Macro,
+
+    /// <summary>The keys that fill that macro.</summary>
+    MacroKeys,
 }

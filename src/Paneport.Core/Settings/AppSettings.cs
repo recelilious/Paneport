@@ -59,6 +59,18 @@ public sealed record AppSettings
     /// </summary>
     public bool TouchMouseExplained { get; init; }
 
+    /// <summary>The least that the keys of the app's keyboard can let through, in percent of their strength.</summary>
+    public const int MinKeyboardOpacity = 20;
+
+    /// <summary>The most, at which they let nothing through.</summary>
+    public const int MaxKeyboardOpacity = 100;
+
+    /// <summary>Gets whether the app's keyboard stands at the top of the screen.</summary>
+    public bool KeyboardAtTheTop { get; init; }
+
+    /// <summary>Gets how strongly the app's keyboard is drawn, in percent.</summary>
+    public int KeyboardOpacity { get; init; } = 85;
+
     /// <summary>Gets how far the first start is.</summary>
     public FirstStartProgress FirstStart { get; init; }
 

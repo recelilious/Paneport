@@ -3,6 +3,7 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
+using Paneport.Core.Input;
 using Paneport.Core.ViewModels;
 using Xunit;
 
@@ -27,7 +28,7 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(
             (ControlsPage.All, "Full screen", "Tap a control to change it alone, or drag it"),
             (editor.Page, editor.Title, editor.Detail));
-        Assert.True(editor.CanAddFaces);
+        Assert.True(editor.Add.Command.CanExecute(null));
         Assert.False(editor.Undo.Command.CanExecute(null));
         Assert.False(editor.Back.Command.CanExecute(null));
         editor.Size.Change(120);
@@ -181,7 +182,7 @@ public sealed class ControlsEditorViewModelTests
         using var panel = await Panel.OpenAsync();
         var editor = panel.Editor;
         editor.Add.Command.Execute(null);
-        Assert.Equal(15, editor.Faces.Count);
+        Assert.Equal(16, editor.Faces.Count);
         var view = editor.Faces.Single(face => face.Face == ControlFace.View);
         Assert.Equal(("View button", ControlAction.Pad(PadPart.View)), (view.Name, view.Control.Action));
 
@@ -191,16 +192,188 @@ public sealed class ControlsEditorViewModelTests
     }
 
     [Fact]
-    public async Task APresetOfKeysAddsNoFacesAndRestoresItsOwnKind()
+    public async Task APresetOfKeysAddsKeysRatherThanFacesAndRestoresItsOwnKind()
     {
         using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse);
 
-        Assert.False(panel.Editor.CanAddFaces);
-        Assert.False(panel.Editor.Add.Command.CanExecute(null));
+        Assert.True(panel.Editor.Add.Command.CanExecute(null));
         Assert.Empty(panel.Editor.Faces);
         Assert.Equal(
             ["Tap to point", "Trackpad", "Left and right half", "Shooter"],
             panel.Editor.Restore.Select(entry => entry.Text));
+    }
+
+    [Fact]
+    public async Task AKeyOrAButtonOfTheMouseIsAddedFromTheGroups()
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse);
+        var editor = panel.Editor;
+        var choice = editor.Choice;
+        var count = panel.Preset.Controls.Count;
+
+        editor.Add.Command.Execute(null);
+        Assert.Equal((ControlsPage.Add, true, ControlChoiceGroup.Keys), (editor.Page, choice.HasGroups, choice.Shown));
+        Assert.Equal(["Keyboard", "More keys", "Mouse and more", "Macros"], choice.Group.Choices);
+        Assert.Same(KeyboardLayout.KeysToChoose(KeyboardPage.Main), choice.Keys);
+        Assert.Empty(choice.Choices);
+        Assert.Null(choice.ChosenUsage);
+
+        choice.Group.Choose(1);
+        Assert.Same(KeyboardLayout.KeysToChoose(KeyboardPage.More), choice.Keys);
+        choice.Group.Choose(2);
+        Assert.Empty(choice.Keys);
+        Assert.Equal(
+            [
+                MousePart.Left, MousePart.Right, MousePart.Middle, MousePart.Extra1, MousePart.Extra2,
+                MousePart.NotchUp, MousePart.NotchDown, MousePart.Wheel,
+            ],
+            choice.Choices.Where(one => one.Action.Kind == ControlActionKind.Mouse).Select(one => (MousePart)one.Action.Value));
+        Assert.Equal(
+            [ControlFace.Wheel, ControlFace.Stick, ControlFace.Blank], choice.Choices.TakeLast(3).Select(one => one.Face));
+        Assert.Equal("Empty button", choice.Choices[^1].Name);
+
+        choice.Group.Choose(0);
+        choice.Choose(choice.Keys.Single(key => key.Word == "R"));
+        Assert.Equal((ControlsPage.One, count + 1), (editor.Page, panel.Preset.Controls.Count));
+        var added = panel.Preset.Controls[^1];
+        Assert.Equal((ControlFace.Key, ControlAction.Key(0x15)), (added.Face, added.Action));
+
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(count, panel.Preset.Controls.Count);
+    }
+
+    [Theory]
+    [InlineData(ControlPresetKind.Gamepad)]
+    [InlineData(ControlPresetKind.KeyboardMouse)]
+    public async Task AnEmptyButtonOpensThePageOfWhatItSends(ControlPresetKind kind)
+    {
+        using var panel = await Panel.OpenAsync(kind);
+        var editor = panel.Editor;
+        editor.Add.Command.Execute(null);
+        if (kind == ControlPresetKind.Gamepad)
+        {
+            editor.Faces[^1].Command.Execute(null);
+        }
+        else
+        {
+            editor.Choice.Group.Choose(2);
+            editor.Choice.Choices[^1].Command.Execute(null);
+        }
+
+        Assert.Equal((ControlsPage.Sends, "What it sends"), (editor.Page, editor.Title));
+        Assert.Equal(
+            kind == ControlPresetKind.Gamepad ? ControlChoiceGroup.Gamepad : ControlChoiceGroup.Keys, editor.Choice.Shown);
+        editor.Back.Command.Execute(null);
+        Assert.Equal((ControlsPage.One, "Empty button"), (editor.Page, editor.Title));
+    }
+
+    [Fact]
+    public async Task WhatAButtonSendsIsChosenInOneStepAndTheSameAgainOnlyGoesBack()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        var choice = editor.Choice;
+        editor.Controls.Choose(A);
+        Assert.True(editor.HasSends);
+
+        editor.Sends.Command.Execute(null);
+        Assert.Equal(["Gamepad", "Keyboard", "More keys", "Mouse and app", "Macros"], choice.Group.Choices);
+        Assert.Equal(ControlChoiceGroup.Gamepad, choice.Shown);
+        Assert.Equal(ControlAction.Pad(PadPart.A), Assert.Single(choice.Choices, one => one.IsChosen).Action);
+        Assert.All(
+            [PadPart.B, PadPart.DPadUp, PadPart.DPadDown, PadPart.DPadLeft, PadPart.DPadRight],
+            part => Assert.Contains(choice.Choices, one => one.Action == ControlAction.Pad(part)));
+        var listed = choice.Choices;
+
+        listed.Single(one => one.IsChosen).Command.Execute(null);
+        Assert.Equal((ControlsPage.One, false), (editor.Page, editor.Undo.Command.CanExecute(null)));
+
+        editor.Sends.Command.Execute(null);
+        choice.Group.Choose(1);
+        choice.Choose(choice.Keys.Single(key => key.Word == "R"));
+        Assert.Equal((ControlsPage.One, ControlAction.Key(0x15)), (editor.Page, panel.Preset.Controls[A].Action));
+
+        editor.Sends.Command.Execute(null);
+        Assert.Equal((ControlChoiceGroup.Keys, 0x15), (choice.Shown, choice.ChosenUsage));
+        choice.Group.Choose(3);
+        Assert.Equal(
+            (ControlFace.MouseButton, ControlFace.Blank),
+            (choice.Choices[0].Face, choice.Choices[^1].Face));
+        Assert.Contains(choice.Choices, one => one.Action == ControlAction.App(AppControl.Keyboard));
+        choice.Choices[^1].Command.Execute(null);
+        Assert.Equal(ControlAction.None, panel.Preset.Controls[A].Action);
+
+        editor.Undo.Command.Execute(null);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(ControlAction.Pad(PadPart.A), panel.Preset.Controls[A].Action);
+    }
+
+    [Fact]
+    public async Task AStickHasOneShortListAndAtItsEdgeHoldsAKeyWhileItSendsKeys()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.Choose(LeftStick);
+        Assert.False(editor.HasEdge);
+
+        editor.Sends.Command.Execute(null);
+        Assert.False(editor.Choice.HasGroups);
+        Assert.Equal(
+            [
+                ControlAction.Pad(PadPart.LeftStick), ControlAction.Pad(PadPart.RightStick),
+                ControlAction.Pad(PadPart.DPad), ControlAction.Directions(DirectionKeys.Wasd),
+                ControlAction.Directions(DirectionKeys.Arrows), ControlAction.Directions(DirectionKeys.Digits),
+                ControlAction.Mouse(MousePart.Move), ControlAction.None,
+            ],
+            editor.Choice.Choices.Select(one => one.Action));
+        editor.Choice.Choices[3].Command.Execute(null);
+
+        Assert.True(editor.HasEdge);
+        var menu = editor.Edge.Menu[0];
+        Assert.Equal((6, true), (menu.Count, menu[0].IsChecked));
+        menu[1].Command.Execute(null);
+        Assert.Equal(ControlAction.Key(0xe1), panel.Preset.Controls[LeftStick].EdgeAction);
+        Assert.True(editor.Edge.Menu[0][1].IsChecked);
+
+        // What no longer fits goes with what the stick sent.
+        editor.Sends.Command.Execute(null);
+        editor.Choice.Choices[0].Command.Execute(null);
+        Assert.Equal((false, ControlAction.None), (editor.HasEdge, panel.Preset.Controls[LeftStick].EdgeAction));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APresetThatComesToSendAGamepadAloneGetsItsMouseBackInTheSameStep(bool byRemoving)
+    {
+        using var panel = await Panel.OpenAsync(ControlPresetKind.KeyboardMouse);
+        var editor = panel.Editor;
+        editor.Controls.Change("setup", preset => preset with
+        {
+            Mouse = preset.Mouse with { Movement = MouseMovement.Off, Clicks = MouseClicks.ControlsOnly },
+            Controls =
+            [
+                new(ControlFace.Key, ControlAnchor.BottomMiddle, -100, 100, ControlAction.Key(0x15)),
+                new(ControlFace.Blank, ControlAnchor.BottomMiddle, 100, 100, ControlAction.Pad(PadPart.A)),
+            ],
+        });
+        Assert.Equal(MouseMovement.Off, panel.Preset.Mouse.Movement);
+        editor.Controls.Choose(0);
+
+        if (byRemoving)
+        {
+            editor.Remove.Command.Execute(null);
+        }
+        else
+        {
+            editor.Sends.Command.Execute(null);
+            editor.Choice.Group.Choose(0);
+            editor.Choice.Choices[1].Command.Execute(null);
+        }
+
+        Assert.Equal(MouseMovement.Direct, panel.Preset.Mouse.Movement);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal(MouseMovement.Off, panel.Preset.Mouse.Movement);
     }
 
     [Fact]

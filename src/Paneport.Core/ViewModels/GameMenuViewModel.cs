@@ -45,6 +45,9 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     private string? _presetName;
     private int _presetsRound;
 
+    // Whether the row of the preset is for a real controller, which works by the title's default of its kind.
+    private bool _isForController;
+
     // The player has said yes to the end once, so the game is asked to close and the next tap ends it.
     private bool _isAsked;
 
@@ -90,7 +93,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     [ObservableProperty]
     public partial bool CanAdjust { get; private set; }
 
-    /// <summary>Gets the button of the phone's keyboard, or null where there is none.</summary>
+    /// <summary>Gets the button of the app's keyboard, or null where there is none.</summary>
     public ButtonRowViewModel? Keys { get; }
 
     /// <summary>
@@ -111,6 +114,16 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     // Shows what the game's parts say now.
     internal void Refresh()
     {
+        if (_overlay.Controls.IsControllerUsed != _isForController)
+        {
+            _isForController = !_isForController;
+            ForgetPresets();
+            if (_overlay.IsMenuOpen)
+            {
+                _ = ReadPresetsAsync();
+            }
+        }
+
         var hasControls = _input.HasOnScreenGamepad;
         if (Keys is not null)
         {
@@ -119,7 +132,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
 
         var controls = _overlay.Controls;
         CanAdjust = _input.IsOnScreenGamepadVisible && !_overlay.IsOldGamepadUsed;
-        _preset.Value = _presetName ?? controls.Preset.Name;
+        _preset.Value = _presetName ?? controls.Played.Name;
         _preset.CanChange = _preset.Menu.Count > 0;
         _controls.IsOn = _input.ShowsOnScreenGamepad;
         _controls.CanChange = hasControls;
@@ -134,9 +147,10 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
             : string.Empty;
 
         var developer = _controller.Config is { IsDeveloperModeOn: true };
+        var hasPreset = _kept?.Library is not null && _controller.Config is not null;
         RowViewModel?[] rows =
         [
-            _kept?.Library is not null && _controller.Config is not null && CanAdjust ? _preset : null,
+            hasPreset && (CanAdjust || controls.IsControllerUsed) ? _preset : null,
             _controls,
             hasSwitch ? _noMouse : null,
             _numbers,
@@ -224,15 +238,17 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
             return;
         }
 
-        _presetName = list.Find(used.Name)?.Preset.Name;
+        ControlPresetGroup[] groups = _isForController ? [list.Gamepad] : [list.Gamepad, list.KeyboardMouse];
+        var chosen = _isForController ? list.Gamepad.InForce.Name : used.Name;
+        _presetName = list.Find(chosen)?.Preset.Name;
         List<IReadOnlyList<ShelfMenuItem>> menu =
         [
-            .. new[] { list.Gamepad, list.KeyboardMouse }.Select(group => (IReadOnlyList<ShelfMenuItem>)
+            .. groups.Select(group => (IReadOnlyList<ShelfMenuItem>)
             [
                 .. group.Presets.Select(preset => new ShelfMenuItem(
                     preset.Preset.Name,
                     new RelayCommand(() => ChoosePreset(new(preset.Name, preset.Preset, group.TouchMouse))),
-                    preset.Name == used.Name,
+                    preset.Name == chosen,
                     ControlPresetTexts.OfTheKind(group.Kind))),
             ]),
         ];
@@ -244,7 +260,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
 
     private void ChoosePreset(UsedControlPreset next)
     {
-        var written = _overlay.Controls.ChangeTo(next);
+        var written = _overlay.Controls.Choose(next);
         _presetName = null;
         Refresh();
         _ = ShowKeptAsync(written);
@@ -261,7 +277,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
             return;
         }
 
-        // The phone takes the keyboard from the game for an alert, and may give it back afterwards.
+        // The keyboard would lie over the question.
         _keyboard?.Close();
         Question = new(
             OverlayTexts.EndQuestion,

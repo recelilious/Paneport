@@ -2,11 +2,11 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-29T07:24Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-29T11:18Z |
 
 Back to the [design index](README.md).
 
-A control preset says what stands on the screen while a title runs, what each control sends, and what touches on the picture do. This document records what a preset holds, where it is kept, which one a title uses, how it becomes a text, where its controls stand, what a touch on one sends, how they look, and how a player adjusts them. The rules are in `src/Paneport.Core/Controls/`, and `src/Paneport.iOS/Pages/` draws them (stages S8.5.11 to S8.5.15). It applies C-0008 sections 2 and 7 and C-0004 section 4. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+A control preset says what stands on the screen while a title runs, what each control sends, and what touches on the picture do. This document records what a preset holds, where it is kept, which one a title uses, how it becomes a text, where its controls stand, what a touch on one sends, how they look, and how a player adjusts them. The rules are in `src/Paneport.Core/Controls/`, and `src/Paneport.iOS/Pages/` draws them (stages S8.5.11 to S8.5.20). It applies C-0008 sections 2 and 7 and C-0004 section 4. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
 Since S8.5.14 the controls of a title's preset lie over its game. The on-screen gamepad from before, [input.md](input.md) section 8, stays for a comparison that the developer mode offers, until the new controls have shown on the iPhone that they are no slower. What a finger does on the picture is still that document's section 9.
 
@@ -114,7 +114,7 @@ The merged settings (`EffectiveControlPresets`, [compat-db.md](compat-db.md) sec
 | Else, the preset sends a gamepad alone, and `touchMouse` is off | Nothing. The first time that this happens to a player, a notice says where the switch is, and never again (`touchMouseExplained` in the app's settings) |
 | Else | The mouse, as the preset says, which can be none for a preset that sends more than a gamepad. Where the menu offers the switch, none counts as pointing, with tap and hold |
 
-A controller that is connected changes nothing in that: the controls are away, and the switch stays.
+While a real controller is connected, the preset of that table is the one that the controller works by (section 16).
 
 ## 6. When a title is removed
 
@@ -190,7 +190,7 @@ On the screens of the four target devices, 874 by 402 and 956 by 440 points, eve
 - **A finger belongs to the control on which it began,** wherever it goes, until it lifts. Only between A, B, X and Y may it slide, and beside all four it presses none. One of them that locks takes no part in that. A finger that is on no control belongs to the picture.
 - **Hold, lock, repeat.** A control holds down what it sends for as long as its finger, or from one touch to the next, or presses it again and again while the finger is there, 50 ms down and 50 ms up.
 - **The shortest press** (C-0008 section 7). What goes down stays down for at least 50 ms and then up for at least 50 ms. A shorter press is made longer, and a press that comes too early waits. At most one waits: a finger that taps more than ten times a second loses presses, and nothing comes long after it.
-- **Two controls that send the same** hold it down until both are free, also where one of them presses it again and again. The same goes for a control and a finger on the picture, which are counted together (section 14), and for a mouse or a keyboard: the router keeps whether a device or the screen holds a key or a button (`InputHolders`), so nobody takes it from another.
+- **Two controls that send the same** hold it down until both are free, also where one of them presses it again and again. The same goes for a control and a finger on the picture, which are counted together (section 14), and for a mouse or a keyboard: the router keeps whether a device, the screen or a text that the app types holds a key or a button (`InputHolders`), so nobody takes it from another.
 - **A stick** is pushed all the way when the finger is 0.38 of its width from its middle. `StickFeel.AnswerTo` says what the title gets for a push: nothing up to the inner end of the dead zone, then the first value, then the curve, and everything from the outer end on. Between its points the curve is a cubic, whose slope at a point is the harmonic mean of the slopes on both sides. So it has no corner, never falls and never leaves the range.
 - **A stick whose middle is where the finger lands** is also taken up by a finger up to 120 points beside it that is on no control.
 - **A double tap,** two touches within 320 ms, presses the stick's own button once, for a stick that sends one of the gamepad's.
@@ -226,6 +226,7 @@ recelilious asked for controls that cover little of the picture. So a control is
 | A stick | Nothing | That in its middle: WASD |
 | The d-pad | Four arrows | The digits or letters that its arms send |
 | A key, a blank | The name of what it sends, as on a keyboard | |
+| One direction of the d-pad on a button | An arrow, with the name of the d-pad below it, because an arrow key has the same arrow | |
 | Whatever sends a button of the mouse, the app's keyboard or a macro | A sign: a mouse with that button filled, a keyboard, an arrow | |
 
 - **The user's own word** takes the place of the name. On a key and a blank, what the control sends then stands below it, smaller, or its sign above it. A button of the gamepad says it only where that is something else than its own. On a stick the word stands alone, and a d-pad and the wheel show none. A word that is too wide for its control gets smaller.
@@ -234,6 +235,7 @@ recelilious asked for controls that cover little of the picture. So a control is
 - **No code of ours runs while UIKit lays them out** ([game-view-and-overlay.md](game-view-and-overlay.md) section 3). So the screen of the game tells `GameControlsView` its size and safe area, and the layers have no delegate.
 - **Touches.** The view is there only where `ControlTouches` finds a control (`IsOnControl`), so every other touch goes on to the game's view. A click of a mouse that is connected is no touch on a control.
 - **The menu's button** has the same look, always at its full strength.
+- **The numbers and the notices** in the middle of the upper edge stand below the menu's button where that is in the middle, and below the controls that are there, such as the keys 1 to 3 of `shooter` (`OverGamePlaces.TopOfTheTexts`). Where the upper half has no room below the controls, these do not count. While the controls are adjusted a notice stays at the edge, because the panel needs the room below it.
 
 ## 11. Adjusting them in a game
 
@@ -262,7 +264,7 @@ A preset says whether the game's picture fills the screen or stands beside the c
 - **The border** is one of five dark colors, which everything around the picture has. The picture's corners are square, because round ones would cost another pass for each frame.
 - **While a game runs** the picture is only scaled (`GameView.ShowPicture`). The game's monitor keeps the size and the shape of the start, because some games fail when their resolution changes. The panel says that the next start draws in the new size. A title that began on the whole screen therefore keeps the screen's shape when it gets smaller, and is 16:9 from its next start on.
 - **The controls come along.** Where the controls of a gamepad still are those of `full-screen` or `beside-picture`, the other way brings its own, in the same step. Controls that the player changed stay as they are, and so do those of a preset of keys.
-- **Without the controls there is no need for room.** While a controller is connected, and where the on-screen controls are turned off, the picture has the whole screen. The phone's keyboard takes the controls away for a while, too, and changes nothing about the picture.
+- **Without the controls there is no need for room.** While a controller is connected, and where the on-screen controls are turned off, the picture has the whole screen. The app's keyboard takes the controls away for a while, too, and changes nothing about the picture.
 
 ## 13. The lists, copies and codes
 
@@ -305,17 +307,69 @@ A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.
 - **The page of the panel** (`MousePage`) has the switch of section 5 at the top where it counts. While that is on, there is nothing else. On the left stand the movement and the way to click, each with a line that says what it does, and on the right what fits the two.
 - **Where the numbers come from**: the slop, the tap, the drag and the wheel are those of the two ways before S8.5.17, and the rest are first guesses. The iPhone has to show whether the speed is right.
 
-## 15. Not there yet
+## 15. What a control sends
 
-- What a control sends cannot be changed yet, and neither can a key be added (S8.5.18, S8.5.19).
-- A control that starts a macro does nothing yet (S8.5.20).
-- The numbers and the notices stand over the keys 1 to 3 of `shooter`, which a player can choose. The keys work, but cannot be read under them. Either the texts or these keys need another place. That is recelilious's choice, because the places of the controls were seen and approved.
+Since S8.5.18 the panel over a game can change what a control sends (`ControlChoiceViewModel`), and it adds keys from the same keyboard on which the player types ([input.md](input.md) section 7.1).
+
+- **Adding.** Beside keys the button "Add" opens the keyboard: a tap on a key puts it on the screen. "Mouse and more" (鼠标和其他) has the buttons and the wheel of the mouse, a stick for walking and an empty button. Beside a gamepad there are the faces of section 11 and an empty button. An empty button sends nothing yet, so the page of the next point opens for it at once.
+- **Changing.** The row "Sends" (发送) of a chosen control opens the page "What it sends" (发什么). A button has four groups: gamepad, keyboard, more keys, and mouse and app, where "app" is opening the keyboard, changing the preset and opening the menu. A stick and the d-pad have one list: the sticks, the d-pad, W A S D, the arrows, 1 2 3 4 and moving the mouse. A wheel sends the wheel. What fits is what `ControlPresetRules` allows.
+- **What stays.** The face and the word that the player wrote stay, whatever the control sends, and the kind of the preset stays with the faces (section 1). Locking or repeating goes where the new action cannot be held.
+- **At the edge** (推到底再按): a stick that sends keys holds one more while it is pushed all the way, such as Shift to run.
+- **The touch mouse comes back** where a change leaves a preset that sends a gamepad alone with the mouse turned off, because the switch of section 5 takes its place there.
+- Each change is one step of undo.
+
+## 16. A real controller
+
+Since S8.5.19 a real controller works by the title's preset of the kind `gamepad`, whatever stands on the screen (C-0008 section 7). `GameControlsViewModel` gives that preset to `GameInputRouter` (`ControllerPreset`) from the start of a game to its end, and again with every change. Without one, as in the app's input check, every controller goes through as it is. One `ControllerPlay` for each of the four slots stands between the controller and what the title gets.
+
+- **The table.** Each part of a controller does what the first control with its face does on the screen: the same action, held, locked or repeated by the rules of section 9. A part whose control the player took off the screen does its own, and a preset without any part of a gamepad leaves the whole controller as it is.
+- **What does its own** goes through in the same moment, a trigger with its whole range. A trigger that sends something else goes down at 50 percent of its way and up below 40.
+- **A stick** goes through its curve and its dead zone, as the chart of its page shows it, and what it sends follows the rules of the screen too. Only a straight curve without a dead zone changes nothing at all. So with the usual feel the preset's dead zone of 10 percent comes before the game's own.
+- **Two controllers** hold and lock for themselves. What one of them sends of a gamepad goes to its own slot, while keys and the mouse are shared: a key is up once nobody holds it, and of several sticks that move the mouse the last one counts.
+- **A title sees no gamepad** while the preset sends none, as with the controls on the screen. A part without a control then does nothing.
+- **View and Menu together** open the menu whatever they send, because the router looks for them before the preset does.
+- **Everything is let go** in each case of section 9, as another controller comes or one goes, and with the controls on the screen. What was down then counts only after it was up.
+- **What only the app does** happens as the button goes up. "Preset" (换预设) on a part of a controller changes nothing: a controller always works by a preset of the kind `gamepad`, so only the kind on the screen would change, and nobody would see it before the controller has gone. A notice says so, and that the menu has the other presets.
+- **In the menu of a game** the row of the preset stays while a controller is connected. It names the default of the kind `gamepad` and offers that kind alone. Another one counts for the controller at once and is kept for the title, and the kind on the screen stays for when the controller has gone.
+
+## 17. Macros
+
+A macro is a row of steps that one press plays (S8.5.20). A preset holds up to 8 of them within the limits of section 2, a code carries them along, and whoever takes a code in sees each step first (section 13).
+
+**Playing** (`MacroPlayer`). Whatever can press a key can start one: a control on the screen, or a button of a real controller.
+
+| It runs (`MacroPlay`) | What a press does |
+|---|---|
+| Once (一次) | One run. A press while it runs does nothing |
+| While held (按住重复) | Run after run until the finger lifts, which ends the run at once |
+| On and off (点开点停) | Run after run until the next press, which ends it at once |
+
+- **A step** taps something, holds it down, lets go of it, or waits. What goes down or up keeps the shortest press and pause of section 9, and the steps after it wait for that, so that their order stays. A part of a gamepad goes where those of the control that started the macro go: to the gamepad of the screen, or to the slot of the controller.
+- **At the end of a run** whatever it still holds goes up. Between two runs there are at least 50 ms.
+- **A run never takes longer than 10 seconds.** The limits see to that, and the player measures it as well.
+- **Everything that lets the controls go** (section 9) ends every macro at once, lets go of what it holds and forgets the steps that are left. Only a new press starts it again.
+- **Two macros** can run at the same time. A key that both hold is up once neither holds it.
+- A control stays lit for as long as its macro runs.
+
+**Making one.** On the page of what a control sends (section 15) the group "Macros" (宏) has those of the preset and "New macro" (新的宏), which opens the page of an empty one at once. On the page of a control that sends one, "Edit macro" (改宏) opens it again.
+
+- **The steps** stand on the left in their order. A tap chooses one, and right below it comes what can be changed: whether it taps, holds or lets go, or the length of the pause, on a slider whose low numbers have the most room. What is added goes after the chosen step, or to the end. A change for which the macro has no time is not taken: the choice or the slider goes back, and the page says that the macro is full.
+- **Record** (录一遍) takes the keys as the player presses them, on the app's own keyboard or among the parts of a gamepad and a mouse, in place of all steps, which stay until the first new one is in. A pause of 30 ms and more becomes a step, and one that is longer than the 5 seconds of a step becomes several. Two keys that are down at the same time become a hold and a let go each, and so does one that is held longer than a quarter of a second.
+- **When the macro is full,** the recording ends and the page says so. What is still down goes up as late as fits, so a key that is held for a minute becomes one that is held for almost ten seconds. A key that comes after a pause for which there is no time is not taken.
+- **Add keys** (加按键) opens the same page and adds without pauses. The line above the keys ends with what was added last, also in the middle of a macro. **Add a wait** (加等待) adds 100 ms.
+- **On the right** are also the name, the three ways to run with a line on the chosen one, and "Delete macro" (删掉宏). A control that sent a macro that is gone sends nothing.
+- **What the page says of itself:** at most 32 steps and 10 seconds; what stops a macro; and that some online games do not allow macros. Paneport does not know which ones, so it asks and blocks nothing.
+- One visit to the page of the keys is one step of undo, and so is every other change.
+
+## 18. Not there yet
+
+- With a controller connected the panel of section 11 does not open, because the controls that it shows are away. To change what a button of the controller sends, the player takes the controller away for a moment.
 - What a thumb and an eye have to judge: whether the controls can be read on bright and on dark games, the sizes of section 8, and in section 9 the way of a stick, the reach beside it, the time of a double tap, and the speed of the mouse and the wheel.
 - A title whose preset has the smaller picture draws in that size also when a controller is connected at its start, and its picture is then scaled up. Whether that can be seen, and how sharp a picture is whose size was changed while the game ran, is for the iPhone.
 - What the new controls cost beside the old ones: frame rate and heat on the iPhone. Until that is known the old gamepad stays.
 - `touchLayout` belongs to the old gamepad and goes with it. Nothing reads `play.touch` and `play.display`, whose places the mouse and the picture of a preset have taken. There is no conversion of old values.
 
-## 16. Tests
+## 19. Tests
 
 | What | Tests |
 |---|---|
@@ -337,7 +391,11 @@ A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.
 | Each movement with each way to click that fits it, both ends of every time and distance, the speed, the shortest press, random fingers after which nothing is down, and a button that turns the view | `TouchToMouseTests`, `ControlTouchesTests` |
 | What a title and the defaults can use, who names a shared preset, what each change writes for both, free names, what a deletion leaves, a file that cannot be read, and a save that fails | `ControlPresetLibraryTests` |
 | The page: its rows and their menus, copying to another title, a name that is refused, the question before a deletion, and both sheets of a code with each reason of a refusal | `PresetsPageTests` |
-| Another preset in a running game, the control that asks for one, and the question about a shared one with each way in which it ends | `GamePresetTests` |
+| Another preset in a running game, also for a controller, the control that asks for one, and the question about a shared one with each way in which it ends | `GamePresetTests` |
+| A real controller by a preset: each part with its own action and with another one, parts without a control, a trigger at both ends, a stick through every feel as a finger has it, the edge, the mouse, locking and repeating, the menu's two buttons, each case in which everything is let go, random input of a controller after which nothing is down, two controllers, and a title that sees no gamepad | `ControllerPlayTests` |
+| All inputs at once: fingers on the controls and on the app's keyboard, a hardware keyboard, two controllers, macros, pasted texts, the menu and another preset, at random, after which nothing is down or goes on, and nobody took a key from the hardware keyboard | `InputsTogetherTests` beside the tests of the app's keyboard |
+| Macros: each way to run on a clock of its own, both ends of each time, the order of steps that have to wait, what is held at the end, every reason to stop, two at once, the ten seconds, from the screen and from a controller, random ones after which nothing is down | `MacroPlayerTests` |
+| The page of a macro: recording with keys that overlap, long keys, pauses and the limits, what is held longer than a macro can be, adding after a step, changing one, a change that does not fit, undo, a new macro, and removing one of several | `MacroEditorViewModelTests` |
 | Where the controls stand on the screen of the simulator, that a touch on each of them reaches them, the pages of the panel, a control that is moved, sized, named, added and deleted, the trial, the switch of the touch mouse, and a finger of the walk's own on each control, which has to hold it and let it go; pictures at rest, held, over a bright game, of keys, of each page of the panel and of the old gamepad | The walk `game-walk` and the pictures `game`, `game-*` ([native-pages.md](native-pages.md) section 8) |
 | The page of the presets with its sheets, a code through iOS's paste button and the clipboard, and another and a shared preset in a game | The walks `presets-walk` and `game-walk`, and the pictures `presets`, `presets-*` |
 | The field in the settings | `ControlPresetFieldTests`, and the tests that [compat-db.md](compat-db.md) names |
@@ -345,6 +403,6 @@ A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.
 
 Not verified on a device: nothing of this has run on an iPhone.
 
-## 17. Sources
+## 20. Sources
 
 C-0008 sections 1, 2, 5 and 7, C-0004 section 4 and C-0001 section 6, and recelilious's request and decisions of 2026-12-28. The usages of the keys are those of [input.md](input.md). CRC-32 is written from its definition, and the constants of the row of numbers are a widely printed pair by D. E. Knuth and H. W. Lewis. The curve follows F. N. Fritsch and R. E. Carlson, "Monotone Piecewise Cubic Interpolation" (1980), and F. N. Fritsch and J. Butland, "A Method for Constructing Local Monotone Piecewise Cubic Interpolants" (1984), and is written from the formulas. The layouts, the look, the words and the form of the text are Paneport's own. No layout, code or program of another product was consulted.

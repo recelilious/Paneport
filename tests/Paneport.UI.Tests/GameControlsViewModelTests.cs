@@ -11,6 +11,7 @@ using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
 using Paneport.Tests.Fakes;
 using Xunit;
 
@@ -400,7 +401,7 @@ public sealed class GameControlsViewModelTests
         Assert.Null((await EntryAsync(game, id)).ControlPresets!.Gamepad);
     }
 
-    // A controller needs no room beside the picture. The phone's keyboard takes the controls away for a while only.
+    // A controller needs no room beside the picture. The app's keyboard takes the controls away for a while only.
     [Fact]
     public async Task ThePictureLeavesRoomForTheControlsWhileTheyAreUsed()
     {
@@ -529,6 +530,88 @@ public sealed class GameControlsViewModelTests
         Assert.False(overlay.IsMenuOpen);
         Assert.True(controls.IsAdjusting);
         Assert.False(keyboard.IsOpen);
+    }
+
+    [Fact]
+    public async Task ControllersWorkByTheGamepadPresetFromTheStartToTheEndWhateverIsOnTheScreen()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        await UseKeysAsync(game, id);
+        using var overlay = Overlay(game);
+        Assert.Null(game.Input.ControllerPreset);
+
+        await game.Controller.LaunchAsync(id, Token);
+
+        var given = game.Input.ControllerPreset;
+        Assert.Equal(ControlPresetKind.Gamepad, given?.Kind);
+        Assert.Equal(ControlPresetKind.KeyboardMouse, overlay.Controls.Preset.Kind);
+
+        // Another preset of keys on the screen leaves it alone, one of the gamepad is taken.
+        overlay.OpenMenuCommand.Execute(null);
+        var row = Assert.IsType<SettingRowViewModel>(overlay.Menu.Rows[0]);
+        await ChooseAsync(row, "Trackpad");
+        Assert.Same(given, game.Input.ControllerPreset);
+        await ChooseAsync(row, "Beside the picture");
+        var beside = game.Input.ControllerPreset;
+        Assert.Equal("Beside the picture", beside?.Name);
+        await ChooseAsync(row, "Left and right half");
+        Assert.Same(beside, game.Input.ControllerPreset);
+
+        game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 7, 0));
+        game.Dispatcher.RunPending();
+
+        Assert.Null(game.Input.ControllerPreset);
+    }
+
+    [Fact]
+    public async Task ControllersFollowAChangeWhileThePanelIsOpen()
+    {
+        using var game = new GameFixture();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+        Adjust(overlay);
+
+        overlay.Controls.Editor.Size.Change(80);
+
+        Assert.Equal(80, game.Input.ControllerPreset?.Size);
+    }
+
+    [Fact]
+    public async Task TheTouchMouseFollowsTheGamepadPresetWhileAControllerIsConnected()
+    {
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        await UseKeysAsync(game, id);
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(id, Token);
+        overlay.OpenMenuCommand.Execute(null);
+        Assert.DoesNotContain(overlay.Menu.Rows, row => row.Name == "Disable the touch mouse");
+        Assert.Equal(MouseMovement.Direct, game.Input.TouchMouse.Movement);
+
+        game.Input.HasOnScreenGamepad = false;
+
+        Assert.True(overlay.Menu.NoMouse().IsOn);
+        Assert.Equal(MouseMovement.Off, game.Input.TouchMouse.Movement);
+        overlay.Menu.NoMouse().Change(false);
+        Assert.Equal(MouseMovement.Direct, game.Input.TouchMouse.Movement);
+        await UntilAsync(async () => (await EntryAsync(game, id)).ControlPresets?.Gamepad?.TouchMouse == true);
+
+        game.Input.HasOnScreenGamepad = true;
+        Assert.DoesNotContain(overlay.Menu.Rows, row => row.Name == "Disable the touch mouse");
+    }
+
+    [Fact]
+    public async Task AControllersPartCanAskForWhatAControlCan()
+    {
+        using var game = new GameFixture();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+        game.Input.HasOnScreenGamepad = false;
+
+        game.Input.AskFromController(AppControl.Menu);
+
+        Assert.True(overlay.IsMenuOpen);
     }
 
     [Fact]
@@ -677,15 +760,21 @@ public sealed class GameControlsViewModelTests
     private static TitlePlaySettings Kept(GameFixture game) =>
         new(game.Workspace.Compat, game.Fakes.Log, game.Workspace.Presets, game.Fakes.Settings);
 
+    private static async Task ChooseAsync(SettingRowViewModel row, string preset)
+    {
+        await UntilAsync(() => Task.FromResult(row.CanChange));
+        row.Menu.SelectMany(section => section).Single(item => item.Text == preset).Command.Execute(null);
+    }
+
     private static GameOverlayViewModel Overlay(GameFixture game) =>
         new(game.Controller, game.Monitor, game.Input, kept: Kept(game));
 
-    // The phone's keyboard needs the router, which then is the overlay's input too.
+    // The app's keyboard needs the router, which then is the overlay's input too.
     private static (GameInputRouter Router, GameKeyboard Keyboard) Keyboard(GameFixture game)
     {
         static IDisposable never(TimeSpan delay, Action action) => new GameOverlayKeyboardTests.NoTimer();
         var router = new GameInputRouter(new GameOverlayKeyboardTests.NoSink(), game.Fakes.Time, never) { IsActive = true };
-        return (router, new GameKeyboard(router, new FakeKeyboardPanel(), never));
+        return (router, new GameKeyboard(router, game.Fakes.Time, never));
     }
 
     private static async Task UseKeysAsync(GameFixture game, TitleId id) => await game.Workspace.Device.UpdateAsync(

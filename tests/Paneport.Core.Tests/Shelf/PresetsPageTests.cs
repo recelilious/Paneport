@@ -64,6 +64,7 @@ public sealed class PresetsPageTests : IDisposable
     public async Task ARowKeepsItsObjectAndANewPresetBecomesTheDefault()
     {
         var page = await OpenAsync(null);
+        Assert.Equal("A real controller works by the default one of these.", page.Groups.Single(group => group.Key == "gamepad").Footer);
         var full = Rows(page, "gamepad")[0];
 
         await RunAsync(page, page.Add, "New gamepad controls");
@@ -188,7 +189,7 @@ public sealed class PresetsPageTests : IDisposable
         const char From = (char)0x2068, To = (char)0x2069;
         Assert.Equal(
             [
-                $"{From}Run{To} (once): hold Shift → W → wait 200 ms → release Shift",
+                $"{From}Run{To} (once): hold Shift → W → wait 200 ms → let go of Shift",
                 $"{From}Dig{To} (again and again while held): W → wait 100 ms",
                 $"{From}Walk{To} (again and again until the next touch): W",
             ],

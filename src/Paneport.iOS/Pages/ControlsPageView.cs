@@ -3,6 +3,7 @@
 
 using CoreGraphics;
 using Paneport.Core.Controls;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
@@ -12,6 +13,9 @@ namespace Paneport.IOS.Pages;
 // A page of the panel that adjusts the on-screen controls. The panel draws the one that shows with every change.
 internal abstract class ControlsPageView : UIStackView
 {
+    // A little lower than in the menu, so that all of a button's page is in sight on a phone 402 points high.
+    private const int HeightOfARow = 44;
+
     protected ControlsPageView(ControlsEditorViewModel model)
     {
         Model = model;
@@ -30,7 +34,7 @@ internal abstract class ControlsPageView : UIStackView
 
     protected GameMenuRow Row(RowViewModel row)
     {
-        var view = new GameMenuRow(row);
+        var view = new GameMenuRow(row, HeightOfARow);
         AddArrangedSubview(view);
         return view;
     }
@@ -97,7 +101,6 @@ internal sealed class AllControlsPage : ControlsPageView
     {
         _size.Draw();
         _opacity.Draw();
-        _add.Hidden = !Model.CanAddFaces;
         _add.Enabled = Model.Add.Command.CanExecute(null);
 
         // The view may be there before the game's own preset is.
@@ -121,6 +124,9 @@ internal sealed class OneControlPage : ControlsPageView
     private readonly SliderLine _size;
     private readonly SliderLine _opacity;
     private readonly UIView _follow;
+    private readonly GameMenuRow _sends;
+    private readonly UIView _macro;
+    private readonly GameMenuRow _edge;
     private readonly GameMenuRow _press;
     private readonly GameMenuRow _middle;
     private readonly GameMenuRow _feel;
@@ -135,7 +141,11 @@ internal sealed class OneControlPage : ControlsPageView
         // It comes while the finger is on the slider above, which stays where it is.
         _follow = new UIStackView([Gap(), ControlsPanel.Words(model.FollowOpacity, GameMenuRow.PaleButton())]);
         AddArrangedSubview(_follow);
-        (_press, _middle, _feel, _word) = (Row(model.Press), Row(model.Middle), Row(model.Feel), Row(model.Word));
+        _sends = Row(model.Sends);
+        _macro = new UIStackView([Gap(), ControlsPanel.Words(model.EditMacro, GameMenuRow.PaleButton())]);
+        AddArrangedSubview(_macro);
+        (_edge, _press) = (Row(model.Edge), Row(model.Press));
+        (_middle, _feel, _word) = (Row(model.Middle), Row(model.Feel), Row(model.Word));
     }
 
     public UISlider Size => _size.Slider;
@@ -147,6 +157,9 @@ internal sealed class OneControlPage : ControlsPageView
         _size.Draw();
         _opacity.Draw(isFaint: !Model.HasOwnOpacity);
         _follow.Hidden = !Model.HasOwnOpacity;
+        _sends.Hidden = !Model.HasSends;
+        _macro.Hidden = !Model.HasMacro;
+        _edge.Hidden = !Model.HasEdge;
         _press.Hidden = !Model.HasPress;
         _middle.Hidden = _feel.Hidden = !Model.IsStick;
         _word.Hidden = !Model.HasWord;
@@ -154,7 +167,7 @@ internal sealed class OneControlPage : ControlsPageView
 
     public override void Leave()
     {
-        foreach (var row in (GameMenuRow[])[_press, _middle, _feel, _word])
+        foreach (var row in (GameMenuRow[])[_sends, _edge, _press, _middle, _feel, _word])
         {
             row.Leave();
         }
@@ -260,7 +273,8 @@ internal sealed class AddControlsPage : ControlsPageView
 
         foreach (var line in Model.Faces.Chunk(InALine))
         {
-            AddArrangedSubview(new UIStackView([.. line.Select(ButtonFor)])
+            var room = Enumerable.Range(0, InALine - line.Length).Select(_ => new UIView());
+            AddArrangedSubview(new UIStackView([.. line.Select(ButtonFor), .. room])
             {
                 Distribution = UIStackViewDistribution.FillEqually,
                 Spacing = 8,
@@ -272,7 +286,9 @@ internal sealed class AddControlsPage : ControlsPageView
     {
         var configuration = GameMenuRow.PaleButton();
         configuration.CornerStyle = UIButtonConfigurationCornerStyle.Large;
-        configuration.Image = ControlPictures.Small(addition.Control, s_plain, 72, 52);
+        var control = addition.Face != ControlFace.Blank ? addition.Control
+            : addition.Control with { Label = ControlPresetTexts.Empty };
+        configuration.Image = ControlPictures.Small(control, s_plain, 72, 52);
         configuration.ContentInsets = new NSDirectionalEdgeInsets(6, 4, 6, 4);
         var button = UIButton.GetButton(
             configuration, UIAction.Create(string.Empty, null, null, _ => addition.Command.Run()));

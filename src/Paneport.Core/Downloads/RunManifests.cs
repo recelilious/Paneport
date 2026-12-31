@@ -6,7 +6,9 @@ namespace Paneport.Core.Downloads;
 // Gets the manifests of a download: from its folder, else from Steam, saved before any chunk is
 // written (section 11). When Steam no longer gives a manifest, the app is read again once and the
 // manifests that it has now are taken instead, whatever other manifests were had already. Before
-// the commit, every manifest is checked once more.
+// the commit, every manifest is checked once more. A manifest that arrives from Steam says whether
+// a file of it has the flag CustomExecutable, which is noted in the record, since the kept format
+// does not hold it.
 internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, DownloadFolder folder, ContentRetry retry, IRunSink sink)
 {
     // Rounds in a row in which every server refused a manifest, with the session logged on.
@@ -23,9 +25,13 @@ internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, Do
             {
                 for (var i = 0; i < result.Length; i++)
                 {
-                    var version = record.Depots[i].Version;
-                    result[i] = await folder.LoadManifestAsync(version, cancellationToken).ConfigureAwait(false)
-                        ?? await FetchAsync(version, cancellationToken).ConfigureAwait(false);
+                    // A kept manifest without a noted answer is fetched again, so that it never
+                    // counts as one without the flag.
+                    var depot = record.Depots[i];
+                    var kept = await folder.LoadManifestAsync(depot.Version, cancellationToken).ConfigureAwait(false);
+                    result[i] = kept is not null && depot.CustomExecutable is not null
+                        ? kept
+                        : await FetchAsync(depot, cancellationToken).ConfigureAwait(false);
                 }
 
                 return result!;
@@ -51,15 +57,14 @@ internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, Do
     }
 
     // Checks that every manifest of the record is in the folder and whole, just before the phase
-    // `committing` is saved, and gets again from Steam and saves each one that is not. The record
-    // is not changed here: the files are written, so the manifests must be the same ones.
+    // `committing` is saved, and gets again from Steam and saves each one that is not. The record's
+    // versions are not changed here: the files are written, so the manifests must be the same ones.
     internal async Task EnsureSavedAsync(CancellationToken cancellationToken)
     {
         foreach (var depot in record.Depots)
         {
             _refusedRounds = 0;
-            var version = depot.Version;
-            if (await folder.LoadManifestAsync(version, cancellationToken).ConfigureAwait(false) is not null)
+            if (await folder.LoadManifestAsync(depot.Version, cancellationToken).ConfigureAwait(false) is not null)
             {
                 continue;
             }
@@ -68,7 +73,7 @@ internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, Do
             {
                 try
                 {
-                    await FetchAsync(version, cancellationToken).ConfigureAwait(false);
+                    await FetchAsync(depot, cancellationToken).ConfigureAwait(false);
                     break;
                 }
                 catch (ContentGaveUp gaveUp)
@@ -103,15 +108,22 @@ internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, Do
         await retry.WaitForSteamAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    // Asks Steam for a manifest and saves it. Gives up with ContentGaveUp.
-    private async Task<DepotManifestData> FetchAsync(DepotVersion version, CancellationToken cancellationToken)
+    // Asks Steam for a manifest, saves it and notes its answer. Gives up with ContentGaveUp.
+    private async Task<DepotManifestData> FetchAsync(DownloadDepot depot, CancellationToken cancellationToken)
     {
+        var version = depot.Version;
         var manifest = await retry.RunAsync(
             token => env.Content.GetManifestAsync(version, token),
             fetched => fetched.DepotId == version.DepotId && fetched.ManifestId == version.ManifestId,
             forManifest: true,
             cancellationToken).ConfigureAwait(false);
         await folder.SaveManifestAsync(version, manifest, cancellationToken).ConfigureAwait(false);
+        if (manifest.HasCustomExecutable is { } flag && depot.CustomExecutable != flag)
+        {
+            depot.CustomExecutable = flag;
+            await SaveRecordAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         return manifest;
     }
 
@@ -123,11 +135,29 @@ internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, Do
             return false;
         }
 
+        // A depot whose version stays keeps the answer that was noted for its manifest.
+        foreach (var depot in fresh.Depots)
+        {
+            depot.CustomExecutable ??= record.Depots.Find(had => had.Version == depot.Version)?.CustomExecutable;
+        }
+
         record.Depots = [.. fresh.Depots];
         record.BuildId = fresh.BuildId;
+
+        // What Steam said belongs to these manifests now. A download without facts stays without.
+        if (record.SteamFacts is not null)
+        {
+            record.SteamFacts = fresh.SteamFacts;
+        }
+
+        await SaveRecordAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task SaveRecordAsync(CancellationToken cancellationToken)
+    {
         sink.RecordChanged(record.Clone());
         await folder.SaveRecordAsync(record.Clone(), cancellationToken).ConfigureAwait(false);
-        return true;
     }
 
     private static bool SameVersions(List<DownloadDepot> left, IReadOnlyList<DownloadDepot> right) =>

@@ -129,8 +129,9 @@ internal static class AppInfoReader
     // Reads what the library needs from an app's information (library-and-downloads.md sections 3
     // and 4). Returns null when nothing useful is in it: no information, or neither a common nor a
     // depots section. Text where a section is expected, numbers out of range and missing parts
-    // never throw; a depot whose fields cannot be read is left out.
-    public static LibraryAppInfo? ReadLibraryApp(uint appId, KeyValueNode? info)
+    // never throw; a depot whose fields cannot be read is left out. missingToken says that Steam
+    // marked the information as incomplete.
+    public static LibraryAppInfo? ReadLibraryApp(uint appId, KeyValueNode? info, bool missingToken = false)
     {
         if (info is null || (!IsSection(info["common"]) && !IsSection(info["depots"])))
         {
@@ -162,7 +163,85 @@ internal static class AppInfoReader
             string.IsNullOrWhiteSpace(installFolder) ? null : installFolder,
             build is <= uint.MaxValue ? (uint?)build : null,
             depots,
-            CoverOf(common));
+            CoverOf(common),
+            ReadFacts(info, missingToken));
+    }
+
+    // What Steam says for the signs of CEG and the program (C-0007 section 5, steam-service.md
+    // section 6). Valve describes neither the keys nor the parts of a launch option, so their names
+    // rest on public descriptions, and what stands there is kept without judging it.
+    private static SteamAppFacts ReadFacts(KeyValueNode info, bool missingToken)
+    {
+        var config = ConfigOf(info);
+        var launch = config?["launch"]?.Children.Where(IsSection).Select(ReadLaunchOption).ToList();
+        return new SteamAppFacts(missingToken, config is not null, ReadKeys(info, missingToken), launch ?? []);
+    }
+
+    // The keys of an app that may mark CEG: found where the config section holds one of the whole
+    // name, and not found only where the information was read whole. Without it, without its config
+    // section or with a missing token, a key that is not there is not read.
+    public static SteamCegKeys ReadKeys(KeyValueNode? info, bool missingToken)
+    {
+        var config = info is null ? null : ConfigOf(info);
+        SteamKeyState stateOf(string name) =>
+            config?[name] is not null ? SteamKeyState.Found
+            : config is null || missingToken ? SteamKeyState.NotRead
+            : SteamKeyState.NotFound;
+
+        return new SteamCegKeys(stateOf("cegpublickey"), stateOf("checkguid"), stateOf("checkguids"));
+    }
+
+    private static KeyValueNode? ConfigOf(KeyValueNode info) => IsSection(info["config"]) ? info["config"] : null;
+
+    // One launch option with its parts and the conditions of its own config section. A part without
+    // a member of its own is kept by its name. A condition that Paneport does not know is kept as
+    // such, and so is a known part or condition that is a section where a value is expected, or
+    // that stands there twice, so that nothing is read past.
+    private static SteamLaunchOption ReadLaunchOption(KeyValueNode option)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var parts = new List<SteamLaunchPart>();
+        var conditions = new List<SteamLaunchPart>();
+        void keep(KeyValueNode node, bool known, List<SteamLaunchPart> others)
+        {
+            var name = node.Name.ToLowerInvariant();
+            if (!known)
+            {
+                others.Add(new SteamLaunchPart(node.Name, node.Value));
+            }
+            else if (node.Value is null || !values.TryAdd(name, node.Value))
+            {
+                conditions.Add(new SteamLaunchPart(node.Name, node.Value));
+            }
+        }
+
+        foreach (var node in option.Children)
+        {
+            if (string.Equals(node.Name, "config", StringComparison.OrdinalIgnoreCase) && IsSection(node))
+            {
+                foreach (var condition in node.Children)
+                {
+                    keep(condition, condition.Name.ToLowerInvariant() is "oslist" or "osarch" or "betakey" or "ownsdlc", conditions);
+                }
+            }
+            else
+            {
+                keep(node, node.Name.ToLowerInvariant() is "executable" or "arguments" or "workingdir" or "type" or "description", parts);
+            }
+        }
+
+        return new SteamLaunchOption(
+            values.GetValueOrDefault("executable"),
+            values.GetValueOrDefault("arguments"),
+            values.GetValueOrDefault("workingdir"),
+            values.GetValueOrDefault("type"),
+            values.GetValueOrDefault("description"),
+            values.GetValueOrDefault("oslist"),
+            values.GetValueOrDefault("osarch"),
+            values.GetValueOrDefault("betakey"),
+            values.GetValueOrDefault("ownsdlc"),
+            parts,
+            conditions);
     }
 
     // The cover's file (C-0007 section 4): in the language of the interface, else in English, else in the first one that

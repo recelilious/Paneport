@@ -183,7 +183,12 @@ internal sealed class SteamKitContent : ISteamContent, IDisposable
             });
         }
 
-        return new DepotManifestData(depotId, manifestId, files);
+        // One answer for the whole manifest: the library keeps only whether any file has the flag,
+        // which marks CEG (C-0007 section 5).
+        return new DepotManifestData(depotId, manifestId, files)
+        {
+            HasCustomExecutable = (manifest.Files ?? []).Exists(file => file.Flags.HasFlag(EDepotFileFlag.CustomExecutable)),
+        };
     }
 
     // A file's chunk entries. Every one is part of the file, and one without a valid ID could be

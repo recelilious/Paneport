@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Steam;
 using Paneport.Steam.Apps;
 using Paneport.Steam.Ports;
 using Paneport.Steam.Tests.Fakes;
@@ -216,6 +217,90 @@ public sealed class AppInfoReaderTests
             var info = Section("appinfo", Section("common", children));
             Assert.Null(AppInfoReader.ReadLibraryApp(AppId, info)!.Cover);
         });
+    }
+
+    private static KeyValueNode WithConfig(params KeyValueNode[] config) =>
+        Section("appinfo", Section("common", Value("name", "Lantern Test App")), Section("config", config));
+
+    [Theory]
+    [InlineData("cegpublickey", "Found", "NotFound", "NotFound")]
+    [InlineData("CEGPublicKey", "Found", "NotFound", "NotFound")]
+    [InlineData("checkguid", "NotFound", "Found", "NotFound")]
+    [InlineData("CheckGUIDs", "NotFound", "NotFound", "Found")]
+    [InlineData("ceg", "NotFound", "NotFound", "NotFound")]
+    [InlineData("oldcegpublickey", "NotFound", "NotFound", "NotFound")]
+    [InlineData("checkguid2", "NotFound", "NotFound", "NotFound")]
+    public void EachKeyOfCegIsFoundByItsWholeName(string name, string publicKey, string checkGuid, string checkGuids)
+    {
+        var facts = AppInfoReader.ReadLibraryApp(AppId, WithConfig(Value("installdir", "lantern"), Value(name, "x")))!.Facts;
+
+        Assert.True(facts.HasConfig);
+        Assert.Equal((publicKey, checkGuid, checkGuids), (facts.Keys.CegPublicKey.ToString(), facts.Keys.CheckGuid.ToString(), facts.Keys.CheckGuids.ToString()));
+    }
+
+    [Fact]
+    public void AKeyThatIsNotThereIsNotReadWithoutTheConfigSectionOrTheToken()
+    {
+        var none = Section("appinfo", Section("common", Value("name", "Lantern Test App")));
+        var noSection = Section("appinfo", Section("common", Value("name", "Lantern Test App")), Value("config", "x"));
+        var incomplete = WithConfig(Section("checkguid", Value("0", "x")));
+
+        Assert.All([none, noSection], info =>
+        {
+            var facts = AppInfoReader.ReadLibraryApp(AppId, info)!.Facts;
+            Assert.False(facts.HasConfig);
+            Assert.Equal(SteamCegKeys.NotRead, facts.Keys);
+        });
+        var withoutToken = AppInfoReader.ReadLibraryApp(AppId, incomplete, missingToken: true)!.Facts;
+        Assert.True(withoutToken.MissingToken);
+        Assert.Equal(new SteamCegKeys(SteamKeyState.NotRead, SteamKeyState.Found, SteamKeyState.NotRead), withoutToken.Keys);
+        Assert.Equal(SteamCegKeys.NotRead, AppInfoReader.ReadKeys(null, missingToken: false));
+    }
+
+    [Fact]
+    public void ReadsTheLaunchOptionsWithTheirPartsAndConditions()
+    {
+        var facts = AppInfoReader.ReadLibraryApp(AppId, WithConfig(Section(
+            "launch",
+            Section(
+                "0",
+                Value("Executable", "bin\\lantern.exe"),
+                Value("arguments", "-x"),
+                Value("workingdir", "data"),
+                Value("type", "default"),
+                Value("description", "Play"),
+                Section("config", Value("oslist", "windows"), Value("OSArch", "64"), Value("betakey", "staging"), Value("ownsdlc", "4100000999"))),
+            Section(
+                "1",
+                Value("executable", "other.exe"),
+                Value("nameloc", "x"),
+                Section("description_loc", Value("english", "x")),
+                Section("arguments", Value("0", "x")),
+                Value("executable", "second.exe"),
+                Section("config", Value("Realm", "lantern"), Section("oslist", Value("0", "x")))),
+            Section("2", Value("config", "x")),
+            Value("3", "no option"))))!.Facts;
+
+        Assert.Equal(3, facts.Launch.Count);
+        var first = facts.Launch[0];
+        Assert.Equal(
+            ("bin\\lantern.exe", "-x", "data", "default", "Play"),
+            (first.Executable, first.Arguments, first.WorkingDirectory, first.Type, first.Description));
+        Assert.Equal(("windows", "64", "staging", "4100000999"), (first.OsList, first.Architecture, first.BetaKey, first.OwnsDlc));
+        Assert.Empty(first.OtherParts);
+        Assert.Empty(first.OtherConditions);
+        var second = facts.Launch[1];
+        Assert.Equal(("other.exe", null, null), (second.Executable, second.Arguments, second.OsList));
+        Assert.Equal([new("nameloc", "x"), new("description_loc", null)], second.OtherParts);
+        Assert.Equal(["arguments", "executable", "Realm", "oslist"], second.OtherConditions.Select(part => part.Name));
+        Assert.Equal([new("config", "x")], facts.Launch[2].OtherParts);
+    }
+
+    [Fact]
+    public void WithoutALaunchSectionThereAreNoLaunchOptions()
+    {
+        Assert.Empty(AppInfoReader.ReadLibraryApp(AppId, WithConfig(Value("installdir", "lantern")))!.Facts.Launch);
+        Assert.Empty(AppInfoReader.ReadLibraryApp(AppId, WithConfig(Value("launch", "x")))!.Facts.Launch);
     }
 
     private static KeyValueNode WithCovers(params KeyValueNode[] sizes) => Section(

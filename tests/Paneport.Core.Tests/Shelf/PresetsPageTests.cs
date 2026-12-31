@@ -245,7 +245,7 @@ public sealed class PresetsPageTests : IDisposable
     [InlineData("", "")]
     [InlineData("hello", "There is no code of a preset in this text.")]
     [InlineData("PP1-zz123", "A part of the code is missing or changed. Copy the whole code again.")]
-    [InlineData("PP2-0A123456789", "A newer version of Paneport made this code. Update the app to use it.")]
+    [InlineData("PP3-0A123456789", "A newer version of Paneport made this code. Update the app to use it.")]
     public async Task ATextWithoutAPresetSaysWhy(string text, string problem)
     {
         var page = await OpenAsync(_id);
@@ -303,6 +303,29 @@ public sealed class PresetsPageTests : IDisposable
     }
 
     // The picture is drawn from the object, which a reading that finds the same must therefore keep.
+    // C-0008 section 7: the shape of a preset goes before the title's own, and the row of that says so.
+    [Fact]
+    public async Task TheShapeOfThePictureIsThePresetsWhereItNamesOne()
+    {
+        var navigator = new Core.Tests.FakeNavigator();
+        var settings = TitleSettings(navigator);
+        await settings.LoadAsync(Token);
+        var row = settings.Rows.Single(row => row.Name == "Aspect ratio");
+        Assert.Equal(("Fill the screen", true), (row.Value, row.CanChange));
+
+        var framed = Gamepad("Kite") with
+        {
+            Picture = new() { IsBesideControls = true, Frame = new(PictureShape.Ratio3x4, 81, 500, 1000) },
+        };
+        await _library.AddAsync(_id, framed, choose: true);
+        await settings.LoadAsync(Token);
+        Assert.Equal(("Set by the control preset", false), (row.Value, row.CanChange));
+
+        await _library.ChooseAndUseAsync(_id, ShippedPresets.BesidePicture);
+        await settings.LoadAsync(Token);
+        Assert.Equal(("Fill the screen", true), (row.Value, row.CanChange));
+    }
+
     [Fact]
     public async Task ThePresetOfTheCardStaysTheSameObjectWhileItReadsTheSame()
     {

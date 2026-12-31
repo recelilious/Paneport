@@ -3,8 +3,8 @@
 
 namespace Paneport.Core.Controls;
 
-// The bits of a preset in the first form of its text. The order, the widths and the numbers of the enumerations are
-// part of the form: they stay as they are, and anything new needs a form of its own (ControlPresetCode).
+// The bits of a preset in the forms of its text. The order, the widths and the numbers of the enumerations are part of
+// a form: they stay as they are, and anything new needs a form of its own (ControlPresetCode).
 internal static class ControlPresetBits
 {
     // What makes a place to the left of its anchor a positive number.
@@ -18,13 +18,35 @@ internal static class ControlPresetBits
     private const int FirstApp = 44;
     private const int FirstMacro = 52;
 
+    // The first form that has room for all of a preset. So a preset without anything new has the same text as before,
+    // which an older app reads too.
+    public static ControlPresetForm FormOf(ControlPreset preset) =>
+        preset.Picture.Frame is null && preset.MenuButton == new PresetMenuButton()
+            ? ControlPresetForm.First
+            : ControlPresetForm.Second;
+
     public static byte[] Pack(ControlPreset preset)
     {
+        var isSecond = FormOf(preset) == ControlPresetForm.Second;
         var bits = new BitWriter();
         bits.Write((int)preset.Kind, 1);
         bits.Write(preset.Name, 6);
+        if (isSecond)
+        {
+            // Whether the preset is for a phone that is held upright, which this app has none of.
+            bits.Write(false);
+        }
+
         bits.Write(preset.Picture.IsBesideControls);
-        bits.Write(preset.Picture.Size, 7);
+        if (isSecond)
+        {
+            PackFrame(bits, preset.Picture);
+        }
+        else
+        {
+            bits.Write(preset.Picture.Size, 7);
+        }
+
         bits.Write((int)preset.Picture.Border, 3);
         bits.Write(preset.Size, 8);
         bits.Write(preset.Strength, 7);
@@ -35,6 +57,11 @@ internal static class ControlPresetBits
         bits.Write(preset.Mouse.Speed, 7);
         bits.Write(preset.Mouse.FastGoesFurther);
         bits.Write(preset.Mouse.WheelFollowsFinger);
+        if (isSecond)
+        {
+            PackMenuButton(bits, preset.MenuButton);
+        }
+
         PackStick(bits, preset.LeftStick);
         PackStick(bits, preset.RightStick);
         bits.Write(preset.Controls.Count, 6);
@@ -52,14 +79,22 @@ internal static class ControlPresetBits
         return bits.ToArray();
     }
 
-    // The preset, whose numbers still have to be checked, or null when the bits end too soon.
-    public static ControlPreset? Unpack(byte[] content)
+    // The preset, whose numbers still have to be checked, or null when the bits end too soon. One for a phone that is
+    // held upright comes from a newer app, and what it says about places would mean something else here.
+    public static (ControlPreset? Preset, bool IsNewer) Unpack(byte[] content, ControlPresetForm form)
     {
+        var isSecond = form == ControlPresetForm.Second;
         var bits = new BitReader(content);
         var kind = (ControlPresetKind)bits.Read(1);
-        var preset = new ControlPreset(bits.ReadText(6), kind)
+        var name = bits.ReadText(6);
+        if (isSecond && bits.ReadFlag())
         {
-            Picture = new PresetPicture
+            return (null, !bits.IsBroken);
+        }
+
+        var preset = new ControlPreset(name, kind)
+        {
+            Picture = isSecond ? UnpackPicture(bits) : new PresetPicture
             {
                 IsBesideControls = bits.ReadFlag(),
                 Size = bits.Read(7),
@@ -77,13 +112,62 @@ internal static class ControlPresetBits
                 FastGoesFurther = bits.ReadFlag(),
                 WheelFollowsFinger = bits.ReadFlag(),
             },
+            MenuButton = isSecond ? UnpackMenuButton(bits) : new(),
             LeftStick = UnpackStick(bits),
             RightStick = UnpackStick(bits),
             Controls = UnpackList(bits, 6, UnpackControl),
             Macros = UnpackList(bits, 4, UnpackMacro),
         };
-        return bits.IsBroken ? null : preset;
+        return (bits.IsBroken ? null : preset, false);
     }
+
+    private static void PackFrame(BitWriter bits, PresetPicture picture)
+    {
+        bits.Write(picture.Frame is not null);
+        if (picture.Frame is not { } frame)
+        {
+            bits.Write(picture.Size, 7);
+            return;
+        }
+
+        bits.Write((int)frame.Shape, 4);
+        bits.Write(frame.Size, 7);
+        bits.Write(frame.X, 10);
+        bits.Write(frame.Y, 10);
+    }
+
+    private static PresetPicture UnpackPicture(BitReader bits)
+    {
+        var isBesideControls = bits.ReadFlag();
+        var picture = bits.ReadFlag()
+            ? new PresetPicture
+            {
+                Frame = new PictureFrame((PictureShape)bits.Read(4), bits.Read(7), bits.Read(10), bits.Read(10)),
+            }
+            : new PresetPicture { Size = bits.Read(7) };
+        return picture with { IsBesideControls = isBesideControls, Border = (PictureBorder)bits.Read(3) };
+    }
+
+    private static void PackMenuButton(BitWriter bits, PresetMenuButton button)
+    {
+        bits.Write(button.Spot is not null);
+        if (button.Spot is { } spot)
+        {
+            bits.Write((int)spot.Anchor, 3);
+            bits.Write(spot.X + Middle, 10);
+            bits.Write(spot.Y, 9);
+        }
+
+        bits.Write(button.Size, 8);
+        bits.Write(button.Strength, 7);
+    }
+
+    private static PresetMenuButton UnpackMenuButton(BitReader bits) => new()
+    {
+        Spot = bits.ReadFlag() ? new ControlSpot((ControlAnchor)bits.Read(3), bits.Read(10) - Middle, bits.Read(9)) : null,
+        Size = bits.Read(8),
+        Strength = bits.Read(7),
+    };
 
     private static void PackStick(BitWriter bits, StickFeel stick)
     {

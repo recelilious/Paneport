@@ -24,19 +24,23 @@ internal readonly record struct ControlScreen(
         var size = ControlSizes.Of(control);
         var scale = preset.Size / 100.0 * control.Size / 100.0;
         var (drawnWidth, drawnHeight) = (size.Width * scale, size.Height * scale);
-        var x = control.Anchor switch
-        {
-            ControlAnchor.BottomLeft or ControlAnchor.TopLeft => Left + control.X,
-            ControlAnchor.BottomRight or ControlAnchor.TopRight => Width - Right - control.X,
-            _ => Middle + control.X,
-        };
-        var y = control.Anchor is ControlAnchor.TopLeft or ControlAnchor.TopRight or ControlAnchor.TopMiddle
-            ? Top + control.Y
-            : Height - Bottom - control.Y;
+        var (x, y) = PointOf(new(control.Anchor, control.X, control.Y));
         (x, y) = Keep(x, y, drawnWidth, drawnHeight);
         return new ControlPlace(
             x, y, drawnWidth, drawnHeight, size.Width == size.Height && control.Face != ControlFace.Key);
     }
+
+    // Where a place of a preset is on this screen, which can be outside it.
+    public (double X, double Y) PointOf(ControlSpot spot) => (
+        spot.Anchor switch
+        {
+            ControlAnchor.BottomLeft or ControlAnchor.TopLeft => Left + spot.X,
+            ControlAnchor.BottomRight or ControlAnchor.TopRight => Width - Right - spot.X,
+            _ => Middle + spot.X,
+        },
+        spot.Anchor is ControlAnchor.TopLeft or ControlAnchor.TopRight or ControlAnchor.TopMiddle
+            ? Top + spot.Y
+            : Height - Bottom - spot.Y);
 
     // A preset from a larger phone may name a place outside this screen. Beside the camera there is room for a
     // control, and below the safe area there is none.
@@ -50,8 +54,15 @@ internal readonly record struct ControlScreen(
             from <= to ? Math.Clamp(value, from, to) : (from + to) / 2;
     }
 
-    // The control with its middle there, as an anchor and whole points within the limits of a preset.
+    // The control with its middle there.
     public PresetControl Put(PresetControl control, double x, double y)
+    {
+        var spot = SpotAt(x, y);
+        return control with { Anchor = spot.Anchor, X = spot.X, Y = spot.Y };
+    }
+
+    // The place as an anchor and whole points within the limits of a preset.
+    public ControlSpot SpotAt(double x, double y)
     {
         var across = x - Middle;
         var isInTheMiddle = Math.Abs(across) <= NearTheMiddle;
@@ -62,12 +73,7 @@ internal readonly record struct ControlScreen(
             : isAbove ? ControlAnchor.TopRight : ControlAnchor.BottomRight;
         var fromSide = isInTheMiddle ? across : isOnTheLeft ? x - Left : Width - Right - x;
         var fromEdge = isAbove ? y - Top : Height - Bottom - y;
-        return control with
-        {
-            Anchor = anchor,
-            X = Math.Clamp(whole(fromSide), -512, 511),
-            Y = Math.Clamp(whole(fromEdge), 0, 511),
-        };
+        return new(anchor, Math.Clamp(whole(fromSide), -512, 511), Math.Clamp(whole(fromEdge), 0, 511));
 
         static int whole(double value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
     }

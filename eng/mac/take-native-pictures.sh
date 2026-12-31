@@ -87,6 +87,7 @@ game_pages="$game_pages game-adjust-keys-landscape game-adjust-sends-landscape g
 game_pages="$game_pages game-adjust-record-landscape game-keyboard-landscape"
 game_pages="$game_pages game-keyboard-more-landscape game-keyboard-top-landscape game-point-landscape"
 game_pages="$game_pages game-check-landscape game-old-landscape"
+game_pages="$game_pages game-adjust-button-landscape game-adjust-shape-landscape game-tall-landscape"
 landscape_pages="$landscape_pages $game_pages"
 walks="walk first-start-walk play-walk files-walk presets-walk game-walk-landscape"
 

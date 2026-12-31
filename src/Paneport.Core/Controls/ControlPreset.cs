@@ -27,6 +27,9 @@ public sealed record ControlPreset(string Name, ControlPresetKind Kind)
     /// <summary>Gets what touches on the picture do.</summary>
     public PresetMouse Mouse { get; init; } = new();
 
+    /// <summary>Gets the button of the menu, which every preset has.</summary>
+    public PresetMenuButton MenuButton { get; init; } = new();
+
     /// <summary>Gets how the left stick answers, and a <see cref="ControlFace.Stick"/>.</summary>
     public StickFeel LeftStick { get; init; } = new();
 

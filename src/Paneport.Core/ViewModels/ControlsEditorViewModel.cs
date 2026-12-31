@@ -15,6 +15,9 @@ namespace Paneport.Core.ViewModels;
 public sealed partial class ControlsEditorViewModel : ObservableObject
 {
     // The names of the curves and dead zones, in the order of their rows, whose last choice is "Custom".
+    // Two monitors whose sides differ by less, as width by height, have the same shape. Whole pixels make that much.
+    private const double SameShape = 0.02;
+
     private static readonly StickCurve[] s_curves =
         [StickCurve.Line, StickCurve.Soft, StickCurve.Fine, StickCurve.Fast];
 
@@ -29,6 +32,8 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     private readonly Dictionary<string, RelayCommand> _restores = [];
     private readonly Dictionary<ControlAction, RelayCommand> _edges = [];
     private bool _isOpen;
+
+    // What was chosen when the pages were shown last, by the editor's own number for it.
     private int _chosen = -1;
 
     // The stick whose curve and dead zone the player changes by hand, and which of the two.
@@ -47,12 +52,10 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         Try = new(ControlPresetTexts.Try, command(owner.Try, () => true));
         Done = new(FileTexts.Done, command(owner.EndAdjusting, () => true));
         Back = new(CommonTexts.Back, command(
-            () => Turn(Page == ControlsPage.MacroKeys ? ControlsPage.Macro
-                : Controls.Chosen < 0 ? ControlsPage.All
-                : ControlsPage.One),
+            GoBack,
             () => Page is ControlsPage.Stick or ControlsPage.Add or ControlsPage.Picture or ControlsPage.Mouse
                 or ControlsPage.Sends or ControlsPage.Macro or ControlsPage.MacroKeys));
-        Picture = new(ControlPresetTexts.Picture, command(() => Turn(ControlsPage.Picture), () => true));
+        Picture = new(ControlPresetTexts.Picture, command(OpenThePicture, () => true));
         Mouse = new(ControlPresetTexts.Mouse, command(() => Turn(ControlsPage.Mouse), () => true));
         NoMouse = new(OverlayTexts.DisableTouchMouse, DisableTouchMouse);
         Movement = new(
@@ -83,12 +86,21 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             [ControlPresetTexts.FullScreen, ControlPresetTexts.BesidePicture],
             index => ChoosePictureWay(beside: index == 1));
         PictureSize = new(
-            ControlPresetTexts.PictureSize,
-            ControlPresetRules.MinPictureSize,
-            ControlPresetRules.MaxPictureSize,
+            TitleTexts.Size,
+            ControlPresetRules.MinFrameSize,
+            ControlPresetRules.MaxFrameSize,
             Percent,
-            size => Controls.Change(
-                "picture size", now => now with { Picture = now.Picture with { Size = size } }));
+            Controls.SizePicture);
+        Shapes =
+        [
+            .. PictureShapes.All.Select(shape => new PictureShapeChoice(
+                shape,
+                NameOf(shape),
+                command(() => ChooseShape(shape), () => IsPictureSmaller))),
+        ];
+        PutPictureBack = new(
+            ControlPresetTexts.PutInTheMiddle,
+            command(Controls.PutPictureBack, () => IsPictureSmaller && !Controls.IsPictureInItsPlace));
         Borders =
         [
             .. Enum.GetValues<PictureBorder>().Select(border => new PictureBorderChoice(
@@ -128,6 +140,26 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             strength => Controls.ChangeChosen("own opacity", control => control with { Strength = strength }));
         FollowOpacity = new(ControlPresetTexts.FollowAll, command(
             () => ChangeOnce("follow", control => control with { Strength = null }), () => HasOwnOpacity));
+        MenuButtonSize = new(
+            TitleTexts.Size,
+            ControlPresetRules.MinMenuButtonSize,
+            ControlPresetRules.MaxMenuButtonSize,
+            Percent,
+            size => ChangeMenuButton("menu button size", button => button with { Size = size }));
+        MenuButtonOpacity = new(
+            OverlayTexts.Opacity,
+            ControlPresetRules.MinMenuButtonStrength,
+            ControlPresetRules.MaxStrength,
+            Percent,
+            strength => ChangeMenuButton("menu button opacity", button => button with { Strength = strength }));
+        PutMenuButtonBack = new(ControlPresetTexts.PutItBack, command(
+            () =>
+            {
+                Controls.EndStep();
+                ChangeMenuButton("menu button back", button => button with { Spot = null });
+                Controls.EndStep();
+            },
+            () => Controls.Preset.MenuButton.Spot is not null));
         Press = new(
             ControlPresetTexts.OnPress,
             [ControlPresetTexts.Hold, ControlPresetTexts.Lock, ControlPresetTexts.Repeat],
@@ -138,7 +170,8 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ControlPresetTexts.Middle,
             [ControlPresetTexts.Fixed, ControlPresetTexts.UnderTheFinger],
             index => ChangeFeelOnce("middle", feel => feel with { FollowsFinger = index == 1 }));
-        Duplicate = new(ControlPresetTexts.Duplicate, command(Controls.Duplicate, () => Controls.CanAdd));
+        Duplicate = new(
+            ControlPresetTexts.Duplicate, command(Controls.Duplicate, () => Controls.Chosen >= 0 && Controls.CanAdd));
         Remove = new(
             FileTexts.Delete,
             command(
@@ -227,12 +260,25 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     /// <summary>Gets whether the picture fills the screen or stands beside the controls.</summary>
     public ChoiceRowViewModel PictureWay { get; }
 
-    /// <summary>Gets whether <see cref="PictureSize"/> and <see cref="Borders"/> show.</summary>
+    /// <summary>Gets whether the rest of the page shows, which belongs to the picture beside the controls.</summary>
     [ObservableProperty]
     public partial bool IsPictureSmaller { get; private set; }
 
-    /// <summary>Gets the size of the smaller picture, in percent of its usual one.</summary>
+    /// <summary>Gets the shapes that this picture can have.</summary>
+    public IReadOnlyList<PictureShapeChoice> Shapes { get; }
+
+    /// <summary>
+    /// Gets the shape that it has, also where the preset leaves it to the title, or null for one of the title that is
+    /// none of <see cref="Shapes"/>.
+    /// </summary>
+    [ObservableProperty]
+    public partial PictureShape? Shape { get; private set; }
+
+    /// <summary>Gets its size, in percent of the largest one of its shape.</summary>
     public StepperRowViewModel PictureSize { get; }
+
+    /// <summary>Gets the button that puts it back in the middle.</summary>
+    public ShelfMenuItem PutPictureBack { get; }
 
     /// <summary>Gets the colors that can stand around the smaller picture.</summary>
     public IReadOnlyList<PictureBorderChoice> Borders { get; }
@@ -373,6 +419,18 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
 
     /// <summary>Gets the button that takes the own strength away.</summary>
     public ShelfMenuItem FollowOpacity { get; }
+
+    /// <summary>Gets the size of the button of the menu, in percent.</summary>
+    public StepperRowViewModel MenuButtonSize { get; }
+
+    /// <summary>Gets how strongly that button is drawn, in percent.</summary>
+    public StepperRowViewModel MenuButtonOpacity { get; }
+
+    /// <summary>Gets the button that puts it back where it usually stands.</summary>
+    public ShelfMenuItem PutMenuButtonBack { get; }
+
+    /// <summary>Gets what says that it makes way by itself and cannot be deleted.</summary>
+    public static string MenuButtonText => ControlPresetTexts.GivesWay;
 
     /// <summary>Gets how long the chosen control holds down what it sends.</summary>
     public ChoiceRowViewModel Press { get; }
@@ -567,13 +625,15 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         return named.Length > 0 ? named : ControlLook.Sends(control, preset);
     }
 
+    private static string NameOf(PictureShape shape) => shape switch
+    {
+        PictureShape.Screen => ControlPresetTexts.ShapeOfTheScreen,
+        PictureShape.ScreenTurned => ControlPresetTexts.ShapeOfTheScreenTurned,
+        _ => PictureShapes.NameOf(shape),
+    };
+
     private static StickFeel FeelOf(ControlPreset preset, ControlFace face) =>
         face == ControlFace.RightStick ? preset.RightStick : preset.LeftStick;
-
-    // What of a picture the game takes at its start only: its border counts at once, and the size of a full one
-    // says nothing.
-    private static PresetPicture AsStarted(PresetPicture picture) =>
-        picture.IsBesideControls ? picture with { Border = default } : new();
 
     // Controls that still are those of the shipped gamepad of the other way come along; moved ones stay.
     private static ControlPreset WithPictureWay(ControlPreset preset, bool beside)
@@ -588,8 +648,51 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
                 : next;
     }
 
-    private void ChoosePictureWay(bool beside) =>
+    private void ChoosePictureWay(bool beside)
+    {
         ChangePresetOnce("picture way", preset => WithPictureWay(preset, beside));
+        if (Page == ControlsPage.Picture)
+        {
+            Controls.ChoosePicture();
+        }
+    }
+
+    private void ChooseShape(PictureShape shape)
+    {
+        if (_isOpen)
+        {
+            Controls.ShapePicture(shape);
+        }
+    }
+
+    // On its page the picture is chosen, so that the fingers find it.
+    private void OpenThePicture()
+    {
+        Controls.ChoosePicture();
+        Turn(ControlsPage.Picture);
+    }
+
+    private void GoBack()
+    {
+        if (Controls.IsPictureChosen)
+        {
+            Controls.Choose(-1);
+        }
+
+        Turn(Page == ControlsPage.MacroKeys ? ControlsPage.Macro
+            : Controls.Chosen < 0 ? ControlsPage.All
+            : ControlsPage.One);
+    }
+
+    // What waits for the next start of the game. Its place and its border count at once.
+    private string NoteOfThePicture()
+    {
+        var (now, next) = Controls.Monitors;
+        return Math.Abs(((double)now.Width / now.Height) - ((double)next.Width / next.Height)) > SameShape
+                ? ControlPresetTexts.ShapeNextStart
+            : now.Width != next.Width || now.Height != next.Height ? ControlPresetTexts.PictureNextStart
+            : string.Empty;
+    }
 
     private void ChooseBorder(PictureBorder border) => ChangePresetOnce(
         "border", preset => preset with { Picture = preset.Picture with { Border = border } });
@@ -609,6 +712,9 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
 
     private void ChooseClicks(int index) => ChangeMouseOnce(
         "clicks", mouse => mouse with { Clicks = PresetMouse.ClicksFor(mouse.Movement)[index] });
+
+    private void ChangeMenuButton(string what, Func<PresetMenuButton, PresetMenuButton> change) =>
+        Controls.Change(what, preset => preset with { MenuButton = change(preset.MenuButton) });
 
     private void DisableTouchMouse(bool disabled)
     {
@@ -913,8 +1019,9 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
     private void Show()
     {
         var preset = Controls.Preset;
-        var chosen = Controls.Chosen;
+        var chosen = Controls.Selection;
         var control = ChosenControl();
+        var isNothing = control is null && !Controls.IsMenuButtonChosen && !Controls.IsPictureChosen;
         var isStick = control?.Face.IsStick() == true;
         var macro = control?.Action is { Kind: ControlActionKind.Macro } sent && sent.Value < preset.Macros.Count
             ? sent.Value
@@ -932,18 +1039,25 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             WordQuestion = null;
         }
 
-        // The other pages stay until another control is chosen; that of a stick also goes with its stick.
+        // The other pages stay until something else is chosen; that of a stick also goes with its stick, and that of the
+        // picture with the picture where a finger can choose it.
         var stays = Page switch
         {
             ControlsPage.All or ControlsPage.One => false,
             ControlsPage.Stick => isStick && chosen == _chosen,
             ControlsPage.Sends => control is not null && chosen == _chosen,
             ControlsPage.Macro or ControlsPage.MacroKeys => macro >= 0 && chosen == _chosen,
-            _ => chosen == _chosen || chosen < 0,
+            ControlsPage.MenuButton => Controls.IsMenuButtonChosen,
+            ControlsPage.Picture => Controls.IsPictureChosen
+                || (isNothing && (chosen == _chosen || Controls.Picture is null)),
+            _ => chosen == _chosen || isNothing,
         };
         if (!stays)
         {
-            Page = control is null ? ControlsPage.All : ControlsPage.One;
+            Page = control is not null ? ControlsPage.One
+                : Controls.IsMenuButtonChosen ? ControlsPage.MenuButton
+                : Controls.IsPictureChosen ? ControlsPage.Picture
+                : ControlsPage.All;
         }
 
         _chosen = chosen;
@@ -959,13 +1073,18 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
         Picture.ButtonText = PictureWay.Choices[picture.IsBesideControls ? 1 : 0];
         PictureWay.Chosen = picture.IsBesideControls ? 1 : 0;
         IsPictureSmaller = picture.IsBesideControls;
-        PictureSize.Number = picture.Size;
+        PictureSize.Number = Controls.Frame.Size;
+        Shape = Controls.ShapeOfThePicture;
         Border = picture.Border;
-        PictureNote = _owner.LaunchPicture is { } started && AsStarted(started) != AsStarted(picture)
-            ? ControlPresetTexts.PictureNextStart
-            : string.Empty;
+        PictureNote = NoteOfThePicture();
         ShowMouse(preset);
-        StepperRowViewModel[] rows = [Size, Opacity, PictureSize, MouseSpeed, OwnSize, OwnOpacity, Inner, Outer, Start];
+        MenuButtonSize.Number = preset.MenuButton.Size;
+        MenuButtonOpacity.Number = preset.MenuButton.Strength;
+        StepperRowViewModel[] rows =
+        [
+            Size, Opacity, PictureSize, MouseSpeed, OwnSize, OwnOpacity, MenuButtonSize, MenuButtonOpacity, Inner, Outer,
+            Start,
+        ];
         foreach (var row in rows)
         {
             row.CanChange = _isOpen;
@@ -1025,6 +1144,7 @@ public sealed partial class ControlsEditorViewModel : ObservableObject
             ControlsPage.Sends => ControlPresetTexts.SendsTitle,
             ControlsPage.Macro => preset.Macros[macro].Name,
             ControlsPage.MacroKeys => Macro.IsRecording ? ControlPresetTexts.Record : ControlPresetTexts.AddKeys,
+            ControlsPage.MenuButton => ControlPresetTexts.ButtonOfTheMenu,
             _ => ControlPresetTexts.AddControl,
         };
         Detail = Page switch

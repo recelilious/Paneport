@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Controls;
+using Paneport.Core.Input;
 using Xunit;
 
 namespace Paneport.Core.Tests.Controls;
@@ -503,6 +505,318 @@ public sealed class ControlsEditorTests
     }
 
     [Fact]
+    public void TheMenuButtonIsChosenLikeAControlAndCanNeitherBeCopiedNorTakenAway()
+    {
+        var editor = Editor(s_a);
+        var before = editor.Preset;
+
+        Tap(editor, 780, 30);
+        Assert.Equal((-1, true), (editor.Chosen, editor.IsMenuButtonChosen));
+        Assert.Equal(new ControlPlace(780, 30, 38, 38, true), editor.ChosenPlace);
+        Assert.Equal((806.0, 56.0), editor.Handle);
+        Assert.False(editor.IsCrowded);
+
+        editor.Duplicate();
+        editor.Remove();
+        editor.ChangeChosen("size", control => control with { Size = 120 });
+        Assert.Same(before, editor.Preset);
+        Assert.False(editor.CanUndo);
+
+        editor.Choose(0);
+        Assert.False(editor.IsMenuButtonChosen);
+        editor.ChooseMenuButton();
+        Assert.True(editor.IsMenuButtonChosen);
+        Tap(editor, 600, 100);
+        Assert.Equal((-1, false, null), (editor.Chosen, editor.IsMenuButtonChosen, editor.ChosenPlace));
+    }
+
+    [Fact]
+    public void ADraggedMenuButtonIsWrittenWhereItStands()
+    {
+        var editor = Editor(s_a);
+
+        Drag(editor, 780, 30, 700, 200);
+
+        Assert.Equal(new ControlSpot(ControlAnchor.BottomRight, 112, 181), editor.Preset.MenuButton.Spot);
+        Assert.Equal((700.0, 200.0), (editor.MenuButton.Center.X, editor.MenuButton.Center.Y));
+        editor.Undo();
+        Assert.Null(editor.Preset.MenuButton.Spot);
+        Assert.Equal((780.0, 30.0), (editor.MenuButton.Center.X, editor.MenuButton.Center.Y));
+        Assert.True(editor.IsMenuButtonChosen);
+        Assert.False(editor.CanUndo);
+    }
+
+    // A stands at 162/281, and 335 is below it with 6 points between them.
+    [Fact]
+    public void ADraggedMenuButtonStopsBesideTheControls()
+    {
+        var editor = Editor(s_a);
+
+        editor.Began(1, 780, 30);
+        editor.Moved(1, 164, 290);
+
+        Assert.Equal((162.0, 335.0), (editor.MenuButton.Center.X, editor.MenuButton.Center.Y));
+        Assert.Equal([new ControlGuide(true, 162)], editor.Guides);
+        editor.Ended(1);
+        Assert.Equal(new ControlSpot(ControlAnchor.BottomLeft, 100, 46), editor.Preset.MenuButton.Spot);
+    }
+
+    [Fact]
+    public void TheMenuButtonMakesWayForADraggedControlAndComesBackWhenThatGoes()
+    {
+        var editor = Editor(s_a);
+        Drag(editor, 780, 30, 400, 200);
+        var put = editor.Preset.MenuButton;
+
+        editor.Began(1, 162, 281);
+        editor.Moved(1, 400, 200);
+        Assert.Equal((400.0, 200.0), Middle(editor, 0));
+        Assert.False(editor.MenuButton.Overlaps(editor.Places.All[0].Rect));
+        Assert.Equal(put, editor.Preset.MenuButton);
+
+        editor.Moved(1, 200, 100);
+        Assert.Equal((400.0, 200.0), (editor.MenuButton.Center.X, editor.MenuButton.Center.Y));
+    }
+
+    // From its middle to its handle it is 26 points in both directions.
+    [Theory]
+    [InlineData(39, 150)]
+    [InlineData(200, 150)]
+    [InlineData(20.8, 80)]
+    [InlineData(5, 70)]
+    public void TheHandleSizesTheMenuButtonWithinItsLimits(double across, int size)
+    {
+        var editor = Editor(s_a);
+        editor.ChooseMenuButton();
+
+        Drag(editor, 806, 56, 780 + across, 30);
+
+        Assert.Equal(new PresetMenuButton { Size = size }, editor.Preset.MenuButton);
+    }
+
+    [Fact]
+    public void TwoFingersSizeTheMenuButtonAndDragItOn()
+    {
+        var editor = Editor(s_a);
+
+        editor.Began(1, 780, 30);
+        editor.Began(2, 780, 80);
+        editor.Moved(2, 780, 90);
+        Assert.Equal(120, editor.Preset.MenuButton.Size);
+        editor.Ended(2);
+        editor.Moved(1, 700, 130);
+        editor.Ended(1);
+
+        Assert.NotNull(editor.Preset.MenuButton.Spot);
+        editor.Undo();
+        Assert.Equal(new(), editor.Preset.MenuButton);
+    }
+
+    [Fact]
+    public void AMenuButtonThatWasPutChangesSidesWithTheControls()
+    {
+        var editor = Editor(s_a);
+        editor.Mirror();
+        Assert.Null(editor.Preset.MenuButton.Spot);
+
+        editor.Change("button", preset => preset with
+        {
+            MenuButton = new() { Spot = new(ControlAnchor.TopLeft, 100, 46), Size = 120 },
+        });
+        editor.Mirror();
+        Assert.Equal(new() { Spot = new(ControlAnchor.TopRight, 100, 46), Size = 120 }, editor.Preset.MenuButton);
+        editor.Mirror();
+        Assert.Equal(new() { Spot = new(ControlAnchor.TopLeft, 100, 46), Size = 120 }, editor.Preset.MenuButton);
+    }
+
+    // Beside the controls and at 16:9, the picture goes from 147.7/76.7 to 726.3/402.
+    [Fact]
+    public void ThePictureBesideTheControlsIsChosenWhereNothingElseIs()
+    {
+        var editor = Beside(s_a);
+        Assert.Equal(new PadRect(443 / 3.0, 230 / 3.0, 1736 / 3.0, 976 / 3.0), editor.Picture);
+
+        Tap(editor, 437, 240);
+        Assert.Equal((-1, true), (editor.Chosen, editor.IsPictureChosen));
+        Assert.Equal(
+            (437, 239.333), (Math.Round(editor.ChosenPlace!.Value.X, 3), Math.Round(editor.ChosenPlace.Value.Y, 3)));
+
+        // The dot is at the corner of the picture, but not so low that a finger there would leave the app.
+        Assert.Equal((725.333, 373), (Math.Round(editor.Handle!.Value.X, 3), editor.Handle.Value.Y));
+        Assert.Equal((148.667, 77.667), (Math.Round(editor.Outline!.Value.Left, 3), Math.Round(editor.Outline.Value.Top, 3)));
+
+        Tap(editor, 162, 281);
+        Assert.Equal((0, false), (editor.Chosen, editor.IsPictureChosen));
+        Tap(editor, 100, 60);
+        Assert.Equal((-1, false, null), (editor.Chosen, editor.IsPictureChosen, editor.Outline));
+        editor.ChoosePicture();
+        editor.Duplicate();
+        editor.Remove();
+        Assert.True(editor.IsPictureChosen);
+        Assert.False(editor.CanUndo);
+    }
+
+    [Fact]
+    public void APictureOverTheWholeScreenIsNothingToChoose()
+    {
+        var editor = Editor(s_a);
+
+        Tap(editor, 437, 240);
+        editor.ChoosePicture();
+        editor.SizePicture(40);
+        editor.ShapePicture(PictureShape.Square);
+        editor.PutPictureBack();
+
+        Assert.Equal((false, null, false), (editor.IsPictureChosen, editor.Picture, editor.CanUndo));
+    }
+
+    // 100 points are 300 pixels, and the picture had 443 beside it and 230 above it.
+    [Fact]
+    public void ADraggedPictureGetsAPlaceOfItsOwnAndKeepsTheShapeOfTheTitle()
+    {
+        var editor = Beside(s_a);
+
+        Drag(editor, 437, 240, 337, 140);
+
+        Assert.Equal(
+            new PresetPicture { IsBesideControls = true, Frame = new(PictureShape.OfTheTitle, 81, 161, 0) },
+            editor.Preset.Picture);
+        Assert.Equal((143, 0), (Math.Round(editor.Picture!.Value.Left * 3), editor.Picture.Value.Top));
+        editor.Undo();
+        Assert.Null(editor.Preset.Picture.Frame);
+        Assert.True(editor.IsPictureChosen);
+        Assert.False(editor.CanUndo);
+    }
+
+    [Fact]
+    public void ADraggedPictureStopsWhereItsMiddleIsThatOfTheScreen()
+    {
+        var editor = Beside(s_a);
+        Drag(editor, 437, 240, 337, 140);
+
+        editor.Began(1, 300, 200);
+        editor.Moved(1, 396, 240);
+        Assert.Equal((500, 500), (editor.Frame.X, editor.Frame.Y));
+        Assert.Equal([new(true, 437), new ControlGuide(false, 201)], editor.Guides);
+        editor.Moved(1, 300, 200);
+        editor.Ended(1);
+
+        Assert.Equal((161, 0), (editor.Frame.X, editor.Frame.Y));
+        editor.Undo();
+        Assert.False(editor.CanUndo);
+    }
+
+    // The middle of the picture is at 437/239.3, and the dot 288.3 to the right of it.
+    [Theory]
+    [InlineData(1.2, 97)]
+    [InlineData(1.5, 100)]
+    [InlineData(0.8, 65)]
+    public void TheHandleSizesThePictureWithinItsLimits(double further, int size)
+    {
+        var editor = Beside(s_a);
+        editor.ChoosePicture();
+        var (x, y) = editor.Handle!.Value;
+
+        Drag(editor, x, y, 437 + ((x - 437) * further), 240 + ((y - 240) * further));
+
+        Assert.Equal(size, editor.Frame.Size);
+        Assert.Equal(PictureShape.OfTheTitle, editor.Preset.Picture.Frame!.Shape);
+        Assert.True(editor.IsPictureInItsPlace);
+    }
+
+    [Fact]
+    public void TwoFingersSizeThePicture()
+    {
+        var editor = Beside(s_a);
+
+        editor.Began(1, 400, 200);
+        editor.Began(2, 500, 200);
+        editor.Moved(2, 460, 200);
+        editor.Ended(2);
+        editor.Ended(1);
+
+        Assert.Equal(49, editor.Frame.Size);
+        editor.Undo();
+        Assert.Null(editor.Preset.Picture.Frame);
+    }
+
+    // The title's own shape stays the title's, so that a preset goes with the setting of every title.
+    [Fact]
+    public void AShapeIsAStepOfItsOwnAndTheTitlesIsLeftToTheTitle()
+    {
+        var editor = Beside(s_a);
+        Assert.Equal(PictureShape.Ratio16x9, editor.ShapeOfThePicture);
+        editor.ShapePicture(PictureShape.Ratio16x9);
+        Assert.False(editor.CanUndo);
+
+        editor.ShapePicture(PictureShape.Ratio3x4);
+        editor.ShapePicture(PictureShape.Ratio4x3);
+        Assert.Equal(new(PictureShape.Ratio4x3, 81, 500, 1000), editor.Preset.Picture.Frame);
+        editor.ShapePicture(PictureShape.Ratio16x9);
+        Assert.Equal(new(PictureShape.OfTheTitle, 81, 500, 1000), editor.Preset.Picture.Frame);
+
+        editor.Undo();
+        editor.Undo();
+        Assert.Equal(PictureShape.Ratio3x4, editor.ShapeOfThePicture);
+        editor.Undo();
+        Assert.Null(editor.Preset.Picture.Frame);
+        editor.TakeGame(AspectRatio.Ratio16x10, new());
+        Assert.Null(editor.ShapeOfThePicture);
+    }
+
+    [Fact]
+    public void APictureThatWasMovedGoesBackToTheMiddleWithItsShapeAndItsSize()
+    {
+        var editor = Beside(s_a);
+        editor.ShapePicture(PictureShape.Square);
+        editor.SizePicture(60);
+        editor.SizePicture(50);
+        Assert.True(editor.IsPictureInItsPlace);
+        Drag(editor, 437, 300, 200, 100);
+        Assert.False(editor.IsPictureInItsPlace);
+
+        editor.PutPictureBack();
+
+        Assert.True(editor.IsPictureInItsPlace);
+        Assert.Equal((PictureShape.Square, 50, 500), (editor.Frame.Shape, editor.Frame.Size, editor.Frame.X));
+        for (var step = 0; step < 4; step++)
+        {
+            Assert.True(editor.CanUndo);
+            editor.Undo();
+        }
+
+        Assert.False(editor.CanUndo);
+    }
+
+    // A game that began over the whole screen goes on in the shape of the screen, inside of the room.
+    [Fact]
+    public void TheRoomOfThePictureIsThatOfThePresetWhateverTheGameBeganWith()
+    {
+        var editor = Beside(s_a);
+        editor.TakeGame(AspectRatio.Screen, new());
+        Assert.Equal((437, 316), (Math.Round(editor.Picture!.Value.Left * 3), Math.Round(editor.Picture.Value.Top * 3)));
+
+        editor.SizePicture(80);
+
+        Assert.Equal(new(PictureShape.OfTheTitle, 80, 500, 975), editor.Preset.Picture.Frame);
+        Assert.Equal((454, 236), (Math.Round(editor.Picture!.Value.Left * 3), Math.Round(editor.Picture.Value.Top * 3)));
+        Assert.Equal((1714, 964), (Math.Round(editor.Picture.Value.Width * 3), Math.Round(editor.Picture.Value.Height * 3)));
+    }
+
+    [Fact]
+    public void AFullPictureEndsTheChoiceAndUndoBringsItBack()
+    {
+        var editor = Beside(s_a);
+        editor.ChoosePicture();
+
+        editor.Change("way", preset => preset with { Picture = preset.Picture with { IsBesideControls = false } });
+        Assert.Equal((false, null), (editor.IsPictureChosen, editor.Picture));
+        editor.Undo();
+
+        Assert.True(editor.IsPictureChosen);
+    }
+
+    [Fact]
     public void TakingAPresetBeginsAnew()
     {
         var editor = Editor(s_a);
@@ -526,6 +840,7 @@ public sealed class ControlsEditorTests
             var begun = ShippedPresets.Find(ShippedPresets.Names[seed % ShippedPresets.Names.Count])!;
             var editor = new ControlsEditor(begun);
             editor.Fit(874, 402, 62, 0, 62, 21);
+            var safe = new PadRect(62, 0, 750, 381);
             var steps = 0;
             for (var call = 0; call < 60; call++)
             {
@@ -536,7 +851,7 @@ public sealed class ControlsEditorTests
                     (x, y) = (place.X, place.Y);
                 }
 
-                switch (random.Next(14))
+                switch (random.Next(20))
                 {
                     case 0 or 1:
                         editor.Began(finger, x, y);
@@ -571,12 +886,36 @@ public sealed class ControlsEditorTests
                     case 12:
                         editor.ChangeChosen("own", control => control with { Size = random.Next(40, 220) });
                         break;
+                    case 13:
+                        editor.Began(finger, editor.MenuButton.Center.X, editor.MenuButton.Center.Y);
+                        break;
+                    case 14:
+                        editor.Change("way", preset => preset with
+                        {
+                            Picture = preset.Picture with { IsBesideControls = !preset.Picture.IsBesideControls },
+                        });
+                        break;
+                    case 15:
+                        editor.ChoosePicture();
+                        break;
+                    case 16:
+                        editor.SizePicture(random.Next(0, 130));
+                        break;
+                    case 17:
+                        editor.ShapePicture((PictureShape)random.Next(1, 8));
+                        break;
+                    case 18:
+                        editor.PutPictureBack();
+                        break;
                     default:
                         editor.Change("size", preset => preset with { Size = random.Next(40, 160) });
                         break;
                 }
 
                 Assert.Null(ControlPresetRules.BrokenBy(editor.Preset));
+                Assert.True(safe.Encloses(editor.MenuButton), $"seed {seed}: {editor.MenuButton}");
+                Assert.Equal(editor.Preset.Picture.IsBesideControls, editor.Picture is not null);
+                Assert.True(editor.Picture is not null || !editor.IsPictureChosen);
             }
 
             editor.LetGo();
@@ -592,6 +931,16 @@ public sealed class ControlsEditorTests
     private static ControlsEditor Editor(params PresetControl[] controls)
     {
         var editor = new ControlsEditor(TestPresets.With(controls));
+        editor.Fit(874, 402, 62, 0, 62, 21);
+        return editor;
+    }
+
+    // The same with the picture beside the controls, of a game that began like that.
+    private static ControlsEditor Beside(params PresetControl[] controls)
+    {
+        var picture = new PresetPicture { IsBesideControls = true };
+        var editor = new ControlsEditor(TestPresets.With(controls) with { Picture = picture });
+        editor.TakeGame(AspectRatio.Ratio16x9, picture);
         editor.Fit(874, 402, 62, 0, 62, 21);
         return editor;
     }

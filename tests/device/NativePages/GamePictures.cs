@@ -50,6 +50,7 @@ internal static class GamePictures
         or "game" or "game-bright" or "game-held" or "game-beside" or "game-keys"
         or "game-adjust" or "game-adjust-one" or "game-adjust-crowd" or "game-adjust-stick"
         or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
+        or "game-adjust-shape" or "game-adjust-button" or "game-tall"
         or "game-starting" or "game-hot" or "game-menu" or "game-menu-bright" or "game-menu-controller"
         or "game-menu-keyboard" or "game-question" or "game-keyboard" or "game-keyboard-more" or "game-keyboard-top"
         or "game-adjust-keys" or "game-adjust-sends" or "game-adjust-macro" or "game-adjust-record" or "game-point";
@@ -70,6 +71,17 @@ internal static class GamePictures
             await UseAsync(games.Compat, preset);
         }
 
+        if (name == "game-tall")
+        {
+            // As high as the screen, for a program that draws upright.
+            var beside = ShippedPresets.Find(ShippedPresets.BesidePicture)!;
+            var library = new ControlPresetLibrary(games.Compat, phone.Presets!, services.Log);
+            await library.AddAsync(
+                SampleTitles.AddedId,
+                beside with { Picture = beside.Picture with { Frame = new(PictureShape.Ratio3x4, 100, 500, 500) } },
+                choose: true);
+        }
+
         if (name == Presets)
         {
             var library = new ControlPresetLibrary(games.Compat, phone.Presets!, services.Log);
@@ -82,7 +94,7 @@ internal static class GamePictures
         var menu = over.Model.Menu;
         switch (name)
         {
-            case "game" or "game-bright" or "game-point" or "game-beside" or "game-starting":
+            case "game" or "game-bright" or "game-point" or "game-beside" or "game-starting" or "game-tall":
                 return;
             case Check:
                 await NativePageShow.UntilAsync(
@@ -128,6 +140,18 @@ internal static class GamePictures
                 over.Model.Controls.Editor.Picture.Command.Run();
                 over.Model.Controls.Editor.PictureWay.Choose(1);
                 over.Model.Controls.Editor.Borders[3].Command.Execute(null);
+                return;
+            case "game-adjust-shape":
+                // The game goes on in the shape that it began with, and black stands above and below it.
+                await OpenThePanelAsync(over);
+                over.Model.Controls.Editor.Picture.Command.Run();
+                over.Model.Controls.Editor.PictureWay.Choose(1);
+                ((PicturePage)over.Panel.Shown).ButtonOf(PictureShape.Square).PerformPrimaryAction();
+                return;
+            case "game-adjust-button":
+                await OpenThePanelAsync(over);
+                DragFrom(over, over.Button.Center.X, over.Button.Center.Y, across: -330, down: 250);
+                Set(((MenuButtonPage)over.Panel.Shown).Size, 130);
                 return;
             case "game-adjust-mouse":
                 await OpenThePanelAsync(over);
@@ -306,12 +330,20 @@ internal static class GamePictures
     // A finger goes down in the middle of a control, which chooses it, and takes it along.
     public static void Drag(OverGameView over, ControlFace face, double across, double down, bool letsGo = true)
     {
-        const long Finger = 1;
         var editor = over.Model.Controls.Editor.Controls;
         var place = editor.Places.All[editor.Preset.Controls.ToList().FindIndex(control => control.Face == face)];
-        editor.Began(Finger, place.X, place.Y);
-        editor.Moved(Finger, place.X + (across / 2), place.Y + (down / 2));
-        editor.Moved(Finger, place.X + across, place.Y + down);
+        DragFrom(over, place.X, place.Y, across, down, letsGo);
+    }
+
+    // The same for a finger anywhere on the screen.
+    public static void DragFrom(
+        OverGameView over, double x, double y, double across, double down, bool letsGo = true)
+    {
+        const long Finger = 1;
+        var editor = over.Model.Controls.Editor.Controls;
+        editor.Began(Finger, x, y);
+        editor.Moved(Finger, x + (across / 2), y + (down / 2));
+        editor.Moved(Finger, x + across, y + down);
         if (letsGo)
         {
             editor.Ended(Finger);

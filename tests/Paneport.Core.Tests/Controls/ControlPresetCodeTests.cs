@@ -103,6 +103,47 @@ public sealed class ControlPresetCodeTests
         Assert.Equal(Everything.ReplaceLineEndings(string.Empty), ControlPresetCode.Write(s_everything));
     }
 
+    // Only what the first form has no room for gets the second one, and that text never changes either.
+    [Fact]
+    public void WhatTheFirstFormHasNoRoomForGetsTheSecond()
+    {
+        var framed = s_everything with
+        {
+            Picture = new() { IsBesideControls = true, Border = PictureBorder.Red, Frame = new(PictureShape.Ratio3x4, 87, 412, 968) },
+            MenuButton = new() { Spot = new(ControlAnchor.TopLeft, -300, 401), Size = 133, Strength = 47 },
+            Controls = [],
+            Macros = [],
+        };
+
+        Assert.Equal(
+            "PP2-14vsVkUHTcuGoJK6WrJbkAJhiUYy0kuu2oOOlOloCIIbbMWiDo0fQXC8kmUpB1OcJtei",
+            ControlPresetCode.Write(framed));
+        Assert.Equal(
+            "PP2-0v84Q78XuV3UUVbYSL2Uzrg5qoXSrl18UezzFaTzCICIGo7fUyb4tslDPNY",
+            ControlPresetCode.Write(TestPresets.Orchard with { MenuButton = new() { Size = 120 } }));
+        Assert.All(
+            Enumerable.Range(0, 400).Select(TestPresets.Random),
+            preset => Assert.StartsWith(
+                preset.Picture.Frame is null && preset.MenuButton == new PresetMenuButton() ? "PP1-" : "PP2-",
+                ControlPresetCode.Write(preset),
+                StringComparison.Ordinal));
+    }
+
+    // A preset for a phone that is held upright. This app has none, and its places would mean something else here.
+    [Fact]
+    public void APresetForAnUprightPhoneIsFromANewerApp()
+    {
+        var content = ControlPresetBits.Pack(TestPresets.Orchard with { MenuButton = new() { Size = 120 } });
+
+        // Behind the kind, the length of the name in 6 bits and its 7 letters.
+        const int Upright = 1 + 6 + (7 * 8);
+        content[Upright / 8] |= (byte)(0x80 >> (Upright % 8));
+
+        Assert.Equal(
+            new(null, ControlPresetCodeProblem.Newer),
+            ControlPresetCode.Read(ControlPresetCode.TextOf(content, ControlPresetForm.Second)));
+    }
+
     // The bits hold a member's number, so another order would give a text that somebody copied another meaning. The
     // texts above would not show it, because the presets of the test are made of the members themselves.
     [Fact]
@@ -122,6 +163,7 @@ public sealed class ControlPresetCodeTests
         HoldsInOrder<ControlAnchor>("BottomLeft BottomRight BottomMiddle TopLeft TopRight TopMiddle");
         HoldsInOrder<PressMode>("Hold Lock Repeat");
         HoldsInOrder<PictureBorder>("Black Graphite Red Blue Green");
+        HoldsInOrder<PictureShape>("OfTheTitle Screen Ratio16x9 Ratio4x3 Square Ratio3x4 Ratio9x16 ScreenTurned");
         HoldsInOrder<MouseMovement>("Direct Trackpad Look Off");
         HoldsInOrder<MouseClicks>("TapAndHold Fingers Halves ControlsOnly");
         HoldsInOrder<MacroPlay>("Once WhileHeld UntilNextTouch");
@@ -169,13 +211,15 @@ public sealed class ControlPresetCodeTests
     [InlineData("pp1-0A00000000", ControlPresetCodeProblem.NoPreset)]
     [InlineData("PP-0A00000000", ControlPresetCodeProblem.NoPreset)]
     [InlineData("PP0-0A00000000", ControlPresetCodeProblem.NoPreset)]
-    [InlineData("PP2-0A00000000", ControlPresetCodeProblem.Newer)]
+    [InlineData("PP3-0A00000000", ControlPresetCodeProblem.Newer)]
     [InlineData("Look: PP14-0A00000000", ControlPresetCodeProblem.Newer)]
     [InlineData("PP1-", ControlPresetCodeProblem.Damaged)]
     [InlineData("PP1-0", ControlPresetCodeProblem.Damaged)]
     [InlineData("PP1-00", ControlPresetCodeProblem.Damaged)]
     [InlineData("PP1-0A00000000", ControlPresetCodeProblem.Damaged)]
     [InlineData("PP1-0A0000000000", ControlPresetCodeProblem.Damaged)]
+    [InlineData("PP2-", ControlPresetCodeProblem.Damaged)]
+    [InlineData("PP2-0A00000000", ControlPresetCodeProblem.Damaged)]
     public void ATextWithoutAWholePresetSaysWhy(string text, ControlPresetCodeProblem problem) =>
         Assert.Equal(new(null, problem), ControlPresetCode.Read(text));
 
@@ -251,23 +295,41 @@ public sealed class ControlPresetCodeTests
             TestPresets.Orchard with { Mouse = new() { Movement = MouseMovement.Off, Clicks = MouseClicks.ControlsOnly } },
             TestPresets.Orchard with { Macros = [new("Long", MacroPlay.Once, [MacroStep.Wait(8191)])] },
             TestPresets.Orchard with { Macros = [.. Enumerable.Repeat(new ControlMacro("Row", MacroPlay.Once, []), 15)] },
+            .. ((PictureFrame[])
+            [
+                new((PictureShape)8, 81, 500, 500), new(PictureShape.Square, 29, 500, 500),
+                new(PictureShape.Square, 101, 500, 500), new(PictureShape.Square, 81, 1001, 500),
+                new(PictureShape.Square, 81, 500, 1001),
+            ]).Select(frame => TestPresets.Orchard with { Picture = new() { IsBesideControls = true, Frame = frame } }),
+            .. ((PresetMenuButton[])
+            [
+                new() { Size = 69 }, new() { Size = 151 }, new() { Strength = 29 }, new() { Strength = 101 },
+                new() { Spot = new((ControlAnchor)6, 0, 0) },
+            ]).Select(button => TestPresets.Orchard with { MenuButton = button }),
         ];
 
         Assert.All(presets, preset => Assert.Equal(
             new(null, ControlPresetCodeProblem.NotUnderstood),
-            ControlPresetCode.Read(ControlPresetCode.TextOf(ControlPresetBits.Pack(preset)))));
+            ControlPresetCode.Read(ControlPresetCode.TextOf(ControlPresetBits.Pack(preset), ControlPresetBits.FormOf(preset)))));
     }
 
-    // Zeros behind the preset, and bits that end too soon, both with the right check sum.
-    [Fact]
-    public void APresetHasNoSecondText()
+    // Zeros behind the preset, and bits that end too soon, both with the right check sum. The bits of one form with the
+    // number of the other are no preset either.
+    [Theory]
+    [InlineData(100)]
+    [InlineData(120)]
+    public void APresetHasNoSecondText(int sizeOfTheMenuButton)
     {
-        var content = ControlPresetBits.Pack(TestPresets.Orchard);
+        var preset = TestPresets.Orchard with { MenuButton = new() { Size = sizeOfTheMenuButton } };
+        var (content, form) = (ControlPresetBits.Pack(preset), ControlPresetBits.FormOf(preset));
         byte[][] others = [[.. content, 0], .. Enumerable.Range(1, content.Length - 1).Select(length => content[..length])];
 
-        Assert.NotNull(ControlPresetCode.Read(ControlPresetCode.TextOf(content)).Preset);
+        Assert.NotNull(ControlPresetCode.Read(ControlPresetCode.TextOf(content, form)).Preset);
         Assert.All(others, other => Assert.Equal(
-            new(null, ControlPresetCodeProblem.NotUnderstood), ControlPresetCode.Read(ControlPresetCode.TextOf(other))));
+            new(null, ControlPresetCodeProblem.NotUnderstood),
+            ControlPresetCode.Read(ControlPresetCode.TextOf(other, form))));
+        Assert.Null(ControlPresetCode.Read(ControlPresetCode.TextOf(
+            content, form == ControlPresetForm.First ? ControlPresetForm.Second : ControlPresetForm.First)).Preset);
     }
 
     private static void AssertSame(ControlPreset expected, ControlPreset actual)

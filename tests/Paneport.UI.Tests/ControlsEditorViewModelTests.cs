@@ -510,6 +510,81 @@ public sealed class ControlsEditorViewModelTests
     }
 
     [Fact]
+    public async Task TheMenuButtonHasAPageOfItsOwnWithoutCopyAndDelete()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+
+        editor.Controls.ChooseMenuButton();
+
+        Assert.Equal((ControlsPage.MenuButton, "Paneport menu button"), (editor.Page, editor.Title));
+        Assert.Equal(
+            ("Size", 70, 150, 100, "100%"),
+            (editor.MenuButtonSize.Name, editor.MenuButtonSize.Minimum, editor.MenuButtonSize.Maximum,
+                editor.MenuButtonSize.Number, editor.MenuButtonSize.Value));
+        Assert.Equal(
+            ("Opacity", 30, 100, 100),
+            (editor.MenuButtonOpacity.Name, editor.MenuButtonOpacity.Minimum, editor.MenuButtonOpacity.Maximum,
+                editor.MenuButtonOpacity.Number));
+        Assert.Equal(
+            "It makes way for the controls by itself and cannot be deleted.", ControlsEditorViewModel.MenuButtonText);
+        Assert.False(editor.Duplicate.Command.CanExecute(null));
+        Assert.False(editor.Remove.Command.CanExecute(null));
+
+        editor.MenuButtonSize.Change(400);
+        editor.MenuButtonOpacity.Change(0);
+        Assert.Equal(new() { Size = 150, Strength = 30 }, panel.Preset.MenuButton);
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((150, 100), (editor.MenuButtonSize.Number, editor.MenuButtonOpacity.Number));
+        Assert.Equal(ControlsPage.MenuButton, editor.Page);
+
+        editor.Controls.Choose(A);
+        Assert.Equal(ControlsPage.One, editor.Page);
+        editor.Controls.ChooseMenuButton();
+        editor.Controls.Choose(-1);
+        Assert.Equal(ControlsPage.All, editor.Page);
+    }
+
+    [Fact]
+    public async Task AMenuButtonThatWasPutGoesBackToItsUsualPlaceInAStepOfItsOwn()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Controls.ChooseMenuButton();
+        Assert.Equal("Put it back", editor.PutMenuButtonBack.Text);
+        Assert.False(editor.PutMenuButtonBack.Command.CanExecute(null));
+
+        var (x, y) = (editor.Controls.MenuButton.Center.X, editor.Controls.MenuButton.Center.Y);
+        editor.Controls.Began(1, x, y);
+        editor.Controls.Moved(1, 437, 200);
+        editor.Controls.Ended(1);
+        editor.MenuButtonSize.Change(120);
+        Assert.True(editor.PutMenuButtonBack.Command.CanExecute(null));
+        editor.PutMenuButtonBack.Command.Execute(null);
+
+        Assert.Equal(new() { Size = 120 }, panel.Preset.MenuButton);
+        Assert.False(editor.PutMenuButtonBack.Command.CanExecute(null));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((120, true), (panel.Preset.MenuButton.Size, panel.Preset.MenuButton.Spot is not null));
+    }
+
+    // A page that is about the preset stays when the choice ends, and another choice opens its own page.
+    [Fact]
+    public async Task ThePageOfTheMenuButtonFollowsTheChoice()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Picture.Command.Execute(null);
+
+        editor.Controls.ChooseMenuButton();
+        Assert.Equal(ControlsPage.MenuButton, editor.Page);
+        Assert.False(editor.Back.Command.CanExecute(null));
+        editor.Controls.Choose(-1);
+
+        Assert.Equal(ControlsPage.All, editor.Page);
+    }
+
+    [Fact]
     public async Task ThePageOfThePictureShowsWhatThePresetHasAndBackLeavesIt()
     {
         using var panel = await Panel.OpenAsync();
@@ -522,8 +597,12 @@ public sealed class ControlsEditorViewModelTests
         Assert.Equal(["Full screen", "Beside the picture"], editor.PictureWay.Choices);
         Assert.Equal((0, false, PictureBorder.Graphite), (
             editor.PictureWay.Chosen, editor.IsPictureSmaller, editor.Border));
-        Assert.Equal(("Size of the picture", 80, 120), (
+        Assert.Equal(("Size", 30, 100), (
             editor.PictureSize.Name, editor.PictureSize.Minimum, editor.PictureSize.Maximum));
+        Assert.Equal(
+            ["Screen", "16:9", "4:3", "1:1", "3:4", "9:16", "Upright"], editor.Shapes.Select(choice => choice.Name));
+        Assert.All(editor.Shapes, choice => Assert.False(choice.Command.CanExecute(null)));
+        Assert.Equal("Put it in the middle", editor.PutPictureBack.Text);
         Assert.Equal("Border", ControlsEditorViewModel.BorderText);
         Assert.Equal(
             ["Black", "Graphite", "Tomato", "Sea blue", "Matcha"], editor.Borders.Select(choice => choice.Name));
@@ -598,19 +677,86 @@ public sealed class ControlsEditorViewModelTests
         var editor = panel.Editor;
         editor.PictureWay.Choose(1);
 
-        editor.PictureSize.Change(90);
+        editor.PictureSize.Change(50);
         editor.PictureSize.Change(200);
         editor.Borders[2].Command.Execute(null);
         editor.Borders[4].Command.Execute(null);
 
-        Assert.Equal((120, "120%", PictureBorder.Green), (
+        Assert.Equal((100, "100%", PictureBorder.Green), (
             editor.PictureSize.Number, editor.PictureSize.Value, editor.Border));
         editor.Undo.Command.Execute(null);
         Assert.Equal(PictureBorder.Red, editor.Border);
         editor.Undo.Command.Execute(null);
-        Assert.Equal((120, PictureBorder.Graphite), (editor.PictureSize.Number, editor.Border));
+        Assert.Equal((100, PictureBorder.Graphite), (editor.PictureSize.Number, editor.Border));
         editor.Undo.Command.Execute(null);
-        Assert.Equal((100, true), (editor.PictureSize.Number, editor.IsPictureSmaller));
+        Assert.Equal((81, true, null), (editor.PictureSize.Number, editor.IsPictureSmaller, panel.Preset.Picture.Frame));
+    }
+
+    // A tap on the picture opens its page, and its page chooses the picture, so that the fingers find it.
+    [Fact]
+    public async Task ThePictureBesideTheControlsAndItsPageGoTogether()
+    {
+        using var panel = await Panel.OpenAsync(preset: ShippedPresets.BesidePicture);
+        var editor = panel.Editor;
+
+        editor.Controls.Began(1, 437, 240);
+        editor.Controls.Ended(1);
+        Assert.Equal((ControlsPage.Picture, "Picture", true), (editor.Page, editor.Title, editor.Controls.IsPictureChosen));
+        editor.Back.Command.Execute(null);
+        Assert.Equal((ControlsPage.All, false), (editor.Page, editor.Controls.IsPictureChosen));
+
+        editor.Picture.Command.Execute(null);
+        Assert.Equal((ControlsPage.Picture, true), (editor.Page, editor.Controls.IsPictureChosen));
+        editor.Controls.Choose(-1);
+        Assert.Equal(ControlsPage.All, editor.Page);
+
+        editor.Picture.Command.Execute(null);
+        editor.Controls.Choose(A);
+        Assert.Equal(ControlsPage.One, editor.Page);
+        editor.Mouse.Command.Execute(null);
+        editor.Controls.ChoosePicture();
+        Assert.Equal(ControlsPage.Picture, editor.Page);
+    }
+
+    [Fact]
+    public async Task ThePageOfThePictureStaysWhileTheWayChanges()
+    {
+        using var panel = await Panel.OpenAsync();
+        var editor = panel.Editor;
+        editor.Picture.Command.Execute(null);
+        Assert.False(editor.Controls.IsPictureChosen);
+
+        editor.PictureWay.Choose(1);
+        Assert.Equal((ControlsPage.Picture, true), (editor.Page, editor.Controls.IsPictureChosen));
+        editor.PictureWay.Choose(0);
+        Assert.Equal((ControlsPage.Picture, false), (editor.Page, editor.Controls.IsPictureChosen));
+        editor.Undo.Command.Execute(null);
+        Assert.Equal((ControlsPage.Picture, true), (editor.Page, editor.Controls.IsPictureChosen));
+    }
+
+    [Fact]
+    public async Task AShapeIsChosenAndThePictureGoesBackToTheMiddle()
+    {
+        using var panel = await Panel.OpenAsync(preset: ShippedPresets.BesidePicture);
+        var editor = panel.Editor;
+        editor.Picture.Command.Execute(null);
+        Assert.Equal(PictureShape.Ratio16x9, editor.Shape);
+        Assert.False(editor.PutPictureBack.Command.CanExecute(null));
+
+        editor.Shapes[4].Command.Execute(null);
+        Assert.Equal((PictureShape.Ratio3x4, 81), (editor.Shape, editor.PictureSize.Number));
+        Assert.Equal("The game draws in this shape from its next start", editor.PictureNote);
+
+        editor.Controls.Began(1, 437, 240);
+        editor.Controls.Moved(1, 300, 240);
+        editor.Controls.Ended(1);
+        Assert.True(editor.PutPictureBack.Command.CanExecute(null));
+        editor.PutPictureBack.Command.Execute(null);
+        Assert.Equal(new(PictureShape.Ratio3x4, 81, 500, 1000), panel.Preset.Picture.Frame);
+
+        editor.Shapes[1].Command.Execute(null);
+        Assert.Equal((PictureShape.Ratio16x9, ""), (editor.Shape, editor.PictureNote));
+        Assert.Equal(PictureShape.OfTheTitle, panel.Preset.Picture.Frame!.Shape);
     }
 
     // The game's monitor was made for the picture of its start.
@@ -619,12 +765,11 @@ public sealed class ControlsEditorViewModelTests
     {
         using var panel = await Panel.OpenAsync();
         var editor = panel.Editor;
-        const string Next = "The game draws in the new size from its next start";
 
         editor.PictureSize.Change(80);
         Assert.Equal("", editor.PictureNote);
         editor.PictureWay.Choose(1);
-        Assert.Equal(Next, editor.PictureNote);
+        Assert.Equal("The game draws in this shape from its next start", editor.PictureNote);
         editor.PictureWay.Choose(0);
         Assert.Equal("", editor.PictureNote);
     }
@@ -637,10 +782,16 @@ public sealed class ControlsEditorViewModelTests
 
         editor.Borders[0].Command.Execute(null);
         Assert.Equal("", editor.PictureNote);
-        editor.PictureSize.Change(110);
-        Assert.NotEqual("", editor.PictureNote);
-        editor.PictureSize.Change(100);
+        editor.PictureSize.Change(70);
+        Assert.Equal("The game draws in the new size from its next start", editor.PictureNote);
+        editor.PictureSize.Change(81);
         Assert.Equal("", editor.PictureNote);
+
+        // Its place counts at once too.
+        editor.Controls.Began(1, 437, 240);
+        editor.Controls.Moved(1, 300, 140);
+        editor.Controls.Ended(1);
+        Assert.Equal((81, ""), (editor.PictureSize.Number, editor.PictureNote));
     }
 
     // The switches in the order: staying clicks right, fast goes further, pointer above, wheel follows.

@@ -162,9 +162,10 @@ public sealed class ControlPlacesTests
         Assert.All(ShippedPresets.Names, name =>
         {
             var places = new ControlPlaces(ShippedPresets.Find(name)!, width, height, 62, 0, 62, 21);
-            var menu = places.Preset.Picture.IsBesideControls
-                ? OverGamePlaces.MenuButtonAbovePicture(width, 62, 0, 62)
-                : OverGamePlaces.MenuButton(width, 0, 62);
+            var menu = MenuButtonPlaces.Of(
+                new ControlPlaces(TestPresets.With(), width, height, 62, 0, 62, 21),
+                areShown: true,
+                places.Preset.Picture.IsBesideControls);
             for (var at = 0; at < places.All.Count; at++)
             {
                 var (control, place) = (places.Preset.Controls[at], places.All[at]);

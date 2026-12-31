@@ -151,7 +151,17 @@ public sealed class ManagedExceptionRecorderTests
         var first = Task.Run(() => recorder.Record(new InvalidOperationException(), ManagedExceptionEntry.Dispatcher), TestContext.Current.CancellationToken);
         WaitForWriteStart(files);
 
-        var second = Task.Run(() => recorder.Record(new ArgumentException(), ManagedExceptionEntry.NativeBoundary), TestContext.Current.CancellationToken);
+        // On a busy machine the pool can begin the second call late, and one that begins after the first has ended
+        // writes a record of its own.
+        var begun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = Task.Run(
+            () =>
+            {
+                begun.SetResult();
+                return recorder.Record(new ArgumentException(), ManagedExceptionEntry.NativeBoundary);
+            },
+            TestContext.Current.CancellationToken);
+        await begun.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         await Task.Delay(300, TestContext.Current.CancellationToken);
         Assert.False(second.IsCompleted);

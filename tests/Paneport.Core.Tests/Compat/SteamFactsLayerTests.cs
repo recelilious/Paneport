@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Steam;
 using Paneport.Core.Storage;
@@ -212,6 +213,32 @@ public sealed class SteamFactsLayerTests
         Assert.Equal(TitleEntryStatus.Loaded, title.Bundled.Status);
         Assert.Null(title.Effective.Executable);
         Assert.Equal(CegStatus.No, title.Effective.Drm!.Ceg);
+    }
+
+    // An entry of the bundle that this build cannot read may name another program, so the one of
+    // Steam does not stand in for it, although everything else would let the title start.
+    [Fact]
+    public async Task ABundledEntryThatThisBuildCannotReadKeepsTheProgramOfSteamOut()
+    {
+        using var root = new TemporaryFolder();
+        var folders = await InstallAsync(root, Installed(Facts(Option(Program)), false) with { Programs = [Program] });
+        Directory.CreateDirectory(root.FileOf("bundled"));
+        await File.WriteAllTextAsync(Path.Combine(root.FileOf("bundled"), $"steam-{AppId}.json"), "{", Token);
+        using var store = new DeviceLayerStore(root.FileOf("device"));
+        await store.SaveAsync(
+            new TitleEntry
+            {
+                Id = new TitleEntryId { SteamAppId = AppId, Slug = "lantern" },
+                Name = "Lantern",
+                Drm = new DrmClassification { SteamApi = false, SteamStub = false, Ceg = CegStatus.Unknown },
+            },
+            Token);
+
+        var title = await Database(root, store, folders).LoadAsync(Id, Token);
+
+        Assert.Equal(TitleEntryStatus.Rejected, title.Bundled.Status);
+        Assert.Null(title.Effective.Executable);
+        Assert.Equal(SteamLaunchVerdict.Dock, SteamLaunchDecision.Decide(true, false, title, null).Verdict);
     }
 
     // Facts as a commit writes them, with one depot for each answer about the flag.

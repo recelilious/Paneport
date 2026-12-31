@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Classification;
+using Paneport.Core.Compat;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Texts;
@@ -231,6 +233,39 @@ public sealed class SteamTitleLaunchTests : IDisposable
         page.NotifyShown();
         await page.LineCheck;
         Assert.Equal([Id], _classification.Calls);
+    }
+
+    [Fact]
+    public async Task ACheckForTheLineThatTheUserLeftRunsAgain()
+    {
+        await _files.DockAsync(Id);
+        var hold = _classification.Hold();
+        var page = await OpenAsync(Installed);
+        await _classification.Entered.Task;
+
+        page.NotifyHidden();
+        await page.LineCheck;
+        page.NotifyShown();
+        await page.ShownRead.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        hold.SetResult();
+        await page.LineCheck;
+
+        Assert.Equal([Id, Id], _classification.Calls);
+        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
+    }
+
+    [Fact]
+    public async Task ATitleThatThisRunHasScannedIsNotCheckedAgainForItsLine()
+    {
+        await _files.DockAsync(Id);
+        var drm = new DrmClassification { SteamApi = false, SteamStub = false };
+        _classification.SetLatest(Id, new SteamScan(Id, "content", new ClassificationResult(drm, [], null)));
+
+        var page = await OpenAsync(Installed);
+        await page.LineCheck;
+
+        Assert.Empty(_classification.Calls);
+        Assert.Equal(LaunchTexts.CopyProtection, page.LaunchText);
     }
 
     [Fact]

@@ -64,6 +64,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("d3d11_stages.exe", [], "Geometry shaders, tessellation and stream output as 3D games use them. It compares the pixels and shows nothing.", false),
         ("d3d11_stages.exe", ["gaps"], "Uses of the same stages that the graphics layer, by its source, lacks or gets wrong, each on a device of its own. The program may end at one of them.", false),
         ("d3d11_stages.exe", ["gap-short"], "A patch draw with too few points. It should draw nothing, and may stop the GPU for a while.", false),
+        ("d3d10_stream.exe", [], "What a game of Direct3D 10 does with stream output, which draws as well there, with predicates and with render target views. It reads everything back and shows nothing.", false),
         ("d3d10_draws.exe", [], "What games of Direct3D 10 do, with its state block and effects. It compares the pixels and shows nothing.", false),
         ("d3d10_draws.exe", ["--survive", "gaps"], "Uses of Direct3D 10 that the graphics layer, by its source, gets wrong or leaves out.", false),
         ("d3d10_draws.exe", ["window"], "A Direct3D 10 device with its swap chain, frames on a small window and new buffers.", true),

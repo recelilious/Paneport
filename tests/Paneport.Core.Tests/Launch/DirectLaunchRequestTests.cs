@@ -205,6 +205,20 @@ public sealed class DirectLaunchRequestTests : IDisposable
         Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
     }
 
+    // A newer version of the app can bring an entry that names the very program that the user chose.
+    [Fact]
+    public void AChosenProgramThatIsReviewedLaterStartsAsItWasReviewed()
+    {
+        var install = Install();
+
+        var (config, problem) = DirectLaunchRequest.Create(
+            s_direct, Chosen(new ExecutableSpec { Path = "bin/game.exe" }, reviewed: true), install, "en-US", "/caches", 120, ScreenPixels.Unknown);
+
+        Assert.Null(problem);
+        Assert.Equal("bin/game.exe", config!.Program);
+        Assert.Equal(["-a"], config.Arguments);
+    }
+
     [Theory]
     [InlineData(true, "-x", null)]
     [InlineData(true, null, "tools")]

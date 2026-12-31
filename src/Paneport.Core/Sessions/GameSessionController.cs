@@ -629,7 +629,8 @@ public sealed partial class GameSessionController : ObservableObject
             }
             else
             {
-                _choseProgram = _withoutSteam is null && title.Device.Entry?.Executable is not null;
+                _choseProgram = _withoutSteam is null && title.Device.Entry?.Executable?.Path is { } chosen
+                    && chosen != title.Bundled.Entry?.Executable?.Path;
                 (config, problem) = DirectLaunchRequest.Create(
                     prepared.Decision, title, prepared.Install, LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
             }

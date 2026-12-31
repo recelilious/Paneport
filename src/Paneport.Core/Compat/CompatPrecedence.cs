@@ -176,7 +176,8 @@ public static class CompatPrecedence
 
     // The program that the title starts. The device layer's replaces the bundled entry's as a
     // whole, except that the entry of an imported title, which names the program alone, keeps the
-    // reviewed arguments and working directory while its build is a reviewed one. Steam's program
+    // reviewed arguments and working directory while its build is a reviewed one. A Steam title's
+    // choice of the very program that a newer entry names is that program as reviewed. Steam's program
     // counts only without a bundled entry: one that names no program leaves the title without one.
     private static ExecutableSpec? MergeExecutable(
         TitleId id, TitleEntry? bundled, TitleEntry? device, ExecutableSpec? fromSteam)
@@ -186,10 +187,18 @@ public static class CompatPrecedence
             return bundled is null ? fromSteam : bundled.Executable;
         }
 
-        if (id.Source != TitleSource.Local
-            || bundled?.Executable is not { Path: { } reviewedPath } reviewed
-            || own is not { Path: { } path, WorkingDirectory: null, Arguments: null }
-            || !RunsReviewedBuild(bundled, device))
+        if (bundled?.Executable is not { Path: { } reviewedPath } reviewed
+            || own is not { Path: { } path, WorkingDirectory: null, Arguments: null })
+        {
+            return own;
+        }
+
+        if (id.Source != TitleSource.Local)
+        {
+            return path == reviewedPath ? reviewed : own;
+        }
+
+        if (!RunsReviewedBuild(bundled, device))
         {
             return own;
         }

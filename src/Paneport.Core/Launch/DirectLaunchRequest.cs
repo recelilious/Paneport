@@ -109,12 +109,14 @@ public static class DirectLaunchRequest
         return name.StartsWith("steam", StringComparison.OrdinalIgnoreCase);
     }
 
-    // The reviewed program starts only as it was reviewed. Another one, which the user chose, is a
-    // path alone: no arguments, and it starts in its own folder.
+    // The reviewed program starts only as it was reviewed. One that the user chose is a path alone: no
+    // arguments, and it starts in its own folder. Where that is the reviewed one, the merge has put the
+    // reviewed arguments and folder in its place.
     private static bool MayStart(ExecutableSpec device, ExecutableSpec? reviewed, string program) =>
-        reviewed is not null && string.Equals(device.Path, reviewed.Path, StringComparison.Ordinal)
+        device is { Arguments: null, WorkingDirectory: null }
+        || (reviewed is not null && string.Equals(device.Path, reviewed.Path, StringComparison.Ordinal)
             ? (device.Arguments ?? []).SequenceEqual(reviewed.Arguments ?? [], StringComparer.Ordinal)
                 && GameSessionConfig.StartFolderOf(program, device.WorkingDirectory)
                     == GameSessionConfig.StartFolderOf(program, reviewed.WorkingDirectory)
-            : device is { Arguments: null or { Count: 0 }, WorkingDirectory: null };
+            : device is { Arguments.Count: 0, WorkingDirectory: null });
 }

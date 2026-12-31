@@ -133,6 +133,20 @@ public sealed class CompatPrecedenceTests
         Assert.Empty(settings.Executable.Arguments!);
     }
 
+    // S8.6.6: a Steam title's choice that a newer entry names as well is that program as it was reviewed.
+    [Fact]
+    public void AChoiceOfTheReviewedProgramIsThatProgramAsItWasReviewed()
+    {
+        var reviewed = new ExecutableSpec { Path = "Orchard.exe", WorkingDirectory = "bin", Arguments = ["-reviewed"] };
+        var bundled = TestEntries.Steam() with { Executable = reviewed };
+        var device = TestEntries.Steam() with { Executable = new ExecutableSpec { Path = "Orchard.exe" } };
+
+        var settings = CompatPrecedence.Merge(TestEntries.SteamId, bundled, device);
+
+        Assert.Equal(("Orchard.exe", "bin"), (settings.Executable!.Path, settings.Executable.WorkingDirectory));
+        Assert.Equal(["-reviewed"], settings.Executable.Arguments!);
+    }
+
     // The entry of an imported title names its program alone. While the build is a reviewed one, the
     // reviewed arguments and working directory apply to it, wherever the program lies.
     [Theory]

@@ -51,7 +51,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         _id = id;
         _presetPages = presets;
         IsBuiltIn = isBuiltIn;
-        Presets = presets is null ? null : new(ControlPresetTexts.Presets, RowKind.Page, new AsyncRelayCommand(
+        Presets = presets is null ? null : new(new AsyncRelayCommand(
             token => navigator.PushAsync(presets.Open(id, name, log), token)));
         Rows = [_resolution, _limit, _whenHot, _upscaling, _shape, _controls, _locale];
         Advanced = new(DefaultsTexts.AdvancedSettings, RowKind.Page, new AsyncRelayCommand(
@@ -71,10 +71,10 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     public IReadOnlyList<SettingRowViewModel> Rows { get; }
 
     /// <summary>
-    /// Gets the row that opens the page of the control presets, with the name of the preset in use, or null where
-    /// no presets are kept.
+    /// Gets the card of the preset in use, which stands on its own below the rows and opens the page of the control
+    /// presets, or null where no presets are kept.
     /// </summary>
-    public PlainRowViewModel? Presets { get; }
+    public PresetCardViewModel? Presets { get; }
 
     // The latest reading of the preset in use, which does not fail; tests await it.
     internal Task PresetsRead { get; private set; } = Task.CompletedTask;
@@ -278,11 +278,7 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
         }
 
         _presetsRound++;
-        if (Presets is { } presets)
-        {
-            presets.Value = string.Empty;
-        }
-
+        Presets?.Show(null);
         CanReset = false;
         Note = _graphics.LoadError ?? string.Empty;
     }
@@ -291,11 +287,11 @@ public sealed partial class TitleSettingsViewModel : ObservableObject
     private async Task ReadPresetsAsync()
     {
         var round = ++_presetsRound;
-        if (_presetPages is { } pages && Presets is { } row
+        if (_presetPages is { } pages && Presets is { } card
             && await pages.Library.ListAsync(_id, CancellationToken.None) is { } list
             && round == _presetsRound)
         {
-            row.Value = list.Of(list.Kind).InForce.Preset.Name;
+            card.Show(list.Of(list.Kind).InForce.Preset);
         }
     }
 

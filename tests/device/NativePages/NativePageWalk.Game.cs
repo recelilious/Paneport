@@ -25,6 +25,9 @@ internal sealed partial class NativePageWalk
     // than black on white.
     private const double LeastContrastOnGlass = 4.5;
 
+    // The sheet with the page of the presets, for which the phones of the walk have room.
+    private const int WidthOfThePresets = 680;
+
     private GameInputRouter Router => (GameInputRouter)services.Games!.Input;
 
     public async Task RunGameAsync(RootViewController root)
@@ -625,6 +628,72 @@ internal sealed partial class NativePageWalk
                 ?? OutOfReach(over, rows.SelectMany(row => LabelsIn(row.ArrangedSubviews[0])))
                 ?? TitlesAreFaint(menu, LeastContrastOnGlass);
     }
+
+    // The page of the presets is a wider sheet, which leaves the texts beside it no room. Each preset has a card with
+    // its picture, and the one in use alone has the ring, which VoiceOver hears as selected.
+    private string? PresetsDiffer(OverGameView over)
+    {
+        var (menu, model, button) = (over.Menu, over.Model.Menu, over.Button);
+        var page = menu.Presets;
+        if (menu.Hidden || model.Page != GameMenuPage.Presets || page.Window is null || !button.Hidden
+            || over.Beside.Hidden || !Router.IsBlocked)
+        {
+            return "the page of the presets does not show";
+        }
+
+        var rows = model.PresetGroups.SelectMany(group => group.Rows).OfType<PresetRowViewModel>().ToList();
+        var cards = page.Cards.ToList();
+        var chosen = cards.Where(card => card.Row.IsChosen).ToList();
+        var ringed = cards.Where(card => card.Button.Configuration?.Background.StrokeWidth > 0);
+        var selected = cards.Where(
+            card => card.Button.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Selected));
+        var places = cards.Select(card => card.ConvertRectToView(card.Bounds, page)).ToList();
+        var right = over.Bounds.Width - (nfloat)OverGamePlaces.RightOfTheMenu((double)over.SafeAreaInsets.Right);
+        string[] texts =
+        [
+            model.PresetsTitle, model.Resume.Text, model.CanAdjust ? model.AdjustThis.Text : string.Empty, model.Note,
+            .. model.PresetGroups.SelectMany(group => (string[])[group.Header, group.Footer]),
+            .. rows.SelectMany(row => (string[])[row.Name, row.Detail]),
+        ];
+        return !NearlySame(menu.Frame.Right, right) || !NearlySame(menu.Frame.Top, button.Frame.Top)
+                ? $"the sheet is at {menu.Frame}, and should end at {right}, as high as its button at {button.Frame}"
+            : !NearlySame(menu.Frame.Width, WidthOfThePresets) ? $"the sheet is {menu.Frame.Width} wide"
+            : !over.SafeAreaLayoutGuide.LayoutFrame.Inset(-1, -1).Contains(menu.Frame) ? $"it is at {menu.Frame}"
+            : !over.Texts.Hidden ? "the texts still show"
+            : cards.Count != rows.Count || !rows.All(row => cards.Any(card => ReferenceEquals(card.Row, row)))
+                ? $"it has {cards.Count} cards for {rows.Count} presets"
+            : chosen.Count != 1 ? $"{chosen.Count} presets are in use"
+            : !ringed.SequenceEqual(chosen) ? "the ring is around another card"
+            : !selected.SequenceEqual(chosen) ? "VoiceOver hears another card as selected"
+            : cards.FirstOrDefault(card => card.Picture is null) is { } blank ? $"{blank.Row.Name} has no picture"
+            : places.Where((place, at) => places.Skip(at + 1).Any(other => other.IntersectsWith(place))).Any()
+                ? "one card lies on another"
+            : TextsDiffer(menu, texts)
+                ?? ButtonsDiffer(menu)
+                ?? OutOfReach(over, LabelsIn(page))
+                ?? TitlesAreFaint(menu, LeastContrastOnGlass);
+    }
+
+    // The row of the preset in the menu, whose button opens the page of the presets.
+    private static ButtonRowViewModel PresetRowOf(OverGameView over) =>
+        over.Model.Menu.Rows.OfType<ButtonRowViewModel>().Single(row => row.OpensPage);
+
+    private async Task OpenThePresetsInTheMenuAsync(OverGameView over)
+    {
+        await UntilAsync(
+            () => PresetRowOf(over).IsEnabled ? MenuDiffers(over) : "the presets are not read",
+            "The menu before its presets");
+        var row = PresetRowOf(over);
+        ButtonsIn(over.Menu)
+            .First(button => button.AccessibilityLabel == $"{row.ButtonText}, {row.Name}")
+            .PerformPrimaryAction();
+        await UntilAsync(() => PresetsDiffer(over), "The page of the presets");
+    }
+
+    // A button of the menu's sheet, by its words or, for a sign, by what VoiceOver says.
+    private static void PressInTheMenu(OverGameView over, ShelfMenuItem item) => ButtonsIn(over.Menu)
+        .First(button => button.Configuration?.Title == item.Text || button.AccessibilityLabel == item.Text)
+        .PerformPrimaryAction();
 
     private static string? NumbersDiffer(OverGameView over)
     {

@@ -41,14 +41,9 @@ internal sealed partial class NativePageWalk
     {
         TapRow(0, row);
         await UntilAsync(
-            () => TitleDiffers() ?? (TitlePage().Settings?.Presets is null ? "it has no row for the presets" : null),
+            () => TitleDiffers() ?? PresetCardDiffers(),
             "The title with its presets");
-
-        // The row stands after those of the settings, in their section.
-        const int Section = 1;
-        var place = TitlePage().Settings!.Rows.Count;
-        var list = ScrollTheListTo(Section, place);
-        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(place, Section));
+        TapOnTheTitlePage(cell => cell is PresetCardCell);
         await UntilAsync(() => RowsDiffer(pages: 3), "The presets");
     }
 
@@ -224,8 +219,8 @@ internal sealed partial class NativePageWalk
         await GoToTheShelfAsync();
     }
 
-    // In a game, the row of the menu changes to another preset at once, with its picture and its controls, and the
-    // next start of the program finds the choice.
+    // In a game, a card of the menu's page changes to another preset at once, with its controls and the size of the
+    // picture, and the next start of the program finds the choice.
     private async Task ChangeThePresetAsync(RootViewController root, OverGameView over)
     {
         var whole = root.GameView.Bounds.Width;
@@ -237,6 +232,12 @@ internal sealed partial class NativePageWalk
         await LookForItsOwnAsync(
             entry => entry?.ControlPresets?.Gamepad?.Preset == ShippedPresets.BesidePicture,
             "The smaller picture in the title's settings");
+
+        // The way back to the game leads there from the page of the presets too, and the menu opens anew after it.
+        await OpenThePresetsInTheMenuAsync(over);
+        PressInTheMenu(over, over.Model.Menu.Resume);
+        await UntilAsync(() => GameDiffers(root, over), "The game from the page of the presets");
+        await OpenTheMenuAsync(over);
         await ChooseInTheMenuAsync(
             over,
             ShippedPresets.Find(ShippedPresets.Shooter)!.Name,
@@ -295,22 +296,26 @@ internal sealed partial class NativePageWalk
             "The shared preset of the other title");
     }
 
-    // The menu's presets are read as it opens.
+    // Opens the page of the presets, taps a card and goes back. The presets are read anew as the menu opens, so the
+    // card may come only after the page.
     private async Task ChooseInTheMenuAsync(OverGameView over, string name, Func<string?> differs)
     {
-        SettingRowViewModel row() => over.Model.Menu.Rows.OfType<SettingRowViewModel>().Single();
-        IEnumerable<ShelfMenuItem> items() => row().Menu.SelectMany(section => section);
+        PresetMenuCard? card() => over.Menu.Presets.Cards.FirstOrDefault(found => found.Row.Name == name);
+        await OpenThePresetsInTheMenuAsync(over);
         await UntilAsync(
-            () => items().Any(item => item.Text == name) ? MenuDiffers(over) : "its menu does not have it",
-            $"The menu before the preset {name}");
-        items().First(item => item.Text == name).Command.Run();
+            () => card() is null ? "it has no card" : PresetsDiffer(over),
+            $"The page of the presets before {name}");
+        card()?.Button.PerformPrimaryAction();
         await UntilAsync(
-            () => row().Value != name ? $"the row says {row().Value}"
+            () => card() is not { Row.IsChosen: true } ? "its card has no ring"
                 : over.Controls.Touches.Places.Preset.Name != name ? "the controls are those of another one"
-                : !items().Where(item => item.IsChecked).Select(item => item.Text).SequenceEqual([name])
-                    ? "another one is marked"
-                : differs() ?? MenuDiffers(over),
+                : differs() ?? PresetsDiffer(over),
             $"The preset {name}");
+        PressInTheMenu(over, over.Model.Menu.Back);
+        await UntilAsync(
+            () => PresetRowOf(over).ButtonText != name ? $"the row says {PresetRowOf(over).ButtonText}"
+                : MenuDiffers(over),
+            $"The menu after the preset {name}");
     }
 
     private static bool IsShared(PresetRowViewModel? row) =>

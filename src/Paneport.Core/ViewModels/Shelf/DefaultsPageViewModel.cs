@@ -48,7 +48,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     private readonly SettingRowViewModel _files = new(DefaultsTexts.WindowsFiles);
 
     private readonly PresetPages? _presetPages;
-    private readonly PlainRowViewModel? _presets;
+    private readonly PresetCardViewModel? _presets;
 
     private bool _shownBefore;
 
@@ -65,7 +65,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         _stored = new(store, settings, refreshRate, log);
         _notes = notes;
         _presetPages = presets;
-        _presets = presets is null ? null : new(ControlPresetTexts.Presets, RowKind.Page, new AsyncRelayCommand(
+        _presets = presets is null ? null : new(new AsyncRelayCommand(
             token => navigator.PushAsync(presets.Open(null, DefaultsTexts.Header, log), token)));
         _heat = new(TitlePageTexts.FrameRateWhenHot, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new HeatPageViewModel(_stored, log), token)));
@@ -117,13 +117,12 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         }
     }
 
-    // The name of the preset in use at the end of its row.
     private async Task ReadPresetsAsync()
     {
-        if (_presetPages is { } pages && _presets is { } row
+        if (_presetPages is { } pages && _presets is { } card
             && await pages.Library.ListAsync(null, CancellationToken.None) is { } list)
         {
-            row.Value = list.Of(list.Kind).InForce.Preset.Name;
+            card.Show(list.Of(list.Kind).InForce.Preset);
         }
     }
 
@@ -164,10 +163,8 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
                 DefaultsTexts.Picture,
                 [_resolution, _limit, _heat, _upscaling, _shape],
                 _stored.SaveFailed ? SettingsTexts.SaveFailed : heatNote),
-            new(
-                "controls",
-                DefaultsTexts.ControlsAndLanguage,
-                _presets is null ? [_controls, _locale] : [_controls, _presets, _locale]),
+            new("controls", DefaultsTexts.ControlsAndLanguage, [_controls, _locale]),
+            .. _presets is null ? Array.Empty<RowGroup>() : [new("presets", _presets.Name, [_presets])],
             new(
                 "advanced",
                 DefaultsTexts.Advanced,

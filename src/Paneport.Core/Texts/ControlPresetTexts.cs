@@ -347,11 +347,14 @@ public static class ControlPresetTexts
     public static string DoubleTap(string button) =>
         UiLanguage.Pick($"Double tap presses {button}", $"双击等于按下 {button}");
 
-    /// <summary>The page of a title's control presets, and the row that opens it.</summary>
+    /// <summary>The page of a title's control presets, the card that opens it, and the page of them in a game.</summary>
     public static string Presets => UiLanguage.Pick("Presets", "操作预设");
 
     /// <summary>The row of the preset in the menu of a running game.</summary>
     public static string Preset => UiLanguage.Pick("Preset", "操作预设");
+
+    /// <summary>Beside the presets in a running game, opens the panel that adjusts the one in use.</summary>
+    public static string AdjustThis => UiLanguage.Pick("Adjust this one", "调整这份");
 
     /// <summary>Above the kind of presets that a title is played with.</summary>
     public static string WhilePlaying => UiLanguage.Pick("While playing", "玩的时候用");

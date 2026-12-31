@@ -31,6 +31,9 @@ internal static class GamePictures
     // The menu as the developer mode has it.
     public const string Developer = "game-menu-developer";
 
+    // The menu on its page of the presets, with one of the title's own and a shared one among them.
+    private const string Presets = "game-menu-presets";
+
     // The check program, which starts with a notice over it.
     private const string Check = "game-check";
 
@@ -43,7 +46,7 @@ internal static class GamePictures
     // the harbour differs less from place to place.
     private const double LeastContrastOfAControl = 1.8;
 
-    public static bool Has(string name) => name is Walk or Developer or Old or Check
+    public static bool Has(string name) => name is Walk or Developer or Old or Check or Presets
         or "game" or "game-bright" or "game-held" or "game-beside" or "game-keys"
         or "game-adjust" or "game-adjust-one" or "game-adjust-crowd" or "game-adjust-stick"
         or "game-adjust-add" or "game-adjust-picture" or "game-adjust-mouse" or "game-try"
@@ -65,6 +68,13 @@ internal static class GamePictures
         if (preset is not null)
         {
             await UseAsync(games.Compat, preset);
+        }
+
+        if (name == Presets)
+        {
+            var library = new ControlPresetLibrary(games.Compat, phone.Presets!, services.Log);
+            await library.AddAsync(SampleTitles.AddedId, PresetPictures.Own, choose: false);
+            await library.AddAsync(null, PresetPictures.Shared, choose: false);
         }
 
         var over = await StartAsync(
@@ -177,6 +187,16 @@ internal static class GamePictures
 
         over.Button.PerformPrimaryAction();
         await NativePageShow.UntilAsync(() => over.Model.IsMenuOpen, "The menu");
+        if (name == Presets)
+        {
+            var row = menu.Rows.OfType<ButtonRowViewModel>().Single(row => row.OpensPage);
+            await NativePageShow.UntilAsync(() => row.IsEnabled, "The list of the presets");
+            row.Command.Run();
+            await NativePageShow.UntilAsync(
+                () => over.Menu.Presets.Cards.Any(card => card.Row.Name == PresetPictures.SharedName),
+                "The page of the presets");
+        }
+
         if (name == "game-question")
         {
             menu.End.Command.Run();

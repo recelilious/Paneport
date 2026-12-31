@@ -23,7 +23,6 @@ namespace Paneport.IOS.Pages;
 // drawing, makes a color as it is asked for, or gives a button a handler for its look.
 internal sealed class OverGameView : UIView
 {
-    private const int WidthOfASheet = 384;
     private const int BesideTheMenu = 12;
     private const double SecondsToMoveThePanel = 0.25;
 
@@ -38,6 +37,7 @@ internal sealed class OverGameView : UIView
     private readonly GameOverlayViewModel _model;
     private readonly RootViewController _screen;
     private readonly ModelFollower _follower;
+    private readonly ModelFollower _menuFollower;
     private readonly ModelFollower _panelFollower;
     private readonly ModelFollower _editorFollower;
     private readonly ModelFollower _keyboardFollower;
@@ -71,6 +71,7 @@ internal sealed class OverGameView : UIView
     private PresetPicture? _picture;
     private MenuButtonPlace? _buttonIs;
     private bool _isOpen;
+    private bool _areTextsBesideTheMenu;
     private bool _isAdjusting;
 
     private bool _isTouched;
@@ -83,6 +84,7 @@ internal sealed class OverGameView : UIView
         _model = model;
         _screen = screen;
         _follower = new ModelFollower(Draw);
+        _menuFollower = new ModelFollower(PlaceTheTexts);
         _panelFollower = new ModelFollower(Draw);
         _editorFollower = new ModelFollower(MoveThePanel);
         _keyboardFollower = new ModelFollower(PlaceTheButton);
@@ -166,7 +168,6 @@ internal sealed class OverGameView : UIView
                 TrailingAnchor, -(float)OverGamePlaces.LeastRightOfTheMenu),
             rightOfTheMenu,
             _menu.LeadingAnchor.ConstraintGreaterThanOrEqualTo(safe.LeadingAnchor, Edge),
-            _menu.WidthAnchor.ConstraintEqualTo(WidthOfASheet).Yielding(),
             _menu.BottomAnchor.ConstraintLessThanOrEqualTo(safe.BottomAnchor, -Edge),
 
             _panelAtTheTop,
@@ -187,6 +188,7 @@ internal sealed class OverGameView : UIView
                 safe.WidthAnchor, (float)OverGamePlaces.ShareOfTheTexts, 0),
         ]);
         _follower.Start(model);
+        _menuFollower.Start(model.Menu);
         _panelFollower.Start(model.Controls);
         _editorFollower.Start(model.Controls.Editor);
         if (model.Keyboard is not null)
@@ -238,7 +240,8 @@ internal sealed class OverGameView : UIView
     {
         if (_model.IsMenuOpen)
         {
-            _model.Menu.Resume.Command.Run();
+            var menu = _model.Menu;
+            (menu.Page == GameMenuPage.Main ? menu.Resume : menu.Back).Command.Run();
             return true;
         }
 
@@ -261,6 +264,7 @@ internal sealed class OverGameView : UIView
     public void Leave()
     {
         _follower.Stop();
+        _menuFollower.Stop();
         _panelFollower.Stop();
         _editorFollower.Stop();
         _keyboardFollower.Stop();
@@ -289,7 +293,7 @@ internal sealed class OverGameView : UIView
 
         // The panel needs the room of the numbers, but a notice stays.
         _numbers.Hidden |= controls.IsAdjusting;
-        _top.Hidden = !_model.IsTopPanelShown || (_notice.Hidden && _keyboardNotice.Hidden && _numbers.Hidden);
+        PlaceTheTexts();
         _middle.Hidden = _model.StatusText.Length == 0;
         if (_model.IsMenuOpen != _isOpen)
         {
@@ -305,6 +309,21 @@ internal sealed class OverGameView : UIView
 
         (_top.Hidden ? _panelBelowTheTexts : _panelAtTheTop).Active = false;
         (_top.Hidden ? _panelAtTheTop : _panelBelowTheTexts).Active = true;
+    }
+
+    // The texts stand beside the open menu. Its page of the presets leaves them no room.
+    private void PlaceTheTexts()
+    {
+        var isWide = _model.IsMenuOpen && _model.Menu.Page == GameMenuPage.Presets;
+        _top.Hidden = isWide || !_model.IsTopPanelShown
+            || (_notice.Hidden && _keyboardNotice.Hidden && _numbers.Hidden);
+        var areBeside = _model.IsMenuOpen && !isWide;
+        if (areBeside != _areTextsBesideTheMenu)
+        {
+            _areTextsBesideTheMenu = areBeside;
+            (areBeside ? _allFree : _freeOfTheMenu).Active = false;
+            (areBeside ? _freeOfTheMenu : _allFree).Active = true;
+        }
     }
 
     // It also comes with another screen.
@@ -382,8 +401,6 @@ internal sealed class OverGameView : UIView
     {
         _beside.Hidden = !_isOpen;
         _top.BackgroundColor = _isOpen ? s_fillBesideTheMenu : s_fill;
-        (_isOpen ? _allFree : _freeOfTheMenu).Active = false;
-        (_isOpen ? _freeOfTheMenu : _allFree).Active = true;
         if (_isOpen)
         {
             _menu.Open();

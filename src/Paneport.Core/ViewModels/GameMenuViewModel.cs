@@ -21,7 +21,8 @@ namespace Paneport.Core.ViewModels;
 /// </summary>
 /// <remarks>
 /// The on-screen controls and the switch of the touch mouse are kept as the title's own settings (C-0008 section 5).
-/// The numbers and the old on-screen controls show until the game ends.
+/// The numbers and the old on-screen controls show until the game ends. The presets have a page of their own, which
+/// shows each with its picture. A tap on one counts at once and leaves the page open, so that they can be compared.
 /// </remarks>
 public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSource
 {
@@ -31,7 +32,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     private readonly IGameInput _input;
     private readonly GameKeyboard? _keyboard;
     private readonly TitlePlaySettings? _kept;
-    private readonly SettingRowViewModel _preset = new(ControlPresetTexts.Preset);
+    private readonly ButtonRowViewModel _preset;
     private readonly SwitchRowViewModel _controls;
     private readonly SwitchRowViewModel _noMouse;
     private readonly SwitchRowViewModel _numbers;
@@ -40,6 +41,12 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
 
     // The question about a changed shared preset, while it stands: true for the change in all titles.
     private TaskCompletionSource<bool>? _forAll;
+
+    // The cards by the names of their presets. Each stays for as long as its preset does.
+    private readonly Dictionary<string, PresetRowViewModel> _cards = new(StringComparer.Ordinal);
+
+    // What a tap on a card changes to, as the latest list has it. Empty while the list is read for a controller.
+    private Dictionary<string, UsedControlPreset> _listed = new(StringComparer.Ordinal);
 
     // The name of the preset in use as the latest list has it, which a copy that was kept can differ in.
     private string? _presetName;
@@ -71,6 +78,9 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         {
             ButtonText = OverlayTexts.AdjustControls,
         };
+        AdjustThis = new(ControlPresetTexts.AdjustThis, Adjust.Command);
+        Back = new(CommonTexts.Back, new RelayCommand(() => Page = GameMenuPage.Main));
+        _preset = new(ControlPresetTexts.Preset, new RelayCommand(OpenPresets)) { OpensPage = true };
         Keys = keyboard is null ? null : new(OverlayTexts.Keyboard, new RelayCommand(overlay.ToggleKeyboard));
         _controls = new(SettingsTexts.ControlsHeading, ShowControls);
         _noMouse = new(OverlayTexts.DisableTouchMouse, DisableTouchMouse);
@@ -103,6 +113,26 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     [ObservableProperty]
     public partial IReadOnlyList<RowViewModel> Rows { get; private set; } = [];
 
+    /// <summary>Gets the page that shows. The menu always opens with the main one.</summary>
+    [ObservableProperty]
+    public partial GameMenuPage Page { get; private set; }
+
+    /// <summary>Gets the title of the page of the presets.</summary>
+    public string PresetsTitle { get; } = ControlPresetTexts.Presets;
+
+    /// <summary>
+    /// Gets the presets that can be chosen, by their kinds. Each row is a <see cref="PresetRowViewModel"/>. A real
+    /// controller works by those of the gamepad alone, which the text below them says.
+    /// </summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<RowGroup> PresetGroups { get; private set; } = [];
+
+    /// <summary>Gets the button of the page of the presets that goes back to the main one.</summary>
+    public ShelfMenuItem Back { get; }
+
+    /// <summary>Gets the button of the page of the presets that does what <see cref="Adjust"/> does.</summary>
+    public ShelfMenuItem AdjustThis { get; }
+
     /// <summary>Gets what the player should know about the latest change, or an empty text.</summary>
     [ObservableProperty]
     public partial string Note { get; private set; } = string.Empty;
@@ -111,13 +141,23 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     [ObservableProperty]
     public partial TitleQuestion? Question { get; private set; }
 
+    // The menu opens.
+    internal void Enter()
+    {
+        Page = GameMenuPage.Main;
+        Refresh();
+    }
+
     // Shows what the game's parts say now.
     internal void Refresh()
     {
         if (_overlay.Controls.IsControllerUsed != _isForController)
         {
+            // The cards that show do nothing until they are read for the controller, or for the screen again.
             _isForController = !_isForController;
-            ForgetPresets();
+            _presetsRound++;
+            _presetName = null;
+            _listed = new(StringComparer.Ordinal);
             if (_overlay.IsMenuOpen)
             {
                 _ = ReadPresetsAsync();
@@ -132,8 +172,8 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
 
         var controls = _overlay.Controls;
         CanAdjust = _input.IsOnScreenGamepadVisible && !_overlay.IsOldGamepadUsed;
-        _preset.Value = _presetName ?? controls.Played.Name;
-        _preset.CanChange = _preset.Menu.Count > 0;
+        _preset.ButtonText = _presetName ?? controls.Played.Name;
+        _preset.IsEnabled = _listed.Count > 0;
         _controls.IsOn = _input.ShowsOnScreenGamepad;
         _controls.CanChange = hasControls;
         _controls.Detail = hasControls ? string.Empty : OverlayTexts.ControllerConnected;
@@ -162,6 +202,12 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         {
             Rows = shown;
         }
+
+        // As after a controller that goes while the on-screen controls are hidden.
+        if (!shown.Contains(_preset))
+        {
+            Page = GameMenuPage.Main;
+        }
     }
 
     // Another launch has other presets.
@@ -169,7 +215,9 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
     {
         _presetsRound++;
         _presetName = null;
-        _preset.Menu = [];
+        _listed = new(StringComparer.Ordinal);
+        _cards.Clear();
+        PresetGroups = [];
     }
 
     // The menu is closed, however that came.
@@ -221,7 +269,7 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         }
     }
 
-    // Reads the presets for the menu of their row, once all that is being kept is kept.
+    // Reads the presets for their page, once all that is being kept is kept.
     internal async Task ReadPresetsAsync()
     {
         var round = ++_presetsRound;
@@ -241,25 +289,73 @@ public sealed partial class GameMenuViewModel : ObservableObject, IQuestionSourc
         ControlPresetGroup[] groups = _isForController ? [list.Gamepad] : [list.Gamepad, list.KeyboardMouse];
         var chosen = _isForController ? list.Gamepad.InForce.Name : used.Name;
         _presetName = list.Find(chosen)?.Preset.Name;
-        List<IReadOnlyList<ShelfMenuItem>> menu =
-        [
-            .. groups.Select(group => (IReadOnlyList<ShelfMenuItem>)
-            [
-                .. group.Presets.Select(preset => new ShelfMenuItem(
-                    preset.Preset.Name,
-                    new RelayCommand(() => ChoosePreset(new(preset.Name, preset.Preset, group.TouchMouse))),
-                    preset.Name == chosen,
-                    ControlPresetTexts.OfTheKind(group.Kind))),
-            ]),
-        ];
+        _listed = groups
+            .SelectMany(group => group.Presets
+                .Select(preset => new UsedControlPreset(preset.Name, preset.Preset, group.TouchMouse)))
+            .ToDictionary(preset => preset.Name, StringComparer.Ordinal);
+        foreach (var gone in _cards.Keys.Where(name => !_listed.ContainsKey(name)).ToList())
+        {
+            _cards.Remove(gone);
+        }
 
-        // Always the new list: its commands hold the presets as they are now.
-        _preset.Menu = menu;
+        var note = _isForController ? ControlPresetTexts.ControllerExplained : string.Empty;
+        List<RowGroup> shown =
+        [
+            .. groups.Select(group => new RowGroup(
+                group.Kind == ControlPresetKind.Gamepad ? "gamepad" : "keys",
+                ControlPresetTexts.OfTheKind(group.Kind),
+                [.. group.Presets.Select(preset => CardOf(preset, preset.Name == chosen))],
+                note)),
+        ];
+        if (shown.Count != PresetGroups.Count || !shown.Zip(PresetGroups).All(pair => pair.First.Shows(pair.Second)))
+        {
+            PresetGroups = shown;
+        }
+
         Refresh();
     }
 
-    private void ChoosePreset(UsedControlPreset next)
+    // A preset that stays keeps its card, so that its picture is not drawn again and VoiceOver stays where it is.
+    private PresetRowViewModel CardOf(ListedControlPreset listed, bool isChosen)
     {
+        var name = listed.Name;
+        if (!_cards.TryGetValue(name, out var card))
+        {
+            _cards[name] = card = new(listed.Preset, new RelayCommand(() => ChoosePreset(name)));
+        }
+
+        card.Show(listed.Preset);
+        card.IsChosen = isChosen;
+        card.Detail = listed.Origin switch
+        {
+            ControlPresetOrigin.Shipped => ControlPresetTexts.BuiltIn,
+            ControlPresetOrigin.Title => ControlPresetTexts.OnlyForThisTitle,
+            _ => ControlPresetTexts.Shared,
+        };
+        return card;
+    }
+
+    private void OpenPresets()
+    {
+        if (_listed.Count > 0)
+        {
+            Page = GameMenuPage.Presets;
+        }
+    }
+
+    // The preset is looked up as the card is tapped, because it may have changed since the card was made.
+    private void ChoosePreset(string name)
+    {
+        if (!_listed.TryGetValue(name, out var next) || _cards[name].IsChosen)
+        {
+            return;
+        }
+
+        foreach (var card in _cards.Values)
+        {
+            card.IsChosen = ReferenceEquals(card, _cards[name]);
+        }
+
         var written = _overlay.Controls.Choose(next);
         _presetName = null;
         Refresh();

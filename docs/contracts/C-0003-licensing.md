@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.16 |
+| Version | 1.17 |
 | Date | 2026-12-31 |
 | Owner | recelilious |
 
@@ -170,6 +170,7 @@ Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 202
 | actions/upload-artifact | GitHub Action that uploads what a CI job built, such as the app of the `ios` job | MIT | Tool |
 | actions/download-artifact | GitHub Action that downloads what an earlier job of the same run uploaded, such as the release's assets for the job that creates the draft | MIT | Tool |
 | actions/cache | GitHub Action that saves what CI jobs reuse between runs, such as the builds of the forks, the build tools of the Mac and NuGet packages, and restores it | MIT | Tool |
+| actions/deploy-pages | GitHub Action that publishes the web site, which a CI job built, on GitHub Pages | MIT | Tool |
 | GitHub-hosted runner images (actions/runner-images) | The virtual machine images that the CI jobs run on, with the tools installed on them; `eng/toolchain.json` pins the macOS image of the `ios` job (C-0009 section 2) | MIT, for the scripts and documentation that define the images; each installed tool keeps its own license, and Xcode has its own row | Tool |
 
 Media decoding prefers Apple's system frameworks, which avoids GStreamer's GPL plugins and codec patent issues.
@@ -283,6 +284,7 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 - actions/upload-artifact license: <https://github.com/actions/upload-artifact/blob/HEAD/LICENSE>
 - actions/download-artifact license: <https://github.com/actions/download-artifact/blob/HEAD/LICENSE>
 - actions/cache license: <https://github.com/actions/cache/blob/HEAD/LICENSE>
+- actions/deploy-pages license: <https://github.com/actions/deploy-pages/blob/HEAD/LICENSE>
 - GitHub-hosted runner images license: <https://github.com/actions/runner-images/blob/HEAD/LICENSE>
 - MIT-Modern-Variant: <https://spdx.org/licenses/MIT-Modern-Variant.html>
 - OFL-1.1: <https://spdx.org/licenses/OFL-1.1.html>
@@ -331,3 +333,4 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 | 1.14 | 2026-12-22 | Accepted by recelilious, together with C-0007 1.5. Section 7 adds OpenSteamClient/OpenSteamworks, from which C-0007 section 6 lets one separate session read interface facts and from which Paneport takes no code. |
 | 1.15 | 2026-12-23 | Accepted by recelilious. Comes from the work that lets Windows programs draw text, the first that ships Wine's fonts. Section 5 allows Bitstream-Vera for fonts only. Section 6 registers the Bitstream Vera Sans outlines in Wine's two Tahoma fonts. Wine's other fonts fall under Wine's row, and FreeType has its row since version 1.0. |
 | 1.16 | 2026-12-31 | Accepted by recelilious, together with C-0009 1.9 and C-0011 1.16. Comes from stage S8.4.8, which gives Windows programs Chinese, Japanese and Korean letters. Section 6 registers Noto Sans CJK, the font with which Windows programs show Chinese, Japanese and Korean letters. Section 5 allows OFL-1.1 for fonts since version 1.2. Section 12 adds the source. |
+| 1.17 | 2026-12-31 | Accepted by recelilious, together with C-0004 1.14, C-0011 1.17 and C-0012 1.3. Comes from recelilious's request of 2026-12-31 for a web site for players. Section 6 registers actions/deploy-pages, with which the `deploy` job of C-0011 section 4 publishes the site. Section 12 adds the source. |

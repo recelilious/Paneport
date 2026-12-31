@@ -22,6 +22,10 @@ namespace Paneport.IOS;
 internal sealed class GameView : UIView
 {
     private readonly CAMetalLayer _hosted = new();
+
+    // The room of a picture that began in another shape: the picture stands in it and is not stretched, and the rest
+    // of it is black, as on a television.
+    private readonly CALayer _room = new() { BackgroundColor = UIColor.Black.CGColor, Hidden = true };
     private object? _owner;
     private AspectRatio _shape;
     private PresetPicture _started = new();
@@ -41,6 +45,7 @@ internal sealed class GameView : UIView
 
         // Until the game draws, a smaller picture is black and not the color around it.
         _hosted.BackgroundColor = UIColor.Black.CGColor;
+        Layer.AddSublayer(_room);
         Layer.AddSublayer(_hosted);
         MultipleTouchEnabled = true;
     }
@@ -89,12 +94,18 @@ internal sealed class GameView : UIView
         }
     }
 
-    // Where the picture of the owner's shape stands in the view, in points: the whole view for the shape
-    // of the screen, unless the controls stand beside it. The layer lies there, and a touch counts from there.
-    public CGRect PictureFrame => FrameOf(_picture);
+    // Where the picture of the owner stands in the view, in points: the whole view for the shape of the screen,
+    // unless the controls stand beside it. The layer lies there, and a touch counts from there.
+    public CGRect PictureFrame => Places().Picture;
 
-    // Where the picture stood as the owner took the layer. The monitor of the game has its size.
-    public CGRect StartFrame => FrameOf(_started);
+    // The room that the preset gives the picture. It is larger than the picture where that began in another shape.
+    public CGRect RoomFrame => Places().Room;
+
+    // As large as the picture as the owner took the layer, or larger where that is too small for a game
+    // (PictureArea.OfTheMonitor). The monitor of the game has this size.
+    public CGRect StartFrame => Pixels is { } pixels && (_shape != AspectRatio.Screen || _started.IsBesideControls)
+        ? InPoints(PictureArea.OfTheMonitor(pixels, _shape, _started))
+        : Bounds;
 
     // Whether two frames are the same on the screen. A third of a point does not survive the layer's own
     // arithmetic to the last bit, so they may differ by a small part of a pixel.
@@ -202,23 +213,32 @@ internal sealed class GameView : UIView
     private void Report(NSSet touches, UIEvent? evt) =>
         Reporter?.Report(touches, evt, Core.Input.TouchOwner.GameView, Superview ?? this, null);
 
-    private CGRect FrameOf(PresetPicture picture)
+    // The pixels of the view, or null while it has no size.
+    private ScreenPixels? Pixels
     {
-        var bounds = Bounds;
-        if (_shape == AspectRatio.Screen && !picture.IsBesideControls)
+        get
         {
-            return bounds;
+            var pixels = ScreenPixels.Of((double)Bounds.Width, (double)Bounds.Height, (double)ContentScaleFactor);
+            return pixels.IsKnown ? pixels : null;
+        }
+    }
+
+    private (CGRect Picture, CGRect Room) Places()
+    {
+        if (Pixels is not { } pixels
+            || (_shape == AspectRatio.Screen && !_picture.IsBesideControls && !_started.IsBesideControls))
+        {
+            return (Bounds, Bounds);
         }
 
-        // Cut in whole pixels, as MetalFX's target is (PictureArea), so that neither is scaled again.
-        var scale = (double)ContentScaleFactor;
-        var pixels = ScreenPixels.Of((double)bounds.Width, (double)bounds.Height, scale);
-        if (!pixels.IsKnown)
-        {
-            return bounds;
-        }
+        var (picture, room) = PictureArea.Of(pixels, _shape, _picture, _started);
+        return (InPoints(picture), InPoints(room));
+    }
 
-        var area = PictureArea.Of(pixels, _shape, picture);
+    // Cut in whole pixels, as MetalFX's target is (PictureArea), so that neither is scaled again.
+    private CGRect InPoints(PictureArea area)
+    {
+        var (bounds, scale) = (Bounds, (double)ContentScaleFactor);
         return new CGRect(
             (nfloat)((double)bounds.X + (area.X / scale)),
             (nfloat)((double)bounds.Y + (area.Y / scale)),
@@ -231,10 +251,11 @@ internal sealed class GameView : UIView
     // that is larger or smaller now is a scaled one, with all that lies on it. Main thread.
     private void SyncLayer()
     {
-        var (made, frame) = (StartFrame, PictureFrame);
+        var (made, (frame, room)) = (StartFrame, Places());
         var scale = (double)ContentScaleFactor;
         var isWhereItWas = SameFrame(_hosted.Frame, frame, scale);
-        if (isWhereItWas && _hosted.Bounds.Size == made.Size && _hosted.ContentsScale == scale)
+        if (isWhereItWas && _hosted.Bounds.Size == made.Size && _hosted.ContentsScale == scale
+            && SameFrame(_room.Frame, room, scale))
         {
             return;
         }
@@ -248,6 +269,8 @@ internal sealed class GameView : UIView
             ? CGAffineTransform.MakeScale(frame.Width / made.Width, frame.Height / made.Height)
             : CGAffineTransform.MakeIdentity();
         _hosted.ContentsScale = (nfloat)scale;
+        _room.Frame = room;
+        _room.Hidden = room == frame;
         CATransaction.Commit();
         if (!isWhereItWas)
         {

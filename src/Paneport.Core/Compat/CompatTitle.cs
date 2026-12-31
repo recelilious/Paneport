@@ -17,4 +17,7 @@ public sealed record CompatTitle(TitleEntryResult Bundled, TitleEntryResult Devi
 {
     /// <summary>Gets the user's defaults that <see cref="Effective"/> was merged with.</summary>
     public UserDefaults Defaults { get; init; } = UserDefaults.Empty;
+
+    // What the phone worked out of a Steam title's facts, or null where there are none that count.
+    internal SteamFactsLayer? SteamFacts { get; init; }
 }

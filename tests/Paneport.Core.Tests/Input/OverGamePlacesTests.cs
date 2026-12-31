@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Paneport.Core.Tests.Input;
 
-/// <summary>The menu button and the texts over a game (<c>docs/design/input.md</c> section 8).</summary>
+/// <summary>The texts, the panel and the keyboard over a game (<c>docs/design/input.md</c> section 8).</summary>
 public sealed class OverGamePlacesTests
 {
     public static TheoryData<double, double, double, double, double, double> Screens() => new()
@@ -27,7 +27,7 @@ public sealed class OverGamePlacesTests
     {
         var safe = new PadRect(left, top, width - left - right, height - top - bottom);
         var places = new PadLayoutFrame(PadLayout.Standard, width, height, left, top, right, bottom).Elements;
-        var button = OverGamePlaces.MenuButton(width, top, right);
+        var button = Button(width, height, left, top, right, bottom);
         var widest = OverGamePlaces.WidestTexts(width, left, right);
         var textsTop = top + OverGamePlaces.Edge;
 
@@ -56,159 +56,7 @@ public sealed class OverGamePlacesTests
 
         Assert.All(places, place => Assert.True(
             place.Drawn.Right <= end, $"{place.Element.Id} {place.Drawn} goes beyond the menu, which ends at {end}"));
-        Assert.InRange(end, OverGamePlaces.MenuButton(width, top, right).Right, width);
-    }
-
-    [Theory]
-    [MemberData(nameof(Screens))]
-    public void TheButtonAboveAPictureStandsInTheMiddleOfTheSafeArea(
-        double width, double height, double left, double top, double right, double bottom)
-    {
-        var safe = new PadRect(left, top, width - left - right, height - top - bottom);
-
-        var button = OverGamePlaces.MenuButtonAbovePicture(width, left, top, right);
-
-        Assert.True(safe.Encloses(button), $"The menu button {button} is not in {safe}");
-        Assert.Equal((safe.Center.X, top + 8, 48.0, 44.0), (button.Center.X, button.Top, button.Width, button.Height));
-        Assert.Equal(60, OverGamePlaces.TopOfTheTexts(8, MenuButtonPlace.Middle, width, height, left, top, right, []));
-    }
-
-    // What is drawn lies beside the button, and no finger on the button reaches a control.
-    [Theory]
-    [InlineData(874, 402)]
-    [InlineData(956, 440)]
-    public void TheButtonAboveAPictureCoversNoControlBesideIt(double width, double height)
-    {
-        var places = new ControlPlaces(
-            ShippedPresets.Find(ShippedPresets.BesidePicture)!, width, height, 62, 0, 62, 21);
-        var button = OverGamePlaces.MenuButtonAbovePicture(width, 62, 0, 62);
-
-        Assert.All(places.All, place => Assert.False(
-            button.Overlaps(new PadRect(
-                place.X - (place.Width / 2), place.Y - (place.Height / 2), place.Width, place.Height)),
-            $"{button} overlaps {place}"));
-        for (var x = 0.0; x <= button.Width; x += 2)
-        {
-            for (var y = 0.0; y <= button.Height; y += 2)
-            {
-                Assert.Equal(-1, places.At(button.Left + x, button.Top + y));
-            }
-        }
-    }
-
-    // The picture can be changed alone, and the sides can be swapped. Then the controls are not those that leave the
-    // usual place free, and the button goes to another one.
-    [Theory]
-    [InlineData(874, 402)]
-    [InlineData(956, 440)]
-    public void NoTouchOnTheButtonMeansAControlOfAShippedPresetHoweverItIsTurned(double width, double height)
-    {
-        List<string> elsewhere = [];
-        foreach (var name in ShippedPresets.Names)
-        {
-            var editor = new ControlsEditor(ShippedPresets.Find(name)!);
-            foreach (var sides in new[] { "", " swapped" })
-            {
-                var places = new ControlPlaces(editor.Preset, width, height, 62, 0, 62, 21);
-                foreach (var isAbovePicture in new[] { false, true })
-                {
-                    var place = OverGamePlaces.PlaceOfTheMenuButton(isAbovePicture, places, width, 62, 0, 62);
-                    var button = OverGamePlaces.MenuButtonAt(place, width, 62, 0, 62);
-
-                    for (var x = 0.0; x <= button.Width; x += 2)
-                    {
-                        for (var y = 0.0; y <= button.Height; y += 2)
-                        {
-                            Assert.True(
-                                places.At(button.Left + x, button.Top + y) < 0,
-                                $"{name}{sides}, above the picture {isAbovePicture}: {button} at {x}/{y}");
-                        }
-                    }
-
-                    if (place != (isAbovePicture ? MenuButtonPlace.Middle : MenuButtonPlace.Right))
-                    {
-                        elsewhere.Add($"{name}{sides}{(isAbovePicture ? " above" : "")}: {place}");
-                    }
-                }
-
-                editor.Mirror();
-            }
-        }
-
-        Assert.Equal(
-            [
-                "beside-picture: Middle",
-                "beside-picture swapped: Middle",
-                "direct swapped: Middle",
-                "trackpad swapped: Middle",
-                "halves swapped: Middle",
-                "shooter above: Right",
-                "shooter swapped: Left",
-                "shooter swapped above: Left",
-            ],
-            elsewhere);
-    }
-
-    [Theory]
-    [MemberData(nameof(Screens))]
-    public void TheButtonAtTheLeftKeepsFromItsEdgeWhatTheUsualOneKeepsFromTheRight(
-        double width, double height, double left, double top, double right, double bottom)
-    {
-        var safe = new PadRect(left, top, width - left - right, height - top - bottom);
-
-        var button = OverGamePlaces.MenuButtonAt(MenuButtonPlace.Left, width, left, top, right);
-
-        Assert.True(safe.Encloses(button), $"The menu button {button} is not in {safe}");
-        var usual = OverGamePlaces.MenuButton(width, top, left);
-        Assert.Equal(
-            (width - usual.Right, usual.Top, usual.Width, usual.Height),
-            (button.Left, button.Top, button.Width, button.Height));
-    }
-
-    // Controls of the player's own, 54 by 44: one so far from the right edge of the safe area, one so far beside its
-    // middle, and one so far from the left edge. At 32 and at 0 they lie under the whole button, at 72 and at 40 under a
-    // part of it.
-    [Theory]
-    [InlineData(32, null, null, false, MenuButtonPlace.Middle)]
-    [InlineData(32, null, null, true, MenuButtonPlace.Middle)]
-    [InlineData(null, 0, null, false, MenuButtonPlace.Right)]
-    [InlineData(null, 0, null, true, MenuButtonPlace.Right)]
-    [InlineData(32, 40, null, false, MenuButtonPlace.Left)]
-    [InlineData(32, 40, null, true, MenuButtonPlace.Left)]
-    [InlineData(32, 40, 32, false, MenuButtonPlace.Middle)]
-    [InlineData(32, 40, 32, true, MenuButtonPlace.Middle)]
-    [InlineData(72, 0, 32, false, MenuButtonPlace.Right)]
-    [InlineData(72, 0, 32, true, MenuButtonPlace.Right)]
-    [InlineData(32, 0, 32, false, MenuButtonPlace.Right)]
-    [InlineData(32, 0, 32, true, MenuButtonPlace.Middle)]
-    [InlineData(200, 200, 200, false, MenuButtonPlace.Right)]
-    [InlineData(200, 200, 200, true, MenuButtonPlace.Middle)]
-    public void TheButtonStandsWhereItCoversLeastOfTheControls(
-        int? atTheRight, int? inTheMiddle, int? atTheLeft, bool isAbovePicture, MenuButtonPlace expected)
-    {
-        var places = new ControlPlaces(
-            TestPresets.With(
-            [
-                .. at(ControlAnchor.TopRight, atTheRight),
-                .. at(ControlAnchor.TopMiddle, inTheMiddle),
-                .. at(ControlAnchor.TopLeft, atTheLeft),
-            ]),
-            874, 402, 62, 0, 62, 21);
-
-        Assert.Equal(expected, OverGamePlaces.PlaceOfTheMenuButton(isAbovePicture, places, 874, 62, 0, 62));
-
-        static PresetControl[] at(ControlAnchor anchor, int? across) =>
-            across is { } x ? [new(ControlFace.Blank, anchor, x, 30, ControlAction.None)] : [];
-    }
-
-    [Theory]
-    [InlineData(0, 48)]
-    [InlineData(40, 48)]
-    [InlineData(62, 70)]
-    public void TheButtonKeepsFromTheRightEdge(double safeRight, double right)
-    {
-        Assert.Equal(right, OverGamePlaces.RightOf(safeRight));
-        Assert.Equal(new PadRect(800 - right - 48, 28, 48, 44), OverGamePlaces.MenuButton(800, 20, safeRight));
+        Assert.InRange(end, Button(width, height, left, top, right, bottom).Right, width);
     }
 
     // A panel 344 wide on a phone 874 wide: its middle can go from 242 to 632, and 437 is the middle of the screen.
@@ -251,15 +99,14 @@ public sealed class OverGamePlacesTests
                 var places = new ControlPlaces(editor.Preset, width, height, 62, 0, 62, 21);
                 foreach (var isAbovePicture in new[] { false, true })
                 {
-                    var button = OverGamePlaces.PlaceOfTheMenuButton(isAbovePicture, places, width, 62, 0, 62);
+                    var button = MenuButtonPlaces.Of(places, areShown: true, isAbovePicture);
                     var top = OverGamePlaces.TopOfTheTexts(8, button, width, height, 62, 0, 62, places.All);
 
                     var texts = new PadRect((width - widest) / 2, top, widest, 30);
-                    Assert.False(
-                        texts.Overlaps(OverGamePlaces.MenuButtonAt(button, width, 62, 0, 62)), $"{name}{sides}: {top}");
-                    Assert.DoesNotContain(places.All, place => texts.Overlaps(new PadRect(
-                        place.X - (place.Width / 2), place.Y - (place.Height / 2), place.Width, place.Height)));
-                    tops.Add($"{button} {(top == 8 ? "at the edge" : top == 60 ? "below the button" : "below the keys")}");
+                    Assert.False(texts.Overlaps(button), $"{name}{sides}: {top}");
+                    Assert.DoesNotContain(places.All, place => texts.Overlaps(place.Rect));
+                    var side = button.Center.X == width / 2 ? "Middle" : button.Center.X < width / 2 ? "Left" : "Right";
+                    tops.Add($"{side} {(top == 8 ? "at the edge" : top == 58 ? "below the button" : "below the keys")}");
                 }
 
                 editor.Mirror();
@@ -276,7 +123,7 @@ public sealed class OverGamePlacesTests
         ControlPlace[] all = [.. Enumerable.Range(0, 5).Select(row => new ControlPlace(437, 25 + (row * 50), 44, 44, false))];
 
         Assert.Equal(8, topWith(all));
-        Assert.Equal(60, topWith(all, MenuButtonPlace.Middle));
+        Assert.Equal(60, topWith(all, buttonAt: 413));
         Assert.Equal(105, topWith(all[..2]));
         Assert.Equal(8, topWith([]));
 
@@ -284,14 +131,25 @@ public sealed class OverGamePlacesTests
         Assert.Equal(8, topWith([new ControlPlace(150, 25, 44, 44, false)]));
         Assert.Equal(35, topWith(all[..1], safeTop: 20));
 
+        // A button that stands lower is in nobody's way, and between two controls it counts as they do.
+        Assert.Equal(8, topWith([], buttonAt: 413, buttonTop: 100));
+        Assert.Equal(112, topWith(all[..1], buttonAt: 413, buttonTop: 60));
+
         static double topWith(
-            ControlPlace[] controls, MenuButtonPlace button = MenuButtonPlace.Right, double safeTop = 0) =>
-            OverGamePlaces.TopOfTheTexts(8, button, 874, 402, 62, safeTop, 62, controls);
+            ControlPlace[] controls, double buttonAt = 756, double buttonTop = 8, double safeTop = 0) =>
+            OverGamePlaces.TopOfTheTexts(
+                8, new(buttonAt, safeTop + buttonTop, 48, 44), 874, 402, 62, safeTop, 62, controls);
     }
 
     [Fact]
     public void TheTextsHaveNoWidthWithoutASafeArea() =>
         Assert.Equal(0, OverGamePlaces.WidestTexts(100, 60, 60));
+
+    // Where the button stands with nothing in its way.
+    private static PadRect Button(
+        double width, double height, double left, double top, double right, double bottom) =>
+        MenuButtonPlaces.Of(
+            new ControlPlaces(TestPresets.With(), width, height, left, top, right, bottom), areShown: true, false);
 
     [Theory]
     [InlineData(874, 402, 62, 0, 62, 21)]

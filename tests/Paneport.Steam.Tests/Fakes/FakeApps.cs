@@ -27,6 +27,9 @@ internal sealed class FakeApps : ISteamApps
     // The apps that Steam gives only an address for, from which the information cannot be fetched.
     public HashSet<uint> NotFetched { get; } = [];
 
+    // The apps whose information Steam marks as incomplete, since it wanted a token.
+    public HashSet<uint> MissingToken { get; } = [];
+
     // What the packages hold, by package ID. A package that is not here is one that Steam leaves out.
     public Dictionary<uint, PackageContent> Packages { get; } = [];
 
@@ -129,7 +132,10 @@ internal sealed class FakeApps : ISteamApps
         var infos = apps
             .Where(request => Infos.ContainsKey(request.Id))
             .ToDictionary(request => request.Id, request => Infos[request.Id]);
-        return Task.FromResult(new AppInfoBatch(infos, apps.Select(request => request.Id).Where(NotFetched.Contains).ToHashSet()));
+        return Task.FromResult(new AppInfoBatch(infos, apps.Select(request => request.Id).Where(NotFetched.Contains).ToHashSet())
+        {
+            MissingToken = apps.Select(request => request.Id).Where(MissingToken.Contains).ToHashSet(),
+        });
     }
 
     public async Task<DepotKeyResult> GetDepotKeyAsync(uint depotId, uint appId, CancellationToken cancellationToken)

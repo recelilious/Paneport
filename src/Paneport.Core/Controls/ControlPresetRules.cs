@@ -21,6 +21,15 @@ internal static class ControlPresetRules
     public const int MaxSize = 150;
     public const int MinPictureSize = 80;
     public const int MaxPictureSize = 120;
+    public const int MinFrameSize = 30;
+    public const int MaxFrameSize = 100;
+    public const int MaxFramePlace = 1000;
+
+    // The button of the menu is the only way out of a game for a player without a controller, so it can always be
+    // found.
+    public const int MinMenuButtonSize = 70;
+    public const int MaxMenuButtonSize = 150;
+    public const int MinMenuButtonStrength = 30;
     public const int MinStrength = 0;
     public const int MaxStrength = 100;
     public const int MinSpeed = 5;
@@ -44,6 +53,22 @@ internal static class ControlPresetRules
         yield return (AreWords(preset.Name, MaxNameLength), "the name");
         yield return (preset.Picture.Size is >= MinPictureSize and <= MaxPictureSize, "the size of the picture");
         yield return (Enum.IsDefined(preset.Picture.Border), "the border of the picture");
+        if (preset.Picture.Frame is { } frame)
+        {
+            // The frame has a size of its own, and with another one beside it a preset would have two texts.
+            yield return (preset.Picture.Size == 100, "the usual size of a picture with a frame");
+            yield return (Enum.IsDefined(frame.Shape), "the shape of the picture");
+            yield return (frame.Size is >= MinFrameSize and <= MaxFrameSize, "the size of the picture's frame");
+            yield return (
+                frame.X is >= 0 and <= MaxFramePlace && frame.Y is >= 0 and <= MaxFramePlace, "the place of the picture");
+        }
+
+        yield return (
+            preset.MenuButton.Spot is not { } spot || IsPlace(spot.Anchor, spot.X, spot.Y), "the place of the menu's button");
+        yield return (
+            preset.MenuButton.Size is >= MinMenuButtonSize and <= MaxMenuButtonSize, "the size of the menu's button");
+        yield return (
+            preset.MenuButton.Strength is >= MinMenuButtonStrength and <= MaxStrength, "the strength of the menu's button");
         yield return (preset.Size is >= MinSize and <= MaxSize, "the size of all controls");
         yield return (preset.Strength is >= MinStrength and <= MaxStrength, "the strength of all controls");
         yield return (preset.Mouse.ClicksFit, "the clicks of the mouse");
@@ -67,9 +92,7 @@ internal static class ControlPresetRules
         {
             yield return (
                 Enum.IsDefined(control.Face) && control.Face.BelongsTo(preset.Kind), "the face of a control");
-            yield return (
-                Enum.IsDefined(control.Anchor) && control.X is >= -512 and <= 511 && control.Y is >= 0 and <= 511,
-                "the place of a control");
+            yield return (IsPlace(control.Anchor, control.X, control.Y), "the place of a control");
             yield return (control.Size is >= 50 and <= 200, "the size of a control");
             yield return (control.Strength is null or (>= 0 and <= 100), "the strength of a control");
             yield return (control.Label is null || AreWords(control.Label, MaxLabelLength), "the word on a control");
@@ -99,6 +122,9 @@ internal static class ControlPresetRules
         yield return (macro.Steps.All(IsStep), "a step of a macro");
         yield return (macro.Steps.Sum(LongestTimeOf) <= MaxRunMilliseconds, "the time of a macro");
     }
+
+    private static bool IsPlace(ControlAnchor anchor, int x, int y) =>
+        Enum.IsDefined(anchor) && x is >= -512 and <= 511 && y is >= 0 and <= 511;
 
     private static bool Fits(PresetControl control, ControlPreset preset) =>
         control.Action.IsKnown

@@ -148,6 +148,9 @@ public sealed partial class GameSessionController : ObservableObject
     // true when something else of the app used the launch's one session.
     private bool _startedSession;
 
+    // What a start without Steam carries, its checks passed, or null for every other launch.
+    private SteamStartWithoutSteam? _withoutSteam;
+
     /// <summary>Creates the flow.</summary>
     /// <param name="compat">The compatibility database.</param>
     /// <param name="importer">Classifies a local title again before it starts.</param>
@@ -291,6 +294,13 @@ public sealed partial class GameSessionController : ObservableObject
     public partial TitleId? Title { get; private set; }
 
     /// <summary>
+    /// Gets why the latest launch was refused as a start without Steam, or null. It is set before
+    /// <see cref="Phase"/> becomes <see cref="GameLaunchPhase.Refused"/> and holds until the next
+    /// launch, for the page of <see cref="Title"/>.
+    /// </summary>
+    public SteamStartRefusal? StartRefusal { get; private set; }
+
+    /// <summary>
     /// Gets whether this run of the app used its one session, so that no game starts before a
     /// relaunch.
     /// </summary>
@@ -366,6 +376,8 @@ public sealed partial class GameSessionController : ObservableObject
         }
 
         Title = id;
+        StartRefusal = null;
+        _withoutSteam = null;
         Set(GameLaunchPhase.Checking, () => LaunchTexts.CheckingGame);
         try
         {
@@ -402,12 +414,37 @@ public sealed partial class GameSessionController : ObservableObject
         }
         finally
         {
+            // A start without Steam that got no session lets the downloads go on. After a session
+            // the hold stays, as GameDownloadHold's does.
+            if (!_startedSession)
+            {
+                await ReleaseDownloadsAsync();
+            }
+
             // Nothing happens here once the session was used.
             _launchSession.Release(SessionUser.Game);
             if (!_startedSession)
             {
                 HideScreen();
             }
+        }
+    }
+
+    private async Task ReleaseDownloadsAsync()
+    {
+        if (_withoutSteam is not { } start)
+        {
+            return;
+        }
+
+        _withoutSteam = null;
+        try
+        {
+            await start.DownloadsHeld.DisposeAsync();
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Releasing the downloads failed with {exception.GetType().Name}.");
         }
     }
 
@@ -553,7 +590,11 @@ public sealed partial class GameSessionController : ObservableObject
             // the Direct path (docs/design/steam-classification.md sections 8 and 9) or, where this head
             // has one, on the Dock path (docs/design/dock-host.md section 4.1).
             var prepared = steam = await _steam.PrepareAsync(appId, cancellationToken);
+            _withoutSteam = prepared.WithoutSteam;
             title = prepared.Title;
+
+            // A start without Steam goes on only with its checks made.
+            var isUnchecked = prepared.Decision.Verdict == SteamLaunchVerdict.WithoutSteam && _withoutSteam is null;
             if (Dock is { } dock && prepared is { Decision.Verdict: SteamLaunchVerdict.Dock, Install: { } dockInstall })
             {
                 var readiness = await dock.Readiness.CheckAsync(title.Effective, cancellationToken);
@@ -568,8 +609,20 @@ public sealed partial class GameSessionController : ObservableObject
                 (config, problem) = DockLaunchRequest.Create(
                     title, dockInstall, dock.HostFolder, locale, _shaderCacheRoot, refreshRate, pixels);
             }
-            else if (!prepared.Decision.CanLaunch || prepared.Install is null)
+            else if (prepared.Refusal is { } refusal)
             {
+                LogRefusedWithoutSteam(refusal.Kind.ToString(), prepared.Compared);
+                StartRefusal = refusal;
+                Set(GameLaunchPhase.Refused, () => refusal.Text);
+                return null;
+            }
+            else if (!prepared.Decision.CanLaunch || prepared.Install is null || isUnchecked)
+            {
+                if (title.Effective.WithoutSteam)
+                {
+                    LogRefusedWithoutSteam(prepared.Decision.Verdict.ToString(), prepared.Compared);
+                }
+
                 Set(GameLaunchPhase.Refused, () => string.Join(Environment.NewLine, LaunchRefusal.Reasons(prepared.Decision)));
                 return null;
             }
@@ -606,6 +659,13 @@ public sealed partial class GameSessionController : ObservableObject
 
         if (config is null)
         {
+            // Its checks passed, and the settings of the start refuse it, such as one that names a
+            // variable of Steam's.
+            if (_withoutSteam is { } unstarted)
+            {
+                LogRefusedWithoutSteam("LaunchSettings", unstarted.Files);
+            }
+
             Set(GameLaunchPhase.Refused, () => problem!);
             return null;
         }
@@ -956,6 +1016,18 @@ public sealed partial class GameSessionController : ObservableObject
         }
     }
 
+    // A refused start without Steam, for the log: the check that refused it and what the comparison
+    // of the program files said and cost, where it ran. No path or name of the game
+    // (start-without-steam.md section 5).
+    private void LogRefusedWithoutSteam(string check, ProgramFilesComparison? compared) => _log.Write(
+        LogLevel.Information,
+        LogSource,
+        compared is null
+            ? $"A start without Steam was refused by the check {check}, before its program files were compared."
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"A start without Steam was refused by the check {check}. Comparing its program files said {compared.Verdict} and took {compared.Milliseconds} ms, {compared.Files} files, {compared.BytesRead} bytes read."));
+
     private async Task StartAsync(GameSessionConfig config, string prefixFolder)
     {
         Config = config;
@@ -1005,6 +1077,17 @@ public sealed partial class GameSessionController : ObservableObject
 
         _startedSession = true;
         _launchSession.MarkUsed(SessionUser.Game);
+        if (_withoutSteam?.Files is { } files)
+        {
+            // What the comparison cost, with no path or name (start-without-steam.md section 5).
+            _log.Write(
+                LogLevel.Information,
+                LogSource,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"A game was started without Steam. Comparing its program files took {files.Milliseconds} ms, {files.Files} files, {files.BytesRead} bytes read."));
+        }
+
         Set(GameLaunchPhase.Launching, () => _dockRun is null ? LaunchTexts.StartingGame : DockTexts.PreparingGame);
         _processes = new GameProcessTracker(_time);
         ulong process;
@@ -1272,6 +1355,7 @@ public sealed partial class GameSessionController : ObservableObject
     private void FinishStop(Func<string> message)
     {
         var end = Judge();
+        _endedSoonWithoutSteam = EndedSoonWithoutSteam();
         var closeNow = false;
         var stopped = false;
         try

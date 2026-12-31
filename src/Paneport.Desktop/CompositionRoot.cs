@@ -148,14 +148,17 @@ internal static class CompositionRoot
             _ = Directory.CreateDirectory(path!);
         }
 
+        var libraryFolders = new LibraryFolders(folders.LibraryFolder!, folders.DownloadsFolder!);
+        var files = new PhysicalFileSystem();
         var compat = new CompatDatabase(
             new BundledSnapshot(LocalFolders.BundledCompatTitles),
             new DeviceLayerStore(LocalFolders.DeviceCompat),
-            userDefaults);
+            userDefaults,
+            new InstalledSteamFactsSource(files, libraryFolders));
         var library = new SteamLibrary(new SteamLibraryOptions
         {
-            Folders = new LibraryFolders(folders.LibraryFolder!, folders.DownloadsFolder!),
-            Files = new PhysicalFileSystem(),
+            Folders = libraryFolders,
+            Files = files,
             CacheFolder = folders.CacheFolder!,
             Source = steam.LibrarySource,
             Content = steam.ContentSource,

@@ -308,7 +308,8 @@ public sealed record GameSessionConfig(
 
     /// <summary>
     /// Gives the configuration for a start with a control preset's picture. A smaller picture changes the shape
-    /// of the screen to 16:9, because that shape is meant to fill the screen, and MetalFX upscales to it.
+    /// of the screen to 16:9, because that shape is meant to fill the screen, and MetalFX upscales to it. A frame
+    /// with a shape of its own goes before the title's.
     /// </summary>
     /// <param name="picture">Where the preset in use wants the picture.</param>
     /// <param name="pixels">The pixels that <see cref="Create"/> got.</param>
@@ -323,7 +324,7 @@ public sealed record GameSessionConfig(
 
         var graphics = Graphics with
         {
-            AspectRatio = Graphics.AspectRatio == AspectRatio.Screen ? AspectRatio.Ratio16x9 : Graphics.AspectRatio,
+            AspectRatio = PictureFrames.TitleBeside(Graphics.AspectRatio, picture),
             Picture = picture,
         };
         if (graphics.MetalFx != MetalFxMode.Spatial)
@@ -332,7 +333,7 @@ public sealed record GameSessionConfig(
         }
 
         var environment = new SortedDictionary<string, string>(Environment.ToDictionary(), StringComparer.Ordinal);
-        SetUpscaleSize(environment, PictureArea.Of(pixels, graphics.AspectRatio, picture));
+        SetUpscaleSize(environment, PictureArea.OfTheMonitor(pixels, graphics.AspectRatio, picture));
         return this with { Environment = [.. environment], Graphics = graphics };
     }
 
@@ -502,6 +503,14 @@ public sealed record GameGraphics(
     /// smaller where the control preset of the start leaves room for its controls.
     /// </summary>
     public PresetPicture Picture { get; init; } = new();
+
+    // The shape that the title's settings name, which a start beside the controls may have changed.
+    internal AspectRatio TitleShape { get; } = AspectRatio;
+
+    // What the record of a session calls the shape that the picture had at the start.
+    internal string NameOfTheShape => Picture.HasOwnShape
+        ? PictureShapes.NameOf(Picture.Frame!.Shape)
+        : CompatNames.AspectRatio.NameOf(AspectRatio);
 
     /// <summary>Gets the settings of a game whose entry sets none: full scale, no MetalFX and no cap.</summary>
     public static GameGraphics Default { get; } = new(1, MetalFxMode.Off, null);

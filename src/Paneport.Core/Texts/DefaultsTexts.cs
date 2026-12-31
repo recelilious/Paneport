@@ -33,6 +33,11 @@ public static class DefaultsTexts
         "\"Frame rate when hot\" says how high the frame rate may go as the phone gets warm. A game with a limit of its own keeps that limit.",
         "“发热时的帧率”是手机变热时最多跑到多少。单独设了帧率上限的游戏，按它自己的上限来。");
 
+    /// <summary>What is said where the default control preset gives the picture a shape of its own.</summary>
+    public static string ShapeOfThePreset => UiLanguage.Pick(
+        "Games with the default control preset take the picture's shape from it, not the aspect ratio here.",
+        "默认的操作预设自带画面比例，用它的游戏按预设来，不看这里的“画面比例”。");
+
     /// <summary>What the page of the heat says of when the frame rate changes.</summary>
     public static string HeatComesAndGoes => UiLanguage.Pick(
         "It goes down as soon as the phone gets warm, and up again when the phone has been cooler for a minute.",

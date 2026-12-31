@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -27,8 +28,6 @@ public static partial class ControlPresetCode
     /// <summary>The longest text that the app reads.</summary>
     public const int MaxTextLength = 4000;
 
-    // The version of the form. Another form of the bits gets another one, and texts of this one stay readable.
-    private const string Mark = "PP1-";
     private const string Digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     private const int DigitsOfLength = 2;
     private const int BytesOfSum = 4;
@@ -45,7 +44,7 @@ public static partial class ControlPresetCode
             throw new ArgumentException($"The preset breaks a limit: {broken}.", nameof(preset));
         }
 
-        return TextOf(ControlPresetBits.Pack(preset));
+        return TextOf(ControlPresetBits.Pack(preset), ControlPresetBits.FormOf(preset));
     }
 
     /// <summary>Finds a preset in a text that the user pasted, which may hold other words around it.</summary>
@@ -65,7 +64,8 @@ public static partial class ControlPresetCode
             return new(null, ControlPresetCodeProblem.NoPreset);
         }
 
-        if (mark.Value != Mark)
+        var form = Enum.GetValues<ControlPresetForm>().FirstOrDefault(known => MarkOf(known) == mark.Value);
+        if (form == default)
         {
             return new(null, ControlPresetCodeProblem.Newer);
         }
@@ -75,16 +75,22 @@ public static partial class ControlPresetCode
             return new(null, ControlPresetCodeProblem.Damaged);
         }
 
+        var (preset, isNewer) = ControlPresetBits.Unpack(content, form);
+        if (isNewer)
+        {
+            return new(null, ControlPresetCodeProblem.Newer);
+        }
+
         // A text that the app would not write itself is refused, so that a preset has no second one.
-        return ControlPresetBits.Unpack(content) is { } preset
+        return preset is not null
             && ControlPresetRules.BrokenBy(preset) is null
-            && Write(preset) == Mark + digits
+            && Write(preset) == MarkOf(form) + digits
             ? new(preset, ControlPresetCodeProblem.None)
             : new(null, ControlPresetCodeProblem.NotUnderstood);
     }
 
     // Puts the bits of a preset into a text.
-    internal static string TextOf(byte[] content)
+    internal static string TextOf(byte[] content, ControlPresetForm form)
     {
         var sum = SumOf(content);
 
@@ -100,8 +106,13 @@ public static partial class ControlPresetCode
         }
 
         digits.Reverse();
-        return $"{Mark}{Digits[digits.Count / Digits.Length]}{Digits[digits.Count % Digits.Length]}{string.Concat(digits)}";
+        var count = $"{Digits[digits.Count / Digits.Length]}{Digits[digits.Count % Digits.Length]}";
+        return $"{MarkOf(form)}{count}{string.Concat(digits)}";
     }
+
+    // The version of the form in front of the text. Another form of the bits gets another one, and texts of the ones
+    // before stay readable.
+    private static string MarkOf(ControlPresetForm form) => string.Create(CultureInfo.InvariantCulture, $"PP{(int)form}-");
 
     // The digits behind the mark, of which the first ones say how many follow. Messengers break a long text into
     // lines, and words may stand behind it. Null when some are missing.

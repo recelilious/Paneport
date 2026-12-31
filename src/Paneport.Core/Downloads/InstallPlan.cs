@@ -90,7 +90,14 @@ internal sealed class InstallPlan
     // rootBytes is the length in UTF-8 of the longer of the two roots that the files are created
     // under, the staging folder and the title's folder; a path that would pass the limit with it is
     // refused. A caller that writes nothing may pass 0.
-    internal static InstallPlan Create(IReadOnlyList<DepotManifestData> manifests, InstalledFiles? installed, int rootBytes = 0)
+    // A caller that only compares may pass uncovered: a file whose chunks do not cover it is then
+    // put there by its path and planned without a chunk, so that it can be named, instead of the
+    // manifests being refused.
+    internal static InstallPlan Create(
+        IReadOnlyList<DepotManifestData> manifests,
+        InstalledFiles? installed,
+        int rootBytes = 0,
+        ICollection<string>? uncovered = null)
     {
         ArgumentNullException.ThrowIfNull(manifests);
 
@@ -114,7 +121,15 @@ internal sealed class InstallPlan
         foreach (var file in files)
         {
             file.Size = ToSize(file.Source.Size);
-            file.Chunks = CheckLayout(file.Source, file.Size);
+            try
+            {
+                file.Chunks = CheckLayout(file.Source, file.Size);
+            }
+            catch (DownloadRefusedException) when (uncovered is not null)
+            {
+                uncovered.Add(file.Path);
+                file.Chunks = [];
+            }
         }
 
         long installedBytes = 0;

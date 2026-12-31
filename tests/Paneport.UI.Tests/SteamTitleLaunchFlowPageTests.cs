@@ -136,10 +136,11 @@ public sealed class SteamTitleLaunchFlowPageTests : IDisposable
                 SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound),
                 SteamLaunchDecision.TextOf(SteamLaunchReason.SteamStubNotRuledOut),
                 SteamLaunchDecision.TextOf(SteamLaunchReason.CegUnknown),
+                SteamLaunchDecision.TextOf(SteamLaunchReason.NoSteamFacts),
                 SteamLaunchDecision.TextOf(SteamLaunchReason.OtherProgram),
             ],
             Reasons(page));
-        Assert.Equal(4, page.GetVisualDescendantsOf<TextBlock>().Count(text => text.Text == s_bullet && text.IsEffectivelyVisible));
+        Assert.Equal(5, page.GetVisualDescendantsOf<TextBlock>().Count(text => text.Text == s_bullet && text.IsEffectivelyVisible));
         Assert.False(SteamPageKit.IsShown(page, "Play"));
         Assert.Empty(warnings.Entries);
     }

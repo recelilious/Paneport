@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
+using Paneport.Core.Storage;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Tests.Fakes;
@@ -81,7 +83,8 @@ public sealed class PresetsPageTests : IDisposable
         var kite = await _library.AddAsync(_id, Gamepad("Kite"), choose: false);
         var page = await OpenAsync(_id);
         Tap(Rows(page, "gamepad")[0].Menu, "Copy");
-        Assert.Equal("Copied. You can paste it on the page of another title.", page.Groups[^1].Footer);
+        Assert.Equal("Copied. You can paste it on the page of another title, or in a game.", page.Groups[^1].Footer);
+        Assert.Equal(ControlPresetCode.Write(Gamepad("Kite")), _clipboard.Text);
         await _library.DeleteAsync(_id, kite!);
 
         var there = await OpenAsync(_other);
@@ -243,7 +246,7 @@ public sealed class PresetsPageTests : IDisposable
     [InlineData("", "")]
     [InlineData("hello", "There is no code of a preset in this text.")]
     [InlineData("PP1-zz123", "A part of the code is missing or changed. Copy the whole code again.")]
-    [InlineData("PP2-0A123456789", "A newer version of Paneport made this code. Update the app to use it.")]
+    [InlineData("PP3-0A123456789", "A newer version of Paneport made this code. Update the app to use it.")]
     public async Task ATextWithoutAPresetSaysWhy(string text, string problem)
     {
         var page = await OpenAsync(_id);
@@ -280,21 +283,150 @@ public sealed class PresetsPageTests : IDisposable
     }
 
     [Fact]
-    public async Task TheTitlesSettingsHaveARowThatOpensThePage()
+    public async Task TheTitlesSettingsHaveACardOfThePresetInUse()
     {
         var navigator = new Core.Tests.FakeNavigator();
-        var settings = new TitleSettingsViewModel(
-            _id, "Orchard", _workspace.Compat, 60, null, navigator, _log, _pages);
+        var settings = TitleSettings(navigator);
         await settings.LoadAsync(Token);
-        Assert.Equal(("Presets", "Full screen"), (settings.Presets!.Name, settings.Presets.Value));
+        var card = settings.Presets!;
+        Assert.Equal(("Presets", "Full screen", "Gamepad controls"), (card.Name, card.Value, card.Kind));
+        Assert.Equal(ShippedPresets.FullScreen, ShippedPresets.Names.Single(
+            name => ShippedPresets.Find(name)!.Name == card.Preset!.Name));
         Assert.False(settings.CanReset);
 
-        await _library.ChooseAndUseAsync(_id, "halves");
+        await _library.ChooseAndUseAsync(_id, "trackpad");
         await settings.LoadAsync(Token);
 
-        Assert.Equal("Left and right half", settings.Presets.Value);
+        Assert.Equal(("Trackpad", "Keyboard and mouse controls"), (card.Value, card.Kind));
+        Assert.Equal("Trackpad", card.Preset!.Name);
         Assert.True(settings.CanReset);
         Assert.Null(new TitleSettingsViewModel(_id, "Orchard", _workspace.Compat, 60, null, navigator, _log).Presets);
+    }
+
+    // The picture is drawn from the object, which a reading that finds the same must therefore keep.
+    // C-0008 section 7: the shape of a preset goes before the title's own, and the row of that says so.
+    [Fact]
+    public async Task TheShapeOfThePictureIsThePresetsWhereItNamesOne()
+    {
+        var navigator = new Core.Tests.FakeNavigator();
+        var settings = TitleSettings(navigator);
+        await settings.LoadAsync(Token);
+        var row = settings.Rows.Single(row => row.Name == "Aspect ratio");
+        Assert.Equal(("Fill the screen", true), (row.Value, row.CanChange));
+
+        var framed = Gamepad("Kite") with
+        {
+            Picture = new() { IsBesideControls = true, Frame = new(PictureShape.Ratio3x4, 81, 500, 1000) },
+        };
+        await _library.AddAsync(_id, framed, choose: true);
+        await settings.LoadAsync(Token);
+        Assert.Equal(("Set by the control preset", false), (row.Value, row.CanChange));
+
+        // A start with the controls hidden leaves the preset's picture out, so the title's shape counts then.
+        var controls = settings.Rows.Single(row => row.Name == "On-screen controls");
+        Tap(controls.Menu, "Hidden");
+        await settings.Graphics.Saved;
+        Assert.Equal(("Hidden", "Fill the screen", true), (controls.Value, row.Value, row.CanChange));
+        Tap(controls.Menu, "Shown");
+        await settings.Graphics.Saved;
+        Assert.Equal(("Shown", "Set by the control preset", false), (controls.Value, row.Value, row.CanChange));
+
+        await _library.ChooseAndUseAsync(_id, ShippedPresets.BesidePicture);
+        await settings.LoadAsync(Token);
+        Assert.Equal(("Fill the screen", true), (row.Value, row.CanChange));
+    }
+
+    [Fact]
+    public async Task ThePresetOfTheCardStaysTheSameObjectWhileItReadsTheSame()
+    {
+        await _workspace.Presets.SaveAsync(new OwnPreset("own-kite", _id, Gamepad("Kite")), Token);
+        await _library.ChooseAsync(_id, "own-kite");
+        var settings = TitleSettings(new Core.Tests.FakeNavigator());
+        await settings.LoadAsync(Token);
+        var card = settings.Presets!;
+        var first = card.Preset;
+
+        await settings.LoadAsync(Token);
+
+        Assert.Same(first, card.Preset);
+
+        await _workspace.Presets.SaveAsync(new OwnPreset("own-kite", _id, Gamepad("Kite") with { Size = 120 }), Token);
+        await settings.LoadAsync(Token);
+
+        Assert.NotSame(first, card.Preset);
+        Assert.Equal(120, card.Preset!.Size);
+    }
+
+    [Fact]
+    public async Task TheCardIsEmptyWhenTheSettingsCannotBeRead()
+    {
+        await _library.ChooseAndUseAsync(_id, "halves");
+        var settings = TitleSettings(new Core.Tests.FakeNavigator());
+        await settings.LoadAsync(Token);
+        Assert.Equal("Left and right half", settings.Presets!.Value);
+        var file = Assert.Single(Directory.GetFiles(
+            _workspace.Storage.PathOf(StorageLayout.Compat), "steam-*.json", SearchOption.AllDirectories));
+        File.Delete(file);
+        Directory.CreateDirectory(file);
+
+        await settings.LoadAsync(Token);
+
+        Assert.Equal((null, "", ""), (settings.Presets.Preset, settings.Presets.Value, settings.Presets.Kind));
+    }
+
+    [Fact]
+    public async Task TheCardOfATitleOpensThePageOfItsPresets()
+    {
+        var navigator = new Core.Tests.FakeNavigator();
+        var settings = TitleSettings(navigator);
+        await settings.LoadAsync(Token);
+
+        await ((IAsyncRelayCommand)settings.Presets!.Open).ExecuteAsync(null);
+
+        Assert.IsType<PresetsPageViewModel>(Assert.Single(navigator.Pushed));
+    }
+
+    [Fact]
+    public async Task TheDefaultsHaveTheCardBetweenTheControlsAndTheAdvancedSettings()
+    {
+        var navigator = new Core.Tests.FakeNavigator();
+        var page = new DefaultsPageViewModel(
+            _workspace.UserDefaults, new FakeSettingsStore(), 120, null, navigator, _log, _pages);
+        page.NotifyShown();
+        await page.LoadAsync(Token);
+
+        Assert.Equal(["picture", "controls", "presets", "advanced"], page.Groups.Select(group => group.Key));
+        var group = page.Groups[2];
+        var card = Assert.IsType<PresetCardViewModel>(Assert.Single(group.Rows));
+        Assert.Equal(("Presets", "Presets", "Full screen"), (group.Header, card.Name, card.Value));
+        Assert.Equal("Gamepad controls", card.Kind);
+
+        await ((IAsyncRelayCommand)card.Open).ExecuteAsync(null);
+
+        Assert.IsType<PresetsPageViewModel>(Assert.Single(navigator.Pushed));
+    }
+
+    // A title with another preset still takes the aspect ratio of the defaults, so its row stays and the note names the
+    // titles for which it does nothing.
+    [Fact]
+    public async Task TheDefaultsSayWhereTheirPresetGivesThePictureItsShape()
+    {
+        const string Note = "Games with the default control preset take the picture's shape from it";
+        var framed = Gamepad("Kite") with
+        {
+            Picture = new() { IsBesideControls = true, Frame = new(PictureShape.Ratio3x4, 81, 500, 1000) },
+        };
+        await _library.AddAsync(null, framed, choose: true);
+        var page = new DefaultsPageViewModel(
+            _workspace.UserDefaults, new FakeSettingsStore(), 120, null, new Core.Tests.FakeNavigator(), _log, _pages);
+        page.NotifyShown();
+        await page.LoadAsync(Token);
+
+        Assert.Contains(Note, page.Groups[0].Footer, StringComparison.Ordinal);
+        var controls = page.Groups[1].Rows.OfType<SettingRowViewModel>().Single(row => row.Name == "On-screen controls");
+        Tap(controls.Menu, "Hidden");
+        await page.Saved;
+        Assert.DoesNotContain(Note, page.Groups[0].Footer, StringComparison.Ordinal);
     }
 
     private static ControlPreset Gamepad(string name) =>
@@ -315,6 +447,9 @@ public sealed class PresetsPageTests : IDisposable
         Tap(menu, text);
         await page.Changed;
     }
+
+    private TitleSettingsViewModel TitleSettings(Core.Tests.FakeNavigator navigator) =>
+        new(_id, "Orchard", _workspace.Compat, 60, null, navigator, _log, _pages);
 
     private async Task<PresetsPageViewModel> OpenAsync(TitleId? place)
     {

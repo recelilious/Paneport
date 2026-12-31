@@ -18,6 +18,11 @@ internal sealed class ControlsPanel : OverGameSheet
     private const int LeastHeight = 44;
     private const int Narrow = 344;
 
+    // Beside others a button keeps to its words, more than a stack view asks for (GameMenuRow). Alone in a column it is
+    // as wide as the sheet, whose own width counts more than this (Yielding): else its words would hold the whole sheet
+    // to them.
+    private const float LessThanTheSheet = 998;
+
     private readonly ControlsEditorViewModel _model;
     private readonly ModelFollower _follower;
     private readonly ModelFollower _macroFollower;
@@ -59,7 +64,7 @@ internal sealed class ControlsPanel : OverGameSheet
         [
             new AllControlsPage(model), new OneControlPage(model), new StickPage(model), new AddControlsPage(model),
             new PicturePage(model), new MousePage(model), new ChoicePage(model), new MacroPage(model),
-            new MacroKeysPage(model),
+            new MacroKeysPage(model), new MenuButtonPage(model),
         ];
         _all = new UIStackView([_steps, _way, _title])
         {
@@ -97,8 +102,11 @@ internal sealed class ControlsPanel : OverGameSheet
     // How wide it is now, for whoever finds it a place beside the chosen control.
     public double Width => (double)_width.Constant;
 
-    // The other pages need no control on the screen.
-    public bool LeavesTheChosenInSight => _model.Page is ControlsPage.All or ControlsPage.One;
+    // The other pages need nothing on the screen.
+    public bool LeavesTheChosenInSight => HasSteps || _model.Page == ControlsPage.Picture;
+
+    // The pages without a way back have the steps in its place.
+    private bool HasSteps => _model.Page is ControlsPage.All or ControlsPage.One or ControlsPage.MenuButton;
 
     // The page that shows, for the walk, which cannot tap.
     public ControlsPageView Shown => _pages[(int)PageOf(_model)];
@@ -133,7 +141,7 @@ internal sealed class ControlsPanel : OverGameSheet
             _shown?.RemoveFromSuperview();
             _shown = page;
             _all.AddArrangedSubview(page);
-            _steps.Hidden = _model.Page is not (ControlsPage.All or ControlsPage.One);
+            _steps.Hidden = !HasSteps;
             _way.Hidden = !_steps.Hidden;
             _title.Hidden = _steps.Hidden;
             _scroll.ContentOffset = CoreGraphics.CGPoint.Empty;
@@ -188,13 +196,13 @@ internal sealed class ControlsPanel : OverGameSheet
     {
         configuration.Title = item.Text;
         var button = UIButton.GetButton(configuration, MenuActions.For(item));
-        button.SetContentHuggingPriority((float)UILayoutPriority.Required, UILayoutConstraintAxis.Horizontal);
+        button.SetContentHuggingPriority(LessThanTheSheet, UILayoutConstraintAxis.Horizontal);
         button.HeightAnchor.ConstraintGreaterThanOrEqualTo(LeastHeight).Active = true;
         return button;
     }
 
     // Black on white, as the way back to the game in the menu.
-    private static UIButtonConfiguration WhiteButton()
+    public static UIButtonConfiguration WhiteButton()
     {
         var configuration = GameMenuRow.PaleButton();
         configuration.BaseBackgroundColor = UIColor.White;

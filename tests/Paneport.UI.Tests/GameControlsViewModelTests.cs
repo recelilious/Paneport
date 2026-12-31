@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Avalonia.Headless.XUnit;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
@@ -19,6 +20,7 @@ namespace Paneport.UI.Tests;
 
 // S8.5.14: the on-screen controls of a title's preset over a running game, the panel that adjusts them, and whether
 // a touch on the picture is the mouse.
+// The view models work on one thread, as in the app, and so these tests run on that of the headless app.
 public sealed class GameControlsViewModelTests
 {
     private const string Explained =
@@ -26,7 +28,7 @@ public sealed class GameControlsViewModelTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ALaunchTakesThePresetOfTheKindInUse()
     {
         using var game = new GameFixture();
@@ -45,7 +47,7 @@ public sealed class GameControlsViewModelTests
         Assert.Same(controls.Preset, editor.Controls.Preset);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheControlsShowWhileTheGameRunsAndNothingTakesTheirPlace()
     {
         using var game = new GameFixture();
@@ -79,7 +81,7 @@ public sealed class GameControlsViewModelTests
         Assert.False(overlay.Menu.CanAdjust);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheKeyboardTakesTheirPlaceAndClosesBeforeThePanelOpens()
     {
         using var game = new GameFixture();
@@ -99,7 +101,7 @@ public sealed class GameControlsViewModelTests
         Assert.True(router.IsBlocked);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task BetweenTheMenuAndThePanelTheInputIsNeverFree()
     {
         using var game = new GameFixture();
@@ -118,7 +120,7 @@ public sealed class GameControlsViewModelTests
         Assert.Equal([true, false], game.Input.Blocks);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AChangeShowsAtOnceAndIsKeptWhenThePanelCloses()
     {
         using var game = new GameFixture();
@@ -150,7 +152,7 @@ public sealed class GameControlsViewModelTests
     }
 
     // iOS may end an app that the player has left, and the panel with it.
-    [Fact]
+    [AvaloniaFact]
     public async Task WhoeverLeavesTheAppHasKeptTheChangeOfTheOpenPanel()
     {
         using var game = new GameFixture();
@@ -175,7 +177,7 @@ public sealed class GameControlsViewModelTests
         Assert.Equal(own.Id, (await KeptAsync(game, id, preset => preset.Preset.Size == 100)).Id);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AChangeThatEndsWhereItBeganWritesNothing()
     {
         using var game = new GameFixture();
@@ -201,7 +203,7 @@ public sealed class GameControlsViewModelTests
         Assert.Empty(await game.Workspace.Presets.ListAsync(id, Token));
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("done")]
     [InlineData("controller's chord")]
     [InlineData("controller connected")]
@@ -243,7 +245,7 @@ public sealed class GameControlsViewModelTests
         overlay.Dispose();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AChangeThatCannotBeKeptHoldsAndIsSaidForSomeSeconds()
     {
         using var game = new GameFixture();
@@ -278,7 +280,7 @@ public sealed class GameControlsViewModelTests
         Assert.Empty(overlay.NoticeText);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheSwitchTurnsTheMouseOffExceptWhileTheKeyboardIsOpenAndIsKept()
     {
         using var game = new GameFixture();
@@ -311,7 +313,7 @@ public sealed class GameControlsViewModelTests
 
     // C-0008 section 7: with the keyboard open, and with the controls turned off, a touch is the mouse, also where the
     // preset's own mouse is off.
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(ControlPresetKind.Gamepad, ShippedPresets.ToKeyboardMouse)]
     [InlineData(ControlPresetKind.KeyboardMouse, ShippedPresets.Direct)]
     public async Task AMouseThatThePresetHasOffIsTheMouseWithTheKeyboardOpenOrWithoutTheControls(
@@ -338,7 +340,7 @@ public sealed class GameControlsViewModelTests
     }
 
     // What the controls send says whether there is the switch, and not their kind.
-    [Fact]
+    [AvaloniaFact]
     public async Task ButtonsOfAGamepadThatSendKeysHaveNoSwitch()
     {
         using var game = new GameFixture();
@@ -365,7 +367,7 @@ public sealed class GameControlsViewModelTests
     }
 
     // Until the user changes it the touches are the mouse beside keys, and what they choose is kept for this kind.
-    [Fact]
+    [AvaloniaFact]
     public async Task KeysThatSendAGamepadAloneHaveTheSwitchOfTheirKind()
     {
         using var game = new GameFixture();
@@ -402,7 +404,7 @@ public sealed class GameControlsViewModelTests
     }
 
     // A controller needs no room beside the picture. The app's keyboard takes the controls away for a while only.
-    [Fact]
+    [AvaloniaFact]
     public async Task ThePictureLeavesRoomForTheControlsWhileTheyAreUsed()
     {
         using var game = new GameFixture();
@@ -431,11 +433,12 @@ public sealed class GameControlsViewModelTests
         Assert.Equal((true, true), (controls.AreShown, controls.Picture.IsBesideControls));
 
         Adjust(overlay);
-        controls.Editor.PictureSize.Change(120);
-        Assert.Equal(120, controls.Picture.Size);
+        controls.Editor.Controls.Fit(874, 402, 62, 0, 62, 21);
+        controls.Editor.PictureSize.Change(60);
+        Assert.Equal(60, controls.Picture.Frame?.Size);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task APresetWithoutTheSwitchTakesItsOwnMouse()
     {
         using var game = new GameFixture();
@@ -459,7 +462,7 @@ public sealed class GameControlsViewModelTests
         Assert.DoesNotContain(overlay.Menu.Rows, row => row.Name == "Disable the touch mouse");
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheFirstTouchThatDoesNothingSaysOnceWhereTheSwitchIs()
     {
         using var game = new GameFixture();
@@ -476,7 +479,7 @@ public sealed class GameControlsViewModelTests
         Assert.Empty(overlay.NoticeText);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public async Task NothingIsSaidToOneWhoKnowsOrWhoseMouseIsOffByThePreset(bool explained, bool isOffByThePreset)
@@ -498,7 +501,7 @@ public sealed class GameControlsViewModelTests
         Assert.Empty(overlay.NoticeText);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AControlCanAskForTheKeyboardAndTheMenu()
     {
         using var game = new GameFixture();
@@ -532,7 +535,7 @@ public sealed class GameControlsViewModelTests
         Assert.False(keyboard.IsOpen);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ControllersWorkByTheGamepadPresetFromTheStartToTheEndWhateverIsOnTheScreen()
     {
         using var game = new GameFixture();
@@ -549,13 +552,12 @@ public sealed class GameControlsViewModelTests
 
         // Another preset of keys on the screen leaves it alone, one of the gamepad is taken.
         overlay.OpenMenuCommand.Execute(null);
-        var row = Assert.IsType<SettingRowViewModel>(overlay.Menu.Rows[0]);
-        await ChooseAsync(row, "Trackpad");
+        await ChooseAsync(overlay, "Trackpad");
         Assert.Same(given, game.Input.ControllerPreset);
-        await ChooseAsync(row, "Beside the picture");
+        await ChooseAsync(overlay, "Beside the picture");
         var beside = game.Input.ControllerPreset;
         Assert.Equal("Beside the picture", beside?.Name);
-        await ChooseAsync(row, "Left and right half");
+        await ChooseAsync(overlay, "Left and right half");
         Assert.Same(beside, game.Input.ControllerPreset);
 
         game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 7, 0));
@@ -564,7 +566,7 @@ public sealed class GameControlsViewModelTests
         Assert.Null(game.Input.ControllerPreset);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ControllersFollowAChangeWhileThePanelIsOpen()
     {
         using var game = new GameFixture();
@@ -577,7 +579,7 @@ public sealed class GameControlsViewModelTests
         Assert.Equal(80, game.Input.ControllerPreset?.Size);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheTouchMouseFollowsTheGamepadPresetWhileAControllerIsConnected()
     {
         using var game = new GameFixture();
@@ -601,7 +603,7 @@ public sealed class GameControlsViewModelTests
         Assert.DoesNotContain(overlay.Menu.Rows, row => row.Name == "Disable the touch mouse");
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AControllersPartCanAskForWhatAControlCan()
     {
         using var game = new GameFixture();
@@ -614,7 +616,7 @@ public sealed class GameControlsViewModelTests
         Assert.True(overlay.IsMenuOpen);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task WithoutAPhonesKeyboardTheControlOfItDoesNothing()
     {
         using var game = new GameFixture();
@@ -627,7 +629,7 @@ public sealed class GameControlsViewModelTests
         Assert.False(game.Input.IsBlocked);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ATryClosesThePanelKeepsTheChangeAndContinuingBringsItBackWithItsSteps()
     {
         using var game = new GameFixture();
@@ -656,7 +658,7 @@ public sealed class GameControlsViewModelTests
         await KeptAsync(game, id, preset => preset.Preset.Size == 100);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task WhatWasKeptForATryIsNotKeptAgain()
     {
         using var game = new GameFixture();
@@ -681,7 +683,7 @@ public sealed class GameControlsViewModelTests
         Assert.Empty(overlay.NoticeText);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("the menu")]
     [InlineData("controller's chord")]
     [InlineData("controller connected")]
@@ -732,7 +734,7 @@ public sealed class GameControlsViewModelTests
         Assert.False(overlay.Controls.Continue.Command.CanExecute(null));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ThePanelBeginsAnewFromTheMenuAndKeepsADragThatItsClosingEnds()
     {
         using var game = new GameFixture();
@@ -760,10 +762,14 @@ public sealed class GameControlsViewModelTests
     private static TitlePlaySettings Kept(GameFixture game) =>
         new(game.Workspace.Compat, game.Fakes.Log, game.Workspace.Presets, game.Fakes.Settings);
 
-    private static async Task ChooseAsync(SettingRowViewModel row, string preset)
+    // By a card of the menu's page of the presets, which the row opens once the list is read.
+    private static async Task ChooseAsync(GameOverlayViewModel overlay, string preset)
     {
-        await UntilAsync(() => Task.FromResult(row.CanChange));
-        row.Menu.SelectMany(section => section).Single(item => item.Text == preset).Command.Execute(null);
+        var row = Assert.IsType<ButtonRowViewModel>(overlay.Menu.Rows[0]);
+        await UntilAsync(() => Task.FromResult(row.IsEnabled));
+        row.Command.Execute(null);
+        overlay.Menu.PresetGroups.SelectMany(group => group.Rows).Cast<PresetRowViewModel>()
+            .Single(card => card.Name == preset).Choose.Execute(null);
     }
 
     private static GameOverlayViewModel Overlay(GameFixture game) =>

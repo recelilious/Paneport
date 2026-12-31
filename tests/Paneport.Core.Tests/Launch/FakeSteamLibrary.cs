@@ -36,11 +36,25 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    public bool IsUpdatePending(uint appId) => _pending.Contains(appId);
+    public bool IsUpdatePending(uint appId)
+    {
+        UpdateAsked?.Invoke();
+        return _pending.Contains(appId);
+    }
+
+    // The holds that were taken, and how many of them were not given back.
+    public int Holds { get; private set; }
+
+    public int Held { get; private set; }
+
+    // Runs at each question whether an update is pending, so that one can become known between two.
+    public Action? UpdateAsked { get; set; }
 
     public Task<IAsyncDisposable> HoldAsync(string reason, CancellationToken cancellationToken)
     {
-        return Task.FromResult<IAsyncDisposable>(new Hold());
+        Holds++;
+        Held++;
+        return Task.FromResult<IAsyncDisposable>(new Hold(this));
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -71,8 +85,12 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
 
     public bool KeptRunning => false;
 
-    private sealed class Hold : IAsyncDisposable
+    private sealed class Hold(FakeSteamLibrary library) : IAsyncDisposable
     {
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            library.Held--;
+            return ValueTask.CompletedTask;
+        }
     }
 }

@@ -1140,6 +1140,40 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(PrefixMode.Shared, (await _workspace.Device.LoadAsync(TestEntries.SteamId, Token)).Entry!.Prefix);
     }
 
+    // Stage S8.6.4: the note of a first start keeps the player's choice to start without Steam.
+    [Fact]
+    public async Task TheNoteOfAFirstStartKeepsTheChoiceToStartWithoutSteam()
+    {
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), SteamTitle(), SteamInstallOf());
+        await _workspace.Compat.ChooseWithoutSteamAsync(TestEntries.SteamId, chosen: true, Token);
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        var entry = (await _workspace.Device.LoadAsync(TestEntries.SteamId, Token)).Entry!;
+        Assert.Equal((PrefixMode.Shared, true), (entry.Prefix, entry.WithoutSteam));
+    }
+
+    // S8.6.4: the start without Steam is for games from Steam alone. An added program with a Steam
+    // file stays refused, also with the member written into its device entry by hand.
+    [Fact]
+    public async Task AnAddedProgramWithASteamFileIsRefusedWhateverItsDeviceEntrySays()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "steam-api-file");
+        await _controller.LaunchAsync(id, Token);
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        var file = Assert.Single(Directory.EnumerateFiles(_workspace.Root, "local-*.json", SearchOption.AllDirectories));
+        var entry = await File.ReadAllTextAsync(file, Token);
+        await File.WriteAllTextAsync(file, "{\n  \"withoutSteam\": true," + entry[1..], Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.NotEqual(GameLaunchPhase.Running, _controller.Phase);
+        Assert.False((await _workspace.Compat.LoadAsync(id, Token)).Effective.WithoutSteam);
+        Assert.Empty(_session.Calls);
+        Assert.Equal(0, _steam.Prepares);
+    }
+
     // M7.2: the Steam branch of the launch flow.
     [Fact]
     public async Task ADockDecisionIsRefusedWithItsReasonsAndStartsNothing()

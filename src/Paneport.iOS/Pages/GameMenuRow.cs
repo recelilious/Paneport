@@ -96,6 +96,7 @@ internal sealed class GameMenuRow : UIStackView
                 var configuration = control.Configuration!;
                 configuration.Title = row.ButtonText;
                 control.Configuration = configuration;
+                control.Enabled = row.IsEnabled;
                 control.AccessibilityLabel = $"{row.ButtonText}, {row.Name}";
                 detail = row.Detail;
                 break;
@@ -125,8 +126,7 @@ internal sealed class GameMenuRow : UIStackView
         return control;
     }
 
-    // Its value, which opens the menu of what can be chosen. A long name of the player's is cut, or it would push the
-    // name of the row away.
+    // Its value, which opens the menu of what can be chosen.
     private static UIButton ButtonForAValue()
     {
         var configuration = PaleButton();
@@ -140,12 +140,26 @@ internal sealed class GameMenuRow : UIStackView
         return button;
     }
 
+    // One that opens a page says what is chosen there. A long name of the player's is cut, or it would push the name of
+    // the row away.
     private static UIButton ButtonFor(ButtonRowViewModel row)
     {
+        var configuration = PaleButton();
+        if (row.OpensPage)
+        {
+            configuration.Image = UIImage.GetSystemImage("chevron.forward");
+            configuration.PreferredSymbolConfigurationForImage =
+                UIImageSymbolConfiguration.Create(UIImageSymbolScale.Small);
+            configuration.ImagePlacement = NSDirectionalRectEdge.Trailing;
+            configuration.ImagePadding = 6;
+            configuration.TitleLineBreakMode = UILineBreakMode.TailTruncation;
+        }
+
         var button = UIButton.GetButton(
-            PaleButton(), UIAction.Create(string.Empty, null, null, _ => row.Command.Run()));
+            configuration, UIAction.Create(string.Empty, null, null, _ => row.Command.Run()));
         button.SetContentHuggingPriority(MoreThanTheStack, UILayoutConstraintAxis.Horizontal);
         button.WidthAnchor.ConstraintGreaterThanOrEqualTo(WidthOfAButton).Active = true;
+        button.WidthAnchor.ConstraintLessThanOrEqualTo(WidestValue).Active = row.OpensPage;
         button.HeightAnchor.ConstraintGreaterThanOrEqualTo(Smallest).Active = true;
         return button;
     }

@@ -8,7 +8,9 @@ using Paneport.Core.Controls;
 
 namespace Paneport.Core.ViewModels.Shelf;
 
-/// <summary>The sheet that takes a control preset from a text that the player pasted.</summary>
+/// <summary>
+/// What takes a control preset from a text that the player pasted: a sheet, or in a game a page of the menu.
+/// </summary>
 public sealed partial class PresetImportViewModel : ObservableObject
 {
     // Around a name, so that one that is read from right to left does not turn the rest of its line around.
@@ -17,11 +19,16 @@ public sealed partial class PresetImportViewModel : ObservableObject
 
     private readonly ShelfMenuItem _use;
     private readonly ShelfMenuItem _keep;
+    private readonly Func<ControlPreset, bool>? _canUse;
     private string _text = string.Empty;
     private bool _isTaken;
 
-    internal PresetImportViewModel(string useText, Action<ControlPreset, bool> take, Action close)
+    // canUse says whether a preset can be used where it is taken in, and not only be kept. Without it each one can.
+    internal PresetImportViewModel(
+        string useText, Action<ControlPreset, bool> take, Action close, Func<ControlPreset, bool>? canUse = null)
     {
+        _canUse = canUse;
+
         // Both show only while there is a preset.
         _use = new(useText, new RelayCommand(() => takeIt(choose: true)));
         _keep = new(ControlPresetTexts.OnlyKeep, new RelayCommand(() => takeIt(choose: false)));
@@ -78,7 +85,9 @@ public sealed partial class PresetImportViewModel : ObservableObject
     [ObservableProperty]
     public partial string Problem { get; private set; } = string.Empty;
 
-    /// <summary>Gets the button that adds the preset and makes it the default of its kind, or null.</summary>
+    /// <summary>
+    /// Gets the button that adds the preset and makes it the default of its kind, or in a game the one in use, or null.
+    /// </summary>
     [ObservableProperty]
     public partial ShelfMenuItem? Use { get; private set; }
 
@@ -88,6 +97,19 @@ public sealed partial class PresetImportViewModel : ObservableObject
 
     /// <summary>Gets what closes the sheet.</summary>
     public ICommand Close { get; }
+
+    // Asks again whether the preset can be used here, which may have changed since it was pasted.
+    internal void CheckUse() => Use = Preset is not { } preset || _canUse?.Invoke(preset) == false ? null : _use;
+
+    // For a page without a field for the text, which has to say something about an empty one too.
+    internal void Paste(string text)
+    {
+        Text = text;
+        if (Preset is null && Problem.Length == 0)
+        {
+            Problem = ControlPresetTexts.Refused(ControlPresetCodeProblem.NoPreset);
+        }
+    }
 
     private static string AboutOf(ControlPreset preset) => string.Join(
         " · ",
@@ -118,7 +140,7 @@ public sealed partial class PresetImportViewModel : ObservableObject
         Problem = result.Problem == ControlPresetCodeProblem.None
             ? string.Empty
             : ControlPresetTexts.Refused(result.Problem);
-        Use = preset is null ? null : _use;
+        CheckUse();
         Keep = preset is null ? null : _keep;
     }
 }

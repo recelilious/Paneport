@@ -97,6 +97,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private DockReadiness? _dockReadiness;
     private CompatTitle? _dockReadFor;
     private int _dockGeneration;
+    private bool _shown;
+    private bool _checkedForLine;
 
     /// <summary>Creates the page.</summary>
     /// <param name="appId">The title's app ID.</param>
@@ -355,6 +357,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <remarks>It is internal for tests, which await it instead of waiting for the read to end during a flush.</remarks>
     internal Task ShownRead { get; private set; } = Task.CompletedTask;
 
+    // The check of the files that the page began by itself before it says why a title cannot start.
+    internal Task LineCheck { get; private set; } = Task.CompletedTask;
+
     // What the native page of the title reads besides the public properties (stage S8.5.3). What can change
     // while no other property does is observable, so that the page hears of it.
     internal uint AppId => _appId;
@@ -364,6 +369,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     internal SteamDownload? HeldDownload => _download;
 
     internal bool IsOnDevice { get; private set; }
+
+    internal bool IsShown => _shown;
+
+    // What the page offers a title that may be tried without Steam, or null: while nothing is
+    // offered, while a start of the title runs, and while its files are removed or checked.
+    [ObservableProperty]
+    internal partial WithoutSteamOffer? WithoutSteam { get; private set; }
 
     [ObservableProperty]
     internal partial CompatTitle? Entries { get; private set; }
@@ -393,6 +405,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <inheritdoc/>
     protected override void OnShown()
     {
+        _shown = true;
         _follower.Activate();
         _classifiedFollower.Activate();
         _scanningFollower.Activate();
@@ -422,6 +435,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <inheritdoc/>
     protected override void OnHidden()
     {
+        _shown = false;
         _follower.Deactivate();
         _classifiedFollower.Deactivate();
         _scanningFollower.Deactivate();
@@ -546,12 +560,15 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private void CancelDockDownload() => _steam.Games?.Controller.Dock?.Download.Cancel();
 
     [RelayCommand(CanExecute = nameof(CanCheckAgain))]
-    private async Task CheckAgainAsync()
+    private Task CheckAgainAsync() =>
+        _steam.Classification is { } classification && CanCheckAgain ? CheckFilesAsync(classification) : Task.CompletedTask;
+
+    private async Task CheckFilesAsync(ISteamClassification classification)
     {
-        if (_steam.Classification is not { } classification || !CanCheckAgain)
-        {
-            return;
-        }
+        // Whoever asked for it, the page has had the files checked and does not ask again by
+        // itself.
+        _checkedForLine = true;
+
 
         // Only an answer of an earlier check goes; one of a removal or an install stays.
         if (_answerFromCheck)
@@ -575,7 +592,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // The page was left; the next visit shows the state afresh.
+            // The page was left; the next visit shows the state afresh, and checks again.
+            _checkedForLine = false;
         }
         catch (Exception exception)
         {
@@ -592,6 +610,36 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
         // A read that a newer one overtook shows nothing itself, and the check has ended either way.
         ShowLaunch();
+    }
+
+    // Keeps the player's choice to start the title without Steam, or takes it back, and reads the
+    // entries again. False where it could not be saved, which the page then says.
+    internal async Task<bool> ChooseWithoutSteamAsync(bool chosen)
+    {
+        if (_steam.Compat is not { } compat)
+        {
+            return false;
+        }
+
+        AnswerText = string.Empty;
+        _answerFromCheck = false;
+        var saved = false;
+        try
+        {
+            saved = await compat.ChooseWithoutSteamAsync(TitleId.Steam(_appId), chosen, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Saving the choice to start without Steam failed with {exception.GetType().Name}.");
+        }
+
+        if (!saved)
+        {
+            AnswerText = SettingsTexts.SaveFailed;
+        }
+
+        await ReloadCompatAsync();
+        return saved;
     }
 
     [RelayCommand]
@@ -680,6 +728,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var lines = new List<string>();
         var showsPlay = false;
         var showsCheckAgain = false;
+        var checksForLine = false;
+        var offers = false;
+        var inLibrary = _title?.IsOwned == true;
         DockReadiness? dockReadiness = null;
         if (_compat is null)
         {
@@ -706,9 +757,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             ShowsLaunchPath = decision.Verdict is not (SteamLaunchVerdict.NotInstalled or SteamLaunchVerdict.UpdatePending);
             switch (decision.Verdict)
             {
-                case SteamLaunchVerdict.Direct:
-                    LaunchPathText = TitleTexts.Direct;
+                case SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam:
+                    var withoutSteam = decision.Verdict == SteamLaunchVerdict.WithoutSteam;
+                    LaunchPathText = withoutSteam ? TitleTexts.WithoutSteam : TitleTexts.Direct;
                     showsPlay = starts;
+                    lines.AddRange(TextsOf(decision, SteamLaunchReason.NeedsDockPath));
                     if (!starts)
                     {
                         lines.Add(classifies ? StartsNoGames : noClassifier);
@@ -746,11 +799,33 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                     break;
             }
 
+            // Where the Dock path cannot start the title, the page says why the title does not
+            // start. Before it does, this run has looked at the files (start-without-steam.md
+            // section 6): an old stored result would otherwise keep a wrong line, as after an
+            // update whose scan iOS ended with the app.
+            var refusal = decision.Verdict == SteamLaunchVerdict.Dock ? dockReadiness?.Refusal : null;
+            var why = refusal == DockRefusal.NoSupportedBuild ? SteamLaunchDecision.StartLineOf(_compat, latest) : null;
+
+            // A 32-bit line rests on the stored architecture, which may be that of another program
+            // than the one that would start now. It offers no start, so no launch would read it.
+            var restsOnStored = why is not null || refusal is DockRefusal.ThirtyBit or DockRefusal.ThirtyBitSteam;
+            checksForLine = restsOnStored && latest is null && classifies && !scanning && _shown && !_checkedForLine;
+            scanning |= checksForLine;
+
+            // Where only the Steam files stand in the way and this build cannot start the title
+            // through Steam's software, the player may try it without. With a build that could,
+            // the page offers nothing new, and keeps the switch only while it is on. A 32-bit
+            // title never goes through Steam's software, whatever the build.
+            offers = starts && !scanning && decision.OffersWithoutSteam
+                && (decision.Verdict == SteamLaunchVerdict.WithoutSteam
+                    || refusal is DockRefusal.NoSupportedBuild or DockRefusal.ThirtyBit or DockRefusal.ThirtyBitSteam);
+
             LaunchText = decision.Verdict switch
             {
-                SteamLaunchVerdict.Direct or SteamLaunchVerdict.Dock or SteamLaunchVerdict.NotClassified when scanning => Checking,
+                SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam or SteamLaunchVerdict.Dock
+                    or SteamLaunchVerdict.NotClassified when scanning => Checking,
                 SteamLaunchVerdict.Direct => StartsDirectly,
-                SteamLaunchVerdict.Dock => dockReadiness?.Text ?? Checking,
+                SteamLaunchVerdict.Dock => why ?? dockReadiness?.Text ?? Checking,
                 SteamLaunchVerdict.NotClassified => NotClassifiedYet,
 
                 // Not installed or waiting for an update: the install controls and the update line speak.
@@ -774,7 +849,16 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         DockRefused = scanning ? null : dockReadiness?.Refusal;
         CanCheckAgain = showsCheckAgain && !scanning;
         ShowDockDownload(scanning ? null : dockReadiness);
-        ShowController(scanning, lines);
+        ShowController(scanning, offers, lines);
+        WithoutSteam = offers && !IsLaunchLive && !IsRemovingWindowsFiles
+            ? new(Decision!.Verdict == SteamLaunchVerdict.WithoutSteam, inLibrary, _steam.Games!.Controller.CanLaunch)
+            : null;
+
+        // Last, because the check shows the state again at once.
+        if (checksForLine)
+        {
+            LineCheck = CheckFilesAsync(_steam.Classification!);
+        }
     }
 
     // The offer of the client packages, and the progress of their download.
@@ -800,7 +884,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     }
 
     // What the launch flow allows and says, and the controls that a launch of this title locks.
-    private void ShowController(bool scanning, List<string> shown)
+    private void ShowController(bool scanning, bool offers, List<string> shown)
     {
         if (_steam.Games is not { } games)
         {
@@ -853,11 +937,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             LaunchText = controller.Message.Length > 0 ? controller.Message : LaunchText;
             LaunchStatus = string.Empty;
         }
-        else if ((ShowsPlay || ShowsDockDownload) && controller.Unavailable is { } unavailable)
+        else if ((ShowsPlay || ShowsDockDownload || offers) && controller.Unavailable is { } unavailable)
         {
             LaunchStatus = unavailable;
         }
-        else if (ShowsPlay && controller.SessionUsed)
+        else if ((ShowsPlay || offers) && controller.SessionUsed)
         {
             LaunchStatus = SessionUsedText;
         }

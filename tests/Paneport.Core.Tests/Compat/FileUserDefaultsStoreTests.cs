@@ -204,6 +204,7 @@ public sealed class FileUserDefaultsStoreTests : IDisposable
     [InlineData("\"helperPolicy\": {}")]
     [InlineData("\"rating\": \"runs\"")]
     [InlineData("\"reports\": []")]
+    [InlineData("\"withoutSteam\": true")]
     public async Task AFieldThatOnlyATitleMayHaveIsRefused(string field)
     {
         Set($"{{ \"schemaVersion\": 1, {field} }}");

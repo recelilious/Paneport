@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreGraphics;
+using Foundation;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
@@ -12,9 +14,20 @@ namespace Paneport.DeviceTest.NativePages;
 // (docs/design/native-pages.md sections 11 and 12).
 internal static class TitlePictures
 {
-    public static bool Has(string name) => AsksAboutOwnFiles(name)
+    // The walk over the page of a game that may be tried without Steam.
+    public const string WithoutSteamWalk = "without-steam-walk";
+
+    // The same page once the player has chosen to try it.
+    public const string WithoutSteamOn = "title-without-steam-on";
+
+    public static bool Has(string name) => AsksAboutOwnFiles(name) || ShowsAStartWithoutSteam(name)
         || name is "title" or "title-menu" or "title-question" or "title-get" or "title-busy"
-        or "title-added" or "title-check" or "title-developer" or "title-advanced" or "add" or "add-program";
+        or "title-added" or "title-check" or "title-developer" or "title-advanced" or "title-presets" or "add"
+        or "add-program";
+
+    // The pages of the titles that SampleSteamGames invents.
+    public static bool ShowsAStartWithoutSteam(string name) => name is WithoutSteamWalk or WithoutSteamOn
+        or "title-without-steam" or "title-without-steam-question" or "title-protected" or "title-older-download";
 
     // The question about a title that has Windows files of its own.
     public static bool AsksAboutOwnFiles(string name) => name == "title-question-own";
@@ -29,8 +42,14 @@ internal static class TitlePictures
         "title-check" => OpenAsync(frame, GameCheckTexts.Name),
         "title-developer" => OpenAtTheEndAsync(frame, controller),
         "title-advanced" => OpenTheAdvancedAsync(frame),
+        "title-presets" => OpenAtThePresetsAsync(frame, controller),
         "title-question" or "title-question-own" => AskAsync(frame),
         "title-menu" => OpenTheMenuAsync(frame, controller),
+        "title-without-steam" => OpenTheTriableAsync(frame),
+        WithoutSteamOn => OpenAtTheSwitchAsync(frame, controller),
+        "title-without-steam-question" => AskToTryAsync(frame),
+        "title-protected" => OpenAsync(frame, SampleTitles.Protected),
+        "title-older-download" => OpenAsync(frame, SampleTitles.OlderDownload),
         _ => OpenAsync(frame, SampleTitles.First),
     };
 
@@ -68,6 +87,56 @@ internal static class TitlePictures
     {
         await OpenAsync(frame, SampleTitles.First);
         await SettingsPictures.ScrollToTheEndAsync(controller);
+    }
+
+    // The page of the game that may be tried, at its top: Start and the line under it.
+    private static async Task OpenTheTriableAsync(FrameViewModel frame)
+    {
+        var page = await OpenAsync(frame, SampleTitles.Triable);
+        await NativePageShow.UntilAsync(() => page.OffersSwitch && page.CanAct, "The switch");
+    }
+
+    // The same page at its end: the switch's note stands under the switch, in the section's footer. What lies
+    // below the screen has an estimated height until the list lays it out, so the end moves on while the list goes
+    // there.
+    private static async Task OpenAtTheSwitchAsync(FrameViewModel frame, FrameController controller)
+    {
+        await OpenTheTriableAsync(frame);
+        var list = await SettingsPictures.ListAsync(controller);
+        for (var round = 0; round < 10; round++)
+        {
+            var top = -list.AdjustedContentInset.Top;
+            var end = list.ContentSize.Height + list.AdjustedContentInset.Bottom - list.Bounds.Height;
+            var place = end > top ? end : top;
+            if (Math.Abs(list.ContentOffset.Y - place) < 1)
+            {
+                return;
+            }
+
+            list.SetContentOffset(new CGPoint(list.ContentOffset.X, place), false);
+            list.LayoutIfNeeded();
+        }
+    }
+
+    // A tap on Start asks before anything starts.
+    private static async Task AskToTryAsync(FrameViewModel frame)
+    {
+        var page = await OpenAsync(frame, SampleTitles.Triable);
+        await NativePageShow.UntilAsync(() => page.CanAct, "The button");
+        await Task.Delay(700);
+        page.ActCommand.Run();
+    }
+
+    // The page scrolled so that the card of the presets is in the middle. Its section follows the head and the
+    // settings.
+    private static async Task OpenAtThePresetsAsync(FrameViewModel frame, FrameController controller)
+    {
+        const int Section = 2;
+        var page = await OpenAsync(frame, SampleTitles.First);
+        await NativePageShow.UntilAsync(() => page.Settings?.Presets?.Preset is not null, "The card of the presets");
+        var list = await SettingsPictures.ListAsync(controller);
+        list.ScrollToItem(
+            NSIndexPath.FromRowSection(0, Section), UICollectionViewScrollPosition.CenteredVertically, false);
     }
 
     // The last entry of the menu removes the title.

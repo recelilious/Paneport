@@ -54,6 +54,13 @@ public sealed record EffectiveTitleSettings
     /// </summary>
     public required LaunchDecision Launch { get; init; }
 
+    /// <summary>
+    /// Gets whether the user chose to start this title without Steam, which is never so for a local
+    /// title. It changes neither <see cref="Drm"/> nor <see cref="Launch"/>: the choice counts only
+    /// while the conditions of C-0007 section 5 hold, which each such start looks at anew.
+    /// </summary>
+    public bool WithoutSteam { get; init; }
+
     /// <summary>Gets the graphics APIs the title uses.</summary>
     public required IReadOnlyList<GraphicsApi> GraphicsApi { get; init; }
 

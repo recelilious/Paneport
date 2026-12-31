@@ -45,6 +45,8 @@ internal abstract class OverGameSheet : UIView
 
     protected UIView Content => _glass.ContentView;
 
+    protected bool IsOpen => _isOpen;
+
     public virtual void Open()
     {
         _isOpen = true;

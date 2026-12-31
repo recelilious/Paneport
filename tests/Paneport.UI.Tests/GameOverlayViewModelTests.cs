@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Avalonia.Headless.XUnit;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -17,9 +18,10 @@ namespace Paneport.UI.Tests;
 
 // S6.1.5: what the overlay's view model takes from the input for the on-screen gamepad. It uses
 // the game fixture of this project, which composes the services that it needs.
+// The view models work on one thread, as in the app, and so these tests run on that of the headless app.
 public sealed class GameOverlayViewModelTests
 {
-    [Fact]
+    [AvaloniaFact]
     public async Task TheGamepadIsShownWhenTheInputSaysSoAndTheGameRuns()
     {
         using var game = new GameFixture();
@@ -40,7 +42,7 @@ public sealed class GameOverlayViewModelTests
         Assert.True(overlay.IsGamepadShown);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task TheMenusSwitchFollowsTheInputWhenItChangesTheGamepad()
     {
         using var game = new GameFixture();
@@ -69,7 +71,7 @@ public sealed class GameOverlayViewModelTests
     }
 
     // The numbers are one line of the rate, the memory and the heat; the developer mode shows all that is known.
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TheNumbersAreOneLineWithoutTheDeveloperMode(bool developer)
@@ -106,7 +108,7 @@ public sealed class GameOverlayViewModelTests
     }
 
     // S8.5.23: the player reads what the check program is for while it opens. Another title starts with no notice.
-    [Fact]
+    [AvaloniaFact]
     public async Task TheCheckProgramStartsWithOneNotice()
     {
         using var game = new GameFixture();
@@ -129,7 +131,7 @@ public sealed class GameOverlayViewModelTests
 
     // S8.5.23: a program that the user added under that name, to an app without the check program, starts like any
     // other.
-    [Fact]
+    [AvaloniaFact]
     public async Task AProgramOfThatNameThatTheUserAddedStartsWithNoNotice()
     {
         var workspace = new ImportWorkspace();
@@ -146,7 +148,7 @@ public sealed class GameOverlayViewModelTests
 
     // S8.4.4: when the host limits the frame rate because the device is hot, the player is told once
     // for some seconds, and the HUD names the limit for as long as it holds.
-    [Fact]
+    [AvaloniaFact]
     public async Task ALimitByHeatIsAnnouncedAndThenOnlyInTheHud()
     {
         using var game = new GameFixture();
@@ -188,7 +190,7 @@ public sealed class GameOverlayViewModelTests
 
     // Each time the phone becomes very hot, the player is told once, cap or none, and the notice of a
     // limit does not show with it.
-    [Fact]
+    [AvaloniaFact]
     public async Task AVeryHotPhoneIsAnnouncedEachTimeInPlaceOfTheLimit()
     {
         using var game = new GameFixture();
@@ -219,7 +221,7 @@ public sealed class GameOverlayViewModelTests
     }
 
     // The game's own rate holds the cap up, which the HUD says; the cap slows nothing, so no notice does.
-    [Fact]
+    [AvaloniaFact]
     public async Task TheHudSaysWhenTheGamesOwnRateHoldsTheCap()
     {
         using var game = new GameFixture();
@@ -244,7 +246,7 @@ public sealed class GameOverlayViewModelTests
         Assert.Empty(overlay.NoticeText);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ACapOfThePresetForACoolPhoneIsNotAnnounced()
     {
         using var game = new GameFixture();
@@ -272,7 +274,7 @@ public sealed class GameOverlayViewModelTests
     }
 
     // The title's own cap goes before the heat cap, so nothing blames the heat for it.
-    [Fact]
+    [AvaloniaFact]
     public async Task ATitlesOwnCapIsNotBlamedOnTheHeat()
     {
         using var game = new GameFixture();
@@ -296,7 +298,7 @@ public sealed class GameOverlayViewModelTests
         Assert.Contains("Limit: 30 fps\n", overlay.HudText, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ThePlayerIsToldToSaveWhileTheMemoryIsNearlyFull()
     {
         using var game = new GameFixture();
@@ -317,7 +319,7 @@ public sealed class GameOverlayViewModelTests
     }
 
     // session-flow.md section 6: a game without a picture is said for some seconds, after the warnings.
-    [Fact]
+    [AvaloniaFact]
     public async Task AMissingPictureIsSaidForTenSecondsAndGoesAtTheFirstPresent()
     {
         using var game = new GameFixture();
@@ -350,7 +352,7 @@ public sealed class GameOverlayViewModelTests
     }
 
     // A host that is older than the call gives no limit, says so once in the log, and costs nothing else.
-    [Fact]
+    [AvaloniaFact]
     public async Task AnUnreadableLimitIsLoggedOnce()
     {
         using var game = new GameFixture();
@@ -384,7 +386,7 @@ public sealed class GameOverlayViewModelTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void TheStateOfTheTouchesGoesToTheInput()
     {
         using var game = new GameFixture();
@@ -396,7 +398,7 @@ public sealed class GameOverlayViewModelTests
         Assert.Equal([new PadState(PadButtons.A), PadState.Neutral], game.Input.OnScreenStates);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task ADisposedViewModelFollowsTheInputNoMore()
     {
         using var game = new GameFixture();

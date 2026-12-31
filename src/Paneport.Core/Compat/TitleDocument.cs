@@ -33,6 +33,9 @@ internal sealed class TitleDocument
     [JsonPropertyName("launch")]
     public string? Launch { get; set; }
 
+    [JsonPropertyName("withoutSteam")]
+    public bool? WithoutSteam { get; set; }
+
     [JsonPropertyName("graphicsApi")]
     public List<string>? GraphicsApi { get; set; }
 

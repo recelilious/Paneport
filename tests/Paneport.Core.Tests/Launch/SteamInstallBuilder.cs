@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Downloads;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
+using Paneport.Tests.Fakes;
 
 namespace Paneport.Core.Tests.Launch;
 
@@ -60,6 +62,24 @@ internal sealed class SteamInstallBuilder : IDisposable
     }
 
     public AppManifest Manifest => _manifest;
+
+    // Saves the depots' manifests for the files that lie in the folder now, as if Steam had sent
+    // them: the first depot holds them all.
+    public async Task SaveDepotManifestsAsync()
+    {
+        var store = new DownloadFolder(new PhysicalFileSystem(), Folders.InstalledManifestsOf(AppId));
+        var depots = _manifest.Depots.Select(depot => new SyntheticDepot(depot.DepotId, depot.ManifestId)).ToList();
+        foreach (var file in Directory.EnumerateFiles(InstallFolder, "*", SearchOption.AllDirectories))
+        {
+            var name = Path.GetRelativePath(InstallFolder, file).Replace(Path.DirectorySeparatorChar, '\\');
+            depots[0].AddFile(name, File.ReadAllBytes(file), chunkSize: 1 << 20);
+        }
+
+        foreach (var depot in depots)
+        {
+            await store.SaveManifestAsync(depot.Version(AppId), depot.Manifest(), CancellationToken.None);
+        }
+    }
 
     // Replaces the depots in the order given.
     public Task SetDepotsAsync(params AppManifestDepot[] depots)

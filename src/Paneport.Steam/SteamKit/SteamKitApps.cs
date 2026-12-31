@@ -93,10 +93,16 @@ internal sealed class SteamKitApps(SteamClient client, AppInfoDownload download)
     {
         var infos = new Dictionary<uint, KeyValueNode>();
         var addresses = new Dictionary<uint, AppInfoDownload.Request>();
+        var missingToken = new HashSet<uint>();
         foreach (var callback in callbacks)
         {
             foreach (var (appId, info) in callback.Apps)
             {
+                if (info.MissingToken)
+                {
+                    missingToken.Add(appId);
+                }
+
                 if (info.KeyValues is { } keyValues && (!info.UseHttp || keyValues.Children.Count > 0))
                 {
                     infos[appId] = Copy(keyValues);
@@ -115,7 +121,10 @@ internal sealed class SteamKitApps(SteamClient client, AppInfoDownload download)
             infos[appId] = Copy(tree);
         }
 
-        return new AppInfoBatch(infos, requests.Select(request => request.AppId).Where(id => !fetched.ContainsKey(id)).ToHashSet());
+        return new AppInfoBatch(infos, requests.Select(request => request.AppId).Where(id => !fetched.ContainsKey(id)).ToHashSet())
+        {
+            MissingToken = missingToken,
+        };
     }
 
     public async Task<DepotKeyResult> GetDepotKeyAsync(uint depotId, uint appId, CancellationToken cancellationToken)

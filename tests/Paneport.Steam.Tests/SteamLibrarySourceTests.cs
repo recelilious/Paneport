@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Steam;
+using Paneport.Steam.Apps;
 using Paneport.Steam.Library;
 using Paneport.Steam.Ports;
 using Paneport.Steam.Session;
@@ -263,6 +264,67 @@ public sealed class SteamLibrarySourceTests : IDisposable
         var depot = Assert.Single(Assert.Single((await _kit.Library.GetLibraryAsync(Token)).Apps).Depots);
 
         Assert.Equal((App + 500, (ulong?)null), (depot.ContentAppId, depot.ManifestId));
+    }
+
+    // An app with the given config section beside its install folder.
+    private static KeyValueNode WithKeys(KeyValueNode app, params string[] names) =>
+        Section(
+            "appinfo",
+            [
+                .. app.Children.Where(child => child.Name != "config"),
+                Section("config", [Value("installdir", "lantern-test"), .. names.Select(name => Value(name, "x"))]),
+            ]);
+
+    // The keys of an app that a depot comes from count for the title, but only for a depot that the
+    // title may install from there.
+    [Theory]
+    [InlineData("found", "Found", "NotFound", "Found")]
+    [InlineData("no token", "Found", "NotRead", "NotRead")]
+    [InlineData("left out", "Found", "NotRead", "NotRead")]
+    [InlineData("shared", "Found", "NotFound", "NotFound")]
+    [InlineData("not owned", "Found", "NotFound", "NotFound")]
+    public async Task TheKeysOfAnAppThatADepotComesFromCountForTheTitle(string other, string publicKey, string checkGuid, string checkGuids)
+    {
+        const uint Other = App + 500;
+        await OwnAsync(Package, [App], other == "not owned" ? [Depot] : [Depot, Depot + 1]);
+        _kit.Apps.Infos[App] = WithKeys(
+            LibrarySamples.App(
+                "Lantern Test App",
+                depots: [Depot(Depot, manifest: 1), Depot(Depot + 1, fromApp: Other, sharedInstall: other == "shared")]),
+            "cegpublickey");
+        if (other != "left out")
+        {
+            _kit.Apps.Infos[Other] = WithKeys(LibrarySamples.App("Lantern Base", depots: Depot(Depot + 1, manifest: 2)), "checkguids");
+        }
+
+        if (other == "no token")
+        {
+            _kit.Apps.MissingToken.Add(Other);
+            _kit.Apps.Infos[Other] = WithKeys(LibrarySamples.App("Lantern Base", depots: Depot(Depot + 1, manifest: 2)));
+        }
+
+        var facts = Assert.Single((await _kit.Library.GetLibraryAsync(Token)).Apps).Facts!;
+
+        Assert.Equal((publicKey, checkGuid, checkGuids), (facts.Keys.CegPublicKey.ToString(), facts.Keys.CheckGuid.ToString(), facts.Keys.CheckGuids.ToString()));
+    }
+
+    [Fact]
+    public async Task AnAppCarriesWhatItsInformationSaysAlsoWhenItIsReadAlone()
+    {
+        await OwnAsync(Package, [App], [Depot]);
+        _kit.Apps.MissingToken.Add(App);
+        _kit.Apps.Infos[App] = LibrarySamples.App("Lantern Test App", depots: Depot(Depot, manifest: 1));
+
+        var listed = Assert.Single((await _kit.Library.GetLibraryAsync(Token)).Apps).Facts!;
+        var alone = (await _kit.Library.GetAppAsync(App, Token))!.Facts!;
+
+        Assert.All([listed, alone], facts =>
+        {
+            Assert.True(facts.MissingToken);
+            Assert.True(facts.HasConfig);
+            Assert.Equal(SteamCegKeys.NotRead, facts.Keys);
+            Assert.Empty(facts.Launch);
+        });
     }
 
     [Fact]

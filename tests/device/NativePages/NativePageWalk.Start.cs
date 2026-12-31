@@ -437,7 +437,7 @@ internal sealed partial class NativePageWalk
         }
 
         var model = TitlePage();
-        return model.Rating is not null || model.HasProgram ? "it has more than its settings"
+        return model.Rating is not null || model.HasSection ? "it has more than its settings"
             : page.NavigationItem.RightBarButtonItem is not null ? "it has a menu"
             : TextsDiffer(
                 view,

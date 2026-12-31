@@ -211,6 +211,7 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | M8.3 | Compatibility checks and reports | L8 | M6.4; D8 | M | The CI compatibility check, with failing fixtures |
 | M8.4 | AAA performance and launcher-service titles | L8 | M8.1, M8.2, M6.3; D6 | L | Measurements on the device |
 | M8.5 | Native interface | L8 | M6.5, M7.2; one Small stage also M8.4 | XL | Unit tests of the texts and the view models; a picture of each page from the simulator walk; runs on the device |
+| M8.6 | Games from Steam without Steam | L8 | M7.2, M8.3; S8.5.3 and S8.5.5 of M8.5 | M | Unit tests with synthetic data; pictures of the page from the simulator walk; runs on the device |
 | M9.1 | Release workflow and compliance artifacts | L9 | M1.3 (the release itself waits for L8); its S9.1.1 comes first, before M2.3 merges | L | A dry-run release produces every artifact |
 | M10.1 | Signals and threads on CoreCLR | L10 | L2, and .NET 11 for iOS released | M | Contract changes; dispatcher tests with CoreCLR on macOS |
 | M10.2 | Build and runtime migration | L10 | M10.1 | L | Every CI job on .NET 11; the 60-minute interplay run of M10.1 (D1: no local Mac); the device gate |
@@ -290,6 +291,9 @@ flowchart TD
   M6_5 --> M8_5["M8.5"]
   M7_2 --> M8_5
   M8_4 -. "S8.5.7" .-> M8_5
+  M7_2 --> M8_6["M8.6"]
+  M8_3 --> M8_6
+  M8_5 -. "S8.5.3, S8.5.5" .-> M8_6
   L0n["L0"] --> M1_1
   M0_2 --> L0n
   M0_3 --> L0n
@@ -315,7 +319,7 @@ Stages in the same wave do not depend on each other and can run in parallel. A l
 | 12 | L5, M6.5 |
 | 13 | M6.6, M7.2 |
 | 14 | L6, M8.2, M8.5 |
-| 15 | L7, M8.4 |
+| 15 | L7, M8.4, M8.6 |
 | 16 | L8 |
 | 17 | L9 |
 | Before 2027-05-11 | M10.1, M10.2, L10 |
@@ -329,6 +333,8 @@ M2.4 was added on 2026-11-26. The review of #42, the fix of the device test flav
 M2.5 was added on 2026-12-03. Two device runs of the test flavor had ended when a page was opened: the Settings page on 2026-11-24 (#42) and the Steam gate page of #33 on 2026-12-03. Each cost recelilious a device run. recelilious agreed to have CI open the pages in the iOS simulator and accepted C-0011 1.6 for it first (#61). It needs M1.3, whose test flavor it walks, and nothing waits for it ([L2 brief](stages/L2-phase-0-gates.md)).
 
 M8.5 was added on 2026-12-24. recelilious chose Apple's own controls for the player's pages on 2026-12-22 and approved the design of the pages on 2026-12-23. On 2026-12-24 they let the work start beside the work on games: "可以和整个页面UI的重新设计部署并行做" ("It can be done in parallel with redesigning and rolling out the UI of all the pages"). It needs M6.5 and M7.2, whose pages it takes over, and its S8.5.7 also needs the frame rate control of M8.4. L8's acceptance does not wait for it, because today's pages can start the titles of the phase 4 gate ([L8 brief](stages/L8-dock-alpha.md)). S8.5.11 to S8.5.20, the control presets, were added on 2026-12-28 at recelilious's request.
+
+M8.6 was added on 2026-12-31. Most games from Steam have the Steam API in their files and take the Dock path, which can start no game yet. Asked how such a game should be allowed to start directly, recelilious answered "手机上直接试" ("try it directly on the phone"), and accepted the contract changes the same day. It needs M7.2 and M8.3, whose rules it extends, and the pages of S8.5.3 and S8.5.5. L8's acceptance does not wait for it: the phase 4 gate asks for a protected game through the Dock host, which this stage does not touch ([L8 brief](stages/L8-dock-alpha.md)).
 
 The critical path runs through the native runtime: M0.1, M1.1, M4.1, M4.2, M4.3, M4.4, M5.1, M5.2, M6.5, M6.6, L6, M7.2, L7, M8.2, M8.4, L8. M4.1 should start as soon as M1.1 is done, in parallel with the work on L1 to L3.
 
@@ -392,6 +398,7 @@ Each of these goes through the contract process (C-0012 section 2) when its stag
 | M8.5 | C-0001, C-0004, C-0010, C-0011 | Let the player's pages on the iPhone be native pages, UIKit from C#, beside the Avalonia pages, which stay for the desktop head and the developer mode. Say how native pages are tested. |
 | M8.5 | C-0008, C-0004 | Give the player's own defaults for all programs a file and a place in the order of the layers. Give the file manager its folders and rules in C-0004 section 4. |
 | M8.5 | C-0004, C-0008 | Give the player's control presets a folder. Say which presets a title names, what one may hold, and how a code from someone else is checked. |
+| M8.6 | C-0007, C-0008 | Let the player start a Steam title without Steam, and let the app take `ceg` and the program from what Steam says. Accepted on 2026-12-31 as C-0007 1.8 and C-0008 1.9. |
 | M9.1, L9 | C-0003 | Register any shipped component that the release dry run finds missing from the register. |
 | M10.1 | C-0005, C-0009, C-0010, C-0012 | Signal handling and the runtime on CoreCLR. Accepted on 2026-12-18 as C-0005 1.5, C-0010 1.4, C-0009 1.7 and C-0012 1.2 (S10.1.2). |
 

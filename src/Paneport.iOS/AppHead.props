@@ -36,6 +36,16 @@ SPDX-License-Identifier: MIT
   </PropertyGroup>
 
   <!--
+  The app icon (docs/design/app-icon.md): AppIcon.icon next to this file, a folder in the format of
+  Apple's Icon Composer, which Xcode's actool compiles into Assets.car. The SDK takes the .icon
+  folders below a project file by itself, so the main app names only the icon; the device test flavor
+  adds the folder in its own project file.
+  -->
+  <PropertyGroup>
+    <AppIcon>AppIcon</AppIcon>
+  </PropertyGroup>
+
+  <!--
   Device builds compile everything ahead of time, with the interpreter off (C-0009 section 3).
   The build signs nothing: CI never holds an Apple identity (C-0009 section 5), and
   eng/mac/sign-adhoc.sh signs the app ad hoc with Entitlements.plist afterwards. The SDK picks

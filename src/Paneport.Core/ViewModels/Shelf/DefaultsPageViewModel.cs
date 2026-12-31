@@ -48,9 +48,10 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     private readonly SettingRowViewModel _files = new(DefaultsTexts.WindowsFiles);
 
     private readonly PresetPages? _presetPages;
-    private readonly PlainRowViewModel? _presets;
+    private readonly PresetCardViewModel? _presets;
 
     private bool _shownBefore;
+    private bool _presetHasShape;
 
     internal DefaultsPageViewModel(
         IUserDefaultsStore store,
@@ -65,7 +66,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         _stored = new(store, settings, refreshRate, log);
         _notes = notes;
         _presetPages = presets;
-        _presets = presets is null ? null : new(ControlPresetTexts.Presets, RowKind.Page, new AsyncRelayCommand(
+        _presets = presets is null ? null : new(new AsyncRelayCommand(
             token => navigator.PushAsync(presets.Open(null, DefaultsTexts.Header, log), token)));
         _heat = new(TitlePageTexts.FrameRateWhenHot, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(new HeatPageViewModel(_stored, log), token)));
@@ -117,13 +118,18 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         }
     }
 
-    // The name of the preset in use at the end of its row.
     private async Task ReadPresetsAsync()
     {
-        if (_presetPages is { } pages && _presets is { } row
+        if (_presetPages is { } pages && _presets is { } card
             && await pages.Library.ListAsync(null, CancellationToken.None) is { } list)
         {
-            row.Value = list.Of(list.Kind).InForce.Preset.Name;
+            var preset = list.Of(list.Kind).InForce.Preset;
+            card.Show(preset);
+            if (preset.Picture.HasOwnShape != _presetHasShape)
+            {
+                _presetHasShape = preset.Picture.HasOwnShape;
+                Update();
+            }
         }
     }
 
@@ -152,10 +158,14 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         ShowMemory(defaults.JitPoolMiB);
         ShowFiles(defaults.Prefix ?? PrefixMode.Shared);
 
-        // A title can have a limit of its own, so the preset can also be chosen while the defaults have one.
-        var heatNote = UiLanguage.Sentences(
+        // A title can have a limit of its own, so the preset can also be chosen while the defaults have one. In the same
+        // way the aspect ratio still counts for a title with another control preset.
+        var notes = UiLanguage.Sentences(
             DefaultsTexts.HeatExplained,
-            _stored.Limit > 0 ? TitlePageTexts.RateIsFixed(_stored.Limit) : string.Empty);
+            _stored.Limit > 0 ? TitlePageTexts.RateIsFixed(_stored.Limit) : string.Empty,
+            _presetHasShape && TitlePlaySettings.ShowsOnScreenControls(play.Controls)
+                ? DefaultsTexts.ShapeOfThePreset
+                : string.Empty);
 
         Show(
         [
@@ -163,11 +173,9 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
                 "picture",
                 DefaultsTexts.Picture,
                 [_resolution, _limit, _heat, _upscaling, _shape],
-                _stored.SaveFailed ? SettingsTexts.SaveFailed : heatNote),
-            new(
-                "controls",
-                DefaultsTexts.ControlsAndLanguage,
-                _presets is null ? [_controls, _locale] : [_controls, _presets, _locale]),
+                _stored.SaveFailed ? SettingsTexts.SaveFailed : notes),
+            new("controls", DefaultsTexts.ControlsAndLanguage, [_controls, _locale]),
+            .. _presets is null ? Array.Empty<RowGroup>() : [new("presets", _presets.Name, [_presets])],
             new(
                 "advanced",
                 DefaultsTexts.Advanced,

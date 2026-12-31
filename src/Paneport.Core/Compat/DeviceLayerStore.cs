@@ -139,16 +139,24 @@ public sealed class DeviceLayerStore : IDisposable
     /// The file cannot be read or replaced; the old file stays. Its message can hold a local path, so a
     /// caller logs only its type.
     /// </exception>
-    public async Task<TitleEntry?> UpdateAsync(
+    public Task<TitleEntry?> UpdateAsync(
         TitleId id, Func<TitleEntry?, TitleEntry?> change, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(change);
+        return ChangeReadAsync(id, loaded => change(loaded.Entry), cancellationToken);
+    }
+
+    // UpdateAsync with what reading the file gave, for a change that must tell a file that this
+    // build cannot read from a missing one.
+    internal async Task<TitleEntry?> ChangeReadAsync(
+        TitleId id, Func<TitleEntryResult, TitleEntry?> change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var loaded = await _folder.LoadAsync(id, cancellationToken).ConfigureAwait(false);
-            if (change(loaded.Entry) is not { } entry)
+            if (change(loaded) is not { } entry)
             {
                 return null;
             }

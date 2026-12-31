@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Texts;
+
 namespace Paneport.Core.Sessions;
 
 public sealed partial class GameSessionController
@@ -19,11 +21,39 @@ public sealed partial class GameSessionController
     // From when on the program of a Direct launch ran, or null.
     private long? _runningSince;
 
+    // Whether a game that was started without Steam ran and ended within a minute by itself.
+    private bool _endedSoonWithoutSteam;
+
     /// <summary>
     /// Gets how the session ended, or null before it has. It is set before <see cref="Phase"/> becomes
     /// <see cref="GameLaunchPhase.Ended"/>.
     /// </summary>
     public GameEnd? End { get; private set; }
+
+    /// <summary>
+    /// Gets the sentence that says that the game may need Steam, or null: it was started without
+    /// Steam, ended within a minute, was not quit, and no other cause is known
+    /// (start-without-steam.md section 7). A crash is no such cause, so the sentence follows the
+    /// words about it. A cause that becomes known after the end takes the sentence away, with a
+    /// change of <see cref="Notice"/>.
+    /// </summary>
+    public string? MayNeedSteamNote =>
+        _endedSoonWithoutSteam && Cause is null or { Cause: EndCause.Crash } ? GameEndTexts.MayNeedSteam : null;
+
+    // Asked at the end. A program that never ran says nothing of Steam, and neither does a session
+    // that the host ended with a status of its own, which is a cause by itself.
+    private bool EndedSoonWithoutSteam()
+    {
+        if (_withoutSteam is null || _playerStopped || QuitEnding is not null || _sessionFailed)
+        {
+            return false;
+        }
+
+        var exitCode = _startFailed ? _processes.ProgramExitCode ?? _startExitCode : ExitCode;
+        return _runningSince is { } since
+            ? _time.GetElapsedTime(since) < s_surelyRan
+            : exitCode is not null;
+    }
 
     /// <summary>
     /// Gets whether the game's own program runs or ran, once <see cref="Phase"/> is

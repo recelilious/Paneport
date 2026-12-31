@@ -41,7 +41,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.5 | Launcher-service session under the helper policy | Small | Done | [#266](https://github.com/recelilious/Paneport/pull/266) | 2026-12-26 |
 | S8.4.6 | Automatic frame-rate control | Small | Done | [#274](https://github.com/recelilious/Paneport/pull/274) | 2026-12-26 |
 | S8.4.7 | Shape of the picture | Small | In progress | [#279](https://github.com/recelilious/Paneport/pull/279) | 2026-12-26 |
-| S8.4.8 | Chinese, Japanese and Korean letters in Windows programs | Small | In progress | `feat/s8-4-8-cjk-fonts` | 2026-12-31 |
+| S8.4.8 | Chinese, Japanese and Korean letters in Windows programs | Small | In progress: only the run on the iPhone is left | [#299](https://github.com/recelilious/Paneport/pull/299) | 2026-12-31 |
 | M8.5 | Native interface | Medium | In progress | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.1 | Texts in two languages | Small | Done | `feat/m8-5-texts` | 2026-12-24 |
 | S8.5.2 | Frame and shelf | Small | Done | `feat/m8-5-shelf` | 2026-12-25 |
@@ -64,8 +64,18 @@ Back to the [development plan](../development-plan.md).
 | S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | In progress: only the run on the iPhone is left | [#295](https://github.com/recelilious/Paneport/pull/295) | 2026-12-29 |
 | S8.5.20 | Macros | Small | In progress: only the run on the iPhone is left | [#295](https://github.com/recelilious/Paneport/pull/295) | 2026-12-29 |
 | S8.5.21 | Covers from Steam | Small | In progress: only the run on the iPhone is left | [#290](https://github.com/recelilious/Paneport/pull/290) | 2026-12-28 |
-| S8.5.22 | The check program | Small | In progress | `feat/s8-5-22-game-check` | 2026-12-30 |
-| S8.5.23 | The check program's place in the library | Small | In progress | `feat/m8-5-game-check-entry` | 2026-12-30 |
+| S8.5.22 | The check program | Small | In progress: only the run on the iPhone is left | [#299](https://github.com/recelilious/Paneport/pull/299) | 2026-12-31 |
+| S8.5.23 | The check program's place in the library | Small | In progress: only the run on the iPhone is left | [#299](https://github.com/recelilious/Paneport/pull/299) | 2026-12-31 |
+| S8.5.24 | Presets with their pictures | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-preview` | 2026-12-31 |
+| S8.5.25 | The button of the menu as a part of the layout | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-preview` | 2026-12-31 |
+| S8.5.26 | The shape, the size and the place of the picture beside the controls | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-preview` | 2026-12-31 |
+| S8.5.27 | Copying and pasting presets in a game | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-preview` | 2026-12-31 |
+| M8.6 | Games from Steam without Steam | Medium | In progress | `feat/m8-6-without-steam` | 2026-12-31 |
+| S8.6.1 | What Steam says of a game is kept | Small | In progress: only the look at Steam's own words on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
+| S8.6.2 | The program files compared with what Steam sent | Small | Done | `feat/m8-6-without-steam` | 2026-12-31 |
+| S8.6.3 | The phone decides about CEG and the program | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
+| S8.6.4 | The choice and the start without Steam | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
+| S8.6.5 | The page of such a game | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -984,7 +994,7 @@ Back to the [development plan](../development-plan.md).
 | Depends on | M6.5, M7.2; S8.5.7 also needs the frame rate control of M8.4 |
 | Size | XL |
 | Branch | One for each Small stage, `feat/m8-5-<summary>` |
-| Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. Those for S8.5.6 (C-0008 1.4) and S8.5.9 (C-0004 1.10) were accepted on 2026-12-26, and seven sentences that had to agree with them (C-0004 1.11, C-0005 1.8, C-0007 1.7 and C-0008 1.5) on 2026-12-27. Those for the control presets (S8.5.10 to S8.5.20), C-0004 1.12 and C-0008 1.6, were accepted on 2026-12-28, and those for the check program (S8.5.22 and S8.5.23), C-0004 1.13, C-0008 1.8, C-0009 1.8, C-0010 1.6 and C-0011 1.15, on 2026-12-31. |
+| Decisions needed | The contract change for the native pages, which S8.5.2 to S8.5.5 rest on, was accepted by recelilious on 2026-12-24. Those for S8.5.6 (C-0008 1.4) and S8.5.9 (C-0004 1.10) were accepted on 2026-12-26, and seven sentences that had to agree with them (C-0004 1.11, C-0005 1.8, C-0007 1.7 and C-0008 1.5) on 2026-12-27. Those for the control presets (S8.5.10 to S8.5.20), C-0004 1.12 and C-0008 1.6, were accepted on 2026-12-28, and those for the check program (S8.5.22 and S8.5.23), C-0004 1.13, C-0008 1.8, C-0009 1.8, C-0010 1.6 and C-0011 1.15, on 2026-12-31. The one for the button of the menu and the picture (S8.5.25 and S8.5.26), C-0008 1.10, was accepted on the same day. |
 | Design documents | [native-pages.md](../native-pages.md) for the pages, and [app-shell.md](../app-shell.md) section 5.1 for the texts. [control-presets.md](../control-presets.md) for the control presets. [game-check.md](../game-check.md) for the check program. |
 
 **Goal.** Give the player an interface made of Apple's own controls, in English and Simplified Chinese: a quiet shelf of games and programs, one page for each of them that is the same for all, downloads, settings and a file manager. Nothing that exists today is lost. The tools for testing move into a developer mode, which stays hidden until the player opens it.
@@ -1035,6 +1045,10 @@ Back to the [development plan](../development-plan.md).
 | S8.5.21 | The titles' own covers from Steam, on the shelf, on a title's page, in the downloads and after a game | `src/Paneport.Core`, `src/Paneport.Steam`, `src/Paneport.iOS` | S8.5.4; C-0007 1.6 | Unit tests of the loader, the folder and the sign-out. Pictures and a walk with covers that the test app draws. On the iPhone: whether Steam's app information names the covers as described |
 | S8.5.22 | The check program: a Windows program of our own that shows what arrives inside Windows, from a gamepad, keys, the mouse and touches, with the picture, the frame rate and the sound | `src/guest/gamecheck`, `tests/win32/gamecheck`, `tests/runtime` | The contract changes for it, before it merges | Its cases on the macOS harness, with a planted one, and its modes without a window on Windows. On the iPhone, with S8.5.23, which puts it into the library ([game-check.md](../game-check.md) section 7) |
 | S8.5.23 | The check program's place: its reviewed entry, its row on the shelf, its page, the notice at its start, the way from the input check, and its file in the bundle | `src/Paneport.Core`, `src/Paneport.iOS`, `compat/titles`, `eng/`, `tools/` | S8.5.22 for the program; the contract changes for a title that the app brings | Unit tests, pictures and a walk, and the check of the bundle, which compares the entry's hash with the file. On the iPhone: the start from the folder of the app |
+| S8.5.24 | Presets with their pictures: a card of the preset in use on a title's page and on that of the defaults, and in a game a page of the menu with a card for each preset | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.16 | Unit tests, pictures and a walk. On the iPhone: the page of the presets beside a running game |
+| S8.5.25 | The button of the menu as a part of the layout: it is moved, sized and made fainter like a control, cannot be deleted, and gives way to the controls by itself. A second form of a preset's text for it and for S8.5.26, with a place for upright presets | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.15, S8.5.16, C-0008 1.10 | Unit tests, among them one of the button's place against a search over the whole screen, pictures and a walk. On the iPhone: a finger drags the button and finds it afterwards |
+| S8.5.26 | The picture beside the controls as a thing of its own: seven shapes, its size and its place, which a finger drags | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.10, S8.5.25, C-0008 1.10 | Unit tests, pictures and a walk. On the iPhone: a game in each kind of shape, the change while it runs, and touches on the moved picture |
+| S8.5.27 | Copying and pasting presets in a game: a card's menu puts the code of its preset into the clipboard, and iOS's paste button takes one in after a look at it | `src/Paneport.Core`, `src/Paneport.iOS` | S8.5.24 | Unit tests, pictures and a walk. On the iPhone: a preset from one game to the next, and one from a chat |
 
 **Order.** Until S8.5.5 is done, the main app keeps today's pages, and only the device test flavor opens the native ones, so no test of a game on the iPhone waits for this stage. recelilious looks at pictures of the pages after S8.5.2, S8.5.3, S8.5.4 and S8.5.5, each before the next one starts, and at the iPhone after S8.5.5, S8.5.8 and S8.5.14. S8.5.3 and S8.5.4 can run at the same time, and so can S8.5.6 and S8.5.9. The control presets come after the menu: S8.5.11 to S8.5.13 need no phone, S8.5.12 and S8.5.13 can run at the same time, and from S8.5.14 on each stage brings something that the player can try. S8.5.10 follows S8.5.15, because it needs no other stage. S8.5.21 needs none of them, and came before the presets for that reason. S8.5.22 needs none of them either, and S8.5.23 follows it.
 
@@ -1385,3 +1399,117 @@ Back to the [development plan](../development-plan.md).
   - **Still open in this sitting:** S8.5.5 (a preparation that fails), S8.5.7, S8.5.9, S8.5.10 (touches beside the picture), S8.5.17, S8.5.21 and S8.4.7.
   - **The old gamepad can go,** with `touchLayout` and the switch of the developer mode: it stayed only until the cost of the new controls was known ([control-presets.md](../control-presets.md) section 18).
   - **Four wishes for the next version of the interface.** (1) To choose another preset in a game from a page of the menu that shows a picture of each, and to see that picture on the title's page, where the choice stands on its own. (2) The button of the menu as a part of the layout that can be changed but not deleted, and that nothing collides with. (3) The picture beside the controls as an object of its own, with its size, its place and a shape from a fixed list: the screen's, 16:9, 4:3, 1:1, 3:4, 9:16 and the screen's turned. (4) The phone held upright, for arcade games. The first three are the next stages. The fourth is about four Small stages, because the menu, the panel, the keyboard and the shipped presets are made for a wide screen, so it is planned for after the first release ([development plan](../development-plan.md) section 10), and the format of the presets gets its place for it with (2) and (3).
+- **2026-12-31 (UTC), branch `feat/m8-5-preset-preview`: S8.5.24, presets with their pictures.** Claude Opus 5.6 wrote the app's code, and Claude Sonnet 5.6 the tests, the walk, the new pictures and the documents.
+  - **Done.** On a title's page and on that of the defaults, the preset in use stands on a card with its picture, its name and its kind, which opens the page of the presets ([native-pages.md](../native-pages.md) sections 11 and 23). In a game, the row of the preset turns the menu to a page with a card for each preset, where a tap counts at once and the page stays ([native-pages.md](../native-pages.md) section 26).
+  - **Verification.** On Windows: 7946 Core tests (8 skipped) and 584 UI tests, none failed, no warning, format clean for both test projects. On a Mac of GitHub (run [52927352787](https://github.com/recelilious/Paneport/actions/runs/52927352787)): the walk of the pages and that of the presets passed, and the pictures `title-presets`, `defaults`, `presets` and `game-menu-presets-landscape` came.
+  - **Found there and repaired.** With the largest texts the page of the presets in a game was 190 points wide and not 680, because a button alone in its column held the whole sheet to its words.
+  - **A test that failed now and then.** Six classes of tests that work with a running game had no main thread, so two readings of the presets could run at once, and an older one could write over a newer one. They run on the thread of the headless app now. The app itself does all of this on its main thread.
+  - **Not yet verified on device.** The page of the presets beside a running game.
+- **2026-12-31 (UTC), branch `feat/m8-5-preset-preview`: S8.5.25, the button of the menu as a part of the layout, and S8.5.26, the picture beside the controls.** Claude Opus 5.6. The second and the third of recelilious's wishes of that day.
+  - **Done, S8.5.25.** While the controls are adjusted, a finger chooses the button of the menu, drags it, sizes it and makes it fainter, within limits that keep it in sight; it cannot be copied or deleted. A preset keeps where the user wants it, and each screen works out the nearest free place, so neither a control nor a shared preset nor a code can cover it ([control-presets.md](../control-presets.md) section 8). A preset with a button or a picture of the user's own gets a text of a second form, `PP2-`. Every other text stays as it was, to the last character.
+  - **Done, S8.5.26.** With the picture beside the controls, a tap on it chooses it: it is dragged, sized and given one of seven shapes ([control-presets.md](../control-presets.md) section 12). A shape of the preset goes before that of the title, whose page then says so. A running game keeps its monitor, so its picture stands inside of a new shape until the next start.
+  - **Verification.** On Windows: 8037 Core tests (8 skipped) and 590 UI tests, none failed, no warning, format clean. On a Mac of GitHub, the walk through a game sizes, fades and moves the button and undoes it all, and gives the picture a square shape, a smaller size, another place and the middle again, where the layer that the game draws into is measured each time. It passed in run [52937222622](https://github.com/recelilious/Paneport/actions/runs/52937222622). The pictures `game-adjust-button`, `game-adjust-picture`, `game-adjust-shape`, `game-beside` and `game-tall` came in run [52932520506](https://github.com/recelilious/Paneport/actions/runs/52932520506).
+  - **Found there and repaired.** The sheets for the controls were only as wide as their one button (252 and 153 points), for the same reason as the page of the presets, and the sheet did not go aside for the picture. The button in the middle of the upper edge stood 2 points lower than the small controls beside it.
+  - **The contract.** recelilious accepted C-0008 1.10 on 2026-12-31 ("同意"): two additions to section 7, on the picture beside the controls and on the button.
+  - **Left out on purpose.** The phone held upright, which is planned for after the release. The second form has a place for it, and an app of today says that such a preset comes from a newer one.
+  - **Not yet verified on device.** All of it: whether a finger finds the button at 70 percent, the picture of a game whose monitor is upright, and how sharp a picture is that is scaled down from a larger monitor.
+- **2026-12-31 (UTC), branch `feat/m8-5-preset-preview`: S8.5.27, copying and pasting presets in a game.** Claude Opus 5.6. A wish that recelilious typed that day while S8.5.26 was being checked: to copy, paste, import and export presets inside a game as well.
+  - **Done.** On the menu's page of the presets, each card has a menu that puts the preset's code into the clipboard, and iOS's own paste button takes a code in, with a look at the preset and its macros before anything is kept ([control-presets.md](../control-presets.md) section 13, [native-pages.md](../native-pages.md) section 26). Copying outside a game now puts the code into the clipboard too, so that it can be pasted in one.
+  - **Why through the clipboard.** One run of the app holds one game, so what the app alone remembers is gone before the next game starts. With the clipboard, copying is also exporting, and pasting is also importing.
+  - **Verification.** On Windows: 8037 Core tests (8 skipped) and 601 UI tests, none failed, no warning, format clean. On a Mac of GitHub, the walk copies the preset of a card, pastes a text without a code and then a preset, looks at the page of each and uses the preset. It passed in run [52937222622](https://github.com/recelilious/Paneport/actions/runs/52937222622), and once more after the repair below in run [52941262824](https://github.com/recelilious/Paneport/actions/runs/52941262824). The picture `game-menu-presets` came in the first of them, and `game-menu-pasted` as it is now in the second. After S8.5.24 to S8.5.27 were put on the fonts of pull request [#299](https://github.com/recelilious/Paneport/pull/299), 8126 Core tests (8 skipped) and 601 UI tests passed on Windows, and the walks of the pages, of the presets and through a game in run [52945468663](https://github.com/recelilious/Paneport/actions/runs/52945468663).
+  - **Found there and repaired.** Beside the page of a pasted preset, the numbers of the game were squeezed into a narrow column. They are hidden on every page of the menu that is wider than the first one, and the walk looks at that now.
+  - **Left out on purpose.** Names, sharing and deleting, which stay on the page outside a game.
+  - **Not yet verified on device.** The paste button over a running game.
+- **2026-12-31 (UTC), branch `feat/m8-5-preset-preview`: the review of S8.5.24 to S8.5.27 and its repairs.** One review of the four stages found one high, two medium and seven low faults. Claude Opus 5.6 repaired all but one of them, each with a test, or with a step of the walk where only the pages can show it.
+  - **High:** a tap beside a picture that the player had put at the left or the upper edge of the screen clicked in the game. The converter of the touches looked for room beside the picture only on the sides of one that stands in the middle. It knows the whole view now and looks at each side by itself ([input.md](../input.md) section 9).
+  - **Medium:** with the on-screen controls hidden, a title's page still locked the aspect ratio for the shape of a preset, which such a start leaves out ([native-pages.md](../native-pages.md) section 11). And above a smaller picture the adjusting panel lies over the button of the menu, so no finger could choose it; the first page of the panel can choose it now, and the page of the button is narrow enough to leave it in sight ([native-pages.md](../native-pages.md) section 26).
+  - **Low, repaired:** a size of the picture that went there and back left a frame, and with it a text that an app from before cannot read; the panel promised the wrong shape for the next start over the whole screen; a title at 16:10 could not get its own shape back in a game; the page of a pasted preset did not follow a controller that comes or goes; the page of the defaults did not say that their preset names a shape; and with the largest texts the pictures of the presets were drawn too small.
+  - **Found beside it.** The halves of a trackpad were those of the picture. They are those of the screen again, as the shipped preset says of itself ([control-presets.md](../control-presets.md) section 14).
+  - **Left as it is.** While the player tries the controls, "Continue adjusting" stands in the place of the button of the menu. The sentence of C-0008 1.10 on that button does not except it, which is noted for the next change of the contract.
+  - **Verification.** On Windows: 8143 Core tests (8 skipped), 395 Steam tests (1 skipped) and 607 UI tests, none failed, no warning, format clean, personal-data scan 0 findings. The code of the pages and of the walk compiled against Apple's reference assemblies in run [52968160710](https://github.com/recelilious/Paneport/actions/runs/52968160710). The walks run with these repairs once the branch is joined with the start without Steam.
+  - **Not yet verified on device.** That a thumb beside a picture at the edge of the screen does nothing in a game.
+
+## M8.6 Games from Steam without Steam
+
+| Field | Value |
+|---|---|
+| Level | Medium |
+| Parent | L8 |
+| Depends on | M7.2, M8.3; S8.5.3 and S8.5.5 of M8.5, whose pages it changes |
+| Size | M |
+| Branch | One for each Small stage, `feat/s8-6-<n>-<summary>`; the contracts and the design on `feat/m8-6-without-steam` |
+| Decisions needed | None left. recelilious chose the direction and accepted C-0007 1.8 and C-0008 1.9 on 2026-12-31. If Steam's launch options name one program for hardly any game, the rule on them comes back to recelilious before S8.6.3 ships. |
+| Design document | [start-without-steam.md](../start-without-steam.md) |
+
+**Goal.** Let the player try a game from Steam without Steam. The game runs as Steam installed it, finds no Steam, and decides itself whether it goes on. For this the phone learns from Steam which program starts a game and whether the game has CEG, which also opens the games that have no Steam file at all.
+
+**Scope.**
+
+- In: what Steam says of a game, kept beside its manifests; the comparison of the program files with the manifests; the values `ceg` and the program for a game without a reviewed entry; the player's choice for one game at a time, the checks before each such start, the page and its texts.
+- Out: anything that stands in Steam's place (C-0007 section 5); a game with SteamStub or CEG, or one for which they cannot be ruled out; an added program that shows a sign of Steam; a list of launch options to choose from, and arguments; cloud saves; a look at drive `C:` and the registry.
+
+**Read first.**
+
+- C-0007 sections 1, 5 and 8, and C-0008 sections 1, 2 and 5.
+- [start-without-steam.md](../start-without-steam.md), all of it.
+- [steam-classification.md](../steam-classification.md), [compat-db.md](../compat-db.md) sections 2 to 5, [library-and-downloads.md](../library-and-downloads.md) sections 3, 6 and 8, and [pe-classifier.md](../pe-classifier.md).
+
+**Deliverables.**
+
+- `src/Paneport.Steam/`: the marks of CEG and the launch options out of what Steam sends.
+- `src/Paneport.Core/`: the file that keeps them, the function that finds the program, the comparison, the layers of the values, the decision and the start.
+- `compat/schema/` and `tools/`: the field `withoutSteam`, which only the device layer may hold.
+- `src/Paneport.iOS/` and `tests/device/`: the page, its question and its pictures.
+
+**Small stages.**
+
+| ID | Module | Location | Waits for | Independent check |
+|---|---|---|---|---|
+| S8.6.1 | What Steam says of a game is kept: the marks of CEG and the launch options, and the function that finds the program | `src/Paneport.Steam`, `src/Paneport.Core` | | Unit tests with synthetic manifests and app information. On the iPhone: a few lines of the log with counts and with Steam's own words |
+| S8.6.2 | The program files compared with what Steam sent | `src/Paneport.Core` | | Unit tests in a folder of the test's own |
+| S8.6.3 | The phone decides about CEG and the program. A game without a Steam file starts without a reviewed entry | `src/Paneport.Core` | S8.6.1; C-0007 1.8, C-0008 1.9 | Unit tests of the order of the layers and of the decision |
+| S8.6.4 | The player's choice, the start without Steam, and the sentence after a quick end | `src/Paneport.Core`, `compat/schema`, `tools/` | S8.6.2, S8.6.3 | Unit tests of the decision, the start and its guarantees; the compatibility check with a failing fixture |
+| S8.6.5 | The page: the switch, the question, the lines, the pictures, and the documents | `src/Paneport.Core`, `src/Paneport.iOS`, `tests/device`, `docs/` | S8.6.4 | View model tests, pictures and a walk. On the iPhone: the list below |
+
+**Order.** S8.6.1 and S8.6.2 change no launch rule, share no file and are written side by side. S8.6.1 goes to the iPhone first, because a game that is downloaded without it has to be downloaded again, and because its lines in the log show whether Steam's words are the ones that the design assumes. S8.6.3 follows S8.6.1, and S8.6.4 follows both. The page can be written beside S8.6.4, with stand-ins.
+
+**Verification.** The `dotnet` job runs the unit tests with synthetic manifests, app information and program files. The `pages` job keeps pictures of the page with sample games. No real game and nothing of Valve's is read outside the phone. What only the phone shows is marked "not yet verified on device" (C-0012 section 1 item 9).
+
+**What only the iPhone can show.**
+
+1. After S8.6.1: whether Steam's app information names the launch options, their types and the keys as assumed, and for how many games one program is left. One sign-in and one look at the log.
+2. That a game with CEG shows a mark. A free demo of such a game is needed.
+3. How long the comparison takes for a large game.
+4. What games do without Steam: end, wait at a message, or run. Whether a message can be closed by touch, and whether Quit works while one is open.
+5. Whether a save is still there after the app was closed and opened.
+6. The ways in between: a game without a Steam file, offline and signed out; an added library that refuses the start; a refused game that starts after a new download; a 32-bit game.
+7. The sentence after a real early end, and that it does not show after Quit.
+8. That a game with SteamStub shows the mark. One small game that is publicly known to have it, downloaded and looked at once after S8.6.3 and before S8.6.4.
+
+**Done when.** The five Small stages are merged, the points above are answered on the phone or marked as open, and the change meets the definition of done in C-0012 section 1.
+
+**Risks and fallbacks.**
+
+- Valve documents neither the marks of CEG nor that of SteamStub, so one may be missed. The game then starts unchanged and most likely does not open. A reviewed entry can say so for that game.
+- Steam's own launch options may leave a doubt for many games. The options are kept, so a later rule or a list to choose from needs no new download.
+- The comparison reads every program file at each start. If a large game takes too long on the phone, its result can be kept for files whose size and time have not changed, which needs a new look at what could be missed by it.
+- A game that needs Steam may wait at a message instead of ending. The app says so before the first try, and the menu in the game ends it.
+
+**Session log.**
+
+- **2026-12-31 (UTC), branch `feat/m8-6-without-steam`: the design and the contracts.** Claude Sonnet 5.6 read the code, Steam's data and the rules, and Claude Opus 5.6 wrote the design and the contract words and had them checked.
+  - **Done.** [start-without-steam.md](../start-without-steam.md), C-0007 1.8 and C-0008 1.9. recelilious read the Chinese text of all fourteen changed rules and accepted them with four points as they were recommended: only games that the account's list still holds; no added, missing or changed program file; games without a Steam file start directly without a question; the remaining risk stands in C-0007 section 8.
+  - **Corrected on the way.** A start without Steam is like one on a PC that never had Steam, not like one on a PC where Steam is closed: there a game may start Steam by itself. recelilious was told so before they decided.
+- **2026-12-31 (UTC), branch `feat/m8-6-without-steam`: S8.6.1 to S8.6.4.** Claude Sonnet 5.6 wrote, reviewed and repaired the four stages, each writer with a reviewer of its own. Claude Opus 5.6 checked S8.6.3 and S8.6.4 together, with one question first: can a protected or uncertain game start?
+  - **Done.** What Steam says of a game is kept beside its manifests, and three lines of the log show Steam's own words with counts. The program files are compared with the manifests by the hash of each chunk. The phone decides about CEG and finds the program, so a game without a Steam file starts without a reviewed entry. The choice, the checks before each start and the sentence after a quick end are built. The page has no switch yet (S8.6.5).
+  - **Found by the reviews and repaired.** Wine keeps a link to a folder as an empty folder whose name ends in a question mark, which the comparison did not see. A reviewed `steamStub` of false hid a wrapper that the scan of the same start had found. The list of the library was not asked again after the comparison.
+  - **Stricter than the design was.** A program file that cannot be read counts as one with a possible wrapper. The scan's own answer on SteamStub has to be clean for such a start, whatever a reviewed entry says.
+  - **Left.** A start that waits until a download has paused cannot be given up from the page.
+  - **Verification.** Unit tests with synthetic manifests, app information and program files, on Windows and Linux; every combination of the decision; twelve rules broken on purpose, each caught by a test. No real game was read.
+  - **Not yet verified on device.** Everything: Steam's own words, the time of the comparison, and what a game does without Steam.
+- **2026-12-31 (UTC), branch `feat/m8-6-without-steam`: S8.6.5, the page.** Claude Sonnet 5.6 wrote, reviewed and repaired it.
+  - **Done.** A game that only its Steam files keep from starting has a section "Steam" with one switch. Start asks before the first try, and the answer is kept. The line under the button says why another game cannot be tried: a sign of copy protection, data that an older Paneport did not keep, no known program, or a game that the player's list does not have. A refused start names the file that differs, and one line of the log says which check refused it and what the comparison cost, without a name or a path. After a quick end the page says that the game may need Steam.
+  - **Reviewed once.** No fault was found in what the page does. Repaired were missing tests, above all for the moment in which the choice is saved, a walk that would have passed with a switch that cannot be touched, and two sentences of the README that promised too much.
+  - **Left for later.** The switch beside a start through Steam's own software (design section 9), and a way to give up a start that waits.
+  - **Verification.** Unit tests on Windows and Linux: each row of the table in the design, the question from both sides, the choice that cannot be saved, two taps at once, and the page that is left meanwhile. In the simulator (run 52976438075): six pictures, and a walk that taps Start, cancels, turns the switch on through its question and off again.
+  - **Not yet verified on device.** All of it.

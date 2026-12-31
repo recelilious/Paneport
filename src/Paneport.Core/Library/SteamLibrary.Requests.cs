@@ -134,6 +134,7 @@ public sealed partial class SteamLibrary
                 BuildId = app.BuildId ?? 0,
                 Language = choice.Language,
                 Depots = [.. choice.Depots.Select(static depot => new DownloadDepot(depot.Version, depot.Size ?? 0))],
+                SteamFacts = app.Facts,
                 Kind = installed is null ? DownloadKind.Install : DownloadKind.Update,
                 StartedByUser = startedByUser,
             };

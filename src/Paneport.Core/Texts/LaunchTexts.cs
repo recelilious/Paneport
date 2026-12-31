@@ -80,13 +80,13 @@ public static class LaunchTexts
 
     /// <summary>A SteamStub wrapper was found.</summary>
     public static string SteamStubFound => UiLanguage.Pick(
-        "The main program carries a SteamStub wrapper, or a check of it could not rule one out.",
-        "主程序套了 SteamStub 外壳，或者检查没法排除。");
+        "A program of the game carries a SteamStub wrapper, or a check could not rule one out.",
+        "游戏里有程序套了 SteamStub 外壳，或者检查没法排除。");
 
     /// <summary>A SteamStub wrapper could not be ruled out.</summary>
     public static string SteamStubNotRuledOut => UiLanguage.Pick(
-        "A SteamStub wrapper on the main program could not be ruled out.",
-        "没法排除主程序套了 SteamStub 外壳。");
+        "A SteamStub wrapper on a program of the game could not be ruled out.",
+        "没法排除这个游戏的某个程序套了 SteamStub 外壳。");
 
     /// <summary>The game uses CEG.</summary>
     public static string UsesCeg => UiLanguage.Pick(
@@ -97,6 +97,62 @@ public static class LaunchTexts
     public static string CegNotRecorded => UiLanguage.Pick(
         "No reviewed record says that the game has no CEG, which files cannot show.",
         "没有核对记录说明这个游戏不带 CEG，而这从文件是看不出来的。");
+
+    /// <summary>Steam's data does not rule CEG out.</summary>
+    public static string CegNotRuledOutBySteam => UiLanguage.Pick(
+        "What Steam says of this game does not rule out CEG.",
+        "Steam 给的这个游戏的资料没法排除 CEG。");
+
+    /// <summary>Steam's launch options leave no program.</summary>
+    public static string NoProgramFromSteam => UiLanguage.Pick(
+        "Steam's launch options do not leave one program to start.",
+        "从 Steam 的启动项里认不准该启动哪个程序。");
+
+    /// <summary>What Steam says of the game was not kept.</summary>
+    public static string NoSteamFacts => UiLanguage.Pick(
+        "What Steam says of this game is not kept on this iPhone.",
+        "这台 iPhone 上没有留下 Steam 给的这个游戏的资料。");
+
+    /// <summary>
+    /// The page's line where the game has a protection, or one could not be ruled out.
+    /// </summary>
+    public static string CopyProtection => UiLanguage.Pick(
+        "This game has Steam's copy protection, or Paneport could not rule that out. Paneport starts such a game only together with Steam's own software, which it cannot run yet.",
+        "这个游戏带 Steam 的防拷贝保护，或者没法排除这一点。这样的游戏，Paneport 只会和 Steam 自己的软件一起启动，现在还做不到。");
+
+    /// <summary>
+    /// The page's line for a game that an older version downloaded without what a start needs.
+    /// </summary>
+    public static string OlderDownload => UiLanguage.Pick(
+        "An older Paneport downloaded this game and did not keep something that the start needs. Update the game, or remove it and download it again. Paneport can then see whether it can start.",
+        "这个游戏是旧版 Paneport 下载的，少了一点启动要用的资料。更新一次，或者删掉重新下载，Paneport 才能看出它能不能启动。");
+
+    /// <summary>The page's line where no program is known.</summary>
+    public static string NoKnownProgram => UiLanguage.Pick(
+        "Paneport does not know which program starts this game, so it cannot start it yet.",
+        "Paneport 还不知道该启动这个游戏的哪个程序，所以启动不了它。");
+
+    /// <summary>The page's line where only the Steam files stand in the way of a start.</summary>
+    public static string CanBeTriedWithoutSteam => UiLanguage.Pick(
+        "This game may need Steam. You can try it without.",
+        "这个游戏可能要靠 Steam，不过可以直接试试。");
+
+    /// <summary>A start without Steam of a game that the account's list does not hold.</summary>
+    public static string NotInSteamLibrary => UiLanguage.Pick(
+        "Paneport does not find this game in your Steam library, so it cannot start now. Sign in to Steam, go online, and open this page again.",
+        "在你的 Steam 里没找到这个游戏，所以现在不能启动。先登录 Steam、连上网，再打开这一页看看。");
+
+    /// <summary>A start without Steam over program files that are not as Steam sent them.</summary>
+    /// <param name="file">The file that stands in the way, relative to the game's folder.</param>
+    /// <returns>The line, which names the file.</returns>
+    public static string FolderNotAsSent(string file) => UiLanguage.Pick(
+        $"The game's folder is not as Steam sent it (“{file}”). Remove what was added, or remove the game and download it again.",
+        $"游戏文件夹和 Steam 下载来的不一样（“{file}”）。把加进去的文件删掉，或者把游戏删了重新下载。");
+
+    /// <summary>The same where no one file can be named.</summary>
+    public static string FolderNotAsSentUnnamed => UiLanguage.Pick(
+        "The game's folder is not as Steam sent it. Remove what was added, or remove the game and download it again.",
+        "游戏文件夹和 Steam 下载来的不一样。把加进去的文件删掉，或者把游戏删了重新下载。");
 
     /// <summary>The device starts another program.</summary>
     public static string OtherProgram => UiLanguage.Pick(

@@ -13,17 +13,18 @@
 #               eng/mac/walk-pages.sh --keep-device leaves; without it the script makes one of its own.
 #               The script takes over <file>.stopped, the list of the services that are stopped in it,
 #               ends them at the end and removes that file
-#   --budget    how long one attempt may take, 1420 seconds by default
+#   --budget    how long one attempt may take, 2000 seconds by default
 #   --pages     only the pictures of these pages, by their names with commas or spaces between them
 #
 # A launch with --native-page <page>,<page> shows those pages over invented titles, one after the other. When
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
-# (tests/device/NativePages). The script takes the picture and removes that file, and the app shows the next
-# page. The pages "walk", "first-start-walk", "play-walk", "files-walk", "presets-walk" and "game-walk" work the pages
-# first, as a player would, and fail when a step shows something else than it should. A page that reports an error
-# fails the script, and so does an app that ends early or takes more memory than any page needs. A page that does not
-# come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also the one that it was
-# given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
+# (tests/device/NativePages). The script takes the picture and removes that file, and the app shows
+# the next page. The pages "walk", "first-start-walk", "play-walk", "files-walk", "presets-walk",
+# "without-steam-walk" and "game-walk-landscape" work the pages first, as a player would, and fail
+# when a step shows something else than it should. A page that reports an error fails the script,
+# and so does an app that ends early or takes more memory than any page needs. A page that does not
+# come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also
+# the one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
 #
 # The status is 0 when every picture is there, 1 when a page failed, and 75 when the simulator or the Mac
 # stopped answering, which says nothing of a page. On GitHub's runner a second attempt follows that one.
@@ -60,13 +61,16 @@ gone() {
 # The pages by name.
 shelf_pages="shelf scrolled covers covers-end empty search nothing-found"
 title_pages="title title-get title-busy title-added title-question title-question-own title-menu title-developer"
-title_pages="$title_pages title-advanced title-check add add-program"
+title_pages="$title_pages title-advanced title-presets title-check add add-program"
+title_pages="$title_pages title-without-steam title-without-steam-question title-without-steam-on"
+title_pages="$title_pages title-protected title-older-download"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-question defaults defaults-end defaults-menu licenses license developer"
 settings_pages="$settings_pages diagnostics heat heat-custom"
 start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
 start_pages="$start_pages input-check help"
 play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
+play_pages="$play_pages game-end-without-steam"
 file_pages="files folder folder-select folder-paste folder-menu folder-question folder-empty folder-conflict"
 preset_pages="presets presets-menu presets-code presets-import presets-defaults"
 upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages $file_pages"
@@ -78,7 +82,8 @@ landscape_pages="$landscape_pages defaults-landscape heat-landscape folder-lands
 # A game turns the phone, so its pages come last.
 game_pages="game-landscape game-starting-landscape game-hot-landscape game-menu-landscape game-menu-bright-landscape"
 game_pages="$game_pages game-menu-controller-landscape game-menu-developer-landscape game-question-landscape"
-game_pages="$game_pages game-menu-keyboard-landscape game-bright-landscape game-held-landscape game-keys-landscape"
+game_pages="$game_pages game-menu-keyboard-landscape game-menu-presets-landscape game-menu-pasted-landscape"
+game_pages="$game_pages game-bright-landscape game-held-landscape game-keys-landscape"
 game_pages="$game_pages game-adjust-landscape game-adjust-one-landscape game-adjust-crowd-landscape"
 game_pages="$game_pages game-adjust-stick-landscape game-adjust-add-landscape game-try-landscape"
 game_pages="$game_pages game-beside-landscape game-adjust-picture-landscape game-adjust-mouse-landscape"
@@ -86,11 +91,12 @@ game_pages="$game_pages game-adjust-keys-landscape game-adjust-sends-landscape g
 game_pages="$game_pages game-adjust-record-landscape game-keyboard-landscape"
 game_pages="$game_pages game-keyboard-more-landscape game-keyboard-top-landscape game-point-landscape"
 game_pages="$game_pages game-check-landscape game-old-landscape"
+game_pages="$game_pages game-adjust-button-landscape game-adjust-shape-landscape game-tall-landscape"
 landscape_pages="$landscape_pages $game_pages"
-walks="walk first-start-walk play-walk files-walk presets-walk game-walk-landscape"
+walks="walk first-start-walk play-walk files-walk presets-walk without-steam-walk game-walk-landscape"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
-budget=1420
+budget=2000
 device_file=
 pages=
 arguments=("$@")
@@ -565,14 +571,16 @@ pictures light zh '' $upright_pages $landscape_pages
 # shellcheck disable=SC2086
 pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-menu-controller-landscape \
     game-menu-developer-landscape game-keys-landscape game-adjust-landscape game-adjust-one-landscape \
-    game-adjust-stick-landscape game-adjust-sends-landscape game-adjust-macro-landscape game-keyboard-landscape
+    game-adjust-stick-landscape game-adjust-sends-landscape game-adjust-macro-landscape game-keyboard-landscape \
+    game-menu-presets-landscape game-menu-pasted-landscape
 # The picture of a walk is the page to which it comes back.
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
-pictures light zh -large-text shelf empty covers title add-program downloads settings defaults heat-custom first-start \
-    sign-in input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape \
-    game-adjust-landscape game-adjust-one-landscape
+pictures light zh -large-text shelf empty covers title title-without-steam-on add-program downloads settings defaults \
+    heat-custom first-start sign-in input-check prepare game-end last-run files folder game-menu-landscape \
+    game-hot-landscape game-adjust-landscape game-adjust-one-landscape game-menu-presets-landscape \
+    game-menu-pasted-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

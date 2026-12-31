@@ -73,10 +73,12 @@ internal sealed class SteamFlow : IAsyncDisposable
         Clean(manifestId).AddFile("bin\\plugins\\steam_api64.dll", Image(isDll: true), ChunkSize);
 
     // Offers a version of the title: its content on the servers and its app in the account's library.
-    public void Offer(SyntheticDepot depot, uint build, uint appId = AppId, string name = Name)
+    public void Offer(
+        SyntheticDepot depot, uint build, uint appId = AppId, string name = Name, SteamAppFacts? facts = null)
     {
         Server.Add(depot);
-        Source.Apps = [.. Source.Apps.Where(app => app.AppId != appId), FakeLibrarySource.App(appId, name, name, build, depot)];
+        var offered = FakeLibrarySource.App(appId, name, name, build, depot) with { Facts = facts };
+        Source.Apps = [.. Source.Apps.Where(app => app.AppId != appId), offered];
     }
 
     // The reviewed record of the title, without which no Steam title starts directly.
@@ -118,7 +120,7 @@ internal sealed class SteamFlow : IAsyncDisposable
         Workspace.Dispose();
     }
 
-    private static byte[] Image(bool isDll)
+    internal static byte[] Image(bool isDll)
     {
         var image = new SyntheticImage { IsDll = isDll };
         image.Imports.Add("KERNEL32.dll");

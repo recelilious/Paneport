@@ -3,6 +3,7 @@
 
 using System.Buffers.Binary;
 using Paneport.Core.Compat;
+using Paneport.Core.Dock;
 
 namespace Paneport.Core.Classification;
 
@@ -12,7 +13,9 @@ public enum ClassificationMarker
     /// <summary>The Steam API.</summary>
     SteamApi,
 
-    /// <summary>A SteamStub wrapper on the main program.</summary>
+    /// <summary>
+    /// A SteamStub wrapper on the main program, or for a Steam title on any program.
+    /// </summary>
     SteamStub,
 }
 
@@ -34,7 +37,10 @@ public enum ClassificationReason
     /// <summary>A program file's import tables could not be read to their end.</summary>
     UnreadableImports,
 
-    /// <summary>The main program has a section named as SteamStub's wrapper section.</summary>
+    /// <summary>
+    /// The main program, or for a Steam title any program file, has a section named as SteamStub's
+    /// wrapper section.
+    /// </summary>
     WrapperSection,
 
     /// <summary>The main program could not be read as a PE image.</summary>
@@ -77,6 +83,16 @@ public enum ClassificationReason
 public sealed record ClassificationFinding(
     ClassificationMarker Marker, ClassificationReason Reason, string Path, bool Certain);
 
+// What the walk took a file for, as it hands them out to the check before a start without Steam
+// (Launch/ProgramFilesCheck). A file that it could not open might be a program.
+internal enum FolderFileKind
+{
+    Program,
+    Other,
+    Unread,
+    Link,
+}
+
 /// <summary>What the classifier computed for an install folder (C-0007 section 5).</summary>
 /// <param name="Drm">
 /// The computed classification: a marker that could not be ruled out is true, and <c>ceg</c> is
@@ -103,7 +119,7 @@ public static class FolderClassifier
     /// <summary>The section name that marks SteamStub's wrapper, a community report (pe-classifier.md).</summary>
     public const string WrapperSectionName = ".bind";
 
-    private const string AppIdFileName = "steam_appid.txt";
+    internal const string AppIdFileName = "steam_appid.txt";
 
     private static readonly string[] s_apiNames = ["steam_api", "steam_api64"];
 
@@ -122,7 +138,22 @@ public static class FolderClassifier
     /// <exception cref="IOException">The folder or a file could not be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The folder or a file could not be read.</exception>
     public static ClassificationResult Classify(
-        string installFolder, string? mainProgram, CancellationToken cancellationToken = default)
+        string installFolder, string? mainProgram, CancellationToken cancellationToken = default) =>
+        Classify(installFolder, mainProgram, null, false, cancellationToken);
+
+    // The same classification, which also hands out each file that it met, by its relative path
+    // (empty for an install folder that is a link), so that what a program file is stays decided
+    // here. A folder that Wine keeps as a link is handed out as one too and counts for nothing
+    // else: it is empty, so no file's path would show it.
+    //
+    // wrapperAnywhere is for a Steam title, whose main program may be a launcher: the wrapper's
+    // section then counts in every program file (C-0007 section 5).
+    internal static ClassificationResult Classify(
+        string installFolder,
+        string? mainProgram,
+        Action<string, FolderFileKind>? met,
+        bool wrapperAnywhere,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installFolder);
         if (mainProgram is not null)
@@ -139,7 +170,6 @@ public static class FolderClassifier
         foreach (var entry in Walk(installFolder, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            filesSeen++;
             var file = entry.Path;
             var relative = Path.GetRelativePath(installFolder, file).Replace(Path.DirectorySeparatorChar, '/');
             if (relative == ".")
@@ -148,11 +178,19 @@ public static class FolderClassifier
                 relative = string.Empty;
             }
 
+            if (entry.IsKeptFolder)
+            {
+                met?.Invoke(relative, FolderFileKind.Link);
+                continue;
+            }
+
+            filesSeen++;
             if (entry.IsLink)
             {
                 // A link is neither opened nor followed: what it points at is not part of the install
                 // folder, and it might point at the Steam API, so the API is not ruled out.
                 findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, relative, false));
+                met?.Invoke(relative, FolderFileKind.Link);
                 continue;
             }
 
@@ -191,14 +229,31 @@ public static class FolderClassifier
                 main = image;
             }
 
+            var program = named || looksLikeProgram;
+            met?.Invoke(relative, !opened ? FolderFileKind.Unread : program ? FolderFileKind.Program : FolderFileKind.Other);
             if (image is null)
             {
-                if (named || looksLikeProgram || !opened)
+                if (program || !opened)
                 {
                     findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.UnreadableProgram, relative, false));
                 }
 
+                // Where the wrapper's section counts in every program file, a program whose
+                // sections cannot be read, or a file that did not open, leaves it not ruled out. A
+                // file with no PE header is no program that could be wrapped. The main program's
+                // case is below.
+                if (wrapperAnywhere && !isMain && (looksLikeProgram || !opened))
+                {
+                    findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.UnreadableProgram, relative, false));
+                }
+
                 continue;
+            }
+
+            // The main program's own section is found with its other signals.
+            if (wrapperAnywhere && !isMain && HasWrapperSection(image))
+            {
+                findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.WrapperSection, relative, true));
             }
 
             if (image.Imports.Any(IsApiName))
@@ -272,6 +327,10 @@ public static class FolderClassifier
                 else if (info is DirectoryInfo)
                 {
                     folders.Push(info.FullName);
+                    if (info.Name.EndsWith(ClientFolderEntry.WineLinkSuffix))
+                    {
+                        yield return new WalkEntry(info.FullName, false, true);
+                    }
                 }
                 else
                 {
@@ -281,7 +340,7 @@ public static class FolderClassifier
         }
     }
 
-    private readonly record struct WalkEntry(string Path, bool IsLink);
+    private readonly record struct WalkEntry(string Path, bool IsLink, bool IsKeptFolder = false);
 
     // The signals of the main program. A named wrapper section is a finding; anything unusual about
     // the image is a marker that cannot be ruled out, never a clean program.
@@ -290,7 +349,7 @@ public static class FolderClassifier
         void add(ClassificationReason reason, bool certain = false) =>
             findings.Add(new(ClassificationMarker.SteamStub, reason, path, certain));
 
-        if (image.Sections.Any(section => string.Equals(section.Name, WrapperSectionName, StringComparison.OrdinalIgnoreCase)))
+        if (HasWrapperSection(image))
         {
             add(ClassificationReason.WrapperSection, certain: true);
         }
@@ -318,6 +377,9 @@ public static class FolderClassifier
             add(ClassificationReason.EntryInLastSection);
         }
     }
+
+    private static bool HasWrapperSection(PeImage image) =>
+        image.Sections.Any(section => string.Equals(section.Name, WrapperSectionName, StringComparison.OrdinalIgnoreCase));
 
     // Reads a file that is named like a program, or that starts like one. looksLikeProgram says
     // that the file starts with the signatures of a PE image, so a file that fails to read counts

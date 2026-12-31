@@ -31,7 +31,9 @@ internal sealed class ImportWorkspace : IDisposable
         Storage = new StorageBootstrap(Root, new PhysicalFileSystem(), Marks, Log);
         Storage.Run();
         Device = new DeviceLayerStore(Storage.PathOf(StorageLayout.Compat));
-        Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device, UserDefaults);
+        var library = new LibraryFolders(Storage.PathOf(StorageLayout.Library), Storage.PathOf(StorageLayout.Downloads));
+        Compat = new CompatDatabase(
+            new BundledSnapshot(_bundledFolder), Device, UserDefaults, new InstalledSteamFactsSource(new PhysicalFileSystem(), library));
         Presets = new ControlPresetStore(Storage.PathOf(StorageLayout.Controls), new PhysicalFileSystem(), Log);
         StartAgain();
     }

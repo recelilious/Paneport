@@ -18,7 +18,7 @@ public sealed partial class SteamTitlePageTests
     private const string Name = "Lantern Test App";
 
     private readonly SteamPageFixture _fixture = new();
-    private readonly SteamGameFixture _games = new(dock: true);
+    private SteamGameFixture _games = new(dock: true);
     private readonly FakeSteamClassification _classification = new();
     private int _downloadsShown;
 

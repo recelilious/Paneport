@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreGraphics;
 using Foundation;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
@@ -41,14 +42,9 @@ internal sealed partial class NativePageWalk
     {
         TapRow(0, row);
         await UntilAsync(
-            () => TitleDiffers() ?? (TitlePage().Settings?.Presets is null ? "it has no row for the presets" : null),
+            () => TitleDiffers() ?? PresetCardDiffers(),
             "The title with its presets");
-
-        // The row stands after those of the settings, in their section.
-        const int Section = 1;
-        var place = TitlePage().Settings!.Rows.Count;
-        var list = ScrollTheListTo(Section, place);
-        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(place, Section));
+        TapOnTheTitlePage(cell => cell is PresetCardCell);
         await UntilAsync(() => RowsDiffer(pages: 3), "The presets");
     }
 
@@ -224,8 +220,8 @@ internal sealed partial class NativePageWalk
         await GoToTheShelfAsync();
     }
 
-    // In a game, the row of the menu changes to another preset at once, with its picture and its controls, and the
-    // next start of the program finds the choice.
+    // In a game, a card of the menu's page changes to another preset at once, with its controls and the size of the
+    // picture, and the next start of the program finds the choice.
     private async Task ChangeThePresetAsync(RootViewController root, OverGameView over)
     {
         var whole = root.GameView.Bounds.Width;
@@ -237,6 +233,13 @@ internal sealed partial class NativePageWalk
         await LookForItsOwnAsync(
             entry => entry?.ControlPresets?.Gamepad?.Preset == ShippedPresets.BesidePicture,
             "The smaller picture in the title's settings");
+
+        // The way back to the game leads there from the page of the presets too, and the menu opens anew after it.
+        await OpenThePresetsInTheMenuAsync(over);
+        PressInTheMenu(over, over.Model.Menu.Resume);
+        await UntilAsync(() => GameDiffers(root, over), "The game from the page of the presets");
+        await ChooseTheButtonUnderThePanelAsync(root, over);
+        await OpenTheMenuAsync(over);
         await ChooseInTheMenuAsync(
             over,
             ShippedPresets.Find(ShippedPresets.Shooter)!.Name,
@@ -258,6 +261,99 @@ internal sealed partial class NativePageWalk
             "The first preset in the title's settings");
         Tap(over.Beside);
         await UntilAsync(() => GameDiffers(root, over), "The game after the presets");
+    }
+
+    // Above the smaller picture the button of the menu stands where the panel opens, so no finger finds it there. The
+    // first page chooses it too, and the panel goes to its side.
+    private async Task ChooseTheButtonUnderThePanelAsync(RootViewController root, OverGameView over)
+    {
+        var editor = over.Model.Controls.Editor;
+        await GamePictures.OpenThePanelAsync(over);
+        await UntilAsync(
+            () => editor.Page != ControlsPage.All ? $"the panel shows {editor.Page}"
+                : !over.Panel.Frame.IntersectsWith(over.Button.Frame)
+                    ? $"the panel at {over.Panel.Frame} leaves the button at {over.Button.Frame} in sight"
+                : PageDiffers(over),
+            "The panel over the button of the menu");
+        PressOn(over, editor.MenuButton);
+        await UntilAsync(
+            () => over.Panel.Shown is not MenuButtonPage { Window: not null } ? $"the panel shows {editor.Page}"
+                : over.Panel.Frame.IntersectsWith(over.Button.Frame)
+                    ? $"the panel at {over.Panel.Frame} covers the button at {over.Button.Frame}"
+                : PageDiffers(over),
+            "The button of the menu that the panel had covered");
+        PressOn(over, editor.Done);
+        await UntilAsync(() => GameDiffers(root, over), "The game after the panel over the smaller picture");
+    }
+
+    // A preset leaves the game as a code in the clipboard. What is pasted there shows on a page of its own first, and
+    // counts at once after a yes.
+    private async Task CarryAPresetAsync(RootViewController root, OverGameView over)
+    {
+        await OpenTheMenuAsync(over);
+        await OpenThePresetsInTheMenuAsync(over);
+        var page = over.Menu.Presets;
+        var card = page.Cards.First(found => !found.Row.IsChosen);
+        card.Row.Menu[0][0].Command.Run();
+        await UntilAsync(
+            () => UIPasteboard.General.String != ControlPresetCode.Write(card.Row.Preset)
+                    ? "the clipboard holds something else"
+                : card.Row.Said.Length == 0 ? "its card says nothing of it"
+                : PresetsDiffer(over),
+            "The copied preset of a card");
+
+        await PasteInTheMenuAsync(over, "No code of a preset.");
+        await UntilAsync(
+            () => PastedDiffers(over, [over.Model.Menu.Pasted?.Problem ?? string.Empty], buttons: 0),
+            "A pasted text without a preset");
+        PressInTheMenu(over, over.Model.Menu.Back);
+        await UntilAsync(() => PresetsDiffer(over), "The presets after a text without one");
+
+        await PasteInTheMenuAsync(over, ControlPresetCode.Write(PresetPictures.Friends));
+        var pasted = over.Model.Menu.Pasted!;
+        await UntilAsync(
+            () => PastedDiffers(over, [pasted.Name, pasted.About, string.Join('\n', pasted.Macros)], buttons: 2),
+            "A pasted preset");
+        PressInTheMenu(over, pasted.Use!);
+        await UntilAsync(
+            () => page.Added is not { } added ? "it has no card"
+                : over.Model.Menu.Added is not { IsChosen: true } ? "its card has no ring"
+                : over.Controls.Touches.Places.Preset.Name != PresetPictures.FriendsName
+                    ? "the controls are those of another one"
+                : !over.Menu.Bounds.Inset(-1, -1).Contains(added.ConvertRectToView(added.Bounds, over.Menu))
+                    ? "its card is out of sight"
+                : PresetsDiffer(over),
+            "The pasted preset in the game");
+        PressInTheMenu(over, over.Model.Menu.Back);
+        await UntilAsync(() => MenuDiffers(over), "The menu after a pasted preset");
+        await ChooseInTheMenuAsync(over, ShippedPresets.Find(ShippedPresets.FullScreen)!.Name, () => null);
+        Tap(over.Beside);
+        await UntilAsync(() => GameDiffers(root, over), "The game after a pasted preset");
+    }
+
+    // As iOS's own button hands it over, which only a finger can press.
+    private async Task PasteInTheMenuAsync(OverGameView over, string text)
+    {
+        using var pasted = new NSString(text);
+        over.Menu.Presets.Paste([new NSItemProvider(pasted)]);
+        await UntilAsync(
+            () => over.Model.Menu.Pasted is null ? "the menu shows nothing of it" : null, "The page of a pasted text");
+    }
+
+    // The page has the words, and as many buttons for the preset beside those of its head.
+    private static string? PastedDiffers(OverGameView over, string[] words, int buttons)
+    {
+        var (menu, model) = (over.Menu, over.Model.Menu);
+        return menu.Hidden || model.Page != GameMenuPage.Pasted || menu.Pasted is not { Window: not null } page
+                ? "its page does not show"
+            : IsElsewhere(over) is { } elsewhere ? elsewhere
+            : !NearlySame(menu.Frame.Width, WidthOfThePresets) ? $"the sheet is {menu.Frame.Width} wide"
+            : !over.Texts.Hidden ? "the texts still show"
+            : ButtonsIn(page).Count() != buttons + 2 ? $"it has {ButtonsIn(page).Count()} buttons"
+            : TextsDiffer(menu, [model.PastedTitle, model.Resume.Text, .. words])
+                ?? ButtonsDiffer(menu)
+                ?? OutOfReach(over, LabelsIn(page))
+                ?? TitlesAreFaint(menu, LeastContrastOnGlass);
     }
 
     // A change of a preset that another program uses too: once the panel has closed, the player says whom it is for.
@@ -295,22 +391,26 @@ internal sealed partial class NativePageWalk
             "The shared preset of the other title");
     }
 
-    // The menu's presets are read as it opens.
+    // Opens the page of the presets, taps a card and goes back. The presets are read anew as the menu opens, so the
+    // card may come only after the page.
     private async Task ChooseInTheMenuAsync(OverGameView over, string name, Func<string?> differs)
     {
-        SettingRowViewModel row() => over.Model.Menu.Rows.OfType<SettingRowViewModel>().Single();
-        IEnumerable<ShelfMenuItem> items() => row().Menu.SelectMany(section => section);
+        PresetMenuCard? card() => over.Menu.Presets.Cards.FirstOrDefault(found => found.Row.Name == name);
+        await OpenThePresetsInTheMenuAsync(over);
         await UntilAsync(
-            () => items().Any(item => item.Text == name) ? MenuDiffers(over) : "its menu does not have it",
-            $"The menu before the preset {name}");
-        items().First(item => item.Text == name).Command.Run();
+            () => card() is null ? "it has no card" : PresetsDiffer(over),
+            $"The page of the presets before {name}");
+        card()?.Button.PerformPrimaryAction();
         await UntilAsync(
-            () => row().Value != name ? $"the row says {row().Value}"
+            () => card() is not { Row.IsChosen: true } ? "its card has no ring"
                 : over.Controls.Touches.Places.Preset.Name != name ? "the controls are those of another one"
-                : !items().Where(item => item.IsChecked).Select(item => item.Text).SequenceEqual([name])
-                    ? "another one is marked"
-                : differs() ?? MenuDiffers(over),
+                : differs() ?? PresetsDiffer(over),
             $"The preset {name}");
+        PressInTheMenu(over, over.Model.Menu.Back);
+        await UntilAsync(
+            () => PresetRowOf(over).ButtonText != name ? $"the row says {PresetRowOf(over).ButtonText}"
+                : MenuDiffers(over),
+            $"The menu after the preset {name}");
     }
 
     private static bool IsShared(PresetRowViewModel? row) =>

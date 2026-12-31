@@ -14,6 +14,11 @@ internal static class SampleTitles
     // The first row, whose page the pictures and the walk open.
     public const uint FirstAppId = 4100000100;
 
+    // The titles whose pages show a start without Steam (SampleSteamGames).
+    public const uint TriableAppId = FirstAppId + 1;
+    public const uint ProtectedAppId = FirstAppId + 2;
+    public const uint OlderAppId = FirstAppId + 3;
+
     private const long Gigabyte = 1_000_000_000;
 
     // The program that was added from a file.
@@ -21,6 +26,12 @@ internal static class SampleTitles
 
     // The titles whose pages the pictures show: one that can start, one that downloads, and one that could.
     public static string First => Named("Paper Lantern Bay", "纸灯笼海湾");
+
+    public static string Triable => Named("Copper Orchard", "铜果园");
+
+    public static string Protected => Named("Salt Wind Courier", "盐风信使");
+
+    public static string OlderDownload => Named("The Quiet Observatory", "寂静天文台");
 
     public static string Downloading => Named("Glacier Postman", "冰川邮差");
 
@@ -40,9 +51,9 @@ internal static class SampleTitles
         List<SteamTitle> titles =
         [
             Installed(0, First, 3),
-            Installed(1, Named("Copper Orchard", "铜果园"), 2),
-            Installed(2, Named("Salt Wind Courier", "盐风信使"), 1),
-            Installed(3, Named("The Quiet Observatory", "寂静天文台"), 4),
+            Installed(1, Triable, 2),
+            Installed(2, Protected, 1),
+            Installed(3, OlderDownload, 4),
             Installed(4, Named("Amber Ferryman", "琥珀摆渡人"), 6),
             Updatable(5, Named("Moss and Clockwork", "苔藓与发条"), 5),
             Waiting(6, Downloading, InstallState.Downloading(0.62), 4),

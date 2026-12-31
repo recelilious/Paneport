@@ -194,7 +194,11 @@ internal static class NativePageShow
                 NSIndexPath.FromRowSection(0, 1), UICollectionViewScrollPosition.CenteredVertically, false);
         }
 
-        if (TitlePictures.Has(name))
+        if (name == TitlePictures.WithoutSteamWalk)
+        {
+            await new NativePageWalk(services, frame, controller, steam, Append).RunWithoutSteamAsync();
+        }
+        else if (TitlePictures.Has(name))
         {
             await TitlePictures.OpenAsync(name, frame, controller);
         }

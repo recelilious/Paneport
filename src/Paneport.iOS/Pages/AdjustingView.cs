@@ -9,15 +9,18 @@ using UIKit;
 
 namespace Paneport.IOS.Pages;
 
-// The fingers that adjust the on-screen controls, and what shows the chosen one: a frame with a dot for its size, and
-// lines where it stands in line with others (native-pages.md section 26). It lies over the controls and takes every
-// touch beside the panel, so that none of them reaches the game.
+// The fingers that adjust the on-screen controls, the button of the menu and the picture beside the controls, and what
+// shows the chosen one: a frame with a dot for its size, and lines where it stands in line with others (native-pages.md
+// section 26). It lies over the controls and takes every touch beside the panel, so that none of them reaches the game.
 //
 // As with everything over a running game, no code of ours runs while UIKit lays it out (OverGameView).
 internal sealed class AdjustingView : UIView
 {
     private const double RadiusOfTheDot = 7.5;
     private const double Corner = 12;
+
+    // The picture has straight corners.
+    private const double CornerOfThePicture = 2;
 
     private static readonly CGColor s_color = UIColor.FromRGB(255, 214, 10).CGColor;
     private static readonly CGColor s_colorOfACrowd = UIColor.FromRGB(255, 159, 10).CGColor;
@@ -112,20 +115,17 @@ internal sealed class AdjustingView : UIView
     {
         CATransaction.Begin();
         CATransaction.DisableActions = true;
-        var chosen = _editor.Chosen;
-        var dot = chosen < 0 ? null : _editor.Handle;
-        _frame.Hidden = _underTheFrame.Hidden = _dot.Hidden = dot is null;
-        if (dot is { } corner)
+        var outline = _editor.Outline;
+        _frame.Hidden = _underTheFrame.Hidden = _dot.Hidden = outline is null;
+        if (outline is { } around && _editor.Handle is { } dot)
         {
-            // The dot is the lower right corner of the frame.
-            var place = _editor.Places.All[chosen];
-            var (width, height) = (2 * (corner.X - place.X), 2 * (corner.Y - place.Y));
-            var round = (nfloat)Math.Min(Corner, Math.Min(width, height) / 2);
+            var round = (nfloat)Math.Min(
+                _editor.IsPictureChosen ? CornerOfThePicture : Corner, Math.Min(around.Width, around.Height) / 2);
             using var frame = CGPath.FromRoundedRect(
-                new CGRect(place.X - (width / 2), place.Y - (height / 2), width, height), round, round);
+                new CGRect(around.Left, around.Top, around.Width, around.Height), round, round);
             _frame.Path = _underTheFrame.Path = frame;
             _frame.StrokeColor = _dot.FillColor = _editor.IsCrowded ? s_colorOfACrowd : s_color;
-            _dot.Position = new CGPoint(corner.X, corner.Y);
+            _dot.Position = new CGPoint(dot.X, dot.Y);
         }
 
         using var lines = new CGPath();

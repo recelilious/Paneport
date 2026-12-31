@@ -108,9 +108,11 @@ public sealed partial class FileDesk : ObservableObject
     // Completes when the player has read the refusal, or when the page that waits for it gives up.
     internal Task RefuseAsync(string sentence)
     {
-        Refuse(sentence);
-        _dismissed = new TaskCompletionSource();
-        return WhileAskingAsync(asTrue(_dismissed.Task));
+        // The wait stands before the sentence shows, so that nothing can close the sentence too early.
+        GiveUpWaiting();
+        var dismissed = _dismissed = new TaskCompletionSource();
+        Refusal = sentence;
+        return WhileAskingAsync(asTrue(dismissed.Task));
 
         static async Task<bool> asTrue(Task task)
         {

@@ -11,6 +11,8 @@ namespace Paneport.Core.Tests.Sessions;
 /// <summary>Where the game's picture stands on the screen (<c>docs/design/display-driver.md</c> section 3).</summary>
 public sealed class PictureAreaTests
 {
+    private static readonly ScreenPixels s_phone = new(2622, 1206);
+
     // 2622x1206 is the screen of the iPhone 17 Pro in landscape, 1334x750 one that is less wide than
     // 16:9, and the higher than wide ones a phone that stayed upright.
     [Theory]
@@ -69,6 +71,127 @@ public sealed class PictureAreaTests
             PictureArea.Of(
                 new ScreenPixels(width, height), shape, new PresetPicture { IsBesideControls = true, Size = size }));
 
+    // Parts of the largest picture of the shape, and parts of the room that is left beside it and above it.
+    [Theory]
+    [InlineData(2622, 1206, AspectRatio.Ratio16x9, PictureShape.Square, 60, 500, 1000, 949, 482, 724, 724)]
+    [InlineData(2622, 1206, AspectRatio.Ratio16x9, PictureShape.Ratio9x16, 100, 500, 500, 972, 0, 678, 1206)]
+    [InlineData(2622, 1206, AspectRatio.Ratio16x9, PictureShape.ScreenTurned, 100, 0, 500, 0, 0, 554, 1206)]
+    [InlineData(2622, 1206, AspectRatio.Ratio16x9, PictureShape.Screen, 50, 1000, 0, 1310, 0, 1312, 604)]
+    [InlineData(2622, 1206, AspectRatio.Ratio16x9, PictureShape.Ratio3x4, 40, 250, 750, 565, 543, 362, 482)]
+    [InlineData(2622, 1206, AspectRatio.Ratio16x9, PictureShape.Ratio4x3, 30, 500, 0, 1070, 0, 482, 362)]
+    [InlineData(2622, 1206, AspectRatio.Ratio4x3, PictureShape.Ratio16x9, 81, 500, 1000, 443, 230, 1736, 976)]
+    [InlineData(2622, 1206, AspectRatio.Screen, PictureShape.OfTheTitle, 81, 500, 1000, 443, 230, 1736, 976)]
+    [InlineData(2622, 1206, AspectRatio.Ratio16x10, PictureShape.OfTheTitle, 81, 500, 1000, 530, 230, 1562, 976)]
+    [InlineData(1206, 2622, AspectRatio.Ratio16x9, PictureShape.OfTheTitle, 100, 0, 500, 0, 972, 1206, 678)]
+    public void AFrameGivesThePictureItsShapeItsSizeAndItsPlace(
+        int width, int height, AspectRatio title, PictureShape shape, int size, int x, int y,
+        int left, int top, int across, int down) =>
+        Assert.Equal(
+            new PictureArea(left, top, across, down),
+            PictureArea.Of(new ScreenPixels(width, height), title, Framed(new(shape, size, x, y))));
+
+    // A shape that is new and has no sides here yet must not become another one without a word.
+    [Fact]
+    public void AShapeThatThereIsNotIsRefused()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => PictureArea.Of(
+            s_phone, AspectRatio.Screen, Framed(new(PictureShape.ScreenTurned + 1, 60, 500, 500))));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PictureArea.Fit(s_phone, AspectRatio.Ratio4x3 + 1));
+    }
+
+    // The game goes on with the monitor that it began with, so its picture stands in the new room as large as it fits.
+    [Theory]
+    [InlineData(AspectRatio.Ratio16x9, null, PictureShape.Square, 949, 640, 724, 408)]
+    [InlineData(AspectRatio.Screen, null, PictureShape.Square, 949, 677, 724, 334)]
+    [InlineData(AspectRatio.Ratio16x9, PictureShape.Ratio3x4, PictureShape.Square, 1039, 482, 544, 724)]
+    [InlineData(AspectRatio.Ratio16x9, PictureShape.Square, PictureShape.Square, 949, 482, 724, 724)]
+    [InlineData(AspectRatio.Ratio16x9, PictureShape.Ratio3x4, null, 945, 230, 732, 976)]
+    [InlineData(AspectRatio.Screen, null, null, 437, 316, 1748, 804)]
+    public void ARunningPictureKeepsItsShapeInAnotherRoom(
+        AspectRatio title, PictureShape? began, PictureShape? now, int left, int top, int across, int down)
+    {
+        var started = began is { } first ? Framed(new(first, 100, 0, 0)) : new PresetPicture();
+        var picture = now is { } next ? Framed(new(next, 60, 500, 1000)) : new() { IsBesideControls = true };
+
+        var place = PictureArea.Of(s_phone, title, picture, started);
+
+        Assert.Equal(new PictureArea(left, top, across, down), place.Picture);
+        Assert.Equal(now is null ? place.Picture : new PictureArea(949, 482, 724, 724), place.Room);
+    }
+
+    [Fact]
+    public void ARunningPictureThatBeganInAFrameFillsTheScreenInItsShape()
+    {
+        var place = PictureArea.Of(
+            s_phone, AspectRatio.Ratio4x3, new(), Framed(new(PictureShape.Ratio3x4, 40, 0, 0)));
+
+        Assert.Equal((new PictureArea(859, 0, 904, 1206), new PictureArea(859, 0, 904, 1206)), place);
+    }
+
+    [Fact]
+    public void ARunningPictureIsNeverStretchedAndNeverOutsideItsRoom()
+    {
+        foreach (var area in new[] { s_phone, new(2868, 1320), new(1206, 2622), new(1320, 2868), new(1334, 750) })
+        {
+            foreach (var title in Enum.GetValues<AspectRatio>())
+            {
+                PresetPicture[] pictures =
+                [
+                    new(),
+                    new() { IsBesideControls = true, Size = 90 },
+                    .. Enum.GetValues<PictureShape>().Select(shape => Framed(new(shape, 57, 300, 800))),
+                ];
+                foreach (var started in pictures)
+                {
+                    var began = PictureArea.Of(area, title, started);
+                    Assert.Equal((began, began), PictureArea.Of(area, title, started, started));
+                    foreach (var picture in pictures)
+                    {
+                        var (now, room) = PictureArea.Of(area, title, picture, started);
+
+                        Assert.True(
+                            now.X >= room.X && now.Y >= room.Y
+                                && now.X + now.Width <= room.X + room.Width && now.Y + now.Height <= room.Y + room.Height
+                                && room.X >= 0 && room.Y >= 0
+                                && room.X + room.Width <= area.Width && room.Y + room.Height <= area.Height,
+                            $"{area} {title} {started} {picture}: {now} in {room}");
+
+                        // The title's own shape beside the controls is 16:9 for one that is to fill the screen, but a
+                        // game that began over the whole screen goes on in the screen's.
+                        if (title != AspectRatio.Screen)
+                        {
+                            Assert.InRange(
+                                now.Width - (now.Height * (double)began.Width / began.Height), -4, 4);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(30, 724)]
+    [InlineData(59, 724)]
+    [InlineData(60, 724)]
+    [InlineData(80, 964)]
+    public void TheMonitorOfASmallPictureHasRoomForAGame(int size, int side)
+    {
+        var monitor = PictureArea.OfTheMonitor(
+            s_phone, AspectRatio.Ratio16x9, Framed(new(PictureShape.Square, size, 0, 0)));
+
+        Assert.Equal((side, side), (monitor.Width, monitor.Height));
+    }
+
+    [Fact]
+    public void TheMonitorOfEveryOtherPictureHasItsSize()
+    {
+        PresetPicture[] pictures = [new(), new() { IsBesideControls = true }, new() { IsBesideControls = true, Size = 80 }];
+
+        Assert.All(pictures, picture => Assert.Equal(
+            PictureArea.Of(s_phone, AspectRatio.Ratio4x3, picture),
+            PictureArea.OfTheMonitor(s_phone, AspectRatio.Ratio4x3, picture)));
+    }
+
     [Theory]
     [InlineData(AspectRatio.Screen)]
     [InlineData(AspectRatio.Ratio4x3)]
@@ -107,4 +230,6 @@ public sealed class PictureAreaTests
             }
         }
     }
+
+    private static PresetPicture Framed(PictureFrame frame) => new() { IsBesideControls = true, Frame = frame };
 }

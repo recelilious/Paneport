@@ -378,7 +378,7 @@ jobs:
       # and LLVM 15 for macOS, and LLVM 15 for iOS is built with a tool of the macOS build. So the
       # entries that decide are looked up first. No step here needs the template prefix itself,
       # whose key follows the keys of the Wine, FEX and DXMT builds, the template's version in
-      # eng/template-version.txt and the script (eng/mac/cache-keys.sh).
+      # eng/template-version.txt, the script and eng/mac/strip-modules.sh (eng/mac/cache-keys.sh).
       - name: Look up the template prefix in the cache
         id: template-cache
         if: ${{ !cancelled() }}
@@ -1409,11 +1409,10 @@ jobs:
           eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
             build/native/ios-device-test/paneport_host.framework
 
-      # The forks' first targets (docs/design/forks.md section 7), which use the build tools that
-      # the bootstrap installed. Each fork is fetched at the commit this repository records, at
-      # depth 1, and of their own submodules only those these targets need. Every step prints the
-      # versions it uses.
-      - name: Fetch the forks, and the submodules of theirs that the first targets need
+      # Each fork at the commit this repository records, at depth 1, and of their own submodules
+      # those whose license texts the notices take and the one that DXMT's build includes. The Unix
+      # sides for iOS and the notices of the apps come from these sources.
+      - name: Fetch the forks, and the submodules of theirs that this job reads
         if: ${{ !cancelled() }}
         run: |
           git submodule update --init --depth 1 external/Paneport-wine external/Paneport-FEX external/Paneport-dxmt
@@ -1422,40 +1421,11 @@ jobs:
           git -C external/Paneport-dxmt submodule update --init --depth 1 include/native/directx
           git submodule status
 
-      - name: Configure Wine for the macOS host with its PE architectures, and build its tools
-        if: ${{ !cancelled() }}
-        run: |
-          export PATH="$LLVM_MINGW/bin:$PATH"
-          x86_64-w64-mingw32-clang --version | head -n 1
-          bison --version | head -n 1
-          flex --version
-          mkdir -p "$RUNNER_TEMP/wine"
-          cd "$RUNNER_TEMP/wine"
-          if ! "$GITHUB_WORKSPACE/external/Paneport-wine/configure" --enable-archs=arm64ec,aarch64,i386 \
-              --with-mingw=clang --without-freetype --disable-tests > configure.out 2>&1; then
-            tail -n 60 configure.out
-            tail -n 120 config.log
-            exit 1
-          fi
-          tail -n 30 configure.out
-          if ! make -j"$(sysctl -n hw.ncpu)" __tooldeps__ > tools.out 2>&1; then
-            tail -n 80 tools.out
-            exit 1
-          fi
-          tools/winebuild/winebuild --version
-
-      - name: Build the i386 libraries of Wine that DXMT's build looks for
-        if: ${{ !cancelled() }}
-        run: |
-          export PATH="$LLVM_MINGW/bin:$PATH"
-          make -C "$RUNNER_TEMP/wine" -j"$(sysctl -n hw.ncpu)" libs/winecrt0/i386-windows/libwinecrt0.a \
-            dlls/ntdll/i386-windows/libntdll.a dlls/dbghelp/i386-windows/libdbghelp.a
-
       # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the builds
       # job saved or found, which the runtime job's cases run, and the Unix libraries of the Wine
       # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32, wineios,
-      # winecoreaudio, opengl32, crypt32, nsiproxy, secur32 and dwrite, by name, against the tools of
-      # the macOS build above. A missing entry fails the job: the builds job is its predecessor, so
+      # winecoreaudio, opengl32, crypt32, nsiproxy, secur32 and dwrite, by name, with the build tools of
+      # a Wine configured for the Mac. A missing entry fails the job: the builds job is its predecessor, so
       # it has saved or found them.
       - name: Restore Wine's build from the cache (the builds job's)
         id: wine-cache
@@ -1494,6 +1464,30 @@ jobs:
         with:
           path: build/wine-ios/unix
           key: ${{ steps.keys.outputs.wine_ios }}
+
+      # The build for iOS uses Wine's own build tools, which run on the Mac: nothing else in this job
+      # needs them, so a run that found the Unix side in the cache configures no Wine.
+      - name: Configure Wine for the macOS host with its PE architectures, and build its tools
+        if: ${{ !cancelled() && steps.wine-ios-cache.outputs.cache-hit != 'true' }}
+        run: |
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          x86_64-w64-mingw32-clang --version | head -n 1
+          bison --version | head -n 1
+          flex --version
+          mkdir -p "$RUNNER_TEMP/wine"
+          cd "$RUNNER_TEMP/wine"
+          if ! "$GITHUB_WORKSPACE/external/Paneport-wine/configure" --enable-archs=arm64ec,aarch64,i386 \
+              --with-mingw=clang --without-freetype --disable-tests > configure.out 2>&1; then
+            tail -n 60 configure.out
+            tail -n 120 config.log
+            exit 1
+          fi
+          tail -n 30 configure.out
+          if ! make -j"$(sysctl -n hw.ncpu)" __tooldeps__ > tools.out 2>&1; then
+            tail -n 80 tools.out
+            exit 1
+          fi
+          tools/winebuild/winebuild --version
 
       - name: Build the Unix side of Wine for iOS (eng/mac/build-wine-ios.sh)
         id: wine-ios
@@ -1583,30 +1577,6 @@ jobs:
         run: |
           eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
             build/native/ios-device-test/paneport_host.framework build/wine-bundle/Frameworks
-
-      - name: Configure FEX for arm64ec-w64-mingw32
-        if: ${{ !cancelled() }}
-        run: |
-          export PATH="$LLVM_MINGW/bin:$PATH"
-          cmake --version | head -n 1
-          echo "ninja $(ninja --version)"
-          python3 --version
-          cmake -S external/Paneport-FEX -B "$RUNNER_TEMP/fex-arm64ec" -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/external/Paneport-FEX/Data/CMake/toolchain_mingw.cmake" \
-            -DMINGW_TRIPLE=arm64ec-w64-mingw32 -DCMAKE_BUILD_TYPE=Release -DENABLE_LTO=False \
-            -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DTUNE_CPU=none -DTUNE_ARCH=generic \
-            -DPython_EXECUTABLE="$(command -v python3)"
-
-      # A setup against Wine's build folder, which needs no installed Wine. The modules that ship,
-      # for both architectures, come from the builds job, where eng/mac/build-dxmt.sh builds them
-      # against Wine's install (docs/design/forks.md section 7).
-      - name: Set up DXMT's 32-bit PE side against that Wine build (Meson)
-        if: ${{ !cancelled() }}
-        run: |
-          export PATH="$LLVM_MINGW/bin:$PATH"
-          echo "meson $(meson --version)"
-          meson setup --cross-file external/Paneport-dxmt/build-win32.txt \
-            -Dwine_build_path="$RUNNER_TEMP/wine" "$RUNNER_TEMP/dxmt-i386" external/Paneport-dxmt
 
       # Both flavors of the app (M1.3): the main app in src/Paneport.iOS, and the device test flavor
       # in tests/device, which builds the same head with the developer menu and the host's test

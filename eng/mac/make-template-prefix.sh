@@ -177,34 +177,23 @@ prepare_modules() {
     [ -f "$wine_install/share/wine/fonts/tahoma.ttf" ] || fail "Wine's install has no fonts; run eng/mac/build-wine.sh."
     mkdir -p "$bundle_wine"
     cp -R "$wine_install/share/wine/fonts" "$bundle_wine/fonts"
-    # DXMT's modules come last and replace Wine's modules of the same names.
-    copy_modules aarch64-windows "$wine_install"/lib/wine/aarch64-windows/* "$fex" "$fex_wow64" "$dxmt"/*.dll
-    copy_modules i386-windows "$wine_install"/lib/wine/i386-windows/* "$dxmt_i386"/*.dll
-}
-
-# Takes the debug sections off the PE module $1, and off an i386 one (machine 0x014c) its symbol
-# table too, as package-wine-frameworks.sh does and for its reason: the copies must stay identical.
-strip_module() {
-    local file=$1 header option=--strip-debug
-    header=$(od -An -t u4 -j 60 -N 4 "$file" | tr -d " ")
-    if [ "$(od -An -t x1 -j "$((header + 4))" -N 2 "$file" 2> /dev/null | tr -d " ")" = 4c01 ]; then
-        option=--strip-all
-    fi
-    "$strip_tool" "$option" "$file" 2> /dev/null
-}
-
-# Copies PE modules into the folder $1 of $bundle_wine, without their debug sections.
-copy_modules() {
-    local folder="$bundle_wine/$1" module
-    shift
-    mkdir -p "$folder"
-    for module in "$@"; do
-        [ -f "$module" ] || continue
-        cp -f "$module" "$folder/"
-        if [ -n "$strip_tool" ]; then
-            strip_module "$folder/$(basename "$module")" || true
-        fi
+    local folder file
+    for folder in aarch64-windows i386-windows; do
+        local modules=()
+        for file in "$wine_install/lib/wine/$folder"/*; do
+            # The import libraries that lie beside the modules are not in the bundle.
+            [ ! -f "$file" ] || [ "$file" != "${file%.a}" ] || modules+=("$file")
+        done
+        [ ${#modules[@]} -gt 0 ] || fail "Wine's install has no modules in $folder; run eng/mac/build-wine.sh."
+        mkdir -p "$bundle_wine/$folder"
+        cp -c "${modules[@]}" "$bundle_wine/$folder/" 2> /dev/null || cp "${modules[@]}" "$bundle_wine/$folder/"
     done
+    # DXMT's modules replace Wine's modules of the same names.
+    cp -f "$fex" "$fex_wow64" "$dxmt"/*.dll "$bundle_wine/aarch64-windows/"
+    cp -f "$dxmt_i386"/*.dll "$bundle_wine/i386-windows/"
+    if [ -n "$strip_tool" ]; then
+        printf '%s\0' "$bundle_wine"/*-windows/* | eng/mac/strip-modules.sh "$strip_tool" > /dev/null
+    fi
 }
 
 # Runs the checker on a template folder, with the values of this machine and against the bundle's
@@ -404,18 +393,13 @@ rm -rf "$out/.paneport-server"
 # template keeps the sections and the step says so.
 if [ -n "$strip_tool" ]; then
     before=$(du -sk "$out" | cut -f 1)
-    stripped=0
-    kept=0
+    modules=()
     while IFS= read -r file; do
-        if [ "$(head -c 2 "$file")" = MZ ]; then
-            if strip_module "$file"; then
-                stripped=$((stripped + 1))
-            else
-                kept=$((kept + 1))
-            fi
-        fi
+        [ "$(head -c 2 "$file")" != MZ ] || modules+=("$file")
     done < <(find "$out/drive_c/windows" "$out/drive_c/Program Files (x86)" -type f)
-    say "stripped the debug sections of $stripped PE modules ($kept could not be), $before KiB to $(du -sk "$out" | cut -f 1) KiB"
+    [ ${#modules[@]} -gt 0 ] || fail "wineboot left no PE module in the prefix."
+    kept=$(printf '%s\0' "${modules[@]}" | eng/mac/strip-modules.sh "$strip_tool" | wc -l | tr -d ' ')
+    say "stripped the debug sections of $((${#modules[@]} - kept)) PE modules ($kept could not be), $before KiB to $(du -sk "$out" | cut -f 1) KiB"
 else
     say "note: llvm-strip is not available (LLVM_MINGW), so the PE modules keep their debug sections"
 fi
@@ -424,8 +408,8 @@ fi
 # already, so the template does not hold a second copy of one (S4.4.6): a file of the template that is byte-identical, by
 # SHA-256, to a module of the bundle, after both lost their debug sections the same way, is
 # removed and listed in the marker's materialize member, and the app's installer copies it from
-# the bundle into the prefix. The bundle's modules are the files of the clone's folders, FEX's
-# among them, stripped here as package-wine-frameworks.sh strips its copies. The fonts go
+# the bundle into the prefix. The bundle's modules are those of Wine's install, FEX's and DXMT's
+# among them, stripped by the script that package-wine-frameworks.sh uses. The fonts go
 # the same way, from the bundle's wine/fonts.
 prepare_modules
 (cd "$bundle_wine" && shasum -a 256 -- aarch64-windows/* i386-windows/* fonts/*) > "$scratch/bundle-hashes.txt"

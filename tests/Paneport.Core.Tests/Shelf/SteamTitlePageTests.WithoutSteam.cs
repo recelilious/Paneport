@@ -143,7 +143,7 @@ public sealed partial class SteamTitlePageTests
         Assert.Equal(
             (TitleAction.Start, true, LaunchTexts.CanBeTriedWithoutSteam), (page.Action, page.CanAct, page.Line));
         Assert.Equal(
-            (true, "Steam", true, false, true, TitlePageTexts.WithoutSteamSwitch, TitlePageTexts.WithoutSteamWhileOff),
+            (true, "How it starts", true, false, true, TitlePageTexts.WithoutSteamSwitch, TitlePageTexts.WithoutSteamWhileOff),
             (page.HasSection, page.SectionHeader, page.OffersSwitch, page.IsSwitchOn, page.CanSwitch, page.SwitchText, page.SwitchNote));
 
         await page.ActCommand.ExecuteAsync(null);

@@ -94,6 +94,13 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     [ObservableProperty]
     public partial bool CanAct { get; private set; }
 
+    /// <summary>
+    /// Gets the sections of the menu that a tap on the button opens, which are those of <see cref="Program"/>
+    /// for <see cref="TitleAction.ChooseProgram"/>. Without one, a tap runs the command.
+    /// </summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<IReadOnlyList<ShelfMenuItem>> ActionMenu { get; private set; } = [];
+
     /// <summary>Gets whether the button shows iOS's waiting sign.</summary>
     [ObservableProperty]
     public partial bool IsBusy { get; private set; }
@@ -132,8 +139,7 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     public partial bool HasSection { get; private set; }
 
     /// <summary>Gets the heading of that section.</summary>
-    [ObservableProperty]
-    public partial string SectionHeader { get; private set; } = string.Empty;
+    public string SectionHeader { get; } = TitlePageTexts.HowItStarts;
 
     /// <summary>Gets whether the row of the program that starts shows.</summary>
     [ObservableProperty]
@@ -323,7 +329,6 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
 
         HasSettings = state.HasSettings && Settings is not null;
         OffersPrograms = state.OffersPrograms;
-        SectionHeader = state.SectionHeader;
         SwitchText = state.SwitchText;
         SwitchNote = state.SwitchNote;
         OffersSwitch = state.OffersSwitch;
@@ -336,6 +341,8 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         {
             Program.Menu = state.ProgramMenu;
         }
+
+        ActionMenu = Action == TitleAction.ChooseProgram ? Program.Menu : [];
 
         ShowFacts(state.Facts);
 
@@ -386,7 +393,7 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     private Task ActAsync(CancellationToken cancellationToken)
     {
         GiveUpTheStart();
-        return CanAct ? _side.ActAsync(cancellationToken) : Task.CompletedTask;
+        return CanAct && ActionMenu.Count == 0 ? _side.ActAsync(cancellationToken) : Task.CompletedTask;
     }
 
     [RelayCommand]

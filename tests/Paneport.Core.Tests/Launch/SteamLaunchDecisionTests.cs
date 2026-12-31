@@ -377,8 +377,8 @@ public sealed class SteamLaunchDecisionTests
         var older = Title(null, Device(false, true));
         var known = Title(Bundled(CegStatus.Yes), Device(true, true));
 
-        Assert.Equal(TitlePageTexts.ChooseProgramBelow, SteamLaunchDecision.StartLineOf(none, Listed("game.exe")));
-        Assert.Equal(TitlePageTexts.ChooseProgramBelow, SteamLaunchDecision.StartLineOf(older, Listed("a.exe", "b.exe")));
+        Assert.Equal(TitlePageTexts.ProgramNotKnown, SteamLaunchDecision.StartLineOf(none, Listed("game.exe")));
+        Assert.Equal(TitlePageTexts.ProgramNotKnown, SteamLaunchDecision.StartLineOf(older, Listed("a.exe", "b.exe")));
         Assert.Equal(LaunchTexts.NoKnownProgram, SteamLaunchDecision.StartLineOf(none, Listed()));
         Assert.Equal(LaunchTexts.NoKnownProgram, SteamLaunchDecision.StartLineOf(none, null));
         Assert.Null(SteamLaunchDecision.StartLineOf(known, Listed("Orchard.exe")));

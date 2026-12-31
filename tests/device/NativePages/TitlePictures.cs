@@ -27,7 +27,8 @@ internal static class TitlePictures
 
     // The pages of the titles that SampleSteamGames invents.
     public static bool ShowsAStartWithoutSteam(string name) => name is WithoutSteamWalk or WithoutSteamOn
-        or "title-without-steam" or "title-without-steam-question" or "title-protected" or "title-older-download";
+        or "title-without-steam" or "title-without-steam-question" or "title-protected" or "title-older-download"
+        or "title-older-download-menu";
 
     // The question about a title that has Windows files of its own.
     public static bool AsksAboutOwnFiles(string name) => name == "title-question-own";
@@ -50,6 +51,7 @@ internal static class TitlePictures
         "title-without-steam-question" => AskToTryAsync(frame),
         "title-protected" => OpenAsync(frame, SampleTitles.Protected),
         "title-older-download" => OpenAsync(frame, SampleTitles.OlderDownload),
+        "title-older-download-menu" => OpenTheProgramsAsync(frame, controller),
         _ => OpenAsync(frame, SampleTitles.First),
     };
 
@@ -154,21 +156,35 @@ internal static class TitlePictures
         await OpenAMenuAsync(await SettingsPictures.ListAsync(controller));
     }
 
-    // The menu of the first row that has one.
+    // The menu of the programs, as a tap on the main button opens it. The button is in the first cell.
+    private static async Task OpenTheProgramsAsync(FrameViewModel frame, FrameController controller)
+    {
+        await OpenAsync(frame, SampleTitles.OlderDownload);
+        var list = await SettingsPictures.ListAsync(controller);
+        await OpenAMenuAsync(list.CellForItem(NSIndexPath.FromRowSection(0, 0))!);
+    }
+
+    // The menu of the first button that has one.
     public static async Task OpenAMenuAsync(UIView within)
     {
         UIButton? button = null;
-        await NativePageShow.UntilAsync(() => (button = MenuButtonIn(within)) is not null, "A setting's button");
+        await NativePageShow.UntilAsync(
+            () => (button = MenuButtonsIn(within).FirstOrDefault()) is not null, "A button with a menu");
         await Task.Delay(700);
         button!.PerformPrimaryAction();
     }
 
     // UIKit leaves an open menu in the window when the page under it goes.
-    public static void CloseTheMenu(FrameController controller) =>
-        MenuButtonIn(controller.View!)?.ContextMenuInteraction?.DismissMenu();
+    public static void CloseTheMenu(FrameController controller)
+    {
+        foreach (var button in MenuButtonsIn(controller.View!))
+        {
+            button.ContextMenuInteraction?.DismissMenu();
+        }
+    }
 
-    private static UIButton? MenuButtonIn(UIView view) =>
+    private static IEnumerable<UIButton> MenuButtonsIn(UIView view) =>
         view is UIButton { ShowsMenuAsPrimaryAction: true, Hidden: false } button && button.Window is not null
-            ? button
-            : view.Subviews.Select(MenuButtonIn).FirstOrDefault(found => found is not null);
+            ? [button]
+            : view.Subviews.SelectMany(MenuButtonsIn);
 }

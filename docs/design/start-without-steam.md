@@ -122,7 +122,7 @@ It has a section with a row from which the player chooses the program, as the pa
 |---|---|---|---|
 | Not on the phone, a download, an update, a check, a start that runs | As today | As today | Hidden |
 | No sign of the Steam API, SteamStub or CEG | Start | As today | Hidden |
-| No program is known, and the folder holds one | Start, grey | T3 | Hidden |
+| No program is known, and the folder holds one | Choose a program, which opens the menu of the row | T3 | Hidden |
 | No program is known, and the folder holds none | Start, grey | T4 | Hidden |
 | The game is not in the player's list | Start, grey | T5 | Only while the choice is on, so that it can be taken back |
 | The choice is off | Start, which asks | T1 where a protection was found, T2 where one could not be ruled out, otherwise T6 | Shown, off |
@@ -130,19 +130,23 @@ It has a section with a row from which the player chooses the program, as the pa
 
 The row of programs shows where no program is known and the folder holds one, where the player has chosen a program, and where the game is one that may be tried and the folder holds more than one. It does not show before the files were scanned in this run, after a scan that failed, or where the device entry cannot be read. A tap on the ticked program changes nothing where the title has a program of its own, and takes the choice back where it has none. After a choice the files are checked again, and the page shows what that finds.
 
+Where no program is known, nothing else on the page helps the player, and the row stands at its end, more than a screen further down. So the main button opens the same menu. While none is in force and the folder holds more than one, the menu marks the likely one as the sheet that adds a program does ([native-pages.md](native-pages.md) section 12). The app takes none by itself.
+
 Before the page says why a game does not start, or offers the row or the switch, it has the files checked once, if this run of the app has not done so. An old stored result would otherwise keep a wrong line, for example when iOS ended the app between an update and its scan.
 
 | | English | 中文 |
 |---|---|---|
-| Heading | Steam | Steam |
+| Heading | How it starts | 启动 |
 | Row | Which program starts | 启动哪个程序 |
 | Its value before a choice | Not chosen yet | 还没选 |
+| Button before a choice | Choose a program | 选择程序 |
+| Beside the likely program in the menu | Probably this one | 多半是这个 |
 | Switch | Start it without Steam | 不通过 Steam 启动 |
 | Note while it is off | Paneport cannot run Steam's own software yet. Some games may run without it. | Paneport 现在还运行不了 Steam 自己的软件，不过有些游戏没有它也许也能玩。 |
 | Note while it is on | Achievements, cloud saves and online play through Steam do not work this way. | 这样启动，成就、云存档和 Steam 联机都用不了。 |
 | T1 | This game has Steam's copy protection. Without Steam it will most likely not open, but you can try. | 这个游戏带 Steam 的防拷贝保护，不通过 Steam 多半打不开，不过可以试试。 |
 | T2 | Paneport cannot tell whether this game has Steam's copy protection. You can try it. | 没法确定这个游戏带不带 Steam 的防拷贝保护，可以直接试试。 |
-| T3 | Choose below which program starts. | 先在下面选好要启动的程序。 |
+| T3 | Paneport does not know which one to start. You can change it later. | Paneport 不知道该启动哪个，选错了可以再换。 |
 | T4 | Paneport does not know which program starts this game, so it cannot start it yet. | Paneport 还不知道该启动这个游戏的哪个程序，所以启动不了它。 |
 | T5 | Paneport does not find this game in your Steam library, so it cannot start now. Sign in to Steam, go online, and open this page again. | 在你的 Steam 里没找到这个游戏，所以现在不能启动。先登录 Steam、连上网，再打开这一页看看。 |
 | T6 | This game may need Steam. You can try it without. | 这个游戏可能要靠 Steam，不过可以直接试试。 |
@@ -155,7 +159,7 @@ Before the page says why a game does not start, or offers the row or the switch,
 | Title | Try it without Steam? | 不通过 Steam，直接试试？ |
 | Before the text, where a protection was found | It has Steam's copy protection and will most likely not open. | 它带 Steam 的防拷贝保护，多半打不开。 |
 | Before the text, where one could not be ruled out | It may have Steam's copy protection, so it may not open. | 它可能带 Steam 的防拷贝保护，不一定打得开。 |
-| Text | The game will look for Steam for Windows, which this iPhone does not have. The Steam app on your phone does not help. Paneport changes no file of the game. Whether it runs is up to the game: it may close at once, stop at a message, or miss some parts. Achievements, cloud saves and online play through Steam do not work. Play for a short while first, save, quit, and check that your save is still there. | 游戏要找的是电脑版 Steam，这台 iPhone 上没有；手机上的 Steam 应用帮不上忙。Paneport 也不会改动游戏的文件。能不能玩要看游戏自己：它可能马上关掉，可能停在一条提示上，也可能少一些内容。成就、云存档和 Steam 联机都用不了。先玩一小会儿，存个档，退出再进一次，看看存档还在不在。 |
+| Text | The game will look for Steam for Windows, and the Steam app on your phone does not help. Paneport changes none of its files, so it is up to the game: it may close at once, stop at a message, or miss some parts. Achievements, cloud saves and online play through Steam do not work. Save early, quit, and check that your save is still there. | 游戏要找的是电脑版 Steam，手机上的 Steam 应用帮不上忙。Paneport 不改动游戏文件，能不能玩看它自己：可能马上关掉、停在一条提示上，或者少些内容。成就、云存档和 Steam 联机都用不了。先存个档，再进一次看看还在不在。 |
 | Yes, after a tap on Start | Try it | 试试 |
 | Yes, after a tap on the switch | Turn on | 打开 |
 | No | Cancel | 取消 |

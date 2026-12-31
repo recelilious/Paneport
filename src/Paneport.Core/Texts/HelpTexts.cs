@@ -16,10 +16,11 @@ public static class HelpTexts
     public static string HelpersAnswer => UiLanguage.Pick(
         "To play a Windows game, Paneport translates it into code for the iPhone while you play. "
         + "iOS runs such code only after another app has connected to Paneport for a moment. "
-        + "StikDebug does that, and LocalDevVPN lets it reach this iPhone. It is needed once each time you open Paneport.",
+        + "StikDebug does that, and a VPN, Clash Mi or LocalDevVPN, lets it reach this iPhone. "
+        + "It is needed once each time you open Paneport.",
         "玩 Windows 游戏时，Paneport 要一边运行，一边把游戏翻译成 iPhone 能用的代码。"
         + "iOS 要求先有另一个应用来连接一下，才让这些代码运行。"
-        + "StikDebug 负责连接，LocalDevVPN 帮它连到这台 iPhone。每次打开 Paneport 做一次就行。");
+        + "StikDebug 负责连接，VPN（Clash Mi 或 LocalDevVPN）帮它连到这台 iPhone。每次打开 Paneport 做一次就行。");
 
     /// <summary>The question on a preparation that fails.</summary>
     public static string PreparationQuestion => UiLanguage.Pick("The preparation keeps failing", "准备总是不成功");
@@ -27,8 +28,9 @@ public static class HelpTexts
     /// <summary>The answer on a preparation that fails.</summary>
     public static string PreparationAnswer => UiLanguage.Pick(
         "Close Paneport in the app switcher, open it again and prepare again. "
-        + "If StikDebug cannot connect, check that LocalDevVPN is on.",
-        "在应用切换器里关掉 Paneport，再打开，重新准备。如果 StikDebug 连不上，看看 LocalDevVPN 开了没有。");
+        + "If StikDebug cannot connect, check that Clash Mi or LocalDevVPN is on.",
+        "在应用切换器里关掉 Paneport，再打开，重新准备。"
+        + "如果 StikDebug 连不上，看看 Clash Mi 或 LocalDevVPN 开了没有。");
 
     /// <summary>The question on a game that closed.</summary>
     public static string ClosedQuestion => UiLanguage.Pick("A game closed by itself", "游戏突然关了");

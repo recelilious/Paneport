@@ -49,15 +49,15 @@ Back to the [development plan](../development-plan.md).
 | S8.5.5 | Starting and ending a program | Small | In progress: only the run on the iPhone is left | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.6 | Defaults for all programs | Small | Done | [#281](https://github.com/recelilious/Paneport/pull/281) | 2026-12-27 |
 | S8.5.7 | Frame rate by temperature | Small | In progress: only the run on the iPhone is left | [#286](https://github.com/recelilious/Paneport/pull/286) | 2026-12-28 |
-| S8.5.8 | Game menu | Small | In progress: only the run on the iPhone is left | [#288](https://github.com/recelilious/Paneport/pull/288) | 2026-12-28 |
+| S8.5.8 | Game menu | Small | Done | [#288](https://github.com/recelilious/Paneport/pull/288) | 2026-12-31 |
 | S8.5.9 | File manager | Small | In progress: only the run on the iPhone is left | [#283](https://github.com/recelilious/Paneport/pull/283) | 2026-12-27 |
 | S8.5.10 | Controls beside the picture | Small | In progress: only the run on the iPhone is left | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-29 |
 | S8.5.11 | Control presets: what one holds, and where it is kept | Small | Done | [#292](https://github.com/recelilious/Paneport/pull/292) | 2026-12-29 |
 | S8.5.12 | The code that carries a preset | Small | Done | [#292](https://github.com/recelilious/Paneport/pull/292) | 2026-12-29 |
 | S8.5.13 | What a touch on a control sends | Small | Done | [#292](https://github.com/recelilious/Paneport/pull/292) | 2026-12-29 |
-| S8.5.14 | The gamepad in its new look | Small | In progress: only the run on the iPhone is left | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-29 |
-| S8.5.15 | Adjusting the controls in a game | Small | In progress: only the run on the iPhone is left | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-29 |
-| S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | In progress: only the run on the iPhone is left | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-29 |
+| S8.5.14 | The gamepad in its new look | Small | Done | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-31 |
+| S8.5.15 | Adjusting the controls in a game | Small | Done | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-31 |
+| S8.5.16 | Presets of a program: lists, copy and paste, codes | Small | Done | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-31 |
 | S8.5.17 | The mouse by touch | Small | In progress: only the run on the iPhone is left | [#293](https://github.com/recelilious/Paneport/pull/293) | 2026-12-29 |
 | S8.5.18 | Keys on the screen, and a keyboard of our own | Small | In progress: only the run on the iPhone is left | [#295](https://github.com/recelilious/Paneport/pull/295) | 2026-12-29 |
 | S8.5.19 | Gamepad buttons that send keys, and a real controller | Small | In progress: only the run on the iPhone is left | [#295](https://github.com/recelilious/Paneport/pull/295) | 2026-12-29 |
@@ -946,6 +946,19 @@ Back to the [development plan](../development-plan.md).
 - **2026-12-26 (UTC): S8.4.5 and S8.4.6 are Done.** Claude Opus 5.6 compared their open points with the runs.
   - **S8.4.5.** The five cases with a launcher and its game pass in single and in pool mode, last in run [52018878067](https://github.com/recelilious/Paneport/actions/runs/52018878067). Nobody has read the memory figures of both programs in its logs yet. No launcher with a web engine has run.
   - **S8.4.6.** Its tests pass on the Macs since #274. On the iPhone the screen took 80 Hz, the cap followed the heat from "nominal" to "fair", and the app recognised the 60 fps that Gunbrella holds by itself (the entry on the first run, above). Dusk City ran at the cap of 80 ([record of L7](../../evidence/2026-12-26-l7-steam.md)). The caps of the two hotter states have not been seen on the phone.
+- **2026-12-31 (UTC): the timers on the phone, and the constant load is gone.** recelilious played Gunbrella for 28 minutes on the package of `950fea78` (`iPhone18,1`, iOS 27.4, pool of 512 MiB, preset Balanced), which holds the timers of the entry of 2026-12-26. Claude Opus 5.6 read the export. No code changes.
+  - **The load,** in milliseconds of processor time per second at 60 fps. The column of before is the one of 2026-12-26 on `864320c3`:
+
+    | | Before, standing still | Now, standing still (3:13) | Now, walking (3:24) |
+    |---|---|---|---|
+    | The game's busiest thread | 566 | 109 | 486 |
+    | Threads 2 to 5, together | 414, with the few others of the normal class | 127 | 76 |
+    | The wineserver | 215 | 2 | 1 |
+    | All processor time | 1262 | 373 | 648 |
+
+  - **Shown.** The four equal threads did run the round that makes a timer and waits for it: their load fell to a third and less, and the wineserver's to nothing. Those two parts save 500 of 1262, as much as the entry on the timers gave as the most.
+  - **Not explained.** The busiest thread fell by 457 while the player stood still, which nobody had expected. It waits in a loop for a part of each frame, so it may use such a timer as well.
+  - **Also in the record.** The median is 60.0 fps, and 147 of 101,711 frames took longer than 25 ms. The thermal state was nominal for all 28 minutes, where the phone had become fair after 4:46 to 5:16 before. The memory stayed below 1,644 MiB. The player said that the temperature was normal. It is one session, without a measurement of the heat itself.
 
 ## M8.5 Native interface
 
@@ -1347,3 +1360,13 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** On Windows: 7903 Core tests (8 skipped), 395 Steam tests (1 skipped) and 573 UI tests, none failed, no warning, strict format clean, personal-data scan 0 findings, and the self-tests of `CheckBundle.cs`, `CheckCompat.cs` and `GenerateNotices.cs`.
   - **Not verified yet.** The pages, the walk and the pictures have not been built, because this branch has had no CI run. The entry names the program as S8.5.22 left it, built on Windows. The first run on CI shows whether the Macs build the same bytes: only their build ships, so its hash is the one that counts.
   - **Not yet verified on device.** The start of a program from the folder of the app, which is read-only there, and everything that the program shows.
+- **2026-12-31 (UTC): the new controls and the menu on the iPhone, the first half of a sitting.** recelilious went through steps 1 and 3 to 8 of the sheet's 19 with the package of `950fea78` (`iPhone18,1`, iOS 27.4). Claude Opus 5.6 wrote this entry from their words and the export of the session. Step 2 was the Dock's first round (M8.2).
+  - **Done with it: S8.5.8, S8.5.14, S8.5.15 and S8.5.16.** Each step went as its sheet says.
+    - **S8.5.14.** The new controls are better than the old ones, in recelilious's words, and playing feels the same. No control was hard to see, several fingers worked at once, and nothing stayed pressed. The game held 60 fps for 28 minutes, and the phone stayed nominal. Walking about, the app's own threads took 53 ms per second with the new controls and 91 with the old, so the new ones cost no more.
+    - **S8.5.15.** Both thumbs reach the controls, the dot is easy to take, and the panel covers nothing that was needed. Moving, sizing, the strength, the curve of a stick, trying it and coming back worked while the game went on.
+    - **S8.5.8.** A thumb reaches the button, the menu opens over the moving game without a stutter, and the keyboard, the switch for the controls and the question before the end act in the game. Nobody said whether the end came at once.
+    - **S8.5.16.** A copy was pasted for another title, a code went out through another app and came in with iOS's own paste button, which asked nothing, and the presets can be told apart by their pictures.
+  - **Seen besides.** The picture beside the controls, its size and its border, and the way back to the whole screen (S8.5.10). A start without the page before it, after the preparation of the session before (S8.5.5). How sharp the smaller picture is, nobody said.
+  - **Still open in this sitting:** S8.5.5 (a preparation that fails), S8.5.7, S8.5.9, S8.5.10 (touches beside the picture), S8.5.17, S8.5.21 and S8.4.7.
+  - **The old gamepad can go,** with `touchLayout` and the switch of the developer mode: it stayed only until the cost of the new controls was known ([control-presets.md](../control-presets.md) section 18).
+  - **Four wishes for the next version of the interface.** (1) To choose another preset in a game from a page of the menu that shows a picture of each, and to see that picture on the title's page, where the choice stands on its own. (2) The button of the menu as a part of the layout that can be changed but not deleted, and that nothing collides with. (3) The picture beside the controls as an object of its own, with its size, its place and a shape from a fixed list: the screen's, 16:9, 4:3, 1:1, 3:4, 9:16 and the screen's turned. (4) The phone held upright, for arcade games. The first three are the next stages. The fourth is about four Small stages, because the menu, the panel, the keyboard and the shipped presets are made for a wide screen, so it is planned for after the first release ([development plan](../development-plan.md) section 10), and the format of the presets gets its place for it with (2) and (3).

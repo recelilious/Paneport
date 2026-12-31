@@ -8,7 +8,7 @@
 // for the title file (C-0008 section 4), a summary of the session's log and what the export holds
 // besides the session. An export without a session prints the last part only.
 //
-//   dotnet run tools/SessionMetrics.cs -- <export.jsonl> [--rating <rating>] [--evidence <path>]
+//   dotnet run tools/SessionMetrics.cs -- <export.txt> [--rating <rating>] [--evidence <path>]
 //
 // Read what it prints before you copy it into the repository: the export is redacted on the device,
 // but no redaction is certain. Exit codes: 0 printed, 1 the file could not be read, 2 usage.
@@ -43,7 +43,7 @@ for (var index = 0; index < args.Length; index++)
 
 if (path is null || rating is not (null or "perfect" or "playable" or "runs" or "boots" or "broken"))
 {
-    Console.Error.WriteLine("usage: dotnet run tools/SessionMetrics.cs -- <export.jsonl> [--rating perfect|playable|runs|boots|broken] [--evidence docs/evidence/<name>.md]");
+    Console.Error.WriteLine("usage: dotnet run tools/SessionMetrics.cs -- <export.txt> [--rating perfect|playable|runs|boots|broken] [--evidence docs/evidence/<name>.md]");
     return 2;
 }
 

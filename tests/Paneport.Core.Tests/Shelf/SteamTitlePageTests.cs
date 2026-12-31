@@ -267,7 +267,9 @@ public sealed partial class SteamTitlePageTests : IDisposable
     [Fact]
     public async Task TheOpenCheckLastsAsLongAsTheCheckForTheLine()
     {
-        await DockAsync();
+        _games.Files.Bundled(Id, CegStatus.Unknown, program: null);
+        await _games.Files.DeviceAsync(Id, steamApi: true, steamStub: false);
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
         var check = _classification.Hold();
 
         var page = await OpenAsync(starts: false);

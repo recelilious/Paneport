@@ -227,7 +227,7 @@ internal sealed class ShelfCatalog
     {
         if (row.Local is { } local)
         {
-            return OpenAsync(local, starts, cancellationToken);
+            return OpenAsync(local, starts, row.WasPlayed, cancellationToken);
         }
 
         return row.Id.SteamAppId is { } appId
@@ -255,14 +255,16 @@ internal sealed class ShelfCatalog
             _showDownloads,
             token => navigator.PushAsync(new SignInViewModel(_services.Steam, _dispatcher, navigator, log), token));
         return PushPageAsync(
-            TitleId.Steam(appId), name, side, steam.Compat, steam.Games, navigator, starts, cancellationToken);
+            TitleId.Steam(appId), name, side, steam.Compat, steam.Games, navigator, starts ? IsInFront : null,
+            cancellationToken);
     }
 
     // The page of an added program, which the sheet that adds one opens as well.
     public Task OpenAsync(Title title, CancellationToken cancellationToken) =>
-        OpenAsync(title, starts: false, cancellationToken);
+        OpenAsync(title, starts: false, wasPlayed: false, cancellationToken);
 
-    private Task OpenAsync(Title title, bool starts, CancellationToken cancellationToken)
+    // The first start of a protected program waits for a tap on its page, where the player can read what to expect.
+    private Task OpenAsync(Title title, bool starts, bool wasPlayed, CancellationToken cancellationToken)
     {
         var navigator = Navigator();
         var games = _services.Games;
@@ -277,7 +279,10 @@ internal sealed class ShelfCatalog
             }
         };
         var side = new AddedTitleSide(model);
-        return PushPageAsync(title.Id, title.Name, side, games?.Compat, games, navigator, starts, cancellationToken);
+        return PushPageAsync(
+            title.Id, title.Name, side, games?.Compat, games, navigator,
+            starts ? () => IsInFront() && (wasPlayed || !side.Warns) : null,
+            cancellationToken);
     }
 
     private Task PushPageAsync(
@@ -287,7 +292,7 @@ internal sealed class ShelfCatalog
         CompatDatabase? compat,
         GameServices? games,
         INavigator navigator,
-        bool starts,
+        Func<bool>? mayStart,
         CancellationToken cancellationToken)
     {
         var settings = compat is null
@@ -297,7 +302,7 @@ internal sealed class ShelfCatalog
                 _services.Log, _services.PresetPages, games?.Importer.IsGameCheck(id) == true);
         return navigator.PushAsync(
             new TitlePageViewModel(
-                id, name, side, settings, _developer, navigator, _services.Log, starts ? IsInFront : null),
+                id, name, side, settings, _developer, navigator, _services.Log, mayStart),
             cancellationToken);
     }
 

@@ -85,7 +85,7 @@ public sealed class GameEndViewModelTests
         const string Sentence = "It was started without Steam, and may need it.";
         var page = new GameEndViewModel(
             s_id, "Orchard", new(GameEndKind.ClosedByItself, "Something broke."), null, "A process stayed.", () => { },
-            mayNeedSteam: Sentence);
+            guess: Sentence);
         var next = "To try again, close Paneport and open it again.";
         Assert.Equal(string.Join(s_gap, "Something broke.", "A process stayed.", Sentence, next), page.Text);
 

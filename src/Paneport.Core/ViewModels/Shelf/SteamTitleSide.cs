@@ -22,12 +22,18 @@ internal sealed class SteamTitleSide : TitleSide
     private readonly AsyncRelayCommand _turnOn;
     private readonly RelayCommand _keepOff;
 
+    // One command for each program of the menu, so that a redraw does not replace it.
+    private readonly Dictionary<string, AsyncRelayCommand> _choices = new(StringComparer.Ordinal);
+
     // The question before the choice turns on, while it is asked: whether its yes also starts the
     // title.
     private bool? _asksToStart;
 
     // The choice that is being saved, which the switch shows meanwhile.
     private bool? _saving;
+
+    // Whether a choice of the program is being saved and the files are checked with it.
+    private bool _choosing;
 
     public SteamTitleSide(
         SteamTitleDetailsViewModel model,
@@ -73,13 +79,18 @@ internal sealed class SteamTitleSide : TitleSide
             Menu = Menu(),
             Question = Question(),
             SectionHeader = "Steam",
+            OffersPrograms = _model.ProgramsOffer is not null,
+            Program = _model.ProgramsOffer is not { } programs ? string.Empty
+                : programs.InForce is { } program ? FileNameOf(program)
+                : TitlePageTexts.NotChosenYet,
+            ProgramMenu = _model.ProgramsOffer is { } offer ? [[.. offer.Programs.Select(one => EntryOf(one, offer.InForce))]] : [],
             OffersSwitch = OffersSwitch,
             IsSwitchOn = _saving ?? _model.WithoutSteam?.IsOn == true,
             SwitchText = OffersSwitch ? TitlePageTexts.WithoutSteamSwitch : string.Empty,
             SwitchNote = !OffersSwitch ? string.Empty
                 : _model.WithoutSteam!.IsOn ? TitlePageTexts.WithoutSteamWhileOn
                 : TitlePageTexts.WithoutSteamWhileOff,
-            CanChange = _saving is null,
+            CanChange = _saving is null && !_choosing,
             Facts =
             [
                 new("App ID", _model.AppId.ToString(CultureInfo.InvariantCulture)),
@@ -270,7 +281,7 @@ internal sealed class SteamTitleSide : TitleSide
             };
         }
 
-        if (_saving is not null)
+        if (_saving is not null || _choosing)
         {
             return Start(canAct: false, string.Empty) with { IsBusy = true };
         }
@@ -288,8 +299,8 @@ internal sealed class SteamTitleSide : TitleSide
             if (!offer.IsOn)
             {
                 return offer.CanStart
-                    ? Start(canAct: true, LaunchTexts.CanBeTriedWithoutSteam)
-                    : Start(canAct: false, WhyNotTried());
+                    ? Start(canAct: true, CanBeTried(offer.Protection))
+                    : Start(canAct: false, WhyNotTried(offer.Protection));
             }
         }
 
@@ -349,10 +360,61 @@ internal sealed class SteamTitleSide : TitleSide
 
     // Why a game that may be tried cannot start now. The model's headline is that of a start
     // through Steam's software, which says nothing of this one.
-    private string WhyNotTried() =>
+    private string WhyNotTried(SteamProtection protection) =>
         _steam.Games?.Controller is { IsBusy: true, SessionUsed: false } ? TitlePageTexts.AnotherIsStarting
         : _model.LaunchStatus.Length > 0 ? _model.LaunchStatus
-        : LaunchTexts.CanBeTriedWithoutSteam;
+        : CanBeTried(protection);
+
+    private static string CanBeTried(SteamProtection protection) => protection switch
+    {
+        SteamProtection.Found => LaunchTexts.ProtectedCanBeTried,
+        SteamProtection.NotRuledOut => LaunchTexts.MaybeProtectedCanBeTried,
+        _ => LaunchTexts.CanBeTriedWithoutSteam,
+    };
+
+    private static string FileNameOf(string program) => program[(program.LastIndexOf('/') + 1)..];
+
+    private ShelfMenuItem EntryOf(string program, string? inForce)
+    {
+        if (!_choices.TryGetValue(program, out var choose))
+        {
+            _choices[program] = choose = new AsyncRelayCommand(() => ChooseAsync(program));
+        }
+
+        var folder = program.LastIndexOf('/');
+        return new(FileNameOf(program), choose, program == inForce, folder < 0 ? string.Empty : program[..folder]);
+    }
+
+    // A tap on the ticked program changes nothing where the title has a program of its own, which
+    // choosing takes the choice back. Without one, the tap itself does.
+    private async Task ChooseAsync(string program)
+    {
+        if (_saving is not null || _choosing || _model.ProgramsOffer is not { } offer)
+        {
+            return;
+        }
+
+        var isTicked = program == offer.InForce;
+        if (isTicked && _model.Entries is { } title
+            && (title.Bundled.Entry?.Executable is not null || title.SteamFacts?.Program is not null))
+        {
+            return;
+        }
+
+        _asksToStart = null;
+        _choosing = true;
+        RaiseChanged(redrawSwitch: false);
+        try
+        {
+            await _model.ChooseProgramAsync(isTicked ? null : program);
+        }
+        finally
+        {
+            _choosing = false;
+        }
+
+        RaiseChanged(redrawSwitch: true);
+    }
 
     // The line under a button that says why the title does not start.
     private string WhyNot()
@@ -441,7 +503,14 @@ internal sealed class SteamTitleSide : TitleSide
         {
             return new(
                 TitlePageTexts.TryWithoutSteamQuestion,
-                TitlePageTexts.TryWithoutSteamExplained,
+                UiLanguage.Sentences(
+                    _model.WithoutSteam?.Protection switch
+                    {
+                        SteamProtection.Found => LaunchTexts.ProtectedQuestion,
+                        SteamProtection.NotRuledOut => LaunchTexts.MaybeProtectedQuestion,
+                        _ => string.Empty,
+                    },
+                    TitlePageTexts.TryWithoutSteamExplained),
                 start ? TitlePageTexts.TryIt : DeveloperTexts.TurnOn,
                 start ? _tryIt : _turnOn,
                 CommonTexts.Cancel,

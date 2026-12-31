@@ -103,16 +103,6 @@ public static class AddTexts
         "That program is not among the game's files.",
         "游戏文件里没有这个程序。");
 
-    /// <summary>The program changed while a declaration was made.</summary>
-    public static string ProgramChangedMeanwhile => UiLanguage.Pick(
-        "The game's program was changed in the meantime. Nothing was declared.",
-        "游戏程序在这期间换过了，声明没有生效。");
-
-    /// <summary>A sign of Steam was found.</summary>
-    public static string SteamMarkerFound => UiLanguage.Pick(
-        "A Steam marker was found, so this game does not start.",
-        "发现了 Steam 的标记，所以这个游戏不启动。");
-
     /// <summary>A file system failure.</summary>
     public static string ReadWriteFailed(string type) => UiLanguage.Pick(
         $"The files could not be read or written ({type}).",

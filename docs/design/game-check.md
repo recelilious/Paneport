@@ -79,7 +79,7 @@ The design counts in points of an iPhone 17 Pro on its side, 874 by 402, from th
 | 384 to 392 | The running ball, over nearly the whole width |
 | Outermost pixels | The frame |
 
-The places follow from what the controls of the shipped presets leave free, so that no control lies on a part; two keys of the preset `shooter` on the circle are the one exception. The keyboard stands in the upper half because the app's own keyboard opens over the lower one. [The program's README](../../src/guest/gamecheck/README.md) gives the reason for each place.
+The places follow from what the controls of the shipped presets leave free, so that no control lies on a part; two keys of the preset `shooter` on the circle are the one exception. The keyboard stands as high as the notices leave room, because the app's own keyboard, when it is open, covers everything from 85 points down. The row of the function keys stays free then, and the other rows show through the app's keyboard. [The program's README](../../src/guest/gamecheck/README.md) gives the reason for each place.
 
 ## 6. How it is tested
 

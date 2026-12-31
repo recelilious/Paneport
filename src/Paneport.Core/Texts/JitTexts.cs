@@ -19,11 +19,11 @@ public static class JitTexts
 
     /// <summary>The first step.</summary>
     public static string StepInstall => UiLanguage.Pick(
-        "1. Install StikDebug and finish its own setup once: import the pairing file and install LocalDevVPN.",
-        "1. 安装 StikDebug，并做完它自己的一次性设置：导入配对文件，安装 LocalDevVPN。");
+        "1. Install StikDebug and finish its own setup once: import the pairing file and install its VPN, Clash Mi or LocalDevVPN.",
+        "1. 安装 StikDebug，并做完它自己的一次性设置：导入配对文件，装好 VPN（Clash Mi 或 LocalDevVPN）。");
 
     /// <summary>The second step.</summary>
-    public static string StepVpn => UiLanguage.Pick("2. Turn LocalDevVPN on.", "2. 打开 LocalDevVPN。");
+    public static string StepVpn => UiLanguage.Pick("2. Turn Clash Mi or LocalDevVPN on.", "2. 打开 Clash Mi 或 LocalDevVPN。");
 
     /// <summary>The third step.</summary>
     public static string StepEnable => UiLanguage.Pick(

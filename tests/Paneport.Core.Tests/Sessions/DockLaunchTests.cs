@@ -92,6 +92,7 @@ public sealed class DockLaunchTests : IDisposable
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
         Assert.Equal(DockTexts.DescribeExit(73), _controller.Message);
         Assert.Equal(73, _controller.ExitCode);
+        Assert.Null(_controller.MayBeIncompleteNote);
         Assert.False(_dock.LeaseActive);
         Assert.False(_dock.HasDrive);
     }

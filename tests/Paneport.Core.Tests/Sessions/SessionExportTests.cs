@@ -169,7 +169,7 @@ public sealed class SessionExportTests : IDisposable
         Assert.Contains("<email>", text, StringComparison.Ordinal);
         Assert.All(
             text.Split('\n', StringSplitOptions.RemoveEmptyEntries),
-            line => Assert.All(PersonalData.Rules, rule => Assert.False(rule.FiresOn(line, "export.jsonl"), rule.Id + ": " + line)));
+            line => Assert.All(PersonalData.Rules, rule => Assert.False(rule.FiresOn(line, "export.txt"), rule.Id + ": " + line)));
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class SessionExportTests : IDisposable
         var export = await ExportToFileAsync(context, record: null);
         var text = await File.ReadAllTextAsync(export, Token);
 
-        Assert.Equal("paneport-app-20261115T120000Z.jsonl", Path.GetFileName(export));
+        Assert.Equal("paneport-app-20261115T120000Z.txt", Path.GetFileName(export));
         Assert.Equal("export", Path.GetFileName(Path.GetDirectoryName(export)));
         var lines = Lines(text);
         Assert.Equal(["export", "jit", "appLog"], lines.Select(line => (string?)line["type"]));

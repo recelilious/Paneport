@@ -25,8 +25,8 @@ public static class FirstStartTexts
 
     /// <summary>What the second step asks for.</summary>
     public static string HelpersDetail => UiLanguage.Pick(
-        "Install StikDebug and LocalDevVPN, and finish their own setup.",
-        "安装 StikDebug 和 LocalDevVPN 并设好。");
+        "Install StikDebug and the VPN from its guide, and finish their own setup.",
+        "安装 StikDebug 和它教程里的 VPN，并设好。");
 
     /// <summary>The third step.</summary>
     public static string GameName => UiLanguage.Pick("Choose a game", "选一个游戏");

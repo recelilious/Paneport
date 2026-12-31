@@ -24,6 +24,12 @@ public sealed class SessionRecordStore
     public const string Extension = ".jsonl";
 
     /// <summary>
+    /// The ending of an export's file name. An export has the same lines as a record, but the player sends it on:
+    /// GitHub takes no attachment whose name ends in .jsonl, and iOS opens a text file with a tap.
+    /// </summary>
+    public const string ExportExtension = ".txt";
+
+    /// <summary>
     /// The file that keeps the name of the record without an end that no start has to tell of: the player
     /// was told already, or the app was there when the record stopped.
     /// </summary>
@@ -231,8 +237,8 @@ public sealed class SessionRecordStore
         var export = Path.Combine(
             folder,
             record is null
-                ? $"paneport-app-{now.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}{Extension}"
-                : "paneport-session-" + Path.GetFileNameWithoutExtension(record) + Extension);
+                ? $"paneport-app-{now.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}{ExportExtension}"
+                : "paneport-session-" + Path.GetFileNameWithoutExtension(record) + ExportExtension);
         await File.WriteAllLinesAsync(export, lines, cancellationToken).ConfigureAwait(false);
         return export;
     }

@@ -377,6 +377,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     internal partial WithoutSteamOffer? WithoutSteam { get; private set; }
 
+    // What the player may choose the program from, or null: while no row for it is shown.
+    [ObservableProperty]
+    internal partial ProgramsOffer? ProgramsOffer { get; private set; }
+
     [ObservableProperty]
     internal partial CompatTitle? Entries { get; private set; }
 
@@ -642,6 +646,48 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         return saved;
     }
 
+    // Keeps the program that the player chose, or with null takes the choice back, and has the
+    // files checked again with it as the main program. Only a program that the page offers is
+    // taken. False where nothing was kept, which the page says where saving failed.
+    internal async Task<bool> ChooseProgramAsync(string? program)
+    {
+        if (_steam is not { Compat: { } compat, Classification: { } classification }
+            || ProgramsOffer is not { } offer
+            || (program is not null && !offer.Programs.Contains(program, StringComparer.Ordinal)))
+        {
+            return false;
+        }
+
+        AnswerText = string.Empty;
+        _answerFromCheck = false;
+        var saved = false;
+        try
+        {
+            saved = await compat.ChooseProgramAsync(TitleId.Steam(_appId), program, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Saving the chosen program failed with {exception.GetType().Name}.");
+        }
+
+        if (!saved)
+        {
+            AnswerText = SettingsTexts.SaveFailed;
+            await ReloadCompatAsync();
+        }
+        else if (_shown)
+        {
+            await CheckFilesAsync(classification);
+        }
+        else
+        {
+            // A page that was left starts no scan that nothing would end; its next visit does.
+            await ReloadCompatAsync();
+        }
+
+        return saved;
+    }
+
     [RelayCommand]
     private Task OpenJitSetupAsync(CancellationToken cancellationToken) =>
         _navigator is not null && _jitSetup is not null
@@ -730,6 +776,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var showsCheckAgain = false;
         var checksForLine = false;
         var offers = false;
+        DockRefusal? refusal = null;
         var inLibrary = _title?.IsOwned == true;
         DockReadiness? dockReadiness = null;
         if (_compat is null)
@@ -803,17 +850,26 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             // start. Before it does, this run has looked at the files (start-without-steam.md
             // section 6): an old stored result would otherwise keep a wrong line, as after an
             // update whose scan iOS ended with the app.
-            var refusal = decision.Verdict == SteamLaunchVerdict.Dock ? dockReadiness?.Refusal : null;
+            refusal = decision.Verdict == SteamLaunchVerdict.Dock ? dockReadiness?.Refusal : null;
             var why = refusal == DockRefusal.NoSupportedBuild ? SteamLaunchDecision.StartLineOf(_compat, latest) : null;
 
             // A 32-bit line rests on the stored architecture, which may be that of another program
             // than the one that would start now. It offers no start, so no launch would read it.
             var restsOnStored = why is not null || refusal is DockRefusal.ThirtyBit or DockRefusal.ThirtyBitSteam;
-            checksForLine = restsOnStored && latest is null && classifies && !scanning && _shown && !_checkedForLine;
+
+            // What the player is told of a copy protection, and the programs that they may choose
+            // from, are what a scan of this run found.
+            var offersRows = starts
+                && decision.Verdict is SteamLaunchVerdict.Direct or SteamLaunchVerdict.WithoutSteam or SteamLaunchVerdict.Dock
+                && (refusal == DockRefusal.NoSupportedBuild
+                    || decision.Verdict == SteamLaunchVerdict.WithoutSteam
+                    || _compat.Device.Entry?.Executable is not null);
+            checksForLine = (restsOnStored || offersRows) && latest is null && classifies && !scanning && _shown
+                && !_checkedForLine;
             scanning |= checksForLine;
 
-            // Where only the Steam files stand in the way and this build cannot start the title
-            // through Steam's software, the player may try it without. With a build that could,
+            // Where this build cannot start the title through Steam's software, the player may try
+            // it without, whatever is in the way of the Direct path. With a build that could,
             // the page offers nothing new, and keeps the switch only while it is on. A 32-bit
             // title never goes through Steam's software, whatever the build.
             offers = starts && !scanning && decision.OffersWithoutSteam
@@ -851,14 +907,38 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         ShowDockDownload(scanning ? null : dockReadiness);
         ShowController(scanning, offers, lines);
         WithoutSteam = offers && !IsLaunchLive && !IsRemovingWindowsFiles
-            ? new(Decision!.Verdict == SteamLaunchVerdict.WithoutSteam, inLibrary, _steam.Games!.Controller.CanLaunch)
+            ? new(
+                Decision!.Verdict == SteamLaunchVerdict.WithoutSteam,
+                inLibrary,
+                _steam.Games!.Controller.CanLaunch,
+                SteamLaunchDecision.ProtectionOf(_compat!, latest))
             : null;
+        ProgramsOffer = starts && !scanning ? ProgramsOf(latest, refusal, offers) : null;
 
         // Last, because the check shows the state again at once.
         if (checksForLine)
         {
             LineCheck = CheckFilesAsync(_steam.Classification!);
         }
+    }
+
+    // The programs that the player may choose from: where none is known and nothing else can start
+    // the title, where they have chosen before, and where the title is a try with more than one.
+    private ProgramsOffer? ProgramsOf(SteamScan? latest, DockRefusal? refusal, bool isTry)
+    {
+        if (!_installed || _updatePending || IsLaunchLive || IsRemovingWindowsFiles
+            || latest is not { Failed: false }
+            || _compat is not { Device.Status: not TitleEntryStatus.Rejected })
+        {
+            return null;
+        }
+
+        var inForce = _compat.Effective.Executable?.Path;
+        var none = inForce is null && latest.Programs.Count > 0
+            && refusal is DockRefusal.NoSupportedBuild or DockRefusal.ThirtyBit or DockRefusal.ThirtyBitSteam;
+        return none || _compat.Device.Entry?.Executable is not null || (isTry && latest.Programs.Count > 1)
+            ? new(latest.Programs, inForce)
+            : null;
     }
 
     // The offer of the client packages, and the progress of their download.

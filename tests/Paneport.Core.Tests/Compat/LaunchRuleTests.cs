@@ -17,17 +17,17 @@ public sealed class LaunchRuleTests
     [Theory]
     [InlineData(false, false, CegStatus.No, LaunchDecision.Direct, LaunchDecision.Direct)]
     [InlineData(true, false, CegStatus.No, LaunchDecision.Dock, LaunchDecision.Refused)]
-    [InlineData(false, true, CegStatus.No, LaunchDecision.Dock, LaunchDecision.Refused)]
-    [InlineData(false, false, CegStatus.Yes, LaunchDecision.Dock, LaunchDecision.Refused)]
-    [InlineData(false, false, CegStatus.Unknown, LaunchDecision.Dock, LaunchDecision.Refused)]
-    [InlineData(false, false, null, LaunchDecision.Dock, LaunchDecision.Refused)]
+    [InlineData(false, true, CegStatus.No, LaunchDecision.Dock, LaunchDecision.Direct)]
+    [InlineData(false, false, CegStatus.Yes, LaunchDecision.Dock, LaunchDecision.Direct)]
+    [InlineData(false, false, CegStatus.Unknown, LaunchDecision.Dock, LaunchDecision.Direct)]
+    [InlineData(false, false, null, LaunchDecision.Dock, LaunchDecision.Direct)]
     [InlineData(null, false, CegStatus.No, LaunchDecision.Unclassified, LaunchDecision.Unclassified)]
-    [InlineData(false, null, CegStatus.No, LaunchDecision.Unclassified, LaunchDecision.Unclassified)]
+    [InlineData(false, null, CegStatus.No, LaunchDecision.Unclassified, LaunchDecision.Direct)]
     [InlineData(null, null, null, LaunchDecision.Unclassified, LaunchDecision.Unclassified)]
     [InlineData(true, null, null, LaunchDecision.Dock, LaunchDecision.Refused)]
-    [InlineData(null, true, null, LaunchDecision.Dock, LaunchDecision.Refused)]
-    [InlineData(null, null, CegStatus.Unknown, LaunchDecision.Dock, LaunchDecision.Refused)]
-    [InlineData(null, null, CegStatus.Yes, LaunchDecision.Dock, LaunchDecision.Refused)]
+    [InlineData(null, true, null, LaunchDecision.Dock, LaunchDecision.Unclassified)]
+    [InlineData(null, null, CegStatus.Unknown, LaunchDecision.Dock, LaunchDecision.Unclassified)]
+    [InlineData(null, null, CegStatus.Yes, LaunchDecision.Dock, LaunchDecision.Unclassified)]
     public void ClassificationDecidesThePath(
         bool? steamApi, bool? steamStub, CegStatus? ceg, LaunchDecision steam, LaunchDecision local)
     {
@@ -38,10 +38,10 @@ public sealed class LaunchRuleTests
     }
 
     [Fact]
-    public void DirectOnlyWhenSteamApiAndSteamStubAreFalseAndCegIsNo()
+    public void EachSourceHasItsOwnRuleOverEveryCombination()
     {
-        // Over every combination: the Direct path exactly when C-0008 section 5 allows it, never the
-        // Dock path for a local title, and never a refusal for a Steam title.
+        // The Direct path exactly when C-0008 section 5 allows it, which for a local title asks only
+        // for steamApi false; never the Dock path for a local title, never a refusal for a Steam one.
         foreach (var steamApi in s_flags)
         {
             foreach (var steamStub in s_flags)
@@ -54,7 +54,9 @@ public sealed class LaunchRuleTests
                     var local = LaunchRule.Decide(TitleSource.Local, drm);
 
                     Assert.Equal(allowed, steam == LaunchDecision.Direct);
-                    Assert.Equal(allowed, local == LaunchDecision.Direct);
+                    Assert.Equal(steamApi == false, local == LaunchDecision.Direct);
+                    Assert.Equal(steamApi == true, local == LaunchDecision.Refused);
+                    Assert.Equal(steamApi is null, local == LaunchDecision.Unclassified);
                     Assert.NotEqual(LaunchDecision.Refused, steam);
                     Assert.NotEqual(LaunchDecision.Dock, local);
                 }

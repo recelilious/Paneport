@@ -23,10 +23,20 @@ public sealed record SteamScan(uint AppId, string Content, ClassificationResult?
     /// </summary>
     public bool DeviceEntryRejected { get; init; }
 
+    /// <summary>
+    /// Gets the <c>.exe</c> files of the folder, which the user may choose from, relative to it
+    /// with forward slashes, those nearest its top first.
+    /// </summary>
+    public IReadOnlyList<string> Programs { get; init; } = [];
+
     /// <summary>Gets what the scan cost, or null when it failed.</summary>
     public SteamScanCost? Cost { get; init; }
 
     // The main program that the scan read, or null where none was known. It is kept for this run
     // only: the stored markers cannot tell for which program they are.
     internal string? Program { get; init; }
+
+    // The program that the title starts by itself, which the scan judged too where the user chose
+    // another, or null where none was known.
+    internal string? OwnProgram { get; init; }
 }

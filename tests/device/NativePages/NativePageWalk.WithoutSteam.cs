@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Sessions;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels.Shelf;
+using Paneport.IOS.Pages;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// The page of a game that may be tried without Steam (docs/design/start-without-steam.md section
+// The pages of games that may be tried without Steam (docs/design/start-without-steam.md section
 // 6): Start asks first, a cancel leaves all as it was, and the switch turns on through the same
-// question and off without one.
+// question and off without one. A game whose program nobody knows asks for it first.
 internal sealed partial class NativePageWalk
 {
     public async Task RunWithoutSteamAsync()
@@ -38,10 +40,37 @@ internal sealed partial class NativePageWalk
             () => TitlePage().Question is not null ? "it asks" : ChoiceDiffers(on: false), "The switch turned off");
         Navigation().PopViewController(true);
         await UntilAsync(() => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers(), "The shelf after the way back");
+        await ChooseAProgramAsync();
         if (_differences > 0)
         {
             throw Differs();
         }
+    }
+
+    // Start on the shelf opens the page of the older download, which neither asks nor starts. A
+    // program that is chosen in its row makes it a game that may be tried.
+    private async Task ChooseAProgramAsync()
+    {
+        TapButton(ShelfAction.Start, SampleTitles.OlderDownload);
+        await UntilAsync(
+            () => PagesDiffer(2)
+                ?? (TitlePage().Header != SampleTitles.OlderDownload ? "another page opened"
+                    : TitlePage().Question is not null ? "it asks"
+                    : TitlePage() is not { Action: TitleAction.Start, CanAct: false } ? "the page offers a start"
+                    : TitlePage().Line != TitlePageTexts.ChooseProgramBelow ? $"the line is {TitlePage().Line}"
+                    : !TitlePage().OffersPrograms ? "the page has no row of programs"
+                    : TitlePage().OffersSwitch ? "the page has a switch"
+                    : TitleDiffers()),
+            "The page of a game whose program is not known");
+        TitlePage().Program.Menu[0][0].Command.Run();
+        await UntilAsync(
+            () => ChoiceDiffers(on: false)
+                ?? (TitlePage().Line != LaunchTexts.MaybeProtectedCanBeTried ? $"the line is {TitlePage().Line}"
+                    : TitlePage().Program.Value != TitlePage().Program.Menu[0][0].Text ? "the row names no program"
+                    : null),
+            "The page after a program was chosen");
+        Navigation().PopViewController(true);
+        await UntilAsync(() => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers(), "The shelf after the choice");
     }
 
     // The page offers Start, the switch and the view model agree, and nothing has begun.

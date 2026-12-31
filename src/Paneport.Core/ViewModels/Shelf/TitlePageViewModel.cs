@@ -126,7 +126,7 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
 
     /// <summary>
     /// Gets whether the section under the settings shows: an added program's, or that of a Steam
-    /// game which may be started without Steam.
+    /// game whose program the player may choose or which may be started without Steam.
     /// </summary>
     [ObservableProperty]
     public partial bool HasSection { get; private set; }

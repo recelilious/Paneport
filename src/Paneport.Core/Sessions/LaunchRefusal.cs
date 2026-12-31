@@ -34,39 +34,19 @@ public static class LaunchRefusal
         }
 
         var reasons = new List<string>();
-        var drm = settings.Drm;
         if (settings.Launch == LaunchDecision.Unclassified)
         {
             reasons.Add(LaunchTexts.NotClassifiedFiles);
         }
 
-        if (drm?.SteamApi == true)
+        if (settings.Drm?.SteamApi == true)
         {
             reasons.Add(LaunchTexts.SteamApiTrue);
-        }
-
-        if (drm?.SteamStub == true)
-        {
-            reasons.Add(LaunchTexts.SteamStubTrue);
-        }
-
-        if (drm?.Ceg == CegStatus.Yes)
-        {
-            reasons.Add(LaunchTexts.CegYes);
-        }
-        else if (settings.Launch != LaunchDecision.Unclassified && drm?.Ceg != CegStatus.No)
-        {
-            reasons.Add(LaunchTexts.CegUnknown);
         }
 
         if (settings.Executable is null)
         {
             reasons.Add(LaunchTexts.NoProgram);
-        }
-
-        if (settings.ReviewedClassification == ReviewedClassificationUse.UnreviewedBuild)
-        {
-            reasons.Add(LaunchTexts.RecordOfOtherBuild);
         }
 
         return reasons;
@@ -79,34 +59,5 @@ public static class LaunchRefusal
     {
         ArgumentNullException.ThrowIfNull(decision);
         return [.. decision.Reasons.Select(SteamLaunchDecision.TextOf)];
-    }
-
-    /// <summary>
-    /// Whether the user may declare that this title carries no CEG: a local title whose only open
-    /// value is <c>ceg</c>, which no reviewed entry sets for its build.
-    /// </summary>
-    /// <param name="title">The title.</param>
-    /// <returns>True when the declaration would let the title start.</returns>
-    public static bool CanDeclareNoCeg(CompatTitle title)
-    {
-        ArgumentNullException.ThrowIfNull(title);
-        var settings = title.Effective;
-        var reviewedCeg = settings.ReviewedClassification == ReviewedClassificationUse.Used
-            && title.Bundled.Entry?.Drm?.Ceg is not null;
-        return settings.Id.Source == TitleSource.Local
-            && settings.Executable is not null
-            && settings.Drm is { SteamApi: false, SteamStub: false, Ceg: CegStatus.Unknown }
-            && !reviewedCeg;
-    }
-
-    /// <summary>Whether the user's own declaration is what lets the title start.</summary>
-    /// <param name="title">The title.</param>
-    /// <returns>True when the user may take the declaration back.</returns>
-    public static bool IsDeclared(CompatTitle title)
-    {
-        ArgumentNullException.ThrowIfNull(title);
-        return title.Device.Entry?.Drm?.Ceg == CegStatus.No
-            && !(title.Effective.ReviewedClassification == ReviewedClassificationUse.Used
-                && title.Bundled.Entry?.Drm?.Ceg is not null);
     }
 }

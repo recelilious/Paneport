@@ -216,6 +216,36 @@ public sealed class AddedTitlePageTests : IDisposable
         Assert.Equal(TitleTexts.ProgramChanged, page.Line);
     }
 
+    // The button opens the menu of the row and starts nothing, also once a game has used the session.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhereNobodyKnowsTheProgramTheButtonAsksForIt(bool sessionUsed)
+    {
+        var id = await _games.Workspace.ImportAsync(Name, "clean");
+        _games.Workspace.AddProgram(id, "bin/orchard.exe");
+        await _games.Workspace.Device.UpdateAsync(id, entry => entry! with { Executable = null }, Token);
+        if (sessionUsed)
+        {
+            _games.Controller.LaunchSession.MarkUsed(SessionUser.Game);
+        }
+
+        var page = await OpenAsync(id);
+        Assert.Equal((TitleAction.ChooseProgram, true), (page.Action, page.CanAct));
+        Assert.EndsWith(TitlePageTexts.ProgramNotKnown, page.Line, StringComparison.Ordinal);
+        Assert.Equal(sessionUsed, page.Line.StartsWith(TitleTexts.SessionUsed, StringComparison.Ordinal));
+        Assert.Equal(
+            [("game.exe", "Probably this one"), ("orchard.exe", "bin")],
+            page.ActionMenu.Single().Select(entry => (entry.Text, entry.Detail)));
+
+        await page.ActCommand.ExecuteAsync(null);
+        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
+
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.ActionMenu[0][1].Command).ExecuteAsync(null);
+        Assert.Equal(("orchard.exe", TitleAction.Start, !sessionUsed), (page.Program.Value, page.Action, page.CanAct));
+        Assert.Empty(page.ActionMenu);
+    }
+
     // The line that the program was changed does not take the place of what to expect of the new one.
     [Fact]
     public async Task AProtectedProgramThatIsChosenIsWarnedOfBesideTheChange()

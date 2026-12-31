@@ -9,11 +9,12 @@ dotnet run tools/BuildSite.cs
 | Path | What it holds |
 |---|---|
 | `posts/` | The posts of the home page, one file for each language. The newest comes first, ten on a page. |
-| `pages/` | The other pages in HTML, one file for each language. `{{version}}`, `{{download}}` and `{{source}}` stand for the newest test build. Each `<h2>` begins a part, which goes up to the next one; `<h2 class="warn">` puts a band behind it. |
+| `pages/` | The other pages in HTML, one file for each language. They hold text, links and pictures, and no code. Each `<h2>` begins its line and a part, which goes up to the next one; `<h2 class="warn">` puts a band behind it. For the newest test build stand `{{version}}`, `{{download}}` (its package), `{{source}}` (the run that built it) and `{{about}}` (its size and its last day). The element around its button has `{{until}}`, so that the button goes on that day. |
 | `pages/feedback.html` | The way to the issue forms in `.github/ISSUE_TEMPLATE/`, which GitHub takes from the default branch. A form has the same questions in both languages. |
 | `home.html` | The top of the home page. It shows the version of the newest test build. |
 | `layout.html` | What every page has: the bar and the footer. |
-| `site.css`, `site.js` | The look and the motion, by the rules below, and the choice of the language. |
+| `404.html` | What GitHub shows for a wrong address, in both languages. |
+| `site.css`, `site.js` | The look and the motion, by the rules below, and the choice of the language. The site loads nothing from another server, and the build refuses a page that would. |
 | `images/` | Pictures of the app with invented games. |
 
 A Chinese file has the name of the English one with `_zh_CN` behind it.
@@ -26,9 +27,9 @@ Add two files to `posts/`, such as `2026-12-31-controls.md` and `2026-12-31-cont
 ---
 title: New on-screen gamepad buttons
 date: 2026-12-31
-version: 0.1.0 (2542)
-run: 52535278482
-artifact: 18161440040
+version: 0.1.0 (2543)
+run: 52547978267
+artifact: 18160827280
 size: 232
 until: 2027-03-29
 ---
@@ -36,11 +37,12 @@ The text of the post.
 ```
 
 - `run` and `artifact` are the two numbers in the address of the package on GitHub, `…/actions/runs/<run>/artifacts/<artifact>`. `size` is in MB, and `until` is the day on which GitHub deletes the package. From then on the page says that the package is gone. A post without a test build leaves out these four and `version`.
-- A post links only a package of a run whose jobs all passed. Beside each download the page links that run: the archive of the source lies there too, which every public build has to offer (section 6 of [C-0009](../contracts/C-0009-build-signing-release.md)).
-- Two posts of one day are ordered by a time behind the date, such as `2026-12-26 12:00`.
-- The text may hold `## headings`, lists, `> notes`, `**bold**`, links, and pictures on a line of their own. A paragraph stands on one line.
+- A post links only a package that a run of `main` built, and only when all jobs of that run passed. The package of a pull request may hold a trial that is not for players. When the phone tried the package of a branch, the post names the run of `main` that built the same files: `git diff <commit that was tried> <merge>` shows nothing. Beside each download the page links that run: the archive of the source lies there too, which every public build has to offer (section 6 of [C-0009](../contracts/C-0009-build-signing-release.md)).
+- Two posts of one day need a time behind the date, such as `2026-12-26 12:00`, which orders them.
+- The text may hold `## headings`, lists, `> notes`, `**bold**`, links, and pictures on a line of their own. A paragraph stands on one line, and an empty line parts it from what follows.
 - A link inside the site names the file in this folder, so that it works on GitHub too: `[how to install](../pages/install.html)`, `[the first game](2026-12-24-gunbrella.md)`, `![What the picture shows](../images/play-beside-picture.png)`. A Chinese post names the Chinese file.
-- The build fails when a language is missing, when the values of the two languages differ, or when a link inside the site leads nowhere. `dotnet run tools/BuildSite.cs -- --self-test` tries each of these faults on a small site of its own. The `checks` job of CI runs both.
+- The build fails when a language is missing, when a value has the wrong form or differs between the two languages, when two pages would have one name, or when a link inside the site leads nowhere. `dotnet run tools/BuildSite.cs -- --self-test` tries these faults on a small site of its own. The `checks` job of CI runs both, and asks for the links that lead out of the site.
+- `--out <folder>` builds into another folder. The tool empties the folder that it writes, so it refuses one that holds anything else.
 
 ## A game that was tried
 

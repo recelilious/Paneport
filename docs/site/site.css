@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+   SPDX-License-Identifier: MIT */
+
 /* The rules behind this file, with their sources, are in README.md beside it. In short: one grid for every page,
    seven sizes of type, distances in steps of 8, and straight edges. Only two things are round, each for a reason:
    a button is a capsule as in the app, and a picture of the phone has the phone's own corners. */
@@ -148,7 +151,7 @@ time { display: block; font-weight: 600; }
 .part:has(> .warn) + .part { border-top: 0; }
 
 /* Rows between lines */
-.rows li, .rows details, .plain td { border-top: 1px solid var(--line); }
+.rows > li, .rows details, .plain td { border-top: 1px solid var(--line); }
 .rows > li { max-width: none; padding-block: 20px; }
 .rows strong { display: block; font-weight: 600; }
 .rows span { display: block; font-size: 15px; color: var(--second); }
@@ -182,8 +185,8 @@ time { display: block; font-weight: 600; }
 .part .way + .way { margin-top: 32px; padding-top: 32px; border-top: 1px solid var(--line); }
 .way p + p { margin-top: 16px; }
 .way strong { display: block; margin-bottom: 4px; font-weight: 600; }
-.way ol { padding-left: 1.3em; list-style: decimal; }
-.way li + li { margin-top: 8px; }
+:is(.way, .rows) ol { padding-left: 1.3em; list-style: decimal; }
+:is(.way, .rows ol) li + li, .rows ol, .rows ol + p { margin-top: 8px; }
 .cut { position: relative; border: 1px solid var(--line); overflow: clip; }
 .cut img { width: 100%; }
 .tap { position: absolute; border: 3px solid var(--tap); border-radius: 999px; }

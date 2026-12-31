@@ -5,7 +5,7 @@ title: Install
 <h2>What you need</h2>
 <ul class="rows pairs">
 <li><strong>An iPhone</strong><span>17 Pro or 18 Pro, Max included<br>iOS 26 or 27</span></li>
-<li><strong>A computer</strong><span>To install AltStore the first time</span></li>
+<li><strong>A computer</strong><span>For installing and renewing</span></li>
 <li><strong>An Apple Account</strong><span>A free one is fine</span></li>
 <li><strong>Windows games</strong><span>From Steam or from your PC</span></li>
 </ul>
@@ -13,8 +13,10 @@ title: Install
 <ul class="dots">
 <li>This is a test version. Some games won't open, and some crash while you play.</li>
 <li>With a free Apple Account you have to renew Paneport every 7 days. If you miss it, Paneport won't open until you renew. Your games and saves stay.</li>
+<li>A free account allows 3 apps from outside the App Store at a time. AltStore, StikDebug and Paneport are already 3.</li>
 <li>You have to turn on Developer Mode. <a href="https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device">Apple says</a> that makes your iPhone less secure, so don't install Paneport if that bothers you.</li>
-<li>So far we've only tested it on an iPhone 17 Pro.</li>
+<li>So far we've only tested it on an iPhone 17 Pro with iOS 27.</li>
+<li>Chinese, Japanese and Korean text in games may show up as boxes for now.</li>
 </ul>
 <h2><b>1</b>Install AltStore</h2>
 <p>You need it to install apps that aren't on the App Store.</p>
@@ -25,9 +27,9 @@ title: Install
 <p>Follow the official guide, then set up pairing and the VPN. Don't send the pairing file to anyone.</p>
 <p class="actions"><a class="button" href="https://github.com/StikDebug/StikDebug#readme">Install guide</a><a class="button" href="https://github.com/StikDebug/StikDebug/blob/main/PAIRING.md">Pairing guide</a></p>
 <h2><b>3</b>Install Paneport</h2>
-<p>Download the test build and tap it in Files to unzip it. There's an .ipa file inside. Open My Apps in AltStore, tap the plus and pick that file.</p>
+<p>Download the test build and tap it in Files to unzip it. There's an .ipa file inside. Keep AltServer running on your computer, with the phone on the same Wi-Fi. Then open My Apps in AltStore, tap the plus and pick that file.</p>
 <p>Always install it from My Apps. Other ways leave Paneport with less memory, and bigger games may crash.</p>
-<p class="actions"><a class="button main" href="{{download}}">Download {{version}}</a><span>You need to be signed in to GitHub <a href="{{source}}">Source code</a></span></p>
+<p class="actions" {{until}}><a class="button main" href="{{download}}">Download {{version}}</a><span>{{about}} <a href="{{source}}">Source code</a></span></p>
 <h2><b>4</b>Add a game</h2>
 <div class="way">
 <p><strong>From Steam</strong>Tap Sign in to Steam, then pick a game to download. Games that need Steam running don't work yet.</p>
@@ -66,7 +68,14 @@ title: Install
 <h2>After that</h2>
 <ul class="rows">
 <li><strong>Renew</strong><p>Tap Refresh All in AltStore's My Apps while AltServer runs on your computer (<a href="https://faq.altstore.io/altstore-classic/your-altstore">guide</a>). You can also set it up to work without the computer (<a href="https://faq.altstore.io/altstore-classic/remote-altservers">guide</a>).</p></li>
-<li><strong>Update</strong><p>Download the new test build and install it the same way. Don't delete the old one first.</p></li>
-<li><strong>Delete</strong><p>Your games and saves go with it. To keep your saves, tap Export saves in Settings first. We haven't tested that on a phone yet.</p></li>
+<li><strong>Update</strong><p>Download the new test build and install it the same way. Don't delete the old one first, or your games and saves go with it.</p></li>
+<li id="delete"><strong>Delete</strong><div>
+<p>Your games and saves go with it. To keep your saves, do this first:</p>
+<ol>
+<li>In Paneport's Settings, tap Export saves.</li>
+<li>In Files, open On My iPhone &gt; Paneport Test &gt; Saves and move the folder in it somewhere else, such as iCloud Drive. Otherwise it gets deleted too.</li>
+</ol>
+<p>Some games keep their saves in their own folder. Those aren't exported, so find them on the Files tab in Paneport and share them from there. We haven't tested any of this on a phone yet.</p>
+</div></li>
 </ul>
 <p>If something goes wrong while you install, look at the <a href="questions.html#install">FAQ</a>.</p>

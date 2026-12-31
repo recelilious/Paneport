@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
 // The first visit opens the page in the browser's language. After that the visitor's own choice counts.
 {
   const key = "paneport-language";
@@ -5,8 +8,10 @@
   try { chosen = localStorage.getItem(key); } catch { /* Storage may be blocked. */ }
   const wanted = chosen ?? (navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en");
   const link = document.querySelector("link[rel=alternate][hreflang=zh]");
-  // Only the English page moves on: a link to the Chinese page was sent on purpose.
-  if (link && wanted === "zh") location.replace(link.getAttribute("href") + location.hash);
+  // Only the English page moves on: a link to the Chinese page was sent on purpose. Who comes from another page of the
+  // site has chosen already, also where the browser keeps no choice.
+  const inside = document.referrer.startsWith(new URL(".", location).href);
+  if (link && wanted === "zh" && !inside) location.replace(link.getAttribute("href") + location.hash);
   // The phones on the home page come in once a visit, not each time that the page opens again (site.css).
   else try {
     if (!sessionStorage.getItem("paneport-seen")) document.documentElement.dataset.fresh = "";

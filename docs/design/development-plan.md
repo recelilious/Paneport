@@ -414,14 +414,13 @@ Not yet broken into stages:
 
 - Vulkan, then Direct3D 9, OpenGL and Direct3D 12, once Direct3D 11 is finished (D11). C-0003 allows MoltenVK for Vulkan. Vulkan alone does not bring Direct3D 9: DXVK's Direct3D 9 is not supported on Metal ([graphics_directx_to_metal.md](../research/graphics_directx_to_metal.md)), so it needs a path of its own.
 - An input check page for players, in Settings and without Windows. It shows what the app receives from a controller, a keyboard, a mouse and touches. Asked for by recelilious on 2026-12-23; it starts once the package for the first real game is built.
-- A check program inside Windows, in the library from the start. It shows whether the same input arrives there, and checks picture, sound and frame rate. Asked for by recelilious on 2026-12-23. It is now two stages of M8.5: S8.5.22 builds the program ([game-check.md](game-check.md)), and S8.5.23 puts it into the library. recelilious accepted the contract changes for it on 2026-12-31.
+- A check program inside Windows, in the library from the start. It shows whether the same input arrives there, and checks picture, sound and frame rate. Asked for by recelilious on 2026-12-23. It is now two stages of M8.5: S8.5.22 builds the program ([game-check.md](game-check.md)), and S8.5.23 puts it into the library, which needs contract changes that wait for recelilious.
 - Wine Mono for .NET games, downloaded on the device (C-0003 section 8).
 - Microsoft's redistributable runtimes on the device.
 - Cloud saves for Direct-path titles (C-0007 section 7).
 - The Steam overlay, Steam Workshop and family sharing.
 - Isolating helper programs in app-extension processes (C-0004 section 2).
 - Control presets for games that the project checks and shares, in the code of S8.5.12. Asked for by recelilious on 2026-12-28 as a plan for after the first release.
-- Playing with the phone held upright, for arcade games and others that are higher than wide. Asked for by recelilious on 2026-12-31, to be planned for after the first release if it is much work, which it is: about four Small stages. The format of the control presets gets its place for it before that.
 - External displays, controller haptics, iPad support, and languages beside English and Simplified Chinese (M8.5).
 
 ## 11. Sources

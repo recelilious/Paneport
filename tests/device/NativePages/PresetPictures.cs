@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Windows.Input;
 using Paneport.Core;
 using Paneport.Core.Controls;
 using Paneport.Core.Texts;
@@ -66,8 +67,8 @@ internal static class PresetPictures
     public static async Task<PresetsPageViewModel> OpenAsync(FrameViewModel frame, string title)
     {
         var page = await TitlePictures.OpenAsync(frame, title);
-        await NativePageShow.UntilAsync(() => page.Settings?.Presets is not null, "The row of the presets");
-        return await OpenAsync(frame, page.Settings!.Presets!);
+        await NativePageShow.UntilAsync(() => page.Settings?.Presets is not null, "The card of the presets");
+        return await OpenAsync(frame, page.Settings!.Presets!.Open);
     }
 
     public static PresetRowViewModel Row(PresetsPageViewModel page, string name) =>
@@ -118,10 +119,10 @@ internal static class PresetPictures
     // The number of the key Q in USB's list of keys.
     private const int KeyQ = 0x14;
 
-    private static ControlPreset Own =>
+    public static ControlPreset Own =>
         ShippedPresets.Find(ShippedPresets.FullScreen)! with { Name = OwnName, Size = 120 };
 
-    private static ControlPreset Shared =>
+    public static ControlPreset Shared =>
         ShippedPresets.Find(ShippedPresets.BesidePicture)! with { Name = SharedName };
 
     private static async Task<PresetsPageViewModel> OpenTheDefaultsAsync(FrameViewModel frame)
@@ -132,15 +133,15 @@ internal static class PresetPictures
         ((PlainRowViewModel)settings.Groups.First(group => group.Key == "programs").Rows[0]).Command!.Run();
         await NativePageShow.UntilAsync(
             () => frame.SelectedPages.Top is DefaultsPageViewModel { IsLoading: false }, "The defaults");
-        var row = ((DefaultsPageViewModel)frame.SelectedPages.Top).Groups.SelectMany(group => group.Rows)
-            .OfType<PlainRowViewModel>().First(row => row.Name == ControlPresetTexts.Presets);
-        return await OpenAsync(frame, row);
+        var card = ((DefaultsPageViewModel)frame.SelectedPages.Top).Groups.SelectMany(group => group.Rows)
+            .OfType<PresetCardViewModel>().Single();
+        return await OpenAsync(frame, card.Open);
     }
 
-    private static async Task<PresetsPageViewModel> OpenAsync(FrameViewModel frame, PlainRowViewModel row)
+    private static async Task<PresetsPageViewModel> OpenAsync(FrameViewModel frame, ICommand open)
     {
         await Task.Delay(700);
-        row.Command!.Run();
+        open.Run();
         await NativePageShow.UntilAsync(
             () => frame.SelectedPages.Top is PresetsPageViewModel { IsLoading: false, Groups.Count: > 0 },
             "The presets");

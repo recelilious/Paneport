@@ -49,6 +49,9 @@ public sealed class DefaultsPageTests : IDisposable
 
         Assert.Equal("Defaults", page.Header);
         Assert.Equal(["Picture", "Controls and language", "Advanced"], page.Groups.Select(group => group.Header));
+
+        // Without a library there is no card of a preset.
+        Assert.DoesNotContain(page.Groups.SelectMany(group => group.Rows), row => row is PresetCardViewModel);
         Assert.Equal(
             ["Resolution", "Frame rate limit", "Frame rate when hot", "Upscaling", "Aspect ratio"],
             page.Groups[0].Rows.Select(row => row.Name));

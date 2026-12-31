@@ -89,11 +89,8 @@ internal sealed partial class NativePageWalk
     // A title that has been started changes its Windows files only after a yes.
     private async Task WorkOnTheAdvancedSettingsAsync()
     {
-        // The row stands after those of the settings and that of the presets, in their section.
-        const int Section = 1;
-        var place = TitlePage().Settings!.Rows.Count + 1;
-        var list = ScrollTheListTo(Section, place);
-        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(place, Section));
+        var advanced = TitlePage().Settings!.Advanced.Name;
+        TapOnTheTitlePage(cell => LabelsIn(cell).Any(label => label.Text == advanced));
         await UntilAsync(() => RowsDiffer(pages: 3) ?? MenusDiffer(), "The advanced settings");
 
         var programs = (SettingRowViewModel)Group("compatibility").Rows[0];
@@ -412,12 +409,13 @@ internal sealed partial class NativePageWalk
             ? "a row has no menu yet"
             : null;
 
-    // What a cell is known by. The one of the curve does not say its name, which is that of the page, and segments
-    // only say what can be chosen.
+    // What a cell is known by. The one of the curve does not say its name, which is that of the page, the card of a
+    // preset has its name above it, and segments only say what can be chosen.
     private static string NameOn(RowViewModel row) => row switch
     {
         HeatCurveRowViewModel curve => SettingsTexts.Rate(curve.Points.Normal),
         ChoiceRowViewModel choice => choice.Choices[choice.Chosen],
+        PresetCardViewModel card => card.Value,
         _ => row.Name,
     };
 
@@ -434,6 +432,7 @@ internal sealed partial class NativePageWalk
         HeatCurveRowViewModel curve =>
             [SettingsTexts.Rate(curve.Points.Normal), SettingsTexts.Rate(curve.Points.High)],
         ChoiceRowViewModel choice => [.. choice.Choices],
+        PresetCardViewModel card => [card.Value, card.Kind],
         PresetRowViewModel preset =>
             [preset.Name, preset.Detail, preset.IsChosen ? ControlPresetTexts.Default : string.Empty],
         _ => [row.Name],

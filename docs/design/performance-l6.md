@@ -31,7 +31,7 @@ From the sessions of 2026-12-26 with the player standing still, in milliseconds 
 | Graphics | 159 | 80 |
 
 - **Graphics take 159 ms of each second at 60 fps.** What that costs in heat, and what a lower resolution or MetalFX would gain, was not measured.
-- **Half of the processor time does not follow the frames.** It is likely one thread that calls the wineserver without a rest. This is the first thing to repair for heat, and M8.4 looks for it. **Since 2026-12-31 it is gone:** Wine keeps a timer that one thread uses in the process, and the same scene takes 373 ms instead of 1262 on the phone ([L8 log](stages/L8-dock-alpha.md) of that day).
+- **Half of the processor time does not follow the frames.** It is likely one thread that calls the wineserver without a rest. This is the first thing to repair for heat, and M8.4 looks for it.
 - **The busiest thread probably waits in a loop** for a part of each frame. On a PC the game was seen to do so. On the phone it was not seen; the two frame rates suggest it, with 9.4 ms per frame at 60 fps and 3.7 at 30.
 - **The overlay costs less than 1 %** of the processor time while nothing on it is touched. With a stick circling, the app's own threads took 72 ms per second instead of 39, and graphics 205 instead of 159.
 

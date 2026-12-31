@@ -69,8 +69,7 @@ internal sealed partial class NativePageWalk
             () => SheetIsLeft() ?? TitleDiffers() ?? (TitlePage().Header == SampleTitles.WaitingFolder
                 ? null
                 : "the page of another title shows"),
-            "The page of the new program",
-            SecondsOfAnImport);
+            "The page of the new program");
         ScrollTheListTo(ListOf(Page()!.View!)!.NumberOfSections() - 1, 0);
         await UntilAsync(ValuesDiffer, "The values on the page of the new program");
         foreach (var yes in (bool[])[false, true])
@@ -167,18 +166,56 @@ internal sealed partial class NativePageWalk
             ? "the question has other buttons"
         : null;
 
-    // The row that takes the title's own values away stands alone under the settings.
-    private void TapTheReset()
+    // The row that takes the title's own values away stands alone under the advanced settings.
+    private void TapTheReset() => TapOnTheTitlePage(IsTheReset);
+
+    private bool IsTheReset(UICollectionViewCell cell) =>
+        LabelsIn(cell).Any(label => label.Text == TitlePage().Settings!.ResetText);
+
+    // The sections of a title's page go by what the title has, so a row is found by its cell.
+    private NSIndexPath? PathOnTheTitlePage(Func<UICollectionViewCell, bool> isIt)
     {
-        var list = ScrollTheListTo(SectionOfTheReset, 0);
-        list.Delegate!.ItemSelected(list, NSIndexPath.FromRowSection(0, SectionOfTheReset));
+        var list = ListOf(Page()!.View!)!;
+        for (var section = 0; section < list.NumberOfSections(); section++)
+        {
+            for (var row = 0; row < list.NumberOfItemsInSection(section); row++)
+            {
+                var path = NSIndexPath.FromRowSection(row, section);
+                ScrollTheListTo(section, row);
+                if (list.CellForItem(path) is { } cell && isIt(cell))
+                {
+                    return path;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private void TapOnTheTitlePage(Func<UICollectionViewCell, bool> isIt)
+    {
+        var path = PathOnTheTitlePage(isIt) ?? throw new InvalidOperationException("The page has no such row.");
+        var list = ListOf(Page()!.View!)!;
+        list.Delegate!.ItemSelected(list, path);
+    }
+
+    // The card of the presets stands in a section of its own, with the picture of the preset in use.
+    private string? PresetCardDiffers()
+    {
+        if (TitlePage().Settings?.Presets is not { Preset: not null })
+        {
+            return "the card has no preset";
+        }
+
+        return PathOnTheTitlePage(cell => cell is PresetCardCell) is not { } path ? "it has no card of the presets"
+            : ((PresetCardCell)ListOf(Page()!.View!)!.CellForItem(path)!).Picture is null ? "the card has no picture"
+            : null;
     }
 
     // A row that goes still shows its text for a moment, so the list itself has to say that the reset is there.
     private string? ResetDiffers() =>
         !TitlePage().Settings!.CanReset ? "no value is the title's own"
-        : TitleDiffers()
-            ?? (ListOf(Page()!.View!)!.NumberOfSections() > SectionOfTheReset ? null : "the list has no reset");
+        : TitleDiffers() ?? (PathOnTheTitlePage(IsTheReset) is null ? "the list has no reset" : null);
 
     // The switch of the declaration is in the last row.
     private UISwitch Switch()
@@ -243,7 +280,8 @@ internal sealed partial class NativePageWalk
             wanted.AddRange([settings.Header, settings.Note, settings.CanReset ? settings.ResetText : string.Empty]);
             wanted.AddRange(settings.Rows.SelectMany(row => (string[])[row.Name, row.Value, row.MarkText]));
             wanted.AddRange([
-                settings.Presets?.Name ?? string.Empty, settings.Presets?.Value ?? string.Empty, settings.Advanced.Name,
+                settings.Presets?.Name ?? string.Empty, settings.Presets?.Value ?? string.Empty,
+                settings.Presets?.Kind ?? string.Empty, settings.Advanced.Name,
             ]);
         }
 

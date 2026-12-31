@@ -24,12 +24,6 @@ internal sealed partial class NativePageWalk(
     private const int Smallest = 44;
     private const int MostDifferences = 3;
 
-    // The import copies the program's files, one of them of 1.2 GB, before its page comes.
-    private const int SecondsOfAnImport = 90;
-
-    // On the page of a title, after the head and the settings.
-    private const int SectionOfTheReset = 2;
-
     // The height of iOS's bar without a large title.
     private const int HeightOfTheButtons = 54;
 
@@ -363,12 +357,11 @@ internal sealed partial class NativePageWalk(
             : view.Subviews.Select(ButtonIn).FirstOrDefault(found => found is not null);
 
     // Waits until nothing differs any more, as the pages draw and move after their view models changed. What still
-    // differs then is said, and the walk goes on, so that one run says more than its first trouble. A step that is
-    // right ends at once, so the seconds only have to be enough for a Mac that has far more to do than it can.
-    private async Task UntilAsync(Func<string?> differs, string what, int seconds = 15)
+    // differs then is said, and the walk goes on, so that one run says more than its first trouble.
+    private async Task UntilAsync(Func<string?> differs, string what)
     {
         string? difference = null;
-        for (var attempt = 0; attempt < seconds * 20; attempt++)
+        for (var attempt = 0; attempt < 100; attempt++)
         {
             try
             {

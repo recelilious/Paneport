@@ -204,7 +204,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         }
 
         _input.IsBlocked = true;
-        Menu.Refresh();
+        Menu.Enter();
         IsMenuOpen = true;
         Controls.EndAdjusting();
         Controls.EndTrying();

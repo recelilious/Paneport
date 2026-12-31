@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
+using Paneport.Core.Storage;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Tests.Fakes;
@@ -280,21 +282,95 @@ public sealed class PresetsPageTests : IDisposable
     }
 
     [Fact]
-    public async Task TheTitlesSettingsHaveARowThatOpensThePage()
+    public async Task TheTitlesSettingsHaveACardOfThePresetInUse()
     {
         var navigator = new Core.Tests.FakeNavigator();
-        var settings = new TitleSettingsViewModel(
-            _id, "Orchard", _workspace.Compat, 60, null, navigator, _log, _pages);
+        var settings = TitleSettings(navigator);
         await settings.LoadAsync(Token);
-        Assert.Equal(("Presets", "Full screen"), (settings.Presets!.Name, settings.Presets.Value));
+        var card = settings.Presets!;
+        Assert.Equal(("Presets", "Full screen", "Gamepad controls"), (card.Name, card.Value, card.Kind));
+        Assert.Equal(ShippedPresets.FullScreen, ShippedPresets.Names.Single(
+            name => ShippedPresets.Find(name)!.Name == card.Preset!.Name));
         Assert.False(settings.CanReset);
 
-        await _library.ChooseAndUseAsync(_id, "halves");
+        await _library.ChooseAndUseAsync(_id, "trackpad");
         await settings.LoadAsync(Token);
 
-        Assert.Equal("Left and right half", settings.Presets.Value);
+        Assert.Equal(("Trackpad", "Keyboard and mouse controls"), (card.Value, card.Kind));
+        Assert.Equal("Trackpad", card.Preset!.Name);
         Assert.True(settings.CanReset);
         Assert.Null(new TitleSettingsViewModel(_id, "Orchard", _workspace.Compat, 60, null, navigator, _log).Presets);
+    }
+
+    // The picture is drawn from the object, which a reading that finds the same must therefore keep.
+    [Fact]
+    public async Task ThePresetOfTheCardStaysTheSameObjectWhileItReadsTheSame()
+    {
+        await _workspace.Presets.SaveAsync(new OwnPreset("own-kite", _id, Gamepad("Kite")), Token);
+        await _library.ChooseAsync(_id, "own-kite");
+        var settings = TitleSettings(new Core.Tests.FakeNavigator());
+        await settings.LoadAsync(Token);
+        var card = settings.Presets!;
+        var first = card.Preset;
+
+        await settings.LoadAsync(Token);
+
+        Assert.Same(first, card.Preset);
+
+        await _workspace.Presets.SaveAsync(new OwnPreset("own-kite", _id, Gamepad("Kite") with { Size = 120 }), Token);
+        await settings.LoadAsync(Token);
+
+        Assert.NotSame(first, card.Preset);
+        Assert.Equal(120, card.Preset!.Size);
+    }
+
+    [Fact]
+    public async Task TheCardIsEmptyWhenTheSettingsCannotBeRead()
+    {
+        await _library.ChooseAndUseAsync(_id, "halves");
+        var settings = TitleSettings(new Core.Tests.FakeNavigator());
+        await settings.LoadAsync(Token);
+        Assert.Equal("Left and right half", settings.Presets!.Value);
+        var file = Assert.Single(Directory.GetFiles(
+            _workspace.Storage.PathOf(StorageLayout.Compat), "steam-*.json", SearchOption.AllDirectories));
+        File.Delete(file);
+        Directory.CreateDirectory(file);
+
+        await settings.LoadAsync(Token);
+
+        Assert.Equal((null, "", ""), (settings.Presets.Preset, settings.Presets.Value, settings.Presets.Kind));
+    }
+
+    [Fact]
+    public async Task TheCardOfATitleOpensThePageOfItsPresets()
+    {
+        var navigator = new Core.Tests.FakeNavigator();
+        var settings = TitleSettings(navigator);
+        await settings.LoadAsync(Token);
+
+        await ((IAsyncRelayCommand)settings.Presets!.Open).ExecuteAsync(null);
+
+        Assert.IsType<PresetsPageViewModel>(Assert.Single(navigator.Pushed));
+    }
+
+    [Fact]
+    public async Task TheDefaultsHaveTheCardBetweenTheControlsAndTheAdvancedSettings()
+    {
+        var navigator = new Core.Tests.FakeNavigator();
+        var page = new DefaultsPageViewModel(
+            _workspace.UserDefaults, new FakeSettingsStore(), 120, null, navigator, _log, _pages);
+        page.NotifyShown();
+        await page.LoadAsync(Token);
+
+        Assert.Equal(["picture", "controls", "presets", "advanced"], page.Groups.Select(group => group.Key));
+        var group = page.Groups[2];
+        var card = Assert.IsType<PresetCardViewModel>(Assert.Single(group.Rows));
+        Assert.Equal(("Presets", "Presets", "Full screen"), (group.Header, card.Name, card.Value));
+        Assert.Equal("Gamepad controls", card.Kind);
+
+        await ((IAsyncRelayCommand)card.Open).ExecuteAsync(null);
+
+        Assert.IsType<PresetsPageViewModel>(Assert.Single(navigator.Pushed));
     }
 
     private static ControlPreset Gamepad(string name) =>
@@ -315,6 +391,9 @@ public sealed class PresetsPageTests : IDisposable
         Tap(menu, text);
         await page.Changed;
     }
+
+    private TitleSettingsViewModel TitleSettings(Core.Tests.FakeNavigator navigator) =>
+        new(_id, "Orchard", _workspace.Compat, 60, null, navigator, _log, _pages);
 
     private async Task<PresetsPageViewModel> OpenAsync(TitleId? place)
     {

@@ -31,6 +31,7 @@ internal sealed class RowsListContents
         list.RegisterClassForCell(typeof(InputCheckTextCell), nameof(InputCheckTextRow));
         list.RegisterClassForCell(typeof(PadCell), nameof(InputCheckPadViewModel));
         list.RegisterClassForCell(typeof(PlainRowCell), nameof(PlainRowViewModel));
+        list.RegisterClassForCell(typeof(PresetCardCell), nameof(PresetCardViewModel));
         list.RegisterClassForCell(typeof(PresetCell), nameof(PresetRowViewModel));
         list.RegisterClassForCell(typeof(SettingCell), nameof(SettingRowViewModel));
         list.RegisterClassForCell(typeof(StepperCell), nameof(StepperRowViewModel));
@@ -84,6 +85,7 @@ internal sealed class RowsListContents
     {
         PlainRowViewModel row => row.Command,
         DownloadItemViewModel download => download.OpenCommand,
+        PresetCardViewModel card => card.Open,
         PresetRowViewModel preset => preset.Choose,
         _ => null,
     };
@@ -121,6 +123,9 @@ internal sealed class RowsListContents
                 break;
             case PlainRowViewModel plain:
                 ((PlainRowCell)cell).Show(plain);
+                break;
+            case PresetCardViewModel card:
+                ((PresetCardCell)cell).Show(card);
                 break;
             case PresetRowViewModel preset:
                 ((PresetCell)cell).Show(preset);

@@ -7,7 +7,10 @@ using Paneport.Core.Controls;
 
 namespace Paneport.Core.ViewModels.Shelf;
 
-/// <summary>A row of one control preset, with its little picture and its menu.</summary>
+/// <summary>
+/// One control preset with its little picture: a row of the page of the presets, with a menu, or a card of the menu in
+/// a game, without one.
+/// </summary>
 public sealed partial class PresetRowViewModel : RowViewModel
 {
     internal PresetRowViewModel(ControlPreset preset, ICommand choose)
@@ -25,11 +28,11 @@ public sealed partial class PresetRowViewModel : RowViewModel
     [ObservableProperty]
     public partial string Detail { get; internal set; } = string.Empty;
 
-    /// <summary>Gets whether it is the default of its kind.</summary>
+    /// <summary>Gets whether it is the default of its kind, or in a game the one in use.</summary>
     [ObservableProperty]
     public partial bool IsChosen { get; internal set; }
 
-    /// <summary>Gets what makes it the default of its kind.</summary>
+    /// <summary>Gets what makes it the default of its kind, or in a game the one in use.</summary>
     public ICommand Choose { get; }
 
     /// <summary>Gets the sections of the menu. The list is a new one only when an entry changed.</summary>

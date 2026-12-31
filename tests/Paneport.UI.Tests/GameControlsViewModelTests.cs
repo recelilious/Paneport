@@ -549,13 +549,12 @@ public sealed class GameControlsViewModelTests
 
         // Another preset of keys on the screen leaves it alone, one of the gamepad is taken.
         overlay.OpenMenuCommand.Execute(null);
-        var row = Assert.IsType<SettingRowViewModel>(overlay.Menu.Rows[0]);
-        await ChooseAsync(row, "Trackpad");
+        await ChooseAsync(overlay, "Trackpad");
         Assert.Same(given, game.Input.ControllerPreset);
-        await ChooseAsync(row, "Beside the picture");
+        await ChooseAsync(overlay, "Beside the picture");
         var beside = game.Input.ControllerPreset;
         Assert.Equal("Beside the picture", beside?.Name);
-        await ChooseAsync(row, "Left and right half");
+        await ChooseAsync(overlay, "Left and right half");
         Assert.Same(beside, game.Input.ControllerPreset);
 
         game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 7, 0));
@@ -760,10 +759,14 @@ public sealed class GameControlsViewModelTests
     private static TitlePlaySettings Kept(GameFixture game) =>
         new(game.Workspace.Compat, game.Fakes.Log, game.Workspace.Presets, game.Fakes.Settings);
 
-    private static async Task ChooseAsync(SettingRowViewModel row, string preset)
+    // By a card of the menu's page of the presets, which the row opens once the list is read.
+    private static async Task ChooseAsync(GameOverlayViewModel overlay, string preset)
     {
-        await UntilAsync(() => Task.FromResult(row.CanChange));
-        row.Menu.SelectMany(section => section).Single(item => item.Text == preset).Command.Execute(null);
+        var row = Assert.IsType<ButtonRowViewModel>(overlay.Menu.Rows[0]);
+        await UntilAsync(() => Task.FromResult(row.IsEnabled));
+        row.Command.Execute(null);
+        overlay.Menu.PresetGroups.SelectMany(group => group.Rows).Cast<PresetRowViewModel>()
+            .Single(card => card.Name == preset).Choose.Execute(null);
     }
 
     private static GameOverlayViewModel Overlay(GameFixture game) =>

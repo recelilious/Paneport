@@ -194,7 +194,7 @@ internal sealed class ControlsPanel : OverGameSheet
     }
 
     // Black on white, as the way back to the game in the menu.
-    private static UIButtonConfiguration WhiteButton()
+    public static UIButtonConfiguration WhiteButton()
     {
         var configuration = GameMenuRow.PaleButton();
         configuration.BaseBackgroundColor = UIColor.White;

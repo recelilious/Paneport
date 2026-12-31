@@ -152,11 +152,10 @@ internal static class SampleGames
             ]);
     }
 
-    // The title that the app brings. The simulator has no Windows program, so an invented file is in its place, with
-    // bytes that no other one has: its reviewed entry knows it by them, and would take another program for it.
+    // The title that the app brings. The simulator has no Windows program, so an invented file is in its place.
     private static void SaveTheGameCheck(string reviewed, string folder)
     {
-        var bytes = AddProgram(folder, GameCheck.Program, ".check");
+        var bytes = AddProgram(folder, GameCheck.Program);
         Save(reviewed, CompatLayer.Bundled, new TitleEntry
         {
             Id = new TitleEntryId
@@ -234,17 +233,11 @@ internal static class SampleGames
         AddProgram(Path.Combine(importFolder, "Plum Engine"), "Plum.exe");
     }
 
-    private static byte[] AddProgram(string folder, string path, params string[] sections)
+    private static byte[] AddProgram(string folder, string path)
     {
         var file = Path.Combine(folder, path);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var image = new SyntheticImage();
-        foreach (var section in sections)
-        {
-            image.ExtraSections.Add(section);
-        }
-
-        var bytes = image.Build();
+        var bytes = new SyntheticImage().Build();
         File.WriteAllBytes(file, bytes);
         return bytes;
     }

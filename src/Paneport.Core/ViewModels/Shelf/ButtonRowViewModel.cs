@@ -15,6 +15,13 @@ public sealed partial class ButtonRowViewModel : RowViewModel
     /// <summary>Gets what the button does.</summary>
     public ICommand Command { get; }
 
+    /// <summary>Gets whether the button opens a page, which its sign says.</summary>
+    public bool OpensPage { get; internal init; }
+
+    /// <summary>Gets whether the button can be pressed.</summary>
+    [ObservableProperty]
+    public partial bool IsEnabled { get; internal set; } = true;
+
     /// <summary>Gets what the button says.</summary>
     [ObservableProperty]
     public partial string ButtonText { get; internal set; } = string.Empty;

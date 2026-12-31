@@ -260,7 +260,7 @@ done
 pe_count=0
 skipped=0
 # Copies the PE modules of the folder $1 into the folder $2, with one cp for all of them, which clones
-# each file (-c) where the volume can: with a cp for each, the 1,580 modules took 20 s.
+# each file where the volume can: with a cp for each, the 1,580 modules took 20 s.
 copy_modules() {
     local from=$1 to=$2 file
     local modules=()
@@ -275,7 +275,7 @@ copy_modules() {
         esac
     done
     [ ${#modules[@]} -gt 0 ] || fail "$from holds no PE module."
-    cp -c "${modules[@]}" "$to/"
+    cp -c "${modules[@]}" "$to/" 2> /dev/null || cp "${modules[@]}" "$to/"
     pe_count=$((pe_count + ${#modules[@]}))
 }
 folders=(aarch64-windows)
@@ -301,29 +301,14 @@ replace_modules() {
 [ -z "$dxmt_i386" ] || replace_modules "$dxmt_i386" "$out/wine/i386-windows"
 say "$pe_count PE modules, with i386 ones: $([ -n "$pe32" ] && echo yes || echo no), with FEX's: $([ -n "$fex" ] && echo yes || echo no), with DXMT's: $([ -n "$dxmt" ] && echo yes || echo no); $skipped other files left out"
 
-# The debug sections of the PE modules, which hold DWARF, are most of their size (1.6 GB for the
-# 748 modules of a Wine build, which an app cannot carry). With --strip, the tool removes them
-# from the copies: no section that holds code or data, and no table that the loader reads, is
-# touched. An i386 module loses its symbol table too, which nothing reads at run time: there clang
-# names a variable of a function <function>@<bytes of arguments>.<variable>, which has the form of
-# an e-mail address, and tools/ScanPackage.cs found hundreds of them. strip_module of
-# make-template-prefix.sh does the same, since the template's copies must stay identical to these.
-# A module that the tool cannot strip stays whole, and is named. The tool runs on as many modules at once
-# as the Mac has cores: one after the other, they took 40 s.
-strip_modules='tool=$1 option=$2
-shift 2
-for file in "$@"; do
-    "$tool" "$option" "$file" 2> /dev/null || printf "%s\n" "${file##*/}"
-done'
+# With --strip, the copies of the PE modules lose their debug sections, which are most of their size,
+# as those of the template prefix do (strip-modules.sh). A module that the tool cannot strip stays
+# whole, and is named.
 if [ -n "$strip" ]; then
-    cores=$(getconf _NPROCESSORS_ONLN)
     for folder in "${folders[@]}"; do
         before=$(du -sk "$out/wine/$folder" | cut -f 1)
-        option=--strip-debug
-        [ "$folder" != i386-windows ] || option=--strip-all
         modules=("$out/wine/$folder"/*)
-        kept=$(printf '%s\0' "${modules[@]}" |
-            xargs -0 -n 16 -P "$cores" bash -c "$strip_modules" strip_modules "$strip" "$option" | sort)
+        kept=$(printf '%s\0' "${modules[@]}" | "$(dirname "$0")/strip-modules.sh" "$strip" | sed 's|.*/||')
         stripped=$((${#modules[@]} - $(grep -c . <<< "$kept" || true)))
         say "stripped the debug sections of $stripped PE modules of $folder, $before KiB to $(du -sk "$out/wine/$folder" | cut -f 1) KiB"
         [ -z "$kept" ] || say "note: the tool could not strip: ${kept//$'\n'/ }"

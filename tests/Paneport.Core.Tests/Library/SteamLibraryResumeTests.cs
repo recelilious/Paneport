@@ -95,6 +95,7 @@ public sealed class SteamLibraryResumeTests
     [Theory]
     [InlineData("MoveFiles")]
     [InlineData("ReplaceManifests")]
+    [InlineData("SteamFacts")]
     [InlineData("AppManifest")]
     [InlineData("DeleteDownload")]
     public async Task AnAppEndedAtAStepOfTheCommitOfAnInstallFinishesItNextTime(string stepName)

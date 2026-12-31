@@ -49,6 +49,9 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         await StepAsync(CommitStep.ReplaceManifests).ConfigureAwait(false);
         InstallCommit.ReplaceManifests(folder, installedFolder, versions);
 
+        await StepAsync(CommitStep.SteamFacts).ConfigureAwait(false);
+        await SaveSteamFactsAsync(manifests, installedFolder, target).ConfigureAwait(false);
+
         await StepAsync(CommitStep.AppManifest).ConfigureAwait(false);
         await env.SaveAppManifest(ManifestOf(plan), CancellationToken.None).ConfigureAwait(false);
         env.MarkBackups();
@@ -58,6 +61,25 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
     }
 
     private KeepAside Keep() => new(env.Folders.KeptOf(record.AppId), env.Log);
+
+    // What Steam said of the build, beside its manifests (section 6). It comes before the app
+    // manifest, so that an installed title of this version has it.
+    private async Task SaveSteamFactsAsync(IReadOnlyList<DepotManifestData> manifests, string installedFolder, string target)
+    {
+        if (record.SteamFacts is not { } steam)
+        {
+            return;
+        }
+
+        var (programs, folders) = InstalledSteamFactsFile.SpellingsOf(target, manifests, steam.Launch);
+        var facts = new InstalledSteamFacts(
+            InstalledSteamFactsFile.CurrentFormat,
+            [.. record.Depots.Select(static depot => new InstalledSteamDepot(depot.DepotId, depot.ManifestId, depot.CustomExecutable))],
+            steam,
+            programs,
+            folders);
+        await InstalledSteamFactsFile.WriteAsync(env.Files, installedFolder, facts, CancellationToken.None).ConfigureAwait(false);
+    }
 
     private Task StepAsync(CommitStep step) =>
         env.CommitHook is { } hook ? hook(step, env.AbandonToken) : Task.CompletedTask;

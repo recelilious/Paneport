@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Paneport.Core.Steam;
 
 namespace Paneport.Core.Downloads;
 
@@ -24,6 +26,11 @@ internal sealed class DownloadRecord
     public string Language { get; set; } = string.Empty;
 
     public List<DownloadDepot> Depots { get; set; } = [];
+
+    // What Steam's app information said when the download was asked for, or when its manifests
+    // changed. Null for a download that an older version began, which gets no facts.json.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SteamAppFacts? SteamFacts { get; set; }
 
     public DownloadKind Kind { get; set; }
 
@@ -57,7 +64,8 @@ internal sealed class DownloadRecord
         InstallFolder = InstallFolder,
         BuildId = BuildId,
         Language = Language,
-        Depots = [.. Depots.Select(static depot => new DownloadDepot { AppId = depot.AppId, DepotId = depot.DepotId, ManifestId = depot.ManifestId, Size = depot.Size })],
+        Depots = [.. Depots.Select(static depot => new DownloadDepot { AppId = depot.AppId, DepotId = depot.DepotId, ManifestId = depot.ManifestId, Size = depot.Size, CustomExecutable = depot.CustomExecutable })],
+        SteamFacts = SteamFacts,
         Kind = Kind,
         StartedByUser = StartedByUser,
         StartedUtc = StartedUtc,
@@ -102,6 +110,12 @@ internal sealed class DownloadRecord
             || record.WrittenBytes > (record.TotalBytes ?? 0))
         {
             return null;
+        }
+
+        // Damaged facts say nothing, and the download goes on without them.
+        if (record.SteamFacts is { } facts && !facts.IsWhole())
+        {
+            record.SteamFacts = null;
         }
 
         return record;

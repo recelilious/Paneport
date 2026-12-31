@@ -396,7 +396,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             _owned.Refresh(app, record.Language);
             var choice = DepotChoice.Choose(app, record.Language, InstallPath.IsFolderName);
             return choice.CanInstall
-                ? new RefreshedDepots([.. choice.Depots.Select(static depot => new DownloadDepot(depot.Version, depot.Size ?? 0))], app.BuildId ?? 0)
+                ? new RefreshedDepots([.. choice.Depots.Select(static depot => new DownloadDepot(depot.Version, depot.Size ?? 0))], app.BuildId ?? 0) { SteamFacts = app.Facts }
                 : null;
         }
         catch (SteamStepException)

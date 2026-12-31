@@ -23,6 +23,7 @@ internal sealed class EntrySink(DownloadQueue queue, QueueEntry entry) : IRunSin
     {
         entry.Record.Depots = record.Depots;
         entry.Record.BuildId = record.BuildId;
+        entry.Record.SteamFacts = record.SteamFacts;
         entry.Record.Phase = record.Phase;
     });
 }

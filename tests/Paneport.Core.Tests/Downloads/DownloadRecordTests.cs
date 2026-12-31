@@ -3,7 +3,9 @@
 
 using System.Text;
 using Paneport.Core.Downloads;
+using Paneport.Core.Steam;
 using Xunit;
+using static Paneport.Core.Tests.Launch.SteamFactsSamples;
 
 namespace Paneport.Core.Tests.Downloads;
 
@@ -53,6 +55,48 @@ public sealed class DownloadRecordTests
         Assert.Equal(2, read.Depots.Count);
         Assert.Equal(new DepotVersion(4_100_000_100, 4_100_000_101, 9_000_000_000_000_000_001), read.Depots[0].Version);
         Assert.Equal(5_000_000_000ul, read.Depots[0].Size);
+    }
+
+    [Fact]
+    public void TheNotedFlagsAndWhatSteamSaidSurviveAndAreCopied()
+    {
+        var record = Sample();
+        record.Depots[0].CustomExecutable = true;
+        record.Depots[1].CustomExecutable = false;
+        record.SteamFacts = Facts(Option(description: "Play")) with { Keys = new(SteamKeyState.Found, SteamKeyState.NotFound, SteamKeyState.NotRead) };
+
+        var read = DownloadRecord.Parse(record.Clone().ToBytes())!.Clone();
+
+        Assert.Equal([true, false], read.Depots.Select(depot => depot.CustomExecutable));
+        Assert.Equal(record.SteamFacts.Keys, read.SteamFacts!.Keys);
+        Assert.Equal("Play", Assert.Single(read.SteamFacts.Launch).Description);
+    }
+
+    // What an older version wrote has neither member, and what it reads of a newer file it skips.
+    [Fact]
+    public void ARecordWithoutTheNewMembersReadsAndAnUnknownMemberIsSkipped()
+    {
+        var text = Encoding.UTF8.GetString(Sample().ToBytes());
+        Assert.DoesNotContain("customExecutable", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("steamFacts", text, StringComparison.Ordinal);
+
+        var newer = text.Replace("\"format\": 1", "\"format\": 1, \"laterMember\": { \"a\": [1] }", StringComparison.Ordinal);
+        var read = DownloadRecord.Parse(Encoding.UTF8.GetBytes(newer));
+
+        Assert.NotNull(read);
+        Assert.Null(read.SteamFacts);
+        Assert.All(read.Depots, depot => Assert.Null(depot.CustomExecutable));
+    }
+
+    [Fact]
+    public void FactsThatAreNotWholeAreDroppedAndTheRecordStays()
+    {
+        var text = Encoding.UTF8.GetString(Sample().ToBytes()).Replace("\"format\": 1", "\"format\": 1, \"steamFacts\": {}", StringComparison.Ordinal);
+
+        var read = DownloadRecord.Parse(Encoding.UTF8.GetBytes(text));
+
+        Assert.NotNull(read);
+        Assert.Null(read.SteamFacts);
     }
 
     [Fact]

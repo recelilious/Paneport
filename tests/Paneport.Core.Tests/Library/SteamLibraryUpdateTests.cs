@@ -192,6 +192,7 @@ public sealed class SteamLibraryUpdateTests
     [Theory]
     [InlineData("ApplyUpdate")]
     [InlineData("ReplaceManifests")]
+    [InlineData("SteamFacts")]
     [InlineData("AppManifest")]
     [InlineData("DeleteDownload")]
     public async Task AnAppEndedAtAStepOfTheCommitOfAnUpdateFinishesItNextTime(string stepName)

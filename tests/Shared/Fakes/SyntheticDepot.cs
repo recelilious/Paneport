@@ -31,6 +31,9 @@ internal sealed class SyntheticDepot
 
     public ulong ManifestId { get; }
 
+    // Whether a file of the depot has the flag CustomExecutable, as a manifest from Steam says.
+    public bool HasCustomExecutable { get; set; }
+
     // The names of the files that were added, as they were given.
     public IReadOnlyCollection<string> FileNames => _fileContent.Keys;
 
@@ -103,7 +106,7 @@ internal sealed class SyntheticDepot
         return this;
     }
 
-    public DepotManifestData Manifest() => new(DepotId, ManifestId, [.. _entries]);
+    public DepotManifestData Manifest() => new(DepotId, ManifestId, [.. _entries]) { HasCustomExecutable = HasCustomExecutable };
 
     public DepotVersion Version(uint appId = DefaultAppId) => new(appId, DepotId, ManifestId);
 

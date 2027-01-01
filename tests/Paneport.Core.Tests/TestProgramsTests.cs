@@ -3,13 +3,15 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using Paneport.Core.Tests.Compat;
 using Paneport.DeviceTest;
 using Xunit;
 
 namespace Paneport.Core.Tests;
 
 // The check of the bundled Windows test programs (tests/device/TestPrograms.cs).
-public sealed class TestProgramsTests : IDisposable
+public sealed partial class TestProgramsTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("paneport-test-programs-").FullName;
 
@@ -81,6 +83,70 @@ public sealed class TestProgramsTests : IDisposable
         Assert.Equal(["--seconds", "600"], gate.Arguments);
         Assert.Contains("10 minutes", gate.Description, StringComparison.Ordinal);
         Assert.DoesNotContain("attaches no display", programs.Programs.Single(program => program.Name == "window.exe").Description, StringComparison.Ordinal);
+    }
+
+    // S8.4.10: one opening of the app runs all graphics checks, so the rows of the runner come before
+    // the programs that it starts, and they need no display.
+    [Fact]
+    public void TheRunnerOfTheGraphicsChecksComesBeforeThem()
+    {
+        Put("console.exe", "d3d11_draws.exe", "window.exe", "in_turn.exe");
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(
+            ["console.exe", "in_turn.exe graphics", "in_turn.exe graphics32", "window.exe", "d3d11_draws.exe", "d3d11_draws.exe bc"],
+            programs.Programs.Select(program => program.Name));
+        var runners = programs.Programs.Where(program => program.File == "in_turn.exe").ToList();
+        Assert.Equal(["graphics"], runners[0].Arguments);
+        Assert.Equal(["graphics32"], runners[1].Arguments);
+        Assert.All(runners, program => Assert.False(program.UsesDisplay));
+        Assert.All(runners, program => Assert.Contains("shows nothing", program.Description, StringComparison.Ordinal));
+    }
+
+    // Where the package lacks a program that the runner starts, the phone finds out only in the run. So
+    // the list in the runner's source, the 32-bit programs that the package gets and the rows here
+    // have to agree.
+    [Fact]
+    public void ThePackageHoldsEveryProgramThatTheRunnerStarts()
+    {
+        var source = File.ReadAllText(CompatTestFiles.Repository("tests", "win32", "programs", "in_turn.c")).ReplaceLineEndings("\n");
+        var start = source.IndexOf("graphics[] = {", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var list = source[start..source.IndexOf("\n};", start, StringComparison.Ordinal)];
+        var runs = RunOfList().Matches(list).Select(match => (File: match.Groups[1].Value, Arguments: match.Groups[2].Value)).ToList();
+        var script = File.ReadAllText(CompatTestFiles.Repository("eng", "mac", "stage-test-programs.sh"));
+        var staged = StagedPrograms().Match(script).Groups[1].Value.Split(' ');
+        Put(["in_turn.exe", .. runs.Select(run => run.File).Distinct(), .. runs.Select(run => "x86_" + run.File).Distinct()]);
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(runs.Count, list.Split(".file").Length - 1);
+        Assert.Contains($" {runs.Count} runs ", programs.Programs.Single(program => program.Name == "in_turn.exe graphics").Description, StringComparison.Ordinal);
+        Assert.All(runs, run => Assert.Contains(Path.GetFileNameWithoutExtension(run.File), staged));
+        Assert.All(programs.Programs, program => Assert.NotEmpty(program.Description));
+    }
+
+    // The 32-bit programs that in_turn.exe graphics32 starts (eng/mac/stage-test-programs.sh) have a
+    // row of their own too, and none needs the display.
+    [Fact]
+    public void The32BitGraphicsChecksHaveDescriptions()
+    {
+        string[] files =
+        [
+            "x86_dxgi_calls.exe", "x86_d3d11_calls.exe", "x86_d3d11_draws.exe", "x86_d3d11_scenes.exe", "x86_d3d11_compute.exe", "x86_direct2d.exe",
+            "x86_d3d10_draws.exe", "x86_d3d10_stream.exe", "x86_d3d11_edges.exe", "x86_d3d11_rules.exe", "x86_d3d11_stages.exe",
+        ];
+        Put(files);
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(files.Order(StringComparer.Ordinal), programs.Programs.Select(program => program.Name).Order(StringComparer.Ordinal));
+        Assert.All(programs.Programs, program => Assert.NotEmpty(program.Description));
+        Assert.All(programs.Programs, program => Assert.False(program.UsesDisplay));
     }
 
     // S7.3.1: the two loader programs come after the others, each with a description, and neither
@@ -267,4 +333,10 @@ public sealed class TestProgramsTests : IDisposable
 
         File.WriteAllText(Path.Combine(_folder, TestPrograms.SumsFile), sums.ToString());
     }
+
+    [GeneratedRegex("""\{\.file = "([a-z0-9_]+\.exe)", \.arguments = "([^"]*)"\}""", RegexOptions.CultureInvariant)]
+    private static partial Regex RunOfList();
+
+    [GeneratedRegex("""^x86_programs="([^"]+)"$""", RegexOptions.CultureInvariant | RegexOptions.Multiline)]
+    private static partial Regex StagedPrograms();
 }

@@ -5,6 +5,7 @@ using System.Diagnostics;
 using CoreGraphics;
 using Paneport.Core.Library;
 using Paneport.Core.ViewModels;
+using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
 using UIKit;
 

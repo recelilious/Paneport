@@ -369,18 +369,45 @@ static void check_modes(struct pp_test_run *run, IDXGIOutput *display) {
            "displays: a mode of the float format is found");
 }
 
+// The middle one of the waits, which a few late ones do not move.
+static double middle_wait(const double waits[REFRESHES]) {
+    for (unsigned index = 0U; index < REFRESHES; index++) {
+        unsigned shorter = 0U;
+        for (unsigned other = 0U; other < REFRESHES; other++) {
+            if (waits[other] < waits[index] || (waits[other] == waits[index] && other < index)) {
+                shorter++;
+            }
+        }
+        if (shorter == REFRESHES / 2U) {
+            return waits[index];
+        }
+    }
+    return 0.0;
+}
+
+// A program that paces itself by these waits must run at the display's rate. So most of them last
+// one refresh, and not two.
 static void check_refreshes(struct pp_test_run *run, IDXGIOutput *display) {
     const unsigned rate = refresh_rate(display);
+    const double refresh = rate >= REFRESH_RATE_MIN ? 1.0 / (double)rate : 0.0;
+    double waits[REFRESHES] = {0.0};
     bool waited = SUCCEEDED(IDXGIOutput_WaitForVBlank(display)) != 0;
     const double start = seconds();
-    for (unsigned refresh = 0U; refresh < REFRESHES; refresh++) {
+    double before = start;
+    for (unsigned index = 0U; index < REFRESHES; index++) {
         waited = SUCCEEDED(IDXGIOutput_WaitForVBlank(display)) && waited;
+        const double now = seconds();
+        waits[index] = now - before;
+        before = now;
     }
-    const double time = seconds() - start;
+    const double time = before - start;
+    const double middle = middle_wait(waits);
     pp_test_line(run, "info: %u refreshes of a display with %u in a second took %.1f ms", REFRESHES,
                  rate, time * 1000.0);
-    const double least = rate >= REFRESH_RATE_MIN ? 0.8 * (double)REFRESHES / (double)rate : 0.0;
-    report(run, (waited && time >= least && time <= REFRESHES_TIME_MAX) != 0,
+    pp_test_line(run, "info: the middle one of the waits took %.1f ms", middle * 1000.0);
+    report(run,
+           (waited && time >= 0.8 * (double)REFRESHES * refresh && time <= REFRESHES_TIME_MAX &&
+            (refresh == 0.0 || middle < 1.5 * refresh)) != 0,
            "displays: WaitForVBlank waits for one refresh");
 }
 

@@ -21,6 +21,7 @@
 = dxgi: displays: the float format has the modes of the 8-bit one: pass
 = dxgi: displays: a mode of the float format is found: pass
 ~ info: 30 refreshes of a display with [0-9]+ in a second took [0-9.]+ ms
+~ info: the middle one of the waits took [0-9.]+ ms
 = dxgi: displays: WaitForVBlank waits for one refresh: pass
 ~ info: a new object waited [0-9.]+ ms from the middle of a refresh
 = dxgi: displays: a new object of the display waits for the same refreshes: pass

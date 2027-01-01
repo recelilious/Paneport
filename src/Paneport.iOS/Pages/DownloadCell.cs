@@ -52,12 +52,12 @@ internal sealed class DownloadCell : FollowingCell
         return answer;
     }
 
-    public override void ApplyLayoutAttributes(UICollectionViewLayoutAttributes layoutAttributes)
+    public override void ApplyLayoutAttributes(UICollectionViewLayoutAttributes? layoutAttributes)
     {
         base.ApplyLayoutAttributes(layoutAttributes);
         if (IsWatched)
         {
-            HeadTrace.Note($"gets {(double)layoutAttributes.Frame.Height:0}");
+            HeadTrace.Note($"gets {(double?)layoutAttributes?.Frame.Height:0}");
         }
     }
 

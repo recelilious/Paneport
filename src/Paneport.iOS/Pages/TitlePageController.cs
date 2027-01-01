@@ -45,6 +45,8 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
 
     public void Answer(bool yes) => _question.Answer(yes);
 
+    public void AnswerFirst() => _question.AnswerFirst();
+
     public override void ViewDidLoad()
     {
         base.ViewDidLoad();

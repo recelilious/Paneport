@@ -1,0 +1,1 @@
+{"program": "d3d11_rules.exe", "arguments": ["--survive", "ask"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "d3d11_rules_ask.txt"}

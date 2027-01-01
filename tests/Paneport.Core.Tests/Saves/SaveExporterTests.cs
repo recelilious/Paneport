@@ -833,7 +833,7 @@ public sealed class SaveExporterTests
         AssertLogHoldsNoPathOrName(workspace);
         Assert.Contains(
             workspace.Log.Lines,
-            line => line.Message == "Exported saves (folders 1, files 7, links left out 0).");
+            line => line.Message == "Exported saves (folders 1, files 7, links left out 0, titles not told apart 0, large files left out 0).");
     }
 
     // Whether a path is a folder or lies below it, in the form in which the exporter writes paths.

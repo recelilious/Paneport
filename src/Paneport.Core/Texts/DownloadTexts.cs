@@ -188,6 +188,9 @@ public static class DownloadTexts
         "Downloads wait while a game runs.",
         "玩游戏时下载会先暂停。");
 
+    /// <summary>Downloads wait while the saves are exported. It stands in a row, without a full stop.</summary>
+    public static string WaitingForExport => UiLanguage.Pick("Waiting until the saves are copied", "等存档拷贝完");
+
     /// <summary>Downloads wait while a game uses Steam.</summary>
     public static string SteamInUse => UiLanguage.Pick("A game is using Steam.", "有游戏正在使用 Steam。");
 

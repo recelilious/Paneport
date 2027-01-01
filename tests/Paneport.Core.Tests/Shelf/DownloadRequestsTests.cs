@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Windows.Input;
 using Paneport.Core.Library;
+using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -20,186 +22,174 @@ public sealed class DownloadRequestsTests
     private const string Name = "Harbor Lights";
 
     private readonly ShelfFixture _fixture = new();
+    private readonly FakeUiThread _ui;
 
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    public DownloadRequestsTests()
+    {
+        _ui = new FakeUiThread(_fixture.Fakes.Dispatcher);
+
+        // Only a phone on which nothing was set up opens the first start once no sign-in is found.
+        _fixture.Fakes.Settings.Saved = AppSettings.Default with { FirstStart = FirstStartProgress.Done };
+        Run(_fixture.ShowAsync);
+    }
 
     private static SteamTitle Absent => SteamSamples.Owned(Id, Name, size: 8_100_000_000);
 
-    private static SteamTitle Outdated => SteamSamples.Installed(Id, Name) with { IsUpdatePending = true };
-
-    private static InstallAnswer Lacks(SteamNeed need) => InstallAnswer.Refused("Made-up refusal.") with { Needs = need };
-
     private FakeSteamService Steam => _fixture.Fakes.Steam;
+
+    private FakeSteamLibrary Library => _fixture.Library;
 
     private PageViewModel Top => _fixture.Frame.SelectedPages.Top;
 
+    private ShelfRowViewModel Row => _fixture.Row(Name);
+
     private DownloadItemViewModel Item => Assert.Single(Assert.Single(((DownloadsPageViewModel)Top).Groups).Rows);
 
-    // A tap somewhere on a title in this state, and what it asks the library for.
-    private async Task<string> TapAsync(FrameTabKind tab, ShelfAction action)
-    {
-        await _fixture.ShowAsync();
-        await _fixture.SelectAsync(tab);
-        var status = action == ShelfAction.Resume ? InstallStatus.Paused : InstallStatus.Failed;
-        switch (action)
-        {
-            case ShelfAction.Download:
-                _fixture.Publish([Absent]);
-                break;
-            case ShelfAction.Update:
-                _fixture.Publish([Outdated]);
-                break;
-            default:
-                var install = status == InstallStatus.Paused ? InstallState.Paused(0.4) : InstallState.Failed(0.4);
-                _fixture.Publish([Absent with { Install = install }], SteamSamples.Download(Id, Name, status, 0.4));
-                break;
-        }
-
-        var row = tab == FrameTabKind.Downloads ? Item.RunCommand : _fixture.Row(Name).RunCommand;
-        await row.ExecuteAsync(null);
-        return action is ShelfAction.Download or ShelfAction.Update ? $"install {Id}" : $"resume {Id}";
-    }
-
-    // The player signs in on the page that shows. Its end comes from another thread.
-    private void SignIn()
-    {
-        var page = Assert.IsType<SignInViewModel>(Top);
-        page.UseQrCodeCommand.Execute(null);
-        _fixture.SignedIn();
-        _fixture.Library.InstallAnswer = InstallAnswer.Accepted;
-        Steam.LastAttempt!.End(new(SignInOutcome.LoggedOn, TimeSpan.Zero, TimeSpan.Zero, Problem: null));
-        Until(() => Top != page);
-    }
-
-    private void Until(Func<bool> done) => Assert.True(SpinWait.SpinUntil(
-        () =>
-        {
-            _fixture.Run();
-            return done();
-        },
-        TimeSpan.FromSeconds(10)));
+    private (string Title, string Sentence) Alert => (_fixture.Shelf.RefusalTitle, _fixture.Shelf.Refusal);
 
     // The size of an update is known only once it has begun, so it waits for another tap.
     [Theory]
-    [InlineData(FrameTabKind.Library, ShelfAction.Download, "Once you are signed in, Paneport downloads Harbor Lights (8.1 GB).")]
-    [InlineData(FrameTabKind.Library, ShelfAction.Resume, "Once you are signed in, Paneport downloads Harbor Lights (4.9 GB).")]
-    [InlineData(FrameTabKind.Library, ShelfAction.Retry, "Once you are signed in, Paneport downloads Harbor Lights (4.9 GB).")]
+    [InlineData(FrameTabKind.Library, ShelfAction.Download, "8.1 GB")]
+    [InlineData(FrameTabKind.Library, ShelfAction.Resume, "4.9 GB")]
+    [InlineData(FrameTabKind.Library, ShelfAction.Retry, "4.9 GB")]
     [InlineData(FrameTabKind.Library, ShelfAction.Update, null)]
-    [InlineData(FrameTabKind.Downloads, ShelfAction.Resume, "Once you are signed in, Paneport downloads Harbor Lights (4.9 GB).")]
-    [InlineData(FrameTabKind.Downloads, ShelfAction.Retry, "Once you are signed in, Paneport downloads Harbor Lights (4.9 GB).")]
+    [InlineData(FrameTabKind.Downloads, ShelfAction.Resume, "4.9 GB")]
+    [InlineData(FrameTabKind.Downloads, ShelfAction.Retry, "4.9 GB")]
     [InlineData(FrameTabKind.Downloads, ShelfAction.Update, null)]
-    public async Task WithoutAKeptSignInTheTapLeadsToOneAndBackAndGoesOnWhereItsSizeIsKnown(
-        FrameTabKind tab, ShelfAction action, string? goesOn)
+    public void WithoutAKeptSignInTheTapLeadsToOneAndBackAndGoesOnWhereItsSizeIsKnown(
+        FrameTabKind tab, ShelfAction action, string? size)
     {
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.SignIn);
+        Library.InstallAnswer = Lacks(SteamNeed.SignIn);
+        var call = action is ShelfAction.Download or ShelfAction.Update ? $"install {Id}" : $"resume {Id}";
 
-        var call = await TapAsync(tab, action);
+        End(Tap(tab, action));
 
-        Assert.Equal(goesOn ?? "Sign in first, then you can update Harbor Lights.", Assert.IsType<SignInViewModel>(Top).Note);
-        Assert.Equal(("", 0), (_fixture.Shelf.Refusal, Steam.ResumeCalls));
-        Assert.Equal([call], _fixture.Library.Calls);
+        Assert.Equal(
+            size is null
+                ? "Sign in first, then you can update Harbor Lights."
+                : $"Once you are signed in, Paneport downloads Harbor Lights ({size}).",
+            Assert.IsType<SignInViewModel>(Top).Note);
+        Assert.Equal(("", 0), (Alert.Sentence, Steam.ResumeCalls));
+        Assert.Equal([call], Library.Calls);
 
-        SignIn();
+        SignIn(InstallAnswer.Accepted);
 
         Assert.Equal((tab, 1), (_fixture.Frame.SelectedTab, _fixture.Frame.SelectedPages.Pages.Count));
-        Assert.Equal(goesOn is null ? [call] : [call, call], _fixture.Library.Calls);
-        Assert.Equal("", _fixture.Shelf.Refusal);
+        Assert.Equal(size is null ? [call] : [call, call], Library.Calls);
+        Assert.Equal("", Alert.Sentence);
     }
 
     [Fact]
-    public async Task ASignInThatIsLeftTakesTheTapWithIt()
+    public void ADownloadWhoseSizeIsNotKnownWaitsForAnotherTap()
     {
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.SignIn);
-        var call = await TapAsync(FrameTabKind.Library, ShelfAction.Download);
+        Library.InstallAnswer = Lacks(SteamNeed.SignIn);
+        _fixture.Publish([Absent with { Size = null }]);
+
+        End(Begin(Row.RunCommand));
+        Assert.Equal("Sign in first, then you can download Harbor Lights.", Assert.IsType<SignInViewModel>(Top).Note);
+        SignIn(InstallAnswer.Accepted);
+
+        Assert.Same(_fixture.Shelf, Top);
+        Assert.Equal([$"install {Id}"], Library.Calls);
+    }
+
+    // The attempt can still end well after the player turned away from it.
+    [Fact]
+    public void ASignInThatIsLeftTakesTheTapWithIt()
+    {
+        Library.InstallAnswer = Lacks(SteamNeed.SignIn);
+        End(Tap(FrameTabKind.Library, ShelfAction.Download));
+        var page = Assert.IsType<SignInViewModel>(Top);
+        End(Begin(page.UseQrCodeCommand));
 
         _fixture.Frame.SelectedPages.GoToRoot();
         _fixture.SignedIn();
+        Steam.LastAttempt!.End(new(SignInOutcome.LoggedOn, TimeSpan.Zero, TimeSpan.Zero, Problem: null));
         _fixture.Run();
 
-        Assert.Equal([call], _fixture.Library.Calls);
-        Assert.Equal(ShelfAction.Download, _fixture.Row(Name).Action);
+        Assert.Equal([$"install {Id}"], Library.Calls);
+        Assert.Equal(ShelfAction.Download, Row.Action);
     }
 
-    // The answer of the library is that of a session that connects or is offline; only how the connection ends differs.
     [Fact]
-    public async Task AKeptSignInConnectsAndTheRowSaysSoUntilTheDownloadIsAskedForAgain()
+    public void AKeptSignInConnectsAndTheRowSaysSoUntilTheDownloadIsAskedForAgain()
     {
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.Connection);
-        Steam.ResumeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        var tap = TapAsync(FrameTabKind.Library, ShelfAction.Download);
-        Until(() => Steam.ResumeCalls == 1);
-        var row = _fixture.Row(Name);
+        var tap = TapAndWait(FrameTabKind.Library, ShelfAction.Download);
+        var row = Row;
         Assert.Equal((ShelfAction.None, "Connecting to Steam"), (row.Action, row.Line));
-        _fixture.Library.InstallAnswer = InstallAnswer.Accepted;
-        Steam.ResumeGate.SetResult();
-        var call = await tap;
+        Assert.Equal([$"install {Id}"], Library.Calls);
 
-        Assert.Equal([call, call], _fixture.Library.Calls);
-        Assert.Equal((ShelfAction.Download, "8.1 GB", ""), (row.Action, row.Line, _fixture.Shelf.Refusal));
-        Assert.IsNotType<SignInViewModel>(Top);
+        EndTheWait(tap, InstallAnswer.Accepted);
+
+        Assert.Equal([$"install {Id}", $"install {Id}"], Library.Calls);
+        Assert.Equal((ShelfAction.Download, "8.1 GB", ""), (row.Action, row.Line, Alert.Sentence));
+        Assert.Same(_fixture.Shelf, Top);
     }
 
     [Fact]
-    public async Task AnUpdateThatWaitsForSteamKeepsItsPlaceAmongTheDownloads()
+    public void AnUpdateThatWaitsForSteamKeepsItsPlaceAmongTheDownloads()
     {
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.Connection);
-        Steam.ResumeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        var tap = TapAsync(FrameTabKind.Downloads, ShelfAction.Update);
-        Until(() => Steam.ResumeCalls == 1);
+        var tap = TapAndWait(FrameTabKind.Downloads, ShelfAction.Update);
         Assert.Equal((false, "Connecting to Steam"), (Item.HasAction, Item.Line));
-        Steam.ResumeGate.SetResult();
-        await tap;
+
+        EndTheWait(tap, InstallAnswer.Accepted);
 
         Assert.Equal((ShelfAction.Update, "Update available"), (Item.Action, Item.Line));
     }
 
     [Fact]
-    public async Task SteamOutOfReachIsSaidInTheAlertAndNoSignInIsAskedFor()
+    public void SteamOutOfReachIsSaidInTheAlertAndNoSignInIsAskedFor()
     {
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.Connection);
+        EndTheWait(TapAndWait(FrameTabKind.Library, ShelfAction.Download), Lacks(SteamNeed.Connection));
 
-        var call = await TapAsync(FrameTabKind.Library, ShelfAction.Download);
-
-        Assert.Equal(("Not downloaded", "Made-up refusal."), (_fixture.Shelf.RefusalTitle, _fixture.Shelf.Refusal));
-        Assert.Equal((1, ShelfAction.Download), (Steam.ResumeCalls, _fixture.Row(Name).Action));
-        Assert.Equal([call, call], _fixture.Library.Calls);
+        Assert.Equal(("Not downloaded", "Made-up refusal."), Alert);
+        Assert.Equal((1, ShelfAction.Download), (Steam.ResumeCalls, Row.Action));
         Assert.Same(_fixture.Shelf, Top);
     }
 
-    // The app has just started, or Steam refused the sign-in that was kept: only the try shows that there is none.
     [Fact]
-    public async Task ASignInThatTurnsOutNotToBeKeptIsAskedForOnThePageOfTheTap()
+    public void ATryToConnectThatFailsEndsTheWaitAsWell()
     {
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.Connection);
-        Steam.ResumeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tap = TapAsync(FrameTabKind.Library, ShelfAction.Download);
-        Until(() => Steam.ResumeCalls == 1);
-        await _fixture.SelectAsync(FrameTabKind.Settings);
+        var tap = TapAndWait(FrameTabKind.Library, ShelfAction.Download);
 
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.SignIn);
-        Steam.ResumeGate.SetResult();
-        await tap;
+        Steam.ResumeGate!.SetException(new IOException("/private/path"));
+        End(tap);
+
+        Assert.Equal(("Not downloaded", "Made-up refusal."), Alert);
+        Assert.Equal(ShelfAction.Download, Row.Action);
+        Assert.DoesNotContain(
+            _fixture.Fakes.Log.Lines, line => line.Message.Contains("private", StringComparison.Ordinal));
+    }
+
+    // Only the try shows that no sign-in is kept: the app has just started, or Steam refused the one that was. A player
+    // who signs out while the download waits wants neither.
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData(true, "Made up.", true)]
+    [InlineData(true, null, false)]
+    public void ASignInThatTurnsOutNotToBeKeptIsAskedForOnTheTabOfTheTap(bool? kept, string? problem, bool asks)
+    {
+        Steam.Status = new(SteamSessionState.Connecting, kept, SteamTransport.None, Problem: null);
+        var tap = TapAndWait(FrameTabKind.Library, ShelfAction.Download);
+        Run(() => _fixture.SelectAsync(FrameTabKind.Settings));
+
+        Steam.Status = new(SteamSessionState.SignedOut, SignInSaved: false, SteamTransport.None, problem);
+        EndTheWait(tap, Lacks(SteamNeed.SignIn));
 
         Assert.IsNotType<SignInViewModel>(Top);
-        await _fixture.SelectAsync(FrameTabKind.Library);
-        Assert.IsType<SignInViewModel>(Top);
+        Run(() => _fixture.SelectAsync(FrameTabKind.Library));
+        Assert.Equal(asks, Top is SignInViewModel);
+        Assert.Equal(("", ShelfAction.Download), (Alert.Sentence, Row.Action));
     }
 
     [Fact]
-    public async Task TwoDownloadsThatWaitTogetherAskForOneSignIn()
+    public void TwoDownloadsThatWaitTogetherAskForOneSignIn()
     {
-        await _fixture.ShowAsync();
+        HoldTheConnection();
         _fixture.Publish([Absent, SteamSamples.Owned(Id + 1, "Paper Harbor", size: 2_000_000_000)]);
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.Connection);
-        Steam.ResumeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var taps = Task.WhenAll(
-            _fixture.Row(Name).RunCommand.ExecuteAsync(null), _fixture.Row("Paper Harbor").RunCommand.ExecuteAsync(null));
+        var taps = Task.WhenAll(Begin(Row.RunCommand), Begin(_fixture.Row("Paper Harbor").RunCommand));
 
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.SignIn);
-        Steam.ResumeGate.SetResult();
-        await taps;
+        EndTheWait(taps, Lacks(SteamNeed.SignIn));
 
         Assert.IsType<SignInViewModel>(Top);
         Assert.Equal(2, _fixture.Frame.SelectedPages.Pages.Count);
@@ -209,90 +199,104 @@ public sealed class DownloadRequestsTests
     [Theory]
     [InlineData(SteamSessionState.Offline, 1)]
     [InlineData(SteamSessionState.Reconnecting, 0)]
-    public async Task AResumeWithoutAConnectionAsksTheSessionToConnectAgainOnlyWhereItGaveUp(
+    public void AResumeWithoutAConnectionAsksTheSessionToConnectAgainOnlyWhereItGaveUp(
         SteamSessionState state, int tries)
     {
         Steam.Status = new(state, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
-        _fixture.Library.InstallAnswer = InstallAnswer.Accepted with { Needs = SteamNeed.Connection };
+        Library.InstallAnswer = InstallAnswer.Accepted with { Needs = SteamNeed.Connection };
 
-        var call = await TapAsync(FrameTabKind.Downloads, ShelfAction.Resume);
+        End(Tap(FrameTabKind.Downloads, ShelfAction.Resume));
 
-        Assert.Equal((tries, ""), (Steam.ResumeCalls, _fixture.Shelf.Refusal));
-        Assert.Equal([call], _fixture.Library.Calls);
+        Assert.Equal((tries, ""), (Steam.ResumeCalls, Alert.Sentence));
+        Assert.Equal([$"resume {Id}"], Library.Calls);
     }
 
     // A pause has no use for a connection.
     [Fact]
-    public async Task APauseWithoutAConnectionConnectsNothing()
+    public void APauseWithoutAConnectionConnectsNothing()
     {
         Steam.Status = new(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
-        await _fixture.ShowAsync();
-        await _fixture.SelectAsync(FrameTabKind.Downloads);
+        Run(() => _fixture.SelectAsync(FrameTabKind.Downloads));
         _fixture.Publish([Absent], SteamSamples.Download(Id, Name, InstallStatus.Downloading));
 
-        await Item.RunCommand.ExecuteAsync(null);
+        End(Begin(Item.RunCommand));
 
-        Assert.Equal([$"pause {Id}"], _fixture.Library.Calls);
+        Assert.Equal([$"pause {Id}"], Library.Calls);
         Assert.Equal(0, Steam.ResumeCalls);
     }
 
     [Fact]
-    public async Task OnTheTitlesPageTheSignInLeadsBackToItAndTheDownloadGoesOn()
+    public void OnTheTitlesPageTheSignInLeadsBackToItAndTheDownloadGoesOn()
     {
-        var page = await OpenTheTitleAsync();
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.SignIn);
+        var page = OpenTheTitle();
+        Library.InstallAnswer = Lacks(SteamNeed.SignIn);
 
-        await page.ActCommand.ExecuteAsync(null);
-        Assert.Equal("Once you are signed in, Paneport downloads Harbor Lights (8.1 GB).", Assert.IsType<SignInViewModel>(Top).Note);
-        SignIn();
+        End(Begin(page.ActCommand));
+        Assert.Equal(
+            "Once you are signed in, Paneport downloads Harbor Lights (8.1 GB).",
+            Assert.IsType<SignInViewModel>(Top).Note);
+        SignIn(InstallAnswer.Accepted);
 
         Assert.Same(page, Top);
-        Assert.Equal([$"install {Id}", $"install {Id}"], _fixture.Library.Calls);
+        Assert.Equal([$"install {Id}", $"install {Id}"], Library.Calls);
         Assert.Equal((TitleAction.Download, true, ""), (page.Action, page.CanAct, page.Line));
     }
 
     [Fact]
-    public async Task OnTheTitlesPageAKeptSignInIsWaitedForAndAFailureStandsUnderTheButton()
+    public void OnTheTitlesPageAKeptSignInIsWaitedForAndAFailureStandsUnderTheButton()
     {
-        var page = await OpenTheTitleAsync();
-        _fixture.Library.InstallAnswer = Lacks(SteamNeed.Connection);
-        await page.ActCommand.ExecuteAsync(null);
-        _fixture.Run();
+        var page = OpenTheTitle();
+        EndTheWait(BeginAndWait(page.ActCommand), Lacks(SteamNeed.Connection));
         Assert.Equal(
             (TitleAction.Download, true, false, "Made-up refusal."),
             (page.Action, page.CanAct, page.IsBusy, page.Line));
 
         // What the last try said makes room for what this one waits for.
-        Steam.ResumeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tap = page.ActCommand.ExecuteAsync(null);
-        Until(() => page.IsBusy);
+        var tap = BeginAndWait(page.ActCommand);
         Assert.Equal(
-            (TitleAction.Download, false, "Connecting to Steam"), (page.Action, page.CanAct, page.Line));
-        _fixture.Library.InstallAnswer = InstallAnswer.Accepted;
-        Steam.ResumeGate.SetResult();
-        await tap;
-        _fixture.Run();
+            (TitleAction.Download, false, true, "Connecting to Steam"),
+            (page.Action, page.CanAct, page.IsBusy, page.Line));
+        EndTheWait(tap, InstallAnswer.Accepted);
 
-        Assert.Equal((2, true, false, ""), (Steam.ResumeCalls, page.CanAct, page.IsBusy, page.Line));
+        Assert.Equal((true, false, ""), (page.CanAct, page.IsBusy, page.Line));
+        Assert.Equal(("", 2), (Alert.Sentence, Steam.ResumeCalls));
         Assert.Same(page, Top);
+    }
+
+    [Theory]
+    [InlineData(SteamNeed.Connection)]
+    [InlineData(SteamNeed.SignIn)]
+    public void APageThatIsLeftDuringTheWaitLeavesTheAnswerToTheAlertOfTheLists(SteamNeed need)
+    {
+        var page = OpenTheTitle();
+        var tap = BeginAndWait(page.ActCommand);
+
+        _fixture.Frame.SelectedPages.GoToRoot();
+        EndTheWait(tap, Lacks(need));
+        if (need == SteamNeed.SignIn)
+        {
+            Assert.Equal("", Alert.Sentence);
+            SignIn(InstallAnswer.Refused("Made-up refusal."));
+        }
+
+        Assert.Equal(("Not downloaded", "Made-up refusal."), Alert);
+        Assert.Same(_fixture.Shelf, Top);
     }
 
     // The player signed out on another tab while the page was open, which took the game off the list.
     [Fact]
-    public async Task APageWhoseGameLeftTheListWithASignOutLeadsToTheSignInAndBack()
+    public void APageWhoseGameLeftTheListWithASignOutLeadsToTheSignInAndBack()
     {
         _fixture.SignedIn();
-        var page = await OpenTheTitleAsync();
+        var page = OpenTheTitle();
         Steam.Status = SteamSessionStatus.Initial with { SignInSaved = false };
-        _fixture.Library.Publish(SteamLibraryState.Empty);
-        _fixture.Run();
+        ForgetTheList();
         Assert.Equal(
             (TitleAction.SignIn, true, "Sign in to Steam", LibraryTexts.SignInToInstall),
             (page.Action, page.CanAct, page.ActionText, page.Line));
 
-        await page.ActCommand.ExecuteAsync(null);
-        SignIn();
-        _fixture.Run();
+        End(Begin(page.ActCommand));
+        SignIn(InstallAnswer.Accepted);
         Assert.Same(page, Top);
         Assert.Equal(
             (TitleAction.Download, false, true, "Reading your library from Steam"),
@@ -300,28 +304,119 @@ public sealed class DownloadRequestsTests
 
         _fixture.Publish([Absent]);
         Assert.Equal((TitleAction.Download, true, "Download (8.1 GB)"), (page.Action, page.CanAct, page.ActionText));
-        Assert.Empty(_fixture.Library.Calls);
+        Assert.Empty(Library.Calls);
     }
 
     [Fact]
-    public async Task APageWhoseGameIsInNoListOffersAnotherTryWhereSteamIsOutOfReach()
+    public void APageWhoseGameIsInNoListOffersAnotherTryWhereSteamIsOutOfReach()
     {
-        var page = await OpenTheTitleAsync();
+        var page = OpenTheTitle();
         Steam.Status = new(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
-        _fixture.Library.Publish(SteamLibraryState.Empty);
-        _fixture.Run();
+        ForgetTheList();
 
         Assert.Equal(
             (TitleAction.AskSteamAgain, true, "Try again", LibraryTexts.SteamNotReached),
             (page.Action, page.CanAct, page.ActionText, page.Line));
     }
 
-    private async Task<TitlePageViewModel> OpenTheTitleAsync()
+    private static InstallAnswer Lacks(SteamNeed need) => InstallAnswer.Refused("Made-up refusal.") with { Needs = need };
+
+    // Begins a tap in this tab on a title that offers this.
+    private Task Tap(FrameTabKind tab, ShelfAction action)
     {
-        await _fixture.ShowAsync();
-        _fixture.Publish([Absent]);
-        await _fixture.Row(Name).OpenCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Run(() => _fixture.SelectAsync(tab));
+        switch (action)
+        {
+            case ShelfAction.Download:
+                _fixture.Publish([Absent]);
+                break;
+            case ShelfAction.Update:
+                _fixture.Publish([SteamSamples.Installed(Id, Name) with { IsUpdatePending = true }]);
+                break;
+            default:
+                var (install, status) = action == ShelfAction.Resume
+                    ? (InstallState.Paused(0.4), InstallStatus.Paused)
+                    : (InstallState.Failed(0.4), InstallStatus.Failed);
+                _fixture.Publish([Absent with { Install = install }], SteamSamples.Download(Id, Name, status, 0.4));
+                break;
+        }
+
+        return Begin(tab == FrameTabKind.Downloads ? Item.RunCommand : Row.RunCommand);
+    }
+
+    // The same with a sign-in that is kept and a connection that is held: the tap waits for it.
+    private Task TapAndWait(FrameTabKind tab, ShelfAction action)
+    {
+        HoldTheConnection();
+        return Waits(Tap(tab, action));
+    }
+
+    private Task BeginAndWait(ICommand command)
+    {
+        HoldTheConnection();
+        return Waits(Begin(command));
+    }
+
+    private void HoldTheConnection()
+    {
+        Library.InstallAnswer = Lacks(SteamNeed.Connection);
+        Steam.ResumeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private Task Waits(Task tap)
+    {
         _fixture.Run();
+        Assert.False(tap.IsCompleted);
+        return tap;
+    }
+
+    // The try to connect ends, and the library then answers this.
+    private void EndTheWait(Task tap, InstallAnswer answer)
+    {
+        Library.InstallAnswer = answer;
+        Steam.ResumeGate!.SetResult();
+        End(tap);
+    }
+
+    // The player signs in on the page that shows, and the library then answers this.
+    private void SignIn(InstallAnswer answer)
+    {
+        var page = Assert.IsType<SignInViewModel>(Top);
+        End(Begin(page.UseQrCodeCommand));
+        _fixture.SignedIn();
+        Library.InstallAnswer = answer;
+        Steam.LastAttempt!.End(new(SignInOutcome.LoggedOn, TimeSpan.Zero, TimeSpan.Zero, Problem: null));
+        _ui.RunUntil(() => Top != page, TestContext.Current.CancellationToken);
+        _fixture.Run();
+    }
+
+    // As after a sign-out, or before the first list.
+    private void ForgetTheList()
+    {
+        Library.Publish(SteamLibraryState.Empty);
+        _fixture.Run();
+    }
+
+    private TitlePageViewModel OpenTheTitle()
+    {
+        _fixture.Publish([Absent]);
+        End(Begin(Row.OpenCommand));
         return Assert.IsType<TitlePageViewModel>(Top);
+    }
+
+    private Task Begin(ICommand command) => _ui.Begin(() =>
+    {
+        command.Execute(null);
+        return (command as CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)?.ExecutionTask ?? Task.CompletedTask;
+    });
+
+    private void Run(Func<Task> work) => End(_ui.Begin(work));
+
+    // Everything runs on the one UI thread, as in the app.
+    private void End(Task work)
+    {
+        _ui.RunUntil(() => work.IsCompleted, TestContext.Current.CancellationToken);
+        Assert.Null(work.Exception);
+        _fixture.Run();
     }
 }

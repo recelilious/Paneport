@@ -2044,6 +2044,7 @@ static const char numbers_hlsl[] =
     "    float4 parts;\n"
     "};\n"
     "RWStructuredBuffer<float> results : register(u0);\n"
+    "RWBuffer<float> typed : register(u1);\n"
     "groupshared float kept;\n"
     "void put(uint at, float4 values) {\n"
     "    results[at] = values.x;\n"
@@ -2112,6 +2113,8 @@ static const char numbers_hlsl[] =
     "    kept = -parts.x;\n"
     "    GroupMemoryBarrierWithGroupSync();\n"
     "    results[4] = kept;\n"
+    "    typed[0] = -part;\n"
+    "    typed[1] = 0.0 - parts.x;\n"
     "}\n";
 
 #define NUMBERS_MAX 24U
@@ -2125,8 +2128,10 @@ struct number_constants {
     float parts[4];
 };
 
-// Runs one entry and compares the numbers that it writes, which are all exact.
-static void run_numbers(struct rules *rules, const char *entry, const float *wanted, size_t count) {
+// Runs one entry and compares the numbers that it writes, which are all exact. typed is a view for
+// the second slot, or NULL.
+static void run_numbers(struct rules *rules, const char *entry, const float *wanted, size_t count,
+                        ID3D11UnorderedAccessView *typed) {
     const struct number_constants given = {
         .two = 2U,
         .three = 3,
@@ -2141,8 +2146,10 @@ static void run_numbers(struct rules *rules, const char *entry, const float *wan
     if (shader != NULL && constants != NULL && make_results(rules, &results)) {
         ID3D11DeviceContext_CSSetConstantBuffers(rules->gpu.context, 0U, 1U, &constants);
         set_uav(rules, 0U, results.view);
+        set_uav(rules, 1U, typed);
         dispatch(rules, shader, 1U);
         set_uav(rules, 0U, NULL);
+        set_uav(rules, 1U, NULL);
         if (read_buffer(rules, results.buffer, numbers, (UINT)(count * sizeof numbers[0]))) {
             expect_floats(rules, entry, numbers, wanted, count, 0.0F);
         }
@@ -2157,12 +2164,12 @@ static void numbers_subtract(struct rules *rules) {
         -1.0F,  -1.0F, -1.0F,  -2.5F, -0.75F, -1.5F, -2.25F, 1.0F, 0.0F, -1.0F,         -2.0F, 1.0F,
         -1.75F, -1.5F, -1.25F, -1.0F, -0.75F, -1.5F, -2.25F, 1.0F, 1.0F, 4294967296.0F, -1.5F, 6.0F,
     };
-    run_numbers(rules, "cs_subtract", wanted, sizeof wanted / sizeof wanted[0]);
+    run_numbers(rules, "cs_subtract", wanted, sizeof wanted / sizeof wanted[0], NULL);
 }
 
 static void numbers_bool(struct rules *rules) {
     static const float wanted[8] = {1.0F, 2.0F, -1.0F, 0.5F, -0.5F, 1.0F, -3.0F, 2.0F};
-    run_numbers(rules, "cs_bool", wanted, sizeof wanted / sizeof wanted[0]);
+    run_numbers(rules, "cs_bool", wanted, sizeof wanted / sizeof wanted[0], NULL);
 }
 
 static void numbers_assign(struct rules *rules) {
@@ -2170,19 +2177,39 @@ static void numbers_assign(struct rules *rules) {
         -1.5F, 1.0F,  6.0F,  -0.5F,  -0.75F, -1.5F,  -2.25F, 1.0F,  0.25F,
         -0.5F, 0.75F, -1.0F, -1.75F, -1.5F,  -1.25F, -1.0F,  -1.5F,
     };
-    run_numbers(rules, "cs_assign", wanted, sizeof wanted / sizeof wanted[0]);
+    run_numbers(rules, "cs_assign", wanted, sizeof wanted / sizeof wanted[0], NULL);
 }
 
 static void numbers_two_types(struct rules *rules) {
     static const float wanted[12] = {
         0.0F, 0.0F, 0.0F, 1.0F, -1.0F, -1.0F, 1.0F, -1.5F, 2.0F, -1.0F, 1.0F, 4.0F,
     };
-    run_numbers(rules, "cs_two_types", wanted, sizeof wanted / sizeof wanted[0]);
+    run_numbers(rules, "cs_two_types", wanted, sizeof wanted / sizeof wanted[0], NULL);
 }
 
 static void numbers_negated(struct rules *rules) {
     static const float wanted[5] = {-0.5F, -0.5F, -3.0F, -0.5F, -0.25F};
-    run_numbers(rules, "cs_negated", wanted, sizeof wanted / sizeof wanted[0]);
+    static const float wanted_typed[2] = {-0.5F, -0.25F};
+    const D3D11_UNORDERED_ACCESS_VIEW_DESC description = {
+        .Format = DXGI_FORMAT_R32_FLOAT,
+        .ViewDimension = D3D11_UAV_DIMENSION_BUFFER,
+        .Buffer = {.NumElements = 2U},
+    };
+    float numbers[2];
+    ID3D11UnorderedAccessView *view = NULL;
+    ID3D11Buffer *buffer =
+        plain_buffer(rules, D3D11_BIND_UNORDERED_ACCESS, sizeof wanted_typed, NULL);
+    if (buffer != NULL &&
+        made(rules, "CreateUnorderedAccessView (typed)",
+             ID3D11Device_CreateUnorderedAccessView(rules->gpu.device, (ID3D11Resource *)buffer,
+                                                    &description, &view))) {
+        run_numbers(rules, "cs_negated", wanted, sizeof wanted / sizeof wanted[0], view);
+        if (read_buffer(rules, buffer, numbers, sizeof numbers)) {
+            expect_floats(rules, "cs_negated, typed", numbers, wanted_typed, 2U, 0.0F);
+        }
+    }
+    RELEASE(view);
+    RELEASE(buffer);
 }
 
 // ---- ask: NaN -------------------------------------------------------------------------------

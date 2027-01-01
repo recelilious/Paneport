@@ -84,6 +84,7 @@ static const struct program graphics[] = {
     {.file = "direct2d.exe", .arguments = ""},
     {.file = "d3d10_draws.exe", .arguments = ""},
     {.file = "d3d10_stream.exe", .arguments = ""},
+    {.file = "d3dx_textures.exe", .arguments = ""},
     {.file = "d3d10_draws.exe", .arguments = "--survive gaps"},
     {.file = "direct2d.exe", .arguments = "--survive gaps"},
     {.file = "d3d11_rules.exe", .arguments = ""},

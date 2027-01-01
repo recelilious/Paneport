@@ -7,7 +7,7 @@
 //
 //   paneport_harness --case <file> --programs <folder> --expected <folder> --prefix <folder>
 //                    --loader <file> --logs <folder> [--mode single|pool|multi]
-//                    [--template <folder>] [--address-map small|small-unbounded]
+//                    [--template <folder>] [--address-map small|small-unbounded|phone]
 //
 // Both modes copy the program into the prefix's drive C:, at C:\paneport-tests, and run it as
 // C:\paneport-tests\<program> with the case's arguments and variables, once for each of the
@@ -22,8 +22,8 @@
 //   process, with WINEPREFIX naming the prefix, and the runs share the prefix. A session case
 //   is skipped.
 //
-// "--address-map" gives the child of pool mode the small address map of address_map.h, or the
-// planted one whose session must not start; the other modes refuse it.
+// "--address-map" gives the child of pool mode the small or the phone's address map of
+// address_map.h, or the planted one whose session must not start; the other modes refuse it.
 //
 // It prints one line: "PASS <case> (<seconds> s)", with ", <n> runs" after the seconds for a
 // case of more than one run; "FAIL <case>: <why>", which names the failed run in such a case; or
@@ -38,7 +38,8 @@
 // The child role, which only the harness itself starts:
 //
 //   paneport_harness --run-single <case file> --prefix <folder> --runtime <folder> --logs <folder>
-//                    [--jit pool] [--address-map small|small-unbounded] [--shader-cache <folder>]
+//                    [--jit pool] [--address-map small|small-unbounded|phone]
+//                    [--shader-cache <folder>]
 //                    [--expected <folder>]
 
 #include <errno.h>
@@ -87,8 +88,8 @@ typedef struct options_t {
     // "pool" when the child gets its code memory from the JIT code pool; the parent passes it
     // to the child in pool mode.
     const char *jit;
-    // "small" or "small-unbounded" for the child's address map in pool mode, which the parent
-    // passes on to the child; NULL for the process's own map.
+    // "small", "small-unbounded" or "phone" for the child's address map in pool mode, which the
+    // parent passes on to the child; NULL for the process's own map.
     const char *address_map;
     // The folder that the child gives its session as shader_cache_folder, which the parent passes
     // on to it for a case with "shader_cache"; NULL for no shader cache.
@@ -102,7 +103,7 @@ static int usage(void) {
                           "<folder> --prefix <folder> --loader <file> --logs <folder> "
                           "[--programs-x86 <folder>] [--mode single|pool|multi] "
                           "[--template <folder>] "
-                          "[--address-map small|small-unbounded]\n");
+                          "[--address-map small|small-unbounded|phone]\n");
     return 2;
 }
 
@@ -1208,8 +1209,8 @@ int main(int argc, char **argv) {
     int status = 2;
     pp_address_map_kind_t address_map = PP_ADDRESS_MAP_FULL;
     if (!pp_address_map_kind(options.address_map, &address_map)) {
-        (void)printf("ERROR %s: there is no address map %s; the maps are small and "
-                     "small-unbounded\n",
+        (void)printf("ERROR %s: there is no address map %s; the maps are small, "
+                     "small-unbounded and phone\n",
                      name, options.address_map);
     } else if (address_map != PP_ADDRESS_MAP_FULL && !is_pool_mode(&options)) {
         (void)printf("ERROR %s: --address-map needs --mode pool\n", name);

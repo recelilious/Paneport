@@ -26,7 +26,6 @@ public sealed class SaveExporterTests
     {
         using var workspace = new SaveWorkspace();
         workspace.AddUserFiles("shared");
-        workspace.AddSystemFiles("shared");
         var user = workspace.UserFolderOf("shared");
 
         var result = await workspace.Exporter().ExportAsync(null, null, CancellationToken.None);
@@ -196,8 +195,8 @@ public sealed class SaveExporterTests
         // name, a prefix without a user folder, a prefix whose only user is another one, and a file.
         workspace.AddUserFiles(".staging-shared");
         workspace.AddUserFiles("Not A Prefix");
-        workspace.Write("empty", "drive_c/windows/win.ini", "ini");
-        workspace.Write("others", "drive_c/users/Public/Desktop/shared.txt", "public");
+        workspace.Write("empty", "drive_c/windows/system32/a.dll", "dll");
+        workspace.Write("others", "drive_c/users/other/Desktop/shared.txt", "another");
         File.WriteAllText(Path.Combine(workspace.PrefixesFolder, "loose.txt"), "a file");
 
         var result = await workspace.Exporter().ExportAsync(null, null, CancellationToken.None);
@@ -329,7 +328,7 @@ public sealed class SaveExporterTests
 
         // No prefixes folder at all, as on a device that has not installed a prefix.
         var none = await exporter.ExportAsync(null, null, CancellationToken.None);
-        workspace.Write("shared", "drive_c/windows/win.ini", "ini");
+        workspace.Write("shared", "drive_c/windows/system32/a.dll", "dll");
         var withoutUser = await exporter.ExportAsync(null, null, CancellationToken.None);
 
         Assert.Empty(none.Exports);
@@ -806,14 +805,14 @@ public sealed class SaveExporterTests
                 ["drive_c/windows/system32/a.dll"] = "a1",
                 ["drive_c/users/paneport/Desktop/readme.txt"] = "template",
                 ["drive_c/users/Public/Desktop/shared.txt"] = "public",
-                ["system.reg"] = "system1",
-                ["user.reg"] = "user1",
+                ["system.reg"] = "WINE REGISTRY Version 2\n\n[Software\\\\Mill] 1\n\"a\"=\"system\"\n",
+                ["user.reg"] = "WINE REGISTRY Version 2\n\n[Software\\\\Mill] 1\n\"a\"=\"user\"\n",
             },
             "drive_c/windows/");
         await workspace.Prefixes.Install();
         workspace.Write(PrefixNames.Shared, SaveWorkspace.User + "Documents/save.dat", "progress");
 
-        var result = await workspace.Exporter().ExportAsync(null, null, CancellationToken.None);
+        var result = await workspace.Exporter(withTemplate: true).ExportAsync(null, null, CancellationToken.None);
 
         var copy = Path.Combine(workspace.SavesFolder, Assert.Single(result.Exports).FolderName);
         Assert.Equal(SaveWorkspace.Describe(workspace.UserFolderOf(PrefixNames.Shared)), SaveWorkspace.Describe(copy));
@@ -827,13 +826,15 @@ public sealed class SaveExporterTests
     {
         using var workspace = new SaveWorkspace();
         workspace.AddUserFiles("shared");
+        workspace.Write("shared", "user.reg", "WINE REGISTRY Version 2\n\n[Software\\\\Lantern] 1\n\"a\"=\"b\"\n");
 
         await workspace.Exporter().ExportAsync(null, null, CancellationToken.None);
 
         AssertLogHoldsNoPathOrName(workspace);
         Assert.Contains(
             workspace.Log.Lines,
-            line => line.Message == "Exported saves (folders 1, files 7, links left out 0, titles not told apart 0, large files left out 0).");
+            line => line.Message == "Exported saves (folders 1, files 8, links left out 0, titles not told apart 0, "
+                + "large files left out 0, registry entries not read 0).");
     }
 
     // Whether a path is a folder or lies below it, in the form in which the exporter writes paths.
@@ -847,7 +848,7 @@ public sealed class SaveExporterTests
         {
             Assert.DoesNotContain(workspace.Container, line.Message, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(workspace.Container.Replace('\\', '/'), line.Message, StringComparison.OrdinalIgnoreCase);
-            foreach (var name in new[] { "slot", "readme", "Some Game", "shared", "steam", "Documents" })
+            foreach (var name in new[] { "slot", "readme", "Some Game", "shared", "steam", "Documents", "Lantern" })
             {
                 Assert.DoesNotContain(name, line.Message, StringComparison.OrdinalIgnoreCase);
             }

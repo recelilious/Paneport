@@ -163,6 +163,9 @@ public sealed partial class SavesSection : ObservableObject
                 : string.Empty,
             result.LargeFilesLeft > 0 ? SaveTexts.LargeFilesStay(result.LargeFilesLeft) : string.Empty);
 
+        // What of the registry could not be read is said after that. It says nothing of the game's own folder.
+        var registry = result.RegistryEntriesLeft > 0 ? SaveTexts.RegistryNotRead : string.Empty;
+
         // Of one title whose own folder gave nothing, that is said too, unless what was left says why.
         var nothingNew = title is not null && left.Length == 0 && !result.Exports.Any(export => export.IsTitleFolder)
             ? SaveTexts.NothingNew
@@ -175,9 +178,10 @@ public sealed partial class SavesSection : ObservableObject
             : string.Empty;
         if (result.Exports.Count == 0)
         {
+            var said = UiLanguage.Sentences(left, registry);
             return title is null
-                ? left.Length > 0 ? left : SaveTexts.NothingToExport
-                : UiLanguage.Sentences(left.Length > 0 ? left : SaveTexts.NothingOfTitle, nothingNew, oldSaves);
+                ? said.Length > 0 ? said : SaveTexts.NothingToExport
+                : UiLanguage.Sentences(left.Length > 0 ? left : SaveTexts.NothingOfTitle, registry, nothingNew, oldSaves);
         }
 
         return UiLanguage.Sentences(
@@ -185,6 +189,7 @@ public sealed partial class SavesSection : ObservableObject
             SaveTexts.OpenFiles,
             result.SkippedLinks > 0 ? SaveTexts.LinksNotCopied(result.SkippedLinks) : string.Empty,
             left,
+            registry,
             nothingNew,
             oldSaves);
     }

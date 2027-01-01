@@ -69,6 +69,7 @@ These cases run programs that do what games do ([tests/win32](../win32/README.md
 | `d3d11_load`, `d3d11_load_tso_off` and their `x86_` forms | What one of 1,500 draws of a frame costs, with the translator's memory ordering and without it (`FEX_TSOENABLED=0`), in pool mode alone. No time is judged |
 | `d3d11_triangle_old_swap_chain` | The picture of a program with the swap chain of older engines, after a change of its size |
 | `saves_device`, `x86_saves_device` | What a game writes into its files and the registry is there in the next session (`expected_later`) |
+| `registry_import`, `x86_registry_import` | `reg.exe import` takes a file of registry entries as the export of saves writes it, and every value then has its type and its bytes. The program changes the registry, so never run it on a computer that somebody uses. A Windows runner of GitHub gave the same output on 2027-01-01 |
 | `region_german`, `region_japanese`, `region_chinese`, `x86_region_japanese` | The code pages, locale and time zone that a program gets from `LANG`, `LC_ALL` and `TZ`, and a file named in its code page |
 | `open_address` | A game that opens a web page: the call works, and the child that Wine starts for it finds no browser |
 | `closing`, `x86_closing` | A game that is asked to close with Alt+F4 writes its save and ends by itself (`"input": "close"`) |

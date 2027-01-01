@@ -41,7 +41,8 @@ SPDX-License-Identifier: MIT
   test can run. The session configuration test reads the runtime harness's case, its expected
   output and its title fixture. The performance case test reads the cases of the checksum benchmark
   and of the triangle, which are the ones that set translator options, a render scale or a cap, and
-  the triangle's expected output. The Dock tests read the cases and outputs of dockhost.exe, its
+  the triangle's expected output. The registry file of the export is compared with the one that
+  registry_import.exe imports. The Dock tests read the cases and outputs of dockhost.exe, its
   design, the interface record, and the tables and sources of its rounds.
   -->
   <ItemGroup>
@@ -52,6 +53,7 @@ SPDX-License-Identifier: MIT
     <None Include="..\runtime\cases\input_game_xinput.json" Link="Repository\tests\runtime\cases\input_game_xinput.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\harness\input_script.c" Link="Repository\tests\runtime\harness\input_script.c" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\win32\programs\in_turn.c" Link="Repository\tests\win32\programs\in_turn.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\win32\programs\registry_import.reg" Link="Repository\tests\win32\programs\registry_import.reg" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\eng\mac\stage-test-programs.sh" Link="Repository\eng\mac\stage-test-programs.sh" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\cases\checksum*.json;..\runtime\cases\x87*.json;..\runtime\cases\d3d11_triangle*.json" LinkBase="Repository\tests\runtime\cases" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\cases\dockhost*.json" LinkBase="Repository\tests\runtime\cases" CopyToOutputDirectory="PreserveNewest" />

@@ -15,3 +15,7 @@
 *.a binary
 *.ipa binary
 *.zip binary
+
+# What the export writes of a sample registry: UTF-16 with CR LF, which a Core test and the program
+# registry_import.exe hold byte for byte.
+tests/win32/programs/registry_import.reg binary

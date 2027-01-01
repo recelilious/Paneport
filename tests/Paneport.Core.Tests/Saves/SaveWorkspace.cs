@@ -60,10 +60,11 @@ internal sealed class SaveWorkspace : IDisposable
         FileWorkGate? work = null,
         IWrittenFiles? written = null,
         ISteamLibrary? downloads = null,
-        ICopyHold? copyHold = null) =>
+        ICopyHold? copyHold = null,
+        bool withTemplate = false) =>
         new(
             Container, files ?? new PhysicalPrefixFiles(), _ => FreeBytes, Clock, Log, runName, work, written, downloads,
-            copyHold);
+            copyHold, withTemplate ? Prefixes.Template : null);
 
     // The folders and files of a save game: text, a binary file with every byte value, a file of 1.5
     // MiB, a name that is not ASCII, an empty file, a dot file and an empty folder.

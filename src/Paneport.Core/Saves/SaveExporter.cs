@@ -17,9 +17,11 @@ namespace Paneport.Core.Saves;
 /// <summary>
 /// Copies the user folder of each Wine prefix, and what each title wrote into its own folder, into new
 /// folders of <c>Documents/Saves/</c>, where the Files app shows them (C-0004 section 4;
-/// docs/design/save-export.md). It only reads the prefixes and the titles' folders: nothing inside one
-/// changes, and no symbolic link is followed or copied. The data folders of Valve's client stay out of
-/// the copy, because they can hold a sign-in (C-0007 section 3).
+/// docs/design/save-export.md). With a prefix's user folder go the registry entries of programs, as one
+/// file that Windows can import, and what programs wrote in <c>C:\users\Public</c>, <c>C:\ProgramData</c>
+/// and <c>C:\windows</c>, all without what came with the prefix. It only reads the prefixes and the
+/// titles' folders: nothing inside one changes, and no symbolic link is followed or copied. What Valve's
+/// client keeps that can hold a sign-in or names the account stays out (C-0007 section 3).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -81,6 +83,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     private readonly IWrittenFiles? _written;
     private readonly ISteamLibrary? _downloads;
     private readonly ICopyHold? _copyHold;
+    private readonly string? _templateFolder;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Creates the exporter for an app container.</summary>
@@ -96,6 +99,10 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     /// <param name="written">What lists the files that the games wrote into their own folders, or null where only the prefixes are exported.</param>
     /// <param name="downloads">The downloads, which are held while an export runs so that no update ends under it, or null where there are none.</param>
     /// <param name="copyHold">What keeps the device at work while an export runs, or null where it needs no such thing.</param>
+    /// <param name="templateFolder">
+    /// The template's folder in the bundle, with which an export tells what came with a prefix, or null where
+    /// there is none: then nothing did.
+    /// </param>
     public SaveExporter(
         string containerRoot,
         IPrefixFiles files,
@@ -106,7 +113,8 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         FileWorkGate? work = null,
         IWrittenFiles? written = null,
         ISteamLibrary? downloads = null,
-        ICopyHold? copyHold = null)
+        ICopyHold? copyHold = null,
+        string? templateFolder = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentNullException.ThrowIfNull(files);
@@ -123,6 +131,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         _written = written;
         _downloads = downloads;
         _copyHold = copyHold;
+        _templateFolder = templateFolder;
     }
 
     /// <inheritdoc />
@@ -185,7 +194,8 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         SweepStaging(stagingFolder);
 
         // The prefixes first, then the titles whose folders hold something to copy.
-        var sources = FindSources(title, cancellationToken);
+        var extras = new PrefixExtras(_files, _templateFolder, _log);
+        var sources = FindSources(title, extras, out var unread, cancellationToken);
         var written = _written is null
             ? []
             : await _written.ListWrittenAsync(title, cancellationToken).ConfigureAwait(false);
@@ -198,7 +208,8 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         var shareable = written.Where(game => game.IsUnknown).All(game => game.Title.Source == TitleSource.Local);
         var large = written.Sum(game => game.LargeFilesChanged);
         var left = string.Create(
-            CultureInfo.InvariantCulture, $"titles not told apart {unknown.Count}, large files left out {large}");
+            CultureInfo.InvariantCulture,
+            $"titles not told apart {unknown.Count}, large files left out {large}, registry entries not read {unread}");
         if (sources.Count == 0)
         {
             _log.Write(LogLevel.Information, LogSource, $"There is nothing to export ({left}).");
@@ -207,6 +218,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
                 UnknownTitles = unknown,
                 UnknownCanBeShared = shareable,
                 LargeFilesLeft = large,
+                RegistryEntriesLeft = unread,
             };
         }
 
@@ -295,49 +307,48 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             UnknownTitles = unknown,
             UnknownCanBeShared = shareable,
             LargeFilesLeft = large,
+            RegistryEntriesLeft = unread,
         };
     }
 
-    // The user folder of each prefix that has one, with its entries, in the order of the prefixes' names. Of one
-    // title, it is that of the prefix of its own, and only where it holds a file: an empty one would make the
-    // result read as if the title's saves were in it.
-    private List<Source> FindSources(TitleId? title, CancellationToken cancellationToken)
+    // The prefixes that have something to export, in the order of their names. Of everything, a prefix with a
+    // user folder, even an empty one, or with something else that an export takes. Of one title, only the
+    // prefix of its own, and only where something did not come with it: else the result would read as if the
+    // title's saves were in it. unread is what could not be read of every prefix that was looked at.
+    private List<Source> FindSources(
+        TitleId? title, PrefixExtras extras, out int unread, CancellationToken cancellationToken)
     {
         var own = title?.ToString();
         var prefixesFolder = StorageLayout.PathOf(_containerRoot, StorageLayout.Prefixes);
         var sources = new List<Source>();
+        unread = 0;
         foreach (var name in _files.ListFolders(prefixesFolder).Where(name => own is null ? IsPrefixName(name) : name == own))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (FindUserFolder(Path.Combine(prefixesFolder, name)) is { } folder)
+            var prefix = Path.Combine(prefixesFolder, name);
+            var user = extras.FindFolder(prefix, UserFolder);
+            List<PrefixEntry> entries = user is null
+                ? []
+                : [.. _files.List(user).Where(entry => !ValveCacheTable.IsUserData(entry.Path))];
+            var extra = extras.Read(prefix, cancellationToken);
+            unread += extra.Unread;
+            var hasUserFolder = own is null
+                ? user is not null
+                : entries.Any(entry => entry.Kind == PrefixEntryKind.File
+                    && PrefixSaveRules.CanBeKept(entry.Path)
+                    && !extras.CameWithPrefix(prefix, entry with { Path = $"{UserFolder}/{entry.Path}" }));
+            if (hasUserFolder || extra.Entries.Count > 0 || extra.Registry is not null)
             {
-                var entries = _files.List(folder).Where(entry => !ValveCacheTable.IsUserData(entry.Path)).ToList();
-                if (own is null || entries.Any(entry => entry.Kind == PrefixEntryKind.File))
+                // Without a user folder there are no entries, so nothing is read from the folder that is given.
+                sources.Add(new Source(name, user ?? prefix, entries)
                 {
-                    sources.Add(new Source(name, folder, entries));
-                }
+                    Extra = extra,
+                    DriveC = Path.Combine(prefix, "drive_c"),
+                });
             }
         }
 
         return sources;
-    }
-
-    // The user folder of a prefix, or null when it has none. Each folder on the way must be a folder
-    // and no link, so that the export never leaves the prefix through one.
-    private string? FindUserFolder(string prefixFolder)
-    {
-        var folder = prefixFolder;
-        foreach (var name in UserFolder.Split('/'))
-        {
-            if (!_files.ListFolders(folder).Contains(name, StringComparer.Ordinal))
-            {
-                return null;
-            }
-
-            folder = Path.Combine(folder, name);
-        }
-
-        return folder;
     }
 
     // The name of a source's folder before a number: a prefix's name and the time; a title's name in the
@@ -389,15 +400,16 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         return trimmed[..length].Trim(' ', '.');
     }
 
-    // The name that an export folder takes: the wanted one, or the wanted one with the first number from
-    // 2 on that no folder or file of the Saves folder has and that this run has not given. Two titles can
-    // have one name, which Windows takes for one name in any case of its letters.
-    private string UniqueName(string savesFolder, string wanted, HashSet<string> taken)
+    // The name that an export folder takes in the Saves folder, or drive_c and registry.reg in a staging folder:
+    // the wanted one and its ending, or that with the first number from 2 on before the ending that no folder or
+    // file of the folder has and that taken does not hold. Two titles can have one name, which Windows takes
+    // for one name in any case of its letters.
+    private string UniqueName(string folder, string wanted, HashSet<string> taken, string ending = "")
     {
-        var name = wanted;
-        for (var number = 2; taken.Contains(PlaceRules.Key(name)) || Exists(Path.Combine(savesFolder, name)); number++)
+        var name = wanted + ending;
+        for (var number = 2; taken.Contains(PlaceRules.Key(name)) || Exists(Path.Combine(folder, name)); number++)
         {
-            name = wanted + "-" + number.ToString(CultureInfo.InvariantCulture);
+            name = wanted + "-" + number.ToString(CultureInfo.InvariantCulture) + ending;
         }
 
         _ = taken.Add(PlaceRules.Key(name));
@@ -418,26 +430,62 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         _files.CreateDirectory(folder);
     }
 
-    // Copies a source's folders and files into the staging folder, which comes before what it
-    // holds in the order of the entries. A link is left out. Returns how many files and bytes it copied:
-    // the bytes read, which differ from the listing's sizes for a file that changed since.
+    // Copies a source into a new staging folder: its folders and files, and beside them what else it takes of
+    // its prefix, drive_c and registry.reg, each under another name where the user folder has that one.
+    // Returns how many files and bytes it copied: the bytes read, which differ from the listing's sizes for a
+    // file that changed since.
     private (int Files, long Bytes) Copy(Source source, string staging, Tally tally, CancellationToken cancellationToken)
     {
         CreateNewFolder(staging);
+        var (files, bytes) = CopyEntries(source.Folder, source.Entries, staging, tally, cancellationToken);
+        if (source.Extra is not { } extra)
+        {
+            return (files, bytes);
+        }
+
+        // The names at the top of the user folder, a link's too.
+        var given = source.Entries.Where(entry => !entry.Path.Contains('/', StringComparison.Ordinal))
+            .Select(entry => PlaceRules.Key(entry.Path))
+            .ToHashSet(StringComparer.Ordinal);
+        if (extra.Entries.Count > 0)
+        {
+            var driveC = Path.Combine(staging, UniqueName(staging, "drive_c", given));
+            _files.CreateDirectory(driveC);
+            var (more, moreBytes) = CopyEntries(source.DriveC, extra.Entries, driveC, tally, cancellationToken);
+            files += more;
+            bytes += moreBytes;
+        }
+
+        if (extra.Registry is { } registry)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _files.WriteAllBytes(Path.Combine(staging, UniqueName(staging, "registry", given, ".reg")), registry);
+            files++;
+            bytes += registry.Length;
+            tally.Add(registry.Length);
+        }
+
+        return (files, bytes);
+    }
+
+    // Copies folders and files of one folder into another. A folder comes before what it holds in the order of
+    // the entries. A link is left out.
+    private (int Files, long Bytes) CopyEntries(
+        string from, IReadOnlyList<PrefixEntry> entries, string to, Tally tally, CancellationToken cancellationToken)
+    {
         var files = 0;
         var bytes = 0L;
-        foreach (var entry in source.Entries)
+        foreach (var entry in entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var relative = entry.Path.Replace('/', Path.DirectorySeparatorChar);
             if (entry.Kind == PrefixEntryKind.Directory)
             {
-                _files.CreateDirectory(Path.Combine(staging, relative));
+                _files.CreateDirectory(Path.Combine(to, relative));
             }
             else if (entry.Kind == PrefixEntryKind.File)
             {
-                var copied = _files.CopyFile(
-                    Path.Combine(source.Folder, relative), Path.Combine(staging, relative), cancellationToken);
+                var copied = _files.CopyFile(Path.Combine(from, relative), Path.Combine(to, relative), cancellationToken);
                 files++;
                 bytes += copied;
                 tally.Add(copied);
@@ -484,7 +532,8 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         }
     }
 
-    // A folder with what an export copies of it: a prefix's user folder, or a title's own folder.
+    // A folder with what an export copies of it: a prefix's user folder and what else is taken of that
+    // prefix, or a title's own folder.
     private sealed class Source(string name, string folder, IReadOnlyList<PrefixEntry> entries)
     {
         // The prefix's name, or the title's name in the library.
@@ -493,13 +542,22 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         // The title whose folder this is, or null for a prefix.
         public TitleId? Title { get; init; }
 
+        // The prefix's user folder, or the title's folder.
         public string Folder { get; } = folder;
 
         public IReadOnlyList<PrefixEntry> Entries { get; } = entries;
 
-        public long Bytes { get; } = entries.Where(entry => entry.Kind == PrefixEntryKind.File).Sum(entry => entry.Length);
+        // What else is taken of a prefix, and the drive C that its paths are relative to. Null for a title.
+        public PrefixExtra? Extra { get; init; }
 
-        public int Links { get; } = entries.Count(entry => entry.Kind == PrefixEntryKind.Symlink);
+        public string DriveC { get; init; } = string.Empty;
+
+        public long Bytes => All.Where(entry => entry.Kind == PrefixEntryKind.File).Sum(entry => entry.Length)
+            + (Extra?.Registry?.Length ?? 0);
+
+        public int Links => All.Count(entry => entry.Kind == PrefixEntryKind.Symlink);
+
+        private IEnumerable<PrefixEntry> All => Extra is null ? Entries : Entries.Concat(Extra.Entries);
     }
 
     // Counts the bytes copied and reports them: when a megabyte or a number of files has passed since

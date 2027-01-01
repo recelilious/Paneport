@@ -33,6 +33,15 @@ internal sealed class RegistryAdditions
     /// <summary>Gets the number of values that the last <see cref="For"/> found missing or different.</summary>
     public int AddedValues { get; private set; }
 
+    // The keys, each once, in the order in which the file gives them first.
+    internal IReadOnlyList<Section> Sections => _order;
+
+    // How many keys and values TryRead could not read.
+    internal int Unread { get; private set; }
+
+    // The section of a key, in any case of its letters, or null.
+    internal Section? Find(string key) => _sections.GetValueOrDefault(key);
+
     /// <summary>Reads a registry file.</summary>
     /// <param name="file">The file's bytes.</param>
     /// <returns>The file's sections, or null when Wine would refuse the file.</returns>
@@ -46,6 +55,9 @@ internal sealed class RegistryAdditions
 
         var registry = new RegistryAdditions();
         Section? section = null;
+
+        // Whether the last key could not be read, whose values go with it and are not counted again.
+        var isKeyLost = false;
         for (var index = 1; index < lines.Length; index++)
         {
             // The server skips white space at the start of a line.
@@ -53,6 +65,8 @@ internal sealed class RegistryAdditions
             if (line.StartsWith('['))
             {
                 section = registry.Open(line);
+                isKeyLost = section is null;
+                registry.Unread += isKeyLost ? 1 : 0;
             }
             else if (line.StartsWith('#'))
             {
@@ -69,10 +83,18 @@ internal sealed class RegistryAdditions
                 }
 
                 var value = text.ToString();
-                if (section is not null && NameOf(value) is { } name)
+                if (NameOf(value) is not { } name)
+                {
+                    registry.Unread += isKeyLost ? 0 : 1;
+                }
+                else if (section is not null)
                 {
                     section.Values[name] = value;
                 }
+            }
+            else if (line.Length > 0 && !line.StartsWith(';'))
+            {
+                registry.Unread++;
             }
         }
 
@@ -167,7 +189,7 @@ internal sealed class RegistryAdditions
     // A key's section may come twice, in a file that an update appended to: the later values count.
     private Section? Open(string line)
     {
-        if (Unescaped(line, ']') is not { } key)
+        if (Unescaped(line, ']', out _) is not { } key)
         {
             return null;
         }
@@ -183,15 +205,16 @@ internal sealed class RegistryAdditions
     }
 
     // The name of a value line, or null when the line holds none. The default value has an empty name.
-    private static string? NameOf(string value) => value[0] == '@' ? string.Empty : Unescaped(value, '"');
+    private static string? NameOf(string value) => value[0] == '@' ? string.Empty : Unescaped(value, '"', out _);
 
     // The text between a line's first character and the closing one, without its escapes: a letter
     // for a control character, up to three octal digits, x with up to four hexadecimal digits, or the
-    // character itself. Null when the closing character is missing.
-    private static string? Unescaped(string line, char closing)
+    // character itself. Null when the closing character is missing; else end is its index.
+    internal static string? Unescaped(string line, char closing, out int end)
     {
         var text = new StringBuilder();
         var index = 1;
+        end = -1;
         while (index < line.Length && line[index] != closing)
         {
             var character = line[index++];
@@ -234,7 +257,13 @@ internal sealed class RegistryAdditions
             }
         }
 
-        return index < line.Length ? text.ToString() : null;
+        if (index >= line.Length)
+        {
+            return null;
+        }
+
+        end = index;
+        return text.ToString();
     }
 
     // How many digits of a base stand at a place, up to a number.
@@ -254,7 +283,7 @@ internal sealed class RegistryAdditions
         key.StartsWith(parent, StringComparison.OrdinalIgnoreCase)
         && (key.Length == parent.Length || key[parent.Length] == '\\');
 
-    private sealed class Section(string key, string headerLine)
+    internal sealed class Section(string key, string headerLine)
     {
         public string Key { get; } = key;
 

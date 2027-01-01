@@ -12,12 +12,13 @@ namespace Paneport.Core.Saves;
 public interface ISaveExporter
 {
     /// <summary>
-    /// Copies the user folder of each prefix that has one into a new folder of the Saves folder. The
-    /// work runs on a worker thread, one export at a time; the caller may be the UI thread.
+    /// Copies what the games saved into new folders of the Saves folder: of each prefix its user folder and what
+    /// else it holds that did not come with it, and what each title wrote into its own folder. The work runs on a
+    /// worker thread, one export at a time; the caller may be the UI thread.
     /// </summary>
     /// <param name="title">
     /// The one title to export, or null for everything. Of the prefixes, a title has only its own, and only where
-    /// its user folder holds a file.
+    /// something there did not come with it.
     /// </param>
     /// <param name="progress">Receives how far the copy is, or null.</param>
     /// <param name="cancellationToken">

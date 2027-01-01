@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The file that registry_import.exe writes out and imports. It is a resource and no #embed, because
+// clang refuses to embed a file that begins with the byte order mark of UTF-16.
+
+1 RCDATA "registry_import.reg"

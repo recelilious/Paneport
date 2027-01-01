@@ -78,12 +78,13 @@ internal sealed class SteamTitleSide : TitleSide
             HasSettings = _model.IsOnDevice && _steam is { Games: not null, Compat: not null },
             Menu = Menu(),
             Question = Question(),
-            SectionHeader = "Steam",
             OffersPrograms = _model.ProgramsOffer is not null,
             Program = _model.ProgramsOffer is not { } programs ? string.Empty
                 : programs.InForce is { } program ? FileNameOf(program)
                 : TitlePageTexts.NotChosenYet,
-            ProgramMenu = _model.ProgramsOffer is { } offer ? [[.. offer.Programs.Select(one => EntryOf(one, offer.InForce))]] : [],
+            ProgramMenu = _model.ProgramsOffer is { } offer
+                ? ProgramMenu(offer.Programs, offer.InForce, Name, CommandOf)
+                : [],
             OffersSwitch = OffersSwitch,
             IsSwitchOn = _saving ?? _model.WithoutSteam?.IsOn == true,
             SwitchText = OffersSwitch ? TitlePageTexts.WithoutSteamSwitch : string.Empty,
@@ -286,6 +287,11 @@ internal sealed class SteamTitleSide : TitleSide
             return Start(canAct: false, string.Empty) with { IsBusy = true };
         }
 
+        if (_model.ProgramsOffer is { InForce: null })
+        {
+            return ChooseProgram(TitlePageTexts.ProgramNotKnown);
+        }
+
         if (_model.WithoutSteam is { } offer)
         {
             // Nothing starts for a game that the player's list does not have. The line says so also
@@ -372,17 +378,14 @@ internal sealed class SteamTitleSide : TitleSide
         _ => LaunchTexts.CanBeTriedWithoutSteam,
     };
 
-    private static string FileNameOf(string program) => program[(program.LastIndexOf('/') + 1)..];
-
-    private ShelfMenuItem EntryOf(string program, string? inForce)
+    private AsyncRelayCommand CommandOf(string program)
     {
         if (!_choices.TryGetValue(program, out var choose))
         {
             _choices[program] = choose = new AsyncRelayCommand(() => ChooseAsync(program));
         }
 
-        var folder = program.LastIndexOf('/');
-        return new(FileNameOf(program), choose, program == inForce, folder < 0 ? string.Empty : program[..folder]);
+        return choose;
     }
 
     // A tap on the ticked program changes nothing where the title has a program of its own, which

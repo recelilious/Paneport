@@ -58,11 +58,10 @@ internal sealed class AddedTitleSide : TitleSide
             Menu = removable ? [[RemovalEntry(_model.AskRemovalCommand)]] : [],
             Question = Question(),
             OffersPrograms = _model.OffersPrograms,
-            Program = _model.ProgramInForce is { } program ? FileOf(program)
+            Program = _model.ProgramInForce is { } program ? FileNameOf(program)
                 : _model.OffersPrograms ? TitlePageTexts.NotChosenYet
                 : string.Empty,
-            ProgramMenu = _model.Programs.Count > 0 ? [[.. _model.Programs.Select(Choice)]] : [],
-            SectionHeader = TitlePageTexts.Program,
+            ProgramMenu = ProgramMenu(_model.Programs, _model.ProgramInForce, _model.Header, CommandOf),
             CanChange = CanChange,
             IsRemoved = _model.IsRemoved,
             Facts =
@@ -123,6 +122,12 @@ internal sealed class AddedTitleSide : TitleSide
             return Start(canAct: false, string.Empty);
         }
 
+        // The menu of the row can be opened whatever the launch flow does, and so can the button's.
+        if (_model.Entries.Effective.Executable is null && _model.OffersPrograms)
+        {
+            return ChooseProgram(Lines(_model.Status, TitlePageTexts.ProgramNotKnown));
+        }
+
         if (_model.CanLaunch)
         {
             return Start(canAct: true, Lines(_model.Status, Warns ? TitlePageTexts.ProtectedCanBeTried : string.Empty));
@@ -155,7 +160,7 @@ internal sealed class AddedTitleSide : TitleSide
 
         if (_model.Entries?.Effective.Executable is null)
         {
-            return _model.OffersPrograms ? TitlePageTexts.ChooseProgramBelow : LaunchTexts.NoProgram;
+            return LaunchTexts.NoProgram;
         }
 
         var reasons = _model.Refusal.Split(Environment.NewLine);
@@ -177,10 +182,8 @@ internal sealed class AddedTitleSide : TitleSide
             _model.KeepTitleCommand)
         : null;
 
-    private static string FileOf(string program) => program[(program.LastIndexOf('/') + 1)..];
-
     // The command of a program stays the same object, so that an unchanged menu compares as unchanged.
-    private ShelfMenuItem Choice(string program)
+    private AsyncRelayCommand CommandOf(string program)
     {
         if (!_choices.TryGetValue(program, out var choose))
         {
@@ -191,7 +194,6 @@ internal sealed class AddedTitleSide : TitleSide
             });
         }
 
-        var folder = program.LastIndexOf('/');
-        return new(FileOf(program), choose, program == _model.ProgramInForce, folder < 0 ? string.Empty : program[..folder]);
+        return choose;
     }
 }

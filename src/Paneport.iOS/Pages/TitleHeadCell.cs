@@ -30,6 +30,7 @@ internal sealed class TitleHeadCell : FollowingCell
     private UIStackView? _rating;
     private UIButton? _button;
     private (TitleAction Action, string Text, bool Busy)? _drawn;
+    private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
 
     // UIKit makes the cells of a registered class.
     public TitleHeadCell(NativeHandle handle)
@@ -100,6 +101,14 @@ internal sealed class TitleHeadCell : FollowingCell
         button.Enabled = model.CanAct;
         button.AccessibilityLabel = model.ActionLabel;
 
+        // Where the button has a menu, a tap opens it and does nothing else.
+        if (!ReferenceEquals(model.ActionMenu, _menu))
+        {
+            _menu = model.ActionMenu;
+            button.Menu = _menu.Count > 0 ? MenuActions.Sections(_menu) : null;
+            button.ShowsMenuAsPrimaryAction = _menu.Count > 0;
+        }
+
         // A new configuration starts the waiting sign over, so only a change makes one.
         var wanted = (model.Action, model.ActionText, model.IsBusy);
         if (_drawn == wanted)
@@ -127,7 +136,16 @@ internal sealed class TitleHeadCell : FollowingCell
         configuration.Image = symbol is null || model.IsBusy ? null : UIImage.GetSystemImage(symbol);
         configuration.ShowsActivityIndicator = model.IsBusy;
         configuration.ImagePadding = 6;
-        configuration.ContentInsets = new NSDirectionalEdgeInsets(8, 8, 8, 8);
+
+        // UIKit puts the arrows of a menu at the end. They stand above those of the rows, and the words stay in the
+        // middle, as on every other button.
+        var opensMenu = model.Action == TitleAction.ChooseProgram;
+        configuration.Indicator = opensMenu
+            ? UIButtonConfigurationIndicator.Popup
+            : UIButtonConfigurationIndicator.None;
+        configuration.ContentInsets = opensMenu
+            ? new NSDirectionalEdgeInsets(8, 33, 8, 16)
+            : new NSDirectionalEdgeInsets(8, 8, 8, 8);
         configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
         configuration.ButtonSize = UIButtonConfigurationSize.Large;
         if (leads)

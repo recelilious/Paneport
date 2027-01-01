@@ -1,0 +1,1 @@
+{"program": "direct2d.exe", "arguments": ["text"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "direct2d_text.txt"}

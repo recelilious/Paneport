@@ -63,7 +63,7 @@ shelf_pages="shelf scrolled covers covers-end empty search nothing-found"
 title_pages="title title-get title-busy title-added title-question title-question-own title-menu title-developer"
 title_pages="$title_pages title-advanced title-presets title-check add add-program"
 title_pages="$title_pages title-without-steam title-without-steam-question title-without-steam-on"
-title_pages="$title_pages title-protected title-older-download"
+title_pages="$title_pages title-protected title-older-download title-older-download-menu"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
 settings_pages="settings settings-end settings-question defaults defaults-end defaults-menu licenses license developer"
 settings_pages="$settings_pages diagnostics heat heat-custom"
@@ -577,10 +577,10 @@ pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-m
 # shellcheck disable=SC2086
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
-pictures light zh -large-text shelf empty covers title title-without-steam-on add-program downloads settings defaults \
-    heat-custom first-start sign-in input-check prepare game-end last-run files folder game-menu-landscape \
-    game-hot-landscape game-adjust-landscape game-adjust-one-landscape game-menu-presets-landscape \
-    game-menu-pasted-landscape
+pictures light zh -large-text shelf empty covers title title-without-steam-on title-older-download add-program \
+    downloads settings defaults heat-custom first-start sign-in input-check prepare game-end last-run files folder \
+    game-menu-landscape game-hot-landscape game-adjust-landscape game-adjust-one-landscape \
+    game-menu-presets-landscape game-menu-pasted-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes
 for file in "$pictures"/*.png; do

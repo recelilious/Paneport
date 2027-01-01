@@ -15,8 +15,8 @@ using Xunit;
 
 namespace Paneport.Core.Tests.Shelf;
 
-// The row from which the player chooses the program of a Steam game (start-without-steam.md section
-// 6).
+// The button and the row from which the player chooses the program of a Steam game
+// (start-without-steam.md section 6).
 public sealed partial class SteamTitlePageTests
 {
     [Fact]
@@ -27,14 +27,36 @@ public sealed partial class SteamTitlePageTests
         var page = await OpenAsync();
 
         Assert.Equal(
-            (TitleAction.Start, false, TitlePageTexts.ChooseProgramBelow), (page.Action, page.CanAct, page.Line));
+            (TitleAction.ChooseProgram, true, "Choose a program", TitlePageTexts.ProgramNotKnown),
+            (page.Action, page.CanAct, page.ActionText, page.Line));
         Assert.Equal(
-            (true, "Steam", true, false, TitlePageTexts.NotChosenYet, true),
+            (true, "How it starts", true, false, TitlePageTexts.NotChosenYet, true),
             (page.HasSection, page.SectionHeader, page.OffersPrograms, page.OffersSwitch, page.Program.Value,
                 page.Program.CanChange));
         Assert.Equal(
-            [("a.exe", false, string.Empty), ("b.exe", false, "tools")],
+            [("a.exe", false, "Probably this one"), ("b.exe", false, "tools")],
             Entries(page).Select(entry => (entry.Text, entry.IsChecked, entry.Detail)));
+
+        // The button opens the menu of the row, and a tap on it does nothing else.
+        Assert.Same(page.Program.Menu, page.ActionMenu);
+        await page.ActCommand.ExecuteAsync(null);
+        Assert.Equal((null, GameLaunchPhase.Idle), (page.Question, _games.Controller.Phase));
+    }
+
+    // The last program is named after the game, which helps only where there is another.
+    [Theory]
+    [InlineData("setup.exe|bin/x.exe|bin/lantern.exe", "bin · Probably this one")]
+    [InlineData("lantern.exe", "")]
+    public async Task TheLikelyProgramSaysSoWhereThereAreSeveral(string programs, string detail)
+    {
+        await NoProgramAsync(programs.Split('|'));
+
+        var page = await OpenAsync();
+
+        Assert.Equal(detail, Entries(page)[^1].Detail);
+        Assert.All(
+            Entries(page).SkipLast(1),
+            entry => Assert.DoesNotContain("Probably", entry.Detail, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -93,6 +115,7 @@ public sealed partial class SteamTitlePageTests
 
         // While the files are checked, nothing can be chosen or started.
         Assert.Equal((TitleTexts.Checking, false, true, false), (page.Line, page.CanAct, page.IsBusy, page.HasSection));
+        Assert.Empty(page.ActionMenu);
         check.SetResult();
         await choosing;
 
@@ -101,7 +124,8 @@ public sealed partial class SteamTitlePageTests
         Assert.Equal(
             (TitleAction.Start, true, LaunchTexts.MaybeProtectedCanBeTried, true, "b.exe", true),
             (page.Action, page.CanAct, page.Line, page.OffersPrograms, page.Program.Value, page.OffersSwitch));
-        Assert.Equal([false, true], Entries(page).Select(entry => entry.IsChecked));
+        Assert.Equal([(false, string.Empty), (true, "tools")], Entries(page).Select(entry => (entry.IsChecked, entry.Detail)));
+        Assert.Empty(page.ActionMenu);
     }
 
     // Where the title has a program of its own, choosing it takes the choice back, and a tap on the
@@ -141,7 +165,7 @@ public sealed partial class SteamTitlePageTests
         await RunAsync(Entries(page)[0].Command);
 
         Assert.Null(await ProgramAsync());
-        Assert.Equal((TitlePageTexts.ChooseProgramBelow, TitlePageTexts.NotChosenYet), (page.Line, page.Program.Value));
+        Assert.Equal((TitleAction.ChooseProgram, TitlePageTexts.NotChosenYet), (page.Action, page.Program.Value));
     }
 
     [Fact]
@@ -177,8 +201,8 @@ public sealed partial class SteamTitlePageTests
 
         await RunAsync(Entries(page)[0].Command);
 
-        Assert.Equal((TitlePageTexts.ChooseProgramBelow, TitlePageTexts.NotChosenYet), (page.Line, page.Program.Value));
-        Assert.Equal(["b.exe"], Entries(page).Select(entry => entry.Text));
+        Assert.Equal((TitleAction.ChooseProgram, TitlePageTexts.NotChosenYet), (page.Action, page.Program.Value));
+        Assert.Equal(["b.exe"], page.ActionMenu.Single().Select(entry => entry.Text));
     }
 
     [Fact]
@@ -222,8 +246,8 @@ public sealed partial class SteamTitlePageTests
         await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
 
         Assert.Equal(
-            (null, GameLaunchPhase.Idle, TitlePageTexts.ChooseProgramBelow),
-            (page.Question, _games.Controller.Phase, page.Line));
+            (null, GameLaunchPhase.Idle, TitleAction.ChooseProgram),
+            (page.Question, _games.Controller.Phase, page.Action));
     }
 
     [Fact]

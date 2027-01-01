@@ -1,0 +1,1 @@
+{"program": "d3d10_draws.exe", "arguments": ["window"], "graphics_checks": true, "modes": ["single", "pool"], "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "ends_itself": true, "timeout_seconds": 300, "exit_code": 0, "expected": "d3d10_window.txt"}

@@ -124,7 +124,7 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
     // The scan of this run says whether there is a program to choose.
     internal static string? StartLineOf(CompatTitle title, SteamScan? scan) =>
         title.Effective.Executable is not null ? null
-        : scan?.Programs.Count > 0 ? TitlePageTexts.ChooseProgramBelow
+        : scan?.Programs.Count > 0 ? TitlePageTexts.ProgramNotKnown
         : LaunchTexts.NoKnownProgram;
 
     // What is known of a copy protection. The scan is asked about the wrapper as well: a reviewed

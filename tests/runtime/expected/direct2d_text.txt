@@ -1,0 +1,5 @@
+= direct2d: an x86-64 build
+= direct2d: text: text: drawing
+~ info: text: [0-9]+ pixels of ink, [0-9]+ near the brush, [0-9]+ strokes in a row
+= direct2d: text: text: pass
+= result: pass

@@ -1,0 +1,5 @@
+= direct2d: an i686 build
+= direct2d: gaps: gap-layer: drawing
+~ info: gap-layer: pixel \(28, 28\) is [0-9]+ [0-9]+ [0-9]+
+= direct2d: gaps: gap-layer: wrong
+= result: pass

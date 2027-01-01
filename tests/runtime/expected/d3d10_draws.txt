@@ -1,0 +1,16 @@
+= d3d10: an x86-64 build
+= d3d10: device: create-10: drawing
+= d3d10: device: create-10: pass
+= d3d10: quads: textured: drawing
+= d3d10: quads: textured: pass
+= d3d10: quads: blend: drawing
+= d3d10: quads: blend: pass
+= d3d10: quads: depth-stencil: drawing
+= d3d10: quads: depth-stencil: pass
+= d3d10: buffers: ring: drawing
+= d3d10: buffers: ring: pass
+= d3d10: queries: event: drawing
+= d3d10: queries: event: pass
+= d3d10: effect: draw: drawing
+= d3d10: effect: draw: pass
+= result: pass

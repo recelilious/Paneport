@@ -266,7 +266,7 @@ public sealed class SteamTitleLaunchTests : IDisposable
         await page.LineCheck;
 
         Assert.Empty(_classification.Calls);
-        Assert.Equal(TitlePageTexts.ChooseProgramBelow, page.LaunchText);
+        Assert.Equal(TitlePageTexts.ProgramNotKnown, page.LaunchText);
     }
 
     // A download of an older Paneport kept nothing of Steam's: without a program of a reviewed entry

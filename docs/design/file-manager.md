@@ -74,7 +74,7 @@ A **run** takes the plan and the answer and checks everything again. It refuses 
 | Move | Renames only. A folder cannot go into itself, nor be joined into a folder that holds it. Out of Imported and Exported, the names have to be names of Windows, no two of them one, as for a copy. Into them, a folder with a link in it is refused, because a move would take the link along |
 | Delete | Final. The plan gives the files and the bytes |
 | Import | Full paths from outside the container are copied. A path that leads into the container, also through a link, is refused, and so is a file that is only in the cloud, in whose place iOS keeps `.name.icloud` |
-| Share | Gives paths. Where a folder holds a link, something of Valve's or a file that a manifest names, the path is that of a copy without it, which stays until `ReleaseShareAsync` |
+| Share | Gives paths. Where a folder holds a link, something of Valve's or a file that a manifest names, the path is that of a copy without it, which stays until `ReleaseShareAsync`. The plan says how many files that a manifest names stay out (`StaysOut`) |
 | Unzip | Section 5 |
 
 **Replace** joins folders of the same name and replaces files of the same name. Two entries of one folder whose names Windows takes for one do not go into a joined folder. A file and a folder never replace each other. A program file of Steam in the way refuses the whole work and says how many there are. **Keep both** gives what comes in a name of its own.

@@ -1612,7 +1612,7 @@ runs_from_app() {
             d3d11_compute | d3d11_compute_refused | \
             d3d11_stages | d3d11_stages_gaps | d3d11_layers_pass | d3d10_stream | \
             d3d11_edges | d3d11_edges_checked | \
-            d3d11_rules | d3d11_rules_ask | \
+            d3d11_rules | d3d11_rules_ask | d3d11_rules_bias_checked | \
             d3dx_textures | x86_d3dx_textures | \
             d3d10_draws | d3d10_block | d3d10_gaps | d3d10_window | \
             direct2d | direct2d_text | direct2d_gaps | \
@@ -1628,7 +1628,7 @@ runs_from_app() {
             x86_d3d11_compute | x86_d3d11_compute_refused | \
             x86_d3d10_draws | x86_d3d10_block | x86_d3d10_gaps | x86_d3d10_window | \
             x86_direct2d | x86_direct2d_text | x86_direct2d_gaps | \
-            x86_d3d11_stages | x86_d3d11_edges | x86_d3d11_rules | \
+            x86_d3d11_stages | x86_d3d11_edges | x86_d3d11_rules | x86_d3d11_rules_bias_checked | \
             x86_swap_chains | x86_swap_chains_borderless | x86_swap_chains_fullscreen | \
             x86_smoke | x86_small_window | x86_text_directwrite | x86_text_gdi | \
             gamecheck_*) return 0 ;;

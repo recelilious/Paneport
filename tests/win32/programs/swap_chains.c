@@ -4,8 +4,8 @@
 // swap_chains.exe: the ways in which an engine makes and uses its swap chain when it does not call
 // D3D11CreateDeviceAndSwapChain. It makes a Direct3D 11 device, shows a window with a client area
 // of 320 x 180, clears the back buffer to colors that it reads back before it presents, and checks
-// what DXGI answers. The arguments name rows; without one made, waitable, presents, sizes and
-// device run.
+// what DXGI answers. The arguments name rows; without one made, waitable, presents, sizes, flags
+// and device run.
 //
 //   made        CreateSwapChainForHwnd and IDXGIFactory::CreateSwapChain with both flip effects,
 //               two and three buffers, four formats and an sRGB view, and what the chain gives back
@@ -14,9 +14,11 @@
 //   presents    sync intervals, Present1, the test present, tearing, the present count and the
 //               frame statistics
 //   sizes       ResizeBuffers with other sizes, formats and counts of buffers
-//   strict      two things that ResizeBuffers holds to on Windows: it keeps new flags, and it is
-//               refused while the program holds a buffer or a view of one. Only when named: DXMT
-//               does neither (docs/design/graphics-dxmt.md section 7)
+//   flags       ResizeBuffers with other flags: it keeps new ones, and it refuses to add or take
+//               the frame latency object or tearing, which a chain keeps for its life
+//   strict      what ResizeBuffers holds to on Windows: it is refused while the program holds a
+//               buffer or a view of one. Only when named: DXMT does not refuse it
+//               (docs/design/graphics-dxmt.md section 7)
 //   target      ResizeTarget in a window. Only when named: Windows activates the window, which
 //               takes the focus
 //   device      the factories, adapters, device and context interfaces and features that an engine
@@ -965,10 +967,49 @@ static void row_sizes(struct chains *chains) {
     close_chain(chains, &chain);
 }
 
+// ---- flags ----------------------------------------------------------------------------------
+
+// A call that asks for a flag that the chain was not made with and cannot get. The chain stays as
+// it was.
+static void refuse_flag(struct chains *chains, const char *place, struct chain *chain,
+                        const struct chain_kind *kind, UINT flag, struct client size) {
+    drop_target(chains, chain);
+    (void)expect_result(chains, place, "ResizeBuffers",
+                        IDXGISwapChain1_ResizeBuffers(chain->swap, 0U, 128U, 72U,
+                                                      DXGI_FORMAT_UNKNOWN, kind->flags | flag),
+                        E_INVALIDARG);
+    expect_buffers(chains, place, chain, kind, size);
+    if (make_target(chains, place, chain)) {
+        present_frames(chains, place, chain, FRAMES);
+    }
+}
+
+static void row_flags(struct chains *chains) {
+    struct chain_kind kind = {
+        "chain of the flags", false, DXGI_SWAP_EFFECT_FLIP_DISCARD, 2U, DXGI_FORMAT_R8G8B8A8_UNORM,
+        DXGI_FORMAT_UNKNOWN,  0U,
+    };
+    struct chain chain;
+    if (!open_chain(chains, &kind, &chain)) {
+        return;
+    }
+    present_frames(chains, kind.name, &chain, FRAMES);
+    const struct client none = {0U, 0U};
+    const struct client window_size = {WIDTH, HEIGHT};
+    kind.flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+    resize_to(chains, "new flags", &chain, none, kind.format, &kind, &kind, window_size);
+    refuse_flag(chains, "a frame latency object", &chain, &kind,
+                DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT, window_size);
+    refuse_flag(chains, "tearing", &chain, &kind, DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING, window_size);
+    kind.flags = 0U;
+    resize_to(chains, "no flags", &chain, none, kind.format, &kind, &kind, window_size);
+    close_chain(chains, &chain);
+}
+
 // ---- strict ---------------------------------------------------------------------------------
 
 static void row_strict(struct chains *chains) {
-    struct chain_kind kind = {
+    const struct chain_kind kind = {
         "chain of the refusals",
         false,
         DXGI_SWAP_EFFECT_FLIP_DISCARD,
@@ -982,10 +1023,7 @@ static void row_strict(struct chains *chains) {
         return;
     }
     present_frames(chains, kind.name, &chain, FRAMES);
-    const struct client none = {0U, 0U};
     const struct client window_size = {WIDTH, HEIGHT};
-    kind.flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
-    resize_to(chains, "new flags", &chain, none, kind.format, &kind, &kind, window_size);
     resize_while_held(chains, &chain, &kind, window_size);
     close_chain(chains, &chain);
 }
@@ -1438,6 +1476,7 @@ static const struct row rows[] = {
     {"waitable", row_waitable, true},
     {"presents", row_presents, true},
     {"sizes", row_sizes, true},
+    {"flags", row_flags, true},
     {"strict", row_strict, false},
     {"target", row_target, false},
     {"device", row_device, true},

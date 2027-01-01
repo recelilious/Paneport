@@ -38,6 +38,13 @@ public sealed class FilePagesTests : IAsyncDisposable
             }
         }
 
+        // The copies of a share go in the background once they were read. They must not go under the hands of the
+        // workspace, which deletes the same folders.
+        for (var attempt = 0; attempt < 2000 && !_iOS.GoesOnReading && _workspace.HoldsShares(); attempt++)
+        {
+            await Task.Delay(5, CancellationToken.None);
+        }
+
         _managers.ForEach(manager => manager.Dispose());
         _workspace.Dispose();
     }
@@ -755,13 +762,53 @@ public sealed class FilePagesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AShareThatLeavesFilesOutSaysSoFirst()
+    {
+        _workspace.AddSteamTitle();
+        var page = await TitleAsync("Orchard");
+
+        var work = InvokeAsync(page, "data", "Share");
+        var question = await AskedAsync(page);
+
+        Assert.Equal(
+            ("Share \"data\"?", "2 files stay out, because files that Steam installed cannot be shared.", "Share", "Cancel", false),
+            (question.Title, question.Text, question.YesText, question.NoText, question.IsDestructive));
+        question.No.Execute(null);
+        await work;
+        Assert.Empty(_iOS.Shared);
+
+        await ShareAnywayAsync(page, "data");
+        Assert.Single(_iOS.Shared);
+    }
+
+    [Fact]
+    public async Task AShareOfSeveralEntriesSaysHowManyFilesStayOutOfAll()
+    {
+        _workspace.AddSteamTitle();
+        FileWorkspace.Write(_workspace.Game, "bin/mine.txt");
+        var page = await TitleAsync("Orchard");
+        page.ToggleSelectCommand.Execute(null);
+        await TickAsync(page, "data", "bin", "mods");
+
+        var work = RunAsync(page.SelectionActions.Single(action => action.Text == "Share").Command);
+        var question = await AskedAsync(page);
+
+        Assert.Equal(
+            ("Share 3 items?", "3 files stay out, because files that Steam installed cannot be shared."),
+            (question.Title, question.Text));
+        question.Yes.Execute(null);
+        await work;
+        Assert.Equal(3, Assert.Single(_iOS.Shared).Count);
+    }
+
+    [Fact]
     public async Task AShareKeepsItsCopiesAsLongAsAnotherAppReadsThemAndHoldsNoWorkUp()
     {
         _workspace.AddSteamTitle();
         var page = await TitleAsync("Orchard");
         _iOS.GoesOnReading = true;
 
-        await InvokeAsync(page, "data", "Share");
+        await ShareAnywayAsync(page, "data");
         var copy = Assert.Single(_iOS.Shared[0]);
         await InvokeAsync(page, "mods", "Share");
 
@@ -776,7 +823,7 @@ public sealed class FilePagesTests : IAsyncDisposable
         var page = await TitleAsync("Orchard");
         _iOS.ShareGate = new TaskCompletionSource();
 
-        var work = InvokeAsync(page, "data", "Share");
+        var work = ShareAnywayAsync(page, "data");
         await UntilAsync(() => _iOS.Shared.Count == 1);
         var copy = Assert.Single(_iOS.Shared[0]);
         Assert.True(File.Exists(Path.Combine(copy, "save.sav")));
@@ -802,7 +849,7 @@ public sealed class FilePagesTests : IAsyncDisposable
         }));
         var page = await TitleAsync("Orchard");
 
-        var work = InvokeAsync(page, "data", "Share");
+        var work = ShareAnywayAsync(page, "data");
         Assert.True(await copying.WaitAsync(TimeSpan.FromSeconds(30), Token));
         await _fixture.SelectAsync(FrameTabKind.Library);
         release.Release(100);
@@ -1116,6 +1163,14 @@ public sealed class FilePagesTests : IAsyncDisposable
     {
         await UntilAsync(() => page.Question is not null);
         return page.Question!;
+    }
+
+    // Shares a folder that holds files of Steam's, which the page asks about first.
+    private static async Task ShareAnywayAsync(FolderPageViewModel page, string name)
+    {
+        var work = InvokeAsync(page, name, "Share");
+        (await AskedAsync(page)).Yes.Execute(null);
+        await work;
     }
 
     private sealed class HeldLibrary : ILibraryService

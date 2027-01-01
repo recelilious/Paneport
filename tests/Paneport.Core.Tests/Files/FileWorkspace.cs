@@ -251,6 +251,19 @@ internal sealed class FileWorkspace : IDisposable
     // What the runs and the shares left.
     public IReadOnlyList<string> StagingEntries() => [.. Describe(Runs), .. Describe(Shares)];
 
+    // Whether copies of a share are still there.
+    public bool HoldsShares()
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(Shares).Any();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
     // Deletes the two folders of this workspace and no more: a link in them goes as a link.
     public void Dispose()
     {

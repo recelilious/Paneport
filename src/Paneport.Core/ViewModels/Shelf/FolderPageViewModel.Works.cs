@@ -219,10 +219,26 @@ public sealed partial class FolderPageViewModel
         }
     }
 
-    private async Task ShareAsync(IReadOnlyList<FileItem> items, CancellationToken token)
+    private async Task ShareAsync(List<FileItem> items, CancellationToken token)
     {
         var plan = await _desk.Manager.PlanShareAsync([.. items.Select(item => item.Location)], token);
-        if (Refused(plan, token) || await _desk.RunAsync(plan, FileAnswer.None) is not { } result)
+        if (Refused(plan, token))
+        {
+            return;
+        }
+
+        // Without a word the player would take the copy for the whole folder, and could delete the game after it.
+        if (plan.StaysOut > 0
+            && await AskAsync(
+                items.Count == 1 ? FileTexts.ShareOne(items[0].Name) : FileTexts.ShareMany(items.Count),
+                FileTexts.StaysOut(plan.StaysOut),
+                FileTexts.Share,
+                destructive: false) != Yes)
+        {
+            return;
+        }
+
+        if (await _desk.RunAsync(plan, FileAnswer.None) is not { } result)
         {
             return;
         }

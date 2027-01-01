@@ -29,6 +29,8 @@ internal sealed class SteamPageFixture
 
     public FakeNavigator Navigator { get; } = new();
 
+    public PageThread Thread { get; } = new();
+
     public SteamLibraryServices Services { get; }
 
     public void SignedIn()
@@ -40,20 +42,24 @@ internal sealed class SteamPageFixture
     public LibraryViewModel NewLibraryPage() => new(
         Fakes.Library, Navigator, Fakes.Log, steamLibrary: Services, steamService: Steam);
 
-    // Shows the page the way the shell does, then loads it, and runs what the dispatcher queued. The app
-    // reads a title's entries at both steps on its one UI thread. Without one the two reads would run side
-    // by side here, and the older could have the last word, so the first ends before the second begins.
+    // Shows the page the way the shell does, then loads it, and runs what the dispatcher queued, all on the
+    // one thread of the page. The app reads a title's entries at both steps. The first read ends before the
+    // second begins, so that a test knows which one it sees. A check of the files that the first begins goes
+    // on beside the second.
     public async Task<T> ShowAsync<T>(T page)
         where T : PageViewModel
     {
-        page.NotifyShown();
-        if (page is SteamTitleDetailsViewModel title)
+        await Thread.RunAsync(async () =>
         {
-            await title.ShownRead.WaitAsync(TimeSpan.FromSeconds(10));
-        }
+            page.NotifyShown();
+            if (page is SteamTitleDetailsViewModel title)
+            {
+                await title.ShownRead.WaitAsync(TimeSpan.FromSeconds(10));
+            }
 
-        await page.LoadAsync(CancellationToken.None);
-        Dispatcher.RunPending();
+            await page.LoadAsync(CancellationToken.None);
+            Dispatcher.RunPending();
+        });
         return page;
     }
 

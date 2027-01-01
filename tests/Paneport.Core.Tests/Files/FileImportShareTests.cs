@@ -229,6 +229,23 @@ public sealed class FileImportShareTests
         Assert.Equal(FileProblem.NothingToShare, result.Refusal?.Problem);
     }
 
+    // Nothing stands in the way of what the user added, and nobody is told of Valve's folders, which no page shows.
+    [Theory]
+    [InlineData(Steam, "data", 2)]
+    [InlineData(Steam, "mods", 0)]
+    [InlineData(Drive, "users", 0)]
+    public async Task APlanSaysHowManyFilesAShareLeavesOut(FilePlaceKind kind, string item, int files)
+    {
+        using var workspace = new FileWorkspace();
+        workspace.AddSteamTitle();
+        workspace.AddDrive();
+        var manager = workspace.Manager();
+
+        var plan = await manager.PlanShareAsync([await LocationAsync(manager, kind, item)], Token);
+
+        Assert.Equal((null, files), (plan.Refusal, plan.StaysOut));
+    }
+
     [Fact]
     public async Task AFolderAboveValvesIsSharedWithoutThem()
     {

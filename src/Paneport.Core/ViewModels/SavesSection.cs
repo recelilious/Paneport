@@ -71,6 +71,18 @@ public sealed partial class SavesSection : ObservableObject
 
     private bool CanExport => !IsBusy;
 
+    /// <summary>
+    /// Forgets what the last export said, unless one runs. The app calls it when a game starts and ends, because
+    /// a result from before the game was played would read as the state of its saves.
+    /// </summary>
+    public void Forget()
+    {
+        if (!IsBusy)
+        {
+            Message = string.Empty;
+        }
+    }
+
     // Its parameter is the one title to export, or null for everything. One cancel command stops either. Running it
     // again without asking CanExecute would cancel the export that runs.
     [RelayCommand(CanExecute = nameof(CanExport), IncludeCancelCommand = true)]

@@ -181,7 +181,19 @@ public sealed class AppServices
     /// <summary>
     /// Gets the export of the saves, one for the app, so that a page that was left finds its export again.
     /// </summary>
-    public SavesSection Saves => _saves ??= new SavesSection(SaveExporter, Log);
+    public SavesSection Saves => _saves ??= CreateSaves();
+
+    private SavesSection CreateSaves()
+    {
+        var saves = new SavesSection(SaveExporter, Log);
+        if (Games is { Controller: var controller })
+        {
+            controller.Started += (_, _) => saves.Forget();
+            controller.Finished += (_, _) => saves.Forget();
+        }
+
+        return saves;
+    }
 
     /// <summary>
     /// Gets what works on files for the Files tab, or null in a head or a test that has no file manager.

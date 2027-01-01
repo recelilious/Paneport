@@ -321,6 +321,24 @@ public sealed class SavesSectionTests
     }
 
     [Fact]
+    public async Task ForgetEmptiesTheResultButNotWhatARunningExportSays()
+    {
+        var exporter = new FakeSaveExporter { Holds = true };
+        var section = new SavesSection(exporter, new RecordingLog());
+        var running = section.ExportCommand.ExecuteAsync(null);
+
+        section.Forget();
+        Assert.Equal("Copying the saves.", section.Message);
+
+        exporter.Release();
+        await running;
+        Assert.StartsWith("Exported 1 folder", section.Message, StringComparison.Ordinal);
+        section.Forget();
+
+        Assert.Equal((string.Empty, string.Empty), (section.Message, section.SettingsMessage));
+    }
+
+    [Fact]
     public async Task WhileAnExportRunsTheButtonWaitsAndCancelStopsItWithNothingAdded()
     {
         var exporter = new FakeSaveExporter { Holds = true, Steps = [new SaveExportProgress(50, 100)] };

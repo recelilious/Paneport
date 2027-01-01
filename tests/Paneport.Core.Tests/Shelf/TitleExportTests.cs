@@ -3,8 +3,10 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
+using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Saves;
+using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Tests.Controls;
 using Paneport.Core.Tests.Saves;
@@ -293,6 +295,42 @@ public sealed class TitleExportTests : IDisposable
         page.NotifyShown();
 
         Assert.Equal(answer, page.Line);
+    }
+
+    // The app forgets the result when a game is played: over the section that the app makes, with its own
+    // launch flow. An export that ends while the game runs is forgotten when the game ends.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AResultFromBeforeAGameWasPlayedIsGone(bool added)
+    {
+        await PrepareAsync(added, hasOwnFiles: false);
+        _games.Fakes.Games = _games.Games;
+        _games.Fakes.SaveExporter = _exporter;
+        _saves = _games.Fakes.ToAppServices().Saves;
+        var page = await OpenAsync(added);
+        Export(Ask(page));
+        await ReleaseAsync();
+        Assert.Contains(Exported, page.Line, StringComparison.Ordinal);
+
+        await _games.Controller.LaunchAsync(_id, Token);
+        Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
+
+        Assert.Equal(string.Empty, _saves.Message);
+        Assert.DoesNotContain(Exported, page.Line, StringComparison.Ordinal);
+
+        // The fake export is released already, so this one ends at once.
+        Start(_id);
+        await EndAsync();
+        Assert.StartsWith(Exported, _saves.Message, StringComparison.Ordinal);
+
+        _games.Fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, _games.Session.Process, 0));
+        _games.Dispatcher.RunPending();
+        _steam.Dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _games.Controller.Phase);
+        Assert.Equal(string.Empty, _saves.Message);
+        Assert.DoesNotContain(Exported, page.Line, StringComparison.Ordinal);
     }
 
     [Theory]

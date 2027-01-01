@@ -196,7 +196,7 @@ internal static class NativePageShow
 
         if (name == TitlePictures.WithoutSteamWalk)
         {
-            await new NativePageWalk(services, frame, controller, steam, Append).RunWithoutSteamAsync();
+            await new NativePageWalk(services, frame, controller, steam, Append).MeasureWithPausesAsync();
         }
         else if (TitlePictures.Has(name))
         {
@@ -224,7 +224,7 @@ internal static class NativePageShow
 
         if (name == "walk")
         {
-            await new NativePageWalk(services, frame, controller, steam, Append).RunAsync();
+            await new NativePageWalk(services, frame, controller, steam, Append).MeasureWithTheWalkAsync();
         }
 
         if (name == PlayPictures.Walk)

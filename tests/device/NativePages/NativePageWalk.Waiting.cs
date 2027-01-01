@@ -25,17 +25,18 @@ internal sealed partial class NativePageWalk
 
         TapTab(FrameTabKind.Library);
         Lack(DownloadWait.SignIn, all);
+        var running = all.Downloads[0].AppId;
         await UntilAsync(
-            () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(),
+            () => TabDiffers(FrameTabKind.Library, strip: true)
+                ?? (RowOf(running)?.Action == ShelfAction.SignIn ? ShelfDiffers() : "the row offers no sign-in"),
             "The shelf while its downloads wait for a sign-in");
         steam.Requests.Clear();
-        var row = frame.Shelf.Groups.SelectMany(group => group.Rows).First(row => row.Action == ShelfAction.SignIn);
-        TapButton(ShelfAction.SignIn, row.Name);
-        await SignInAsync(pages: 2, NoteFor(row.Id.SteamAppId!.Value));
+        TapButton(ShelfAction.SignIn, all.Downloads[0].Name);
+        await SignInAsync(pages: 2, NoteFor(running));
         steam.Publish(all);
         await UntilAsync(
-            () => PagesDiffer(1) ?? AskedTwiceDiffers($"resume {row.Id.SteamAppId}") ?? StripDiffers(true)
-                ?? (row.Action == ShelfAction.ShowDownload ? ShelfDiffers() : $"the row offers {row.Action}"),
+            () => PagesDiffer(1) ?? AskedTwiceDiffers($"resume {running}") ?? StripDiffers(true)
+                ?? (RowOf(running)?.Action == ShelfAction.ShowDownload ? ShelfDiffers() : "the row still asks"),
             "The shelf once its downloads go on");
     }
 

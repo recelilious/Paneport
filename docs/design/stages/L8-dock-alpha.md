@@ -78,7 +78,7 @@ Back to the [development plan](../development-plan.md).
 | S8.6.3 | The phone decides about CEG and the program | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.6.4 | The choice and the start without Steam | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.6.5 | The page of such a game | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
-| S8.6.6 | Warn before a start instead of refusing it | Small | In progress: only the run on the iPhone is left | `feat/s8-6-6-steam`, `feat/s8-6-6-added`, `feat/m8-6-choose-on-the-button`, `feat/m8-6-sign-in-on-the-button`, `feat/m8-6-sign-in-for-downloads` | 2027-01-01 |
+| S8.6.6 | Warn before a start instead of refusing it | Small | In progress: only the run on the iPhone is left | `feat/s8-6-6-steam`, `feat/s8-6-6-added`, `feat/m8-6-choose-on-the-button`, `feat/m8-6-sign-in-on-the-button`, `feat/m8-6-sign-in-for-downloads`, `feat/m8-6-waiting-downloads` | 2027-01-01 |
 | S8.6.7 | A message at the start can be answered, and old programs show their letters | Small | In progress: only the run on the iPhone is left | `feat/s8-6-7-first-picture`, `feat/s8-6-7-phone-language` | 2027-01-01 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |

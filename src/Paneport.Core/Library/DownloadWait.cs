@@ -12,7 +12,7 @@ public enum DownloadWait
     /// <summary>A connection, which comes by itself.</summary>
     Connection,
 
-    /// <summary>Another try to connect. The session has given up, and only the player asks for a new one.</summary>
+    /// <summary>Another try to connect. Nothing uses the kept sign-in any more until the player asks for it.</summary>
     NewTry,
 
     /// <summary>A sign-in. None is kept any more, so nothing connects by itself.</summary>

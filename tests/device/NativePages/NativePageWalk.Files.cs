@@ -88,12 +88,7 @@ internal sealed partial class NativePageWalk
         Navigation().PopViewController(true);
         await UntilAsync(() => PagesDiffer(1) ?? PlacesDiffer(), "The places after Imported");
         TapPlace(FileTexts.ProgramFolders);
-        await UntilAsync(
-            () => PagesDiffer(2)
-                ?? (frame.SelectedPages.Top is FileTitlesPageViewModel { Groups.Count: > 0 }
-                    ? null
-                    : "no program shows"),
-            "The folders of the programs");
+        await UntilAsync(() => PagesDiffer(2) ?? ProgramsDiffer(), "The folders of the programs");
         TapPlace(SampleTitles.First);
         await UntilAsync(() => PagesDiffer(3) ?? NoteDiffers(busy: false) ?? FolderDiffers(), "The folder of a title");
         var start = steam.State;
@@ -165,6 +160,19 @@ internal sealed partial class NativePageWalk
             : places.Groups.SelectMany(group => group.Rows).Any(row => row.Name == GameCheckTexts.Name)
                 ? "the folder of the app is a place"
             : null;
+    }
+
+    private string? ProgramsDiffer()
+    {
+        if (frame.SelectedPages.Top is not FileTitlesPageViewModel { Groups: [var programs] })
+        {
+            return "no program is there";
+        }
+
+        var list = ListOf(Page()!.View!);
+        return list?.NumberOfSections() == 1 && list.NumberOfItemsInSection(0) == programs.Rows.Count
+            ? null
+            : "the programs do not show";
     }
 
     private string? FolderDiffers()

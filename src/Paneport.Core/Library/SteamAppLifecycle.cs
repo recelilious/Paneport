@@ -9,7 +9,7 @@ namespace Paneport.Core.Library;
 
 /// <summary>
 /// What the app head tells the Steam library and the Steam service about the life of the app: the
-/// start at launch, the returns to the foreground, the trips to the background and the returns of the phone's network
+/// start at launch, the returns to the foreground, the trips to the background and the changes of the phone's network
 /// (<c>docs/design/ios-app-head.md</c> section 3, <c>docs/design/steam-service.md</c> section 4).
 /// </summary>
 /// <remarks>Nothing here blocks the calling thread for long, and a failure is logged by its type.</remarks>
@@ -23,6 +23,8 @@ public sealed class SteamAppLifecycle
     private readonly Func<Task>? _beforeStart;
     private readonly ILog _log;
     private readonly TaskCompletionSource<SignInResult?> _resumed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Lock _networkLock = new();
+    private bool _networkChangeWaits;
     private bool _foregroundSeen;
 
     /// <summary>Creates the lifecycle.</summary>
@@ -47,8 +49,8 @@ public sealed class SteamAppLifecycle
         _log = log;
     }
 
-    /// <summary>Gets what tells the service that the phone's network came back, or null in a head that does not watch it.</summary>
-    public Action? NetworkReturned { get; init; }
+    /// <summary>Gets what tells the service of a change of the phone's network, or null in a head that watches none.</summary>
+    public Action? TellOfNetworkChange { get; init; }
 
     /// <summary>Gets what says whether a game starts or runs, or null where none can. It is called on any thread.</summary>
     public Func<bool>? GameRuns { get; init; }
@@ -131,20 +133,37 @@ public sealed class SteamAppLifecycle
     }
 
     /// <summary>
-    /// The phone's network came back. While a game starts or runs the service does not hear of it, because the logon and
-    /// the reading of the library after it would take time from the game. It may be called on any thread.
+    /// The phone's network came back or became another one. While a game starts or runs the service does not hear of it,
+    /// because a logon reads the library and the covers again, beside the game. One such change counts once the game is
+    /// over (<see cref="GameChanged"/>). It may be called on any thread.
     /// </summary>
-    public void NetworkCameBack() => Guard("Telling the service about the network", () =>
-    {
-        if (GameRuns?.Invoke() != true)
-        {
-            NetworkReturned?.Invoke();
-        }
-    });
+    public void NetworkChanged() => PassNetworkChangeOn(cameNow: true);
+
+    /// <summary>
+    /// A game's launch went on or ended, so what <see cref="GameRuns"/> says may be different now. A change of the
+    /// network that waited for the game counts when it is over. It may be called on any thread.
+    /// </summary>
+    public void GameChanged() => PassNetworkChangeOn(cameNow: false);
 
     /// <summary>The app entered the background.</summary>
     public void EnteredBackground() =>
         Guard("Telling the library about the background", () => _library?.SetForeground(false));
+
+    private void PassNetworkChangeOn(bool cameNow) => Guard("Telling the service about the network", () =>
+    {
+        lock (_networkLock)
+        {
+            _networkChangeWaits |= cameNow;
+            if (!_networkChangeWaits || GameRuns?.Invoke() == true)
+            {
+                return;
+            }
+
+            _networkChangeWaits = false;
+        }
+
+        TellOfNetworkChange?.Invoke();
+    });
 
     private void Guard(string what, Action action)
     {

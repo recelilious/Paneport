@@ -74,4 +74,17 @@ public sealed class NetworkPathTextTests
         // The export of a session takes the line from the app's log as it is.
         Assert.Equal(line, new PersonalDataRedactor([]).Redact(line));
     }
+
+    // S8.6.6: when the Steam session tries again. At the first path of a run it begins by itself.
+    [Theory]
+    [InlineData(null, "Wi-Fi", NetworkPathStatus.Satisfied, false)]
+    [InlineData("none", "Wi-Fi", NetworkPathStatus.Satisfied, true)]
+    [InlineData("Wi-Fi", "cellular", NetworkPathStatus.Satisfied, true)]
+    [InlineData("Wi-Fi", "Wi-Fi", NetworkPathStatus.Satisfied, false)]
+    [InlineData("Wi-Fi", "none", NetworkPathStatus.Unsatisfied, false)]
+    [InlineData("none", "on demand", NetworkPathStatus.Satisfiable, false)]
+    [InlineData("none", "not known", NetworkPathStatus.Unknown, false)]
+    public void OnlyAnotherPathThatCarriesDataIsWorthATry(
+        string? before, string now, NetworkPathStatus status, bool worthIt) =>
+        Assert.Equal(worthIt, NetworkPathText.IsWorthATry(before, now, status));
 }

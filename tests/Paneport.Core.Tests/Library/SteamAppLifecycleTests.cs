@@ -156,40 +156,48 @@ public sealed class SteamAppLifecycleTests
         Assert.Equal(1, _returns);
     }
 
-    // S8.6.6: the logon and the reading of the library would take time from a game.
+    // S8.6.6: a logon reads the library and the covers again, which would take time from a game.
     [Fact]
-    public void TheNetworksReturnIsToldExceptWhileAGameRuns()
+    public void AChangeOfTheNetworkDuringAGameCountsOnceAfterIt()
     {
         var (told, runs) = (0, false);
         var lifecycle = new SteamAppLifecycle(_library, _service, () => _returns++, _log)
         {
-            NetworkReturned = () => told++,
+            TellOfNetworkChange = () => told++,
             GameRuns = () => runs,
         };
 
-        lifecycle.NetworkCameBack();
+        lifecycle.GameChanged();
+        Assert.Equal(0, told);
+        lifecycle.NetworkChanged();
         Assert.Equal((1, 0), (told, _returns));
 
         runs = true;
-        lifecycle.NetworkCameBack();
+        lifecycle.GameChanged();
+        lifecycle.NetworkChanged();
+        lifecycle.NetworkChanged();
+        lifecycle.GameChanged();
         Assert.Equal(1, told);
 
         runs = false;
-        lifecycle.NetworkCameBack();
+        lifecycle.GameChanged();
+        lifecycle.GameChanged();
         Assert.Equal(2, told);
+        lifecycle.NetworkChanged();
+        Assert.Equal(3, told);
     }
 
     // The network watch calls it from the system's callback. A head without a watch or without games gives neither part.
     [Fact]
-    public void AnAnswerToTheNetworksReturnThatFailsNeverReachesTheCaller()
+    public void AnAnswerToAChangeOfTheNetworkThatFailsNeverReachesTheCaller()
     {
-        Make().NetworkCameBack();
+        Make().NetworkChanged();
         Assert.Empty(_log.Lines);
 
         new SteamAppLifecycle(_library, _service, () => _returns++, _log)
         {
-            NetworkReturned = () => throw new InvalidOperationException("a secret path"),
-        }.NetworkCameBack();
+            TellOfNetworkChange = () => throw new InvalidOperationException("a secret path"),
+        }.NetworkChanged();
 
         var line = Assert.Single(_log.Lines).Message;
         Assert.Contains("InvalidOperationException", line, StringComparison.Ordinal);

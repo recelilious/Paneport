@@ -342,7 +342,7 @@ public sealed class SignInFlowTests : IDisposable
         // Its tokens went with it, so nothing logs on with them once the connection is back.
         Assert.Equal(SteamSessionState.SignedOut, _kit.Service.Status.State);
         var requests = _kit.Connection.Requests.Count;
-        _kit.Service.NotifyNetworkReturned();
+        _kit.Service.NotifyNetworkChanged();
         _kit.Service.NotifyForegroundReturned();
         Assert.Equal(requests, _kit.Connection.Requests.Count);
     }

@@ -1,0 +1,27 @@
+= in_turn: an i686 build
+= in_turn: 5 programs, each in a process of its own
+= in_turn: 1 of 5: in_turn.exe check-child end-0
+= in_turn: child: ends with 0
+= in_turn: 1 of 5: exit code 0
+~ info: in_turn: 1 of 5 took [0-9]+\.[0-9] s
+= in_turn: 2 of 5: in_turn.exe check-child end-7
+= in_turn: child: ends with 7
+= in_turn: 2 of 5: exit code 7
+~ info: in_turn: 2 of 5 took [0-9]+\.[0-9] s
+= in_turn: 3 of 5: in_turn.exe check-child wait
+= in_turn: 3 of 5: in_turn.exe check-child wait did not end within 2 s, ending it
+~ info: in_turn: 3 of 5 took [0-9]+\.[0-9] s
+= in_turn: 4 of 5: in_turn.exe check-child crash
+= in_turn: child: reads address 0
+= in_turn: 4 of 5: exit code 0xC0000005
+~ info: in_turn: 4 of 5 took [0-9]+\.[0-9] s
+= in_turn: 5 of 5: in_turn_absent.exe
+= in_turn: 5 of 5: in_turn_absent.exe cannot be started, error 2
+= in_turn: the verdicts:
+= in_turn:  1 in_turn.exe check-child end-0: pass
+= in_turn:  2 in_turn.exe check-child end-7: fail, exit code 7
+= in_turn:  3 in_turn.exe check-child wait: fail, did not end within 2 s
+= in_turn:  4 in_turn.exe check-child crash: fail, exit code 0xC0000005
+= in_turn:  5 in_turn_absent.exe: fail, not started, error 2
+= in_turn: 1 of 5 programs passed
+= result: pass

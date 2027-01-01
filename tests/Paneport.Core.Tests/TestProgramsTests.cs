@@ -83,6 +83,47 @@ public sealed class TestProgramsTests : IDisposable
         Assert.DoesNotContain("attaches no display", programs.Programs.Single(program => program.Name == "window.exe").Description, StringComparison.Ordinal);
     }
 
+    // S8.4.10: one opening of the app runs all graphics checks, so the rows of the runner come before
+    // the programs that it starts, and they need no display.
+    [Fact]
+    public void TheRunnerOfTheGraphicsChecksComesBeforeThem()
+    {
+        Put("console.exe", "d3d11_draws.exe", "window.exe", "in_turn.exe");
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(
+            ["console.exe", "in_turn.exe graphics", "in_turn.exe graphics32", "window.exe", "d3d11_draws.exe", "d3d11_draws.exe bc"],
+            programs.Programs.Select(program => program.Name));
+        var runners = programs.Programs.Where(program => program.File == "in_turn.exe").ToList();
+        Assert.Equal(["graphics"], runners[0].Arguments);
+        Assert.Equal(["graphics32"], runners[1].Arguments);
+        Assert.All(runners, program => Assert.False(program.UsesDisplay));
+        Assert.All(runners, program => Assert.Contains("an hour and a half", program.Description, StringComparison.Ordinal));
+        Assert.All(runners, program => Assert.Contains("shows nothing", program.Description, StringComparison.Ordinal));
+    }
+
+    // The 32-bit programs that in_turn.exe graphics32 starts (eng/mac/stage-test-programs.sh) have a
+    // row of their own too, and none needs the display.
+    [Fact]
+    public void The32BitGraphicsChecksHaveDescriptions()
+    {
+        string[] files =
+        [
+            "x86_dxgi_calls.exe", "x86_d3d11_calls.exe", "x86_d3d11_draws.exe", "x86_d3d11_scenes.exe", "x86_d3d11_compute.exe", "x86_direct2d.exe",
+            "x86_d3d10_draws.exe", "x86_d3d10_stream.exe", "x86_d3d11_edges.exe", "x86_d3d11_rules.exe", "x86_d3d11_stages.exe",
+        ];
+        Put(files);
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(files.Order(StringComparer.Ordinal), programs.Programs.Select(program => program.Name).Order(StringComparer.Ordinal));
+        Assert.All(programs.Programs, program => Assert.NotEmpty(program.Description));
+        Assert.All(programs.Programs, program => Assert.False(program.UsesDisplay));
+    }
+
     // S7.3.1: the two loader programs come after the others, each with a description, and neither
     // draws to the display.
     [Fact]

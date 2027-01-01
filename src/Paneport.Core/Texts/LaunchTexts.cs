@@ -234,7 +234,7 @@ public static class LaunchTexts
     /// <summary>The export exists but cannot be shared.</summary>
     public static string ExportNotShared => UiLanguage.Pick(
         "The export was written, but this build cannot share it.",
-        "记录导出好了，但这个版本没法分享它。");
+        "记录导出好了，但这个版本没法共享它。");
 
     /// <summary>There is no session yet.</summary>
     public static string NoSessionRecorded => UiLanguage.Pick(

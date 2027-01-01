@@ -52,7 +52,7 @@ A path that a manifest names as a program file stays Steam's when the file is mi
 - In the folder of a Steam title that has a download, also a paused or failed one, a `download.json` on the disk, or the mark of a removal, and in that of an added title while `GameImporter` removes it.
 - In drive C of a title's own Windows files while they are deleted with it (`GameSessionController.IsRemovingWindowsFiles`). The deletion makes this known and then passes the gate below, before it renames the folder.
 
-Listing, copying out of such a title and sharing still work, also into Imported and Exported, as far as section 2 allows. A listing carries the reason.
+Listing, copying out of such a title and sharing still work, also into Imported and Exported, as far as section 2 allows. A listing carries the reason, and for a download that is not finished also the title whose page settles it, to which the page of the folder leads ([native-pages.md](native-pages.md) section 24). A removal names none, because it ends by itself.
 
 **A launch and the renames keep apart** through `FileWorkGate`, which the app has once. A launch first sets its phase and then passes the gate, before it reads or uses any file. A run holds the gate from its last look at the files until its renames are done or taken back, and that look asks once more for a session and for a title at work. So a launch waits until nothing is renamed, and no rename begins once a launch has passed. The Steam library passes nothing: its start waits for the recovery of section 4, and the renames of a run are over long before a new download puts files into place.
 

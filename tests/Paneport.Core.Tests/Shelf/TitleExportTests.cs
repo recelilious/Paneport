@@ -117,7 +117,7 @@ public sealed class TitleExportTests : IDisposable
 
         await ReleaseAsync();
 
-        Assert.Equal((Above(Exported, line), null, true), (page.Line, page.Progress, page.CanAct));
+        Assert.Equal((Above(Made(added), line), null, true), (page.Line, page.Progress, page.CanAct));
         AssertStillThere(added, save);
     }
 
@@ -159,7 +159,7 @@ public sealed class TitleExportTests : IDisposable
     [InlineData(
         true,
         "There is nothing to export. Paneport found nothing new in this game's folder. "
-        + "Saves that were there when you added the game are not exported.")]
+        + "Saves that were there when you added the game are not exported. You can share them from the Files page.")]
     [InlineData(false, "There is nothing to export. Paneport found nothing new in this game's folder.")]
     public async Task NothingFoundIsSaid(bool added, string said)
     {
@@ -193,7 +193,7 @@ public sealed class TitleExportTests : IDisposable
 
         Assert.Equal((Above(Copying, line), 0.25), (page.Line, page.Progress));
         await ReleaseAsync();
-        Assert.Equal((Above(Exported, line), null), (page.Line, page.Progress));
+        Assert.Equal((Above(Made(added), line), null), (page.Line, page.Progress));
         Assert.Equal(0, events);
 
         // The page that was left, when it comes back and has read the title again.
@@ -201,7 +201,7 @@ public sealed class TitleExportTests : IDisposable
         await left.Reload.WaitAsync(Token);
         _steam.Dispatcher.RunPending();
         _games.Dispatcher.RunPending();
-        Assert.Equal((Above(Exported, line), null), (left.Line, left.Progress));
+        Assert.Equal((Above(Made(added), line), null), (left.Line, left.Progress));
     }
 
     [Theory]
@@ -347,6 +347,12 @@ public sealed class TitleExportTests : IDisposable
 
         Assert.DoesNotContain(Exported, page.Line, StringComparison.Ordinal);
     }
+
+    // What the title's own export says once it has made its folder.
+    private static string Made(bool added) => added
+        ? Exported + " Saves that were there when you added the game are not exported. You can share them from the "
+            + "Files page."
+        : Exported;
 
     private static string Above(string first, string line) =>
         line.Length == 0 ? first : first + Environment.NewLine + line;

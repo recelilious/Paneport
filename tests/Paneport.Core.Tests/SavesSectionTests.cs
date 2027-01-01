@@ -32,7 +32,8 @@ public sealed class SavesSectionTests
         Assert.Equal(
             "Export copies what your games saved, in the Windows user folder and in their own folders, to the Saves "
             + "folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it "
-            + "elsewhere. Saves in other places, such as the registry, are not copied yet.",
+            + "elsewhere. Saves in other places, such as the registry, are not copied yet. Saves that were already in a "
+            + "game's folder when you added it are not copied either.",
             with.ExportText);
         Assert.False(without.OffersExport);
         Assert.True(with.OffersExport);
@@ -93,8 +94,8 @@ public sealed class SavesSectionTests
     [InlineData(
         TitleSource.Local,
         "There is nothing to export. Paneport found nothing new in this game's folder. "
-        + "Saves that were there when you added the game are not exported.",
-        "没有可以导出的。这个游戏的文件夹里没有找到新的文件。添加游戏时就在里面的存档不会导出。")]
+        + "Saves that were there when you added the game are not exported. You can share them from the Files page.",
+        "没有可以导出的。这个游戏的文件夹里没有找到新的文件。添加游戏时就在里面的存档不会导出，可以在“文件”页里自己共享出来。")]
     public async Task AnExportOfOneTitleThatFoundNothingSaysSo(TitleSource source, string english, string chinese)
     {
         var title = source == TitleSource.Steam ? TitleId.Steam(4_100_000_100) : TitleId.Local("tin-kettle");
@@ -108,6 +109,65 @@ public sealed class SavesSectionTests
             await section.ExportCommand.ExecuteAsync(title);
             Assert.Equal(chinese, section.Message);
         }
+    }
+
+    // The saves that came with an added game are not among the files, so its export says so also where it copied
+    // some. Not where the folder could not be told apart, where nothing of it was taken.
+    [Theory]
+    [InlineData(TitleSource.Local, true, false, true)]
+    [InlineData(TitleSource.Local, false, false, true)]
+    [InlineData(TitleSource.Local, true, true, false)]
+    [InlineData(TitleSource.Steam, true, false, false)]
+    [InlineData(null, true, false, false)]
+    public async Task TheExportOfAnAddedGameAlwaysSaysThatOldSavesStay(
+        TitleSource? source, bool hasFolder, bool unknown, bool said)
+    {
+        var export = new ExportedSaves("Orchard", "Orchard-1", 2, 45) { IsTitleFolder = true };
+        var result = new SaveExportResult(hasFolder ? [export] : [], 0)
+        {
+            UnknownTitles = unknown ? ["Orchard"] : [],
+        };
+        var title = source switch
+        {
+            TitleSource.Local => TitleId.Local("orchard"),
+            TitleSource.Steam => TitleId.Steam(4_100_000_100),
+            _ => null,
+        };
+        var section = new SavesSection(new FakeSaveExporter { Result = result }, new RecordingLog());
+
+        await section.ExportCommand.ExecuteAsync(title);
+
+        Assert.Equal(
+            said,
+            section.Message.EndsWith(
+                "Saves that were there when you added the game are not exported. You can share them from the Files page.",
+                StringComparison.Ordinal));
+        using (EnglishTexts.Chinese())
+        {
+            await section.ExportCommand.ExecuteAsync(title);
+            Assert.Equal(
+                said,
+                section.Message.EndsWith("添加游戏时就在里面的存档不会导出，可以在“文件”页里自己共享出来。", StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [InlineData(TitleSource.Local, "cancelled")]
+    [InlineData(TitleSource.Local, "failed")]
+    public async Task AfterAFailedOrACancelledExportNothingIsSaidOfOldSaves(TitleSource source, string how)
+    {
+        var exporter = new FakeSaveExporter
+        {
+            Holds = how == "cancelled",
+            Failure = how == "failed" ? new IOException("private") : null,
+        };
+        var section = new SavesSection(exporter, new RecordingLog());
+
+        var running = section.ExportCommand.ExecuteAsync(source == TitleSource.Local ? TitleId.Local("orchard") : null);
+        section.ExportCancelCommand.Execute(null);
+        await running;
+
+        Assert.DoesNotContain("when you added the game", section.Message, StringComparison.Ordinal);
     }
 
     // A title with Windows files of its own can have a user folder to export and nothing in its own folder.
@@ -170,6 +230,11 @@ public sealed class SavesSectionTests
             large == 0 ? string.Empty
             : large == 1 ? "1 large file of a game has changed and was not copied."
             : "2 large files of games have changed and were not copied.",
+
+            // The one title is an added one, and it was told apart.
+            forOne && games == 0
+                ? "Saves that were there when you added the game are not exported. You can share them from the Files page."
+                : string.Empty,
         ];
         string[] chinese =
         [
@@ -178,6 +243,7 @@ public sealed class SavesSectionTests
             : $"这些游戏的文件夹没有拷贝：{string.Join('、', names[..games])}。Paneport 分不清里面哪些是存档"
                 + (canBeShared ? "，可以在“文件”页里自己共享出来。" : "。"),
             large == 0 ? string.Empty : $"有 {large} 个改过的游戏大文件没有拷贝。",
+            forOne && games == 0 ? "添加游戏时就在里面的存档不会导出，可以在“文件”页里自己共享出来。" : string.Empty,
         ];
 
         await section.ExportCommand.ExecuteAsync(title);

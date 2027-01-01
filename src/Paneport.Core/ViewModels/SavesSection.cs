@@ -140,14 +140,17 @@ public sealed partial class SavesSection : ObservableObject
         var nothingNew = title is not null && left.Length == 0 && !result.Exports.Any(export => export.IsTitleFolder)
             ? SaveTexts.NothingNew
             : string.Empty;
+
+        // The saves that came with an added game are never taken, so the export of that one says it each time.
+        // Of a folder that could not be told apart, nothing at all was taken, which is said already.
+        var oldSaves = title is { Source: TitleSource.Local } && result.UnknownTitles.Count == 0
+            ? SaveTexts.OldSavesStay
+            : string.Empty;
         if (result.Exports.Count == 0)
         {
             return title is null
                 ? left.Length > 0 ? left : SaveTexts.NothingToExport
-                : UiLanguage.Sentences(
-                    left.Length > 0 ? left : SaveTexts.NothingOfTitle,
-                    nothingNew,
-                    title.Source == TitleSource.Local && left.Length == 0 ? SaveTexts.OldSavesStay : string.Empty);
+                : UiLanguage.Sentences(left.Length > 0 ? left : SaveTexts.NothingOfTitle, nothingNew, oldSaves);
         }
 
         return UiLanguage.Sentences(
@@ -155,6 +158,7 @@ public sealed partial class SavesSection : ObservableObject
             SaveTexts.OpenFiles,
             result.SkippedLinks > 0 ? SaveTexts.LinksNotCopied(result.SkippedLinks) : string.Empty,
             left,
-            nothingNew);
+            nothingNew,
+            oldSaves);
     }
 }

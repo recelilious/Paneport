@@ -18,8 +18,8 @@ public static class SaveTexts
 
     /// <summary>What the export does, and which saves it leaves out.</summary>
     public static string ExportExplained => UiLanguage.Pick(
-        "Export copies what your games saved, in the Windows user folder and in their own folders, to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places, such as the registry, are not copied yet.",
-        "导出会把游戏存在 Windows 用户文件夹和自己文件夹里的内容拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档现在还不会拷贝，比如注册表里的。");
+        "Export copies what your games saved, in the Windows user folder and in their own folders, to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places, such as the registry, are not copied yet. Saves that were already in a game's folder when you added it are not copied either.",
+        "导出会把游戏存在 Windows 用户文件夹和自己文件夹里的内容拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档现在还不会拷贝，比如注册表里的。添加游戏时就在里面的存档也不会拷贝。");
 
     /// <summary>While the saves are copied.</summary>
     public static string Copying => UiLanguage.Pick("Copying the saves.", "正在拷贝存档。");
@@ -50,10 +50,10 @@ public static class SaveTexts
         "Paneport found nothing new in this game's folder.",
         "这个游戏的文件夹里没有找到新的文件。");
 
-    /// <summary>What the export of an added game leaves out, said where it found nothing.</summary>
+    /// <summary>What the export of an added game leaves out, and the way to it.</summary>
     public static string OldSavesStay => UiLanguage.Pick(
-        "Saves that were there when you added the game are not exported.",
-        "添加游戏时就在里面的存档不会导出。");
+        "Saves that were there when you added the game are not exported. You can share them from the Files page.",
+        "添加游戏时就在里面的存档不会导出，可以在“文件”页里自己共享出来。");
 
     /// <summary>The games of whose folder nothing was taken, with their names already joined.</summary>
     /// <param name="names">The names.</param>

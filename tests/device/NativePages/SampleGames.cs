@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Paneport.Core;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
+using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
@@ -22,7 +23,7 @@ namespace Paneport.DeviceTest.NativePages;
 // title read, save, add and remove there is real, and a start goes to SampleRuntime, where nothing
 // runs. With a screen, a started game shows on it as the app shows one, with the menu, the
 // on-screen controls and the input. With Steam titles of its own, those pages offer a start without
-// Steam, and that start goes the same way.
+// Steam, and that start goes the same way. On a browser engine, no started game shows a picture.
 internal static class SampleGames
 {
     private const long FreeBytes = 64_000_000_000;
@@ -37,7 +38,8 @@ internal static class SampleGames
         IUserDefaultsStore userDefaults,
         IUiDispatcher dispatcher,
         Func<RootViewController?>? screen,
-        SampleSteamGames? steamGames)
+        SampleSteamGames? steamGames,
+        bool onAnEngine)
     {
         var games = running.Games ?? throw new InvalidOperationException("The app has no games.");
         if (Directory.Exists(folder))
@@ -66,6 +68,12 @@ internal static class SampleGames
         SaveTheSteamTitle(reviewed, own);
         steamGames?.Save(compat, reviewed, own, Path.Combine(folder, "steam"));
         SaveTheAddedProgram(importer, own);
+        if (onAnEngine)
+        {
+            // An empty file with the name of NW.js's own.
+            File.WriteAllBytes(Path.Combine(importer.InstallFolderOf(SampleTitles.AddedId), "nw.dll"), []);
+        }
+
         AddWaitingFolders(importer.ImportFolder);
         var controller = new GameSessionController(
             compat,
@@ -80,6 +88,7 @@ internal static class SampleGames
             dispatcher,
             phone,
             running.Log,
+            frames: onAnEngine ? new NoPicture() : null,
             steam: steamGames,
             ownPresets: presets);
         var records = new SessionRecordStore(Path.Combine(folder, RecordsFolderName), running.Log);
@@ -251,6 +260,18 @@ internal static class SampleGames
 
     internal static void Save(string folder, CompatLayer layer, TitleEntry entry) =>
         File.WriteAllBytes(Path.Combine(folder, $"{entry.Id.ToTitleId()}.json"), TitleEntryJson.Write(entry, layer));
+
+    // No picture ever comes.
+    private sealed class NoPicture : IFrameSource
+    {
+        public FrameRead Read(ulong from, ulong[] timesNs) => new(0, 0, 0);
+
+        public FrameLimit ReadLimit() => default;
+
+        public void SetHeatCaps(HeatCaps caps)
+        {
+        }
+    }
 
     // No game takes the input.
     private sealed class Nowhere : IInputSink

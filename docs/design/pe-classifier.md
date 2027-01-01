@@ -78,3 +78,9 @@ The reader was written from the author's knowledge of the two Microsoft pages; t
 - A program that also names Direct3D 10 or 11 gives no answer, since it most likely draws with that. A library beside the program that is itself named like an API speaks for itself: it can hand the calls on to another one.
 - `opengl32.dll` gives no answer. Engines name it that draw with Direct3D 11, and load what they draw with by themselves.
 - The answer is likely and not certain, and changes no start. A program that loads its graphics API by hand names none, so no answer means nothing. Not yet verified on device.
+
+**A browser engine comes first.** `BrowserEngineFinder` (S8.6.6) says whether the program belongs to a game on a browser engine, for the same page and in the same way: likely, and without an effect on the start. Where it finds one, nobody asks for the graphics API. It goes by the names beside the program, in any letter case, follows no link and opens no file:
+
+- `nw.dll` stands for NW.js.
+- `chrome_100_percent.pak`, with a folder `resources` that holds `app.asar` or a folder `app`, stands for Electron.
+- `libcef.dll` gives no answer. With CEF the engine is mostly a launcher or a part of a game, and the guess would be wrong too often.

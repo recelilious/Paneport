@@ -1,208 +1,237 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.Diagnostics;
+using CoreAnimation;
 using CoreGraphics;
+using Foundation;
 using Paneport.Core.Library;
-using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
 using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// Never merged: how the button of a download comes back after its row stood among the next ones.
+// Never merged: whether the button of a download ever shows narrower than its words need.
 internal sealed partial class NativePageWalk
 {
-    private const int Seconds = 310;
-
     private static readonly string[] s_ways =
     [
         "as it is", "without a measure", "drawn only with a text", "asked for its size again",
         "with a width of its own", "drawn before it shows",
     ];
 
-    private readonly int[] _rounds = new int[s_ways.Length];
-    private readonly int[] _wrong = new int[s_ways.Length];
+    private readonly Dictionary<string, double> _wide = [];
 
-    // As the walk goes, with all that it compares on the way.
-    public async Task MeasureWithTheWalkAsync()
+    public async Task MeasureAsync()
     {
         var all = steam.State;
+        HeadTrace.Watched = all.Downloads[0].Name;
         TapTab(FrameTabKind.Downloads);
         await Task.Delay(1500);
-        var start = Stopwatch.GetTimestamp();
-        for (var round = 0; Stopwatch.GetElapsedTime(start).TotalSeconds < Seconds; round++)
-        {
-            for (var way = 0; way < s_ways.Length; way++)
-            {
-                DownloadCell.Way = way;
-                await GoAsync(all, way, comes: round % 2 == 0, pause: null);
-            }
-        }
-
-        Sum("with the walk");
-        await LeaveItWrongAsync(all, null);
-    }
-
-    // With nothing but a pause between the two changes, and one look at the end.
-    public async Task MeasureWithPausesAsync()
-    {
-        var all = steam.State;
-        TapTab(FrameTabKind.Downloads);
-        await Task.Delay(1500);
-        var start = Stopwatch.GetTimestamp();
-        int[] pauses = [20, 60, 120, 250, 400, 700, 1500];
-        for (var round = 0; Stopwatch.GetElapsedTime(start).TotalSeconds < Seconds; round++)
-        {
-            for (var way = 0; way < s_ways.Length; way++)
-            {
-                DownloadCell.Way = way;
-                await GoAsync(all, way, comes: false, pauses[round % pauses.Length]);
-            }
-        }
-
-        Sum("with pauses");
-        await LeaveItWrongAsync(all, 120);
-    }
-
-    private void Sum(string what)
-    {
         for (var way = 0; way < s_ways.Length; way++)
         {
-            say($"SUM {what}, {s_ways[way]}: {_wrong[way]} of {_rounds[way]} are wrong");
+            DownloadCell.Way = way;
+            await ScrollAtOnceAsync(all, way);
         }
+
+        foreach (var way in (int[])[0, 2, 4])
+        {
+            DownloadCell.Way = way;
+            await WatchFramesAsync(all, way);
+        }
+
+        for (var way = 0; way < s_ways.Length; way++)
+        {
+            DownloadCell.Way = way;
+            await GoAsTheWalkAsync(all, way);
+        }
+
+        DownloadCell.Way = 0;
+        Lack(DownloadWait.Wifi, all);
+        await ForAWhileAsync(() => DownloadsDiffer(groups: 3));
+        Lack(DownloadWait.None, all);
+        var fine = await ForAWhileAsync(() => WaitsDiffer(DownloadWait.None));
+        await Task.Delay(300);
+        say($"For the picture: the walk's check {(fine ? "passes" : "never passes")}, and at rest {Row()}.");
     }
 
-    // For the picture.
-    private async Task LeaveItWrongAsync(SteamLibraryState all, int? pause)
+    // The list goes to its end and back in one turn of the main loop, as for the walk's check, and the button of the
+    // first row is looked at in that turn, in the next one and at rest.
+    private async Task ScrollAtOnceAsync(SteamLibraryState all, int way)
     {
-        DownloadCell.Way = 0;
-        for (var round = 0; round < 14; round++)
+        Lack(DownloadWait.Wifi, all);
+        await Task.Delay(700);
+        Lack(DownloadWait.None, all);
+        await Task.Delay(900);
+        say($"{s_ways[way]}: after Wi-Fi came back {Row()}");
+        var (atOnce, next, atRest) = (0, 0, 0);
+        const int Rounds = 10;
+        for (var round = 0; round < Rounds; round++)
         {
-            await ChangeAsync(all, comes: false, pause);
-            if (Narrow().Any())
+            HeadTrace.Start();
+            _ = TextsOf(Page()!.View!);
+            var first = Row();
+            atOnce += IsNarrow() ? 1 : 0;
+            await Task.Delay(1);
+            var second = Row();
+            next += IsNarrow() ? 1 : 0;
+            await Task.Delay(120);
+            atRest += IsNarrow() ? 1 : 0;
+            if (round < 4 && way is 0 or 2)
             {
-                say($"It is left wrong after {round + 1}.");
-                return;
+                say($"  {round}: at once {first}, then {second}, at rest {Row()}");
+            }
+
+            if (round == 1 && way == 0)
+            {
+                say($"  trace: {HeadTrace.Text}");
             }
         }
 
-        say("It is left right.");
+        say($"SUM {s_ways[way]}: narrow in {atOnce} of {Rounds} at once, {next} a turn later, {atRest} at rest");
     }
 
-    private async Task GoAsync(SteamLibraryState all, int way, bool comes, int? pause)
+    // What the screen had in each frame while the list scrolls as under a finger, and while Wi-Fi goes and comes back.
+    private async Task WatchFramesAsync(SteamLibraryState all, int way)
     {
-        await ChangeAsync(all, comes, pause);
-        _rounds[way]++;
-        var narrow = Narrow().ToList();
-        if (narrow.Count == 0)
+        foreach (var scrolls in (bool[])[true, false])
         {
-            return;
-        }
+            var (frames, narrow) = (0, 0);
+            var seen = new List<string>();
+            using var link = CADisplayLink.Create(() =>
+            {
+                frames++;
+                if (ShownNarrow() is { } found)
+                {
+                    narrow++;
+                    if (seen.Count < 6)
+                    {
+                        seen.Add($"{frames}: {found}");
+                    }
+                }
+            });
+            link.AddToRunLoop(NSRunLoop.Main, NSRunLoopMode.Common);
+            for (var round = 0; round < 4; round++)
+            {
+                if (scrolls)
+                {
+                    ScrollSlowly(toTheEnd: true);
+                    await Task.Delay(700);
+                    ScrollSlowly(toTheEnd: false);
+                    await Task.Delay(700);
+                }
+                else
+                {
+                    Lack(DownloadWait.Wifi, all);
+                    await Task.Delay(900);
+                    Lack(DownloadWait.None, all);
+                    await Task.Delay(900);
+                }
+            }
 
-        if (++_wrong[way] <= 2)
-        {
-            say($"{s_ways[way]}, {(comes ? "as the page comes" : "at rest")}, pause {pause}: {narrow.Count} narrow");
-            say($"  trace: {HeadTrace.Text}");
-            Describe(narrow[0]);
-        }
-
-        // Other words bring it back.
-        DownloadCell.Way = 0;
-        Lack(DownloadWait.NewTry, all);
-        await Task.Delay(700);
-        Lack(DownloadWait.None, all);
-        await Task.Delay(700);
-        if (Narrow().Any())
-        {
-            say("  It stays narrow after other words.");
+            link.Invalidate();
+            say($"SUM {s_ways[way]}, {(scrolls ? "scrolled" : "Wi-Fi gone and back")}: narrow in {narrow} of {frames} "
+                + $"frames; {string.Join("; ", seen)}");
         }
     }
 
-    private async Task ChangeAsync(SteamLibraryState all, bool comes, int? pause)
+    private async Task GoAsTheWalkAsync(SteamLibraryState all, int way)
     {
-        if (comes)
+        var (never, atRest) = (0, 0);
+        const int Rounds = 8;
+        for (var round = 0; round < Rounds; round++)
         {
-            TapTab(FrameTabKind.Library);
-            await Task.Delay(400);
-        }
+            if (round % 2 == 0)
+            {
+                TapTab(FrameTabKind.Library);
+                await Task.Delay(300);
+                TapTab(FrameTabKind.Downloads);
+            }
 
-        HeadTrace.Watched = all.Downloads[0].Name;
-        HeadTrace.Start();
-        if (comes)
-        {
-            TapTab(FrameTabKind.Downloads);
-        }
-
-        Lack(DownloadWait.Wifi, all);
-        if (pause is { } milliseconds)
-        {
-            await Task.Delay(milliseconds);
-            HeadTrace.Note("Wi-Fi is back");
+            Lack(DownloadWait.Wifi, all);
+            await ForAWhileAsync(() => DownloadsDiffer(groups: 3));
             Lack(DownloadWait.None, all);
-            await Task.Delay(900);
-            return;
+            never += await ForAWhileAsync(() => WaitsDiffer(DownloadWait.None)) ? 0 : 1;
+            await Task.Delay(150);
+            atRest += IsNarrow() ? 1 : 0;
         }
 
-        await ForAWhileAsync(() => DownloadsDiffer(groups: 3));
-        HeadTrace.Note("Wi-Fi is back");
-        Lack(DownloadWait.None, all);
-        await ForAWhileAsync(() => WaitsDiffer(DownloadWait.None));
+        say($"SUM {s_ways[way]}, as the walk: its check never passes in {never} of {Rounds}, narrow at rest {atRest}");
     }
 
-    private static async Task ForAWhileAsync(Func<string?> differs)
-    {
-        for (var attempt = 0; attempt < 30 && differs() is not null; attempt++)
-        {
-            await Task.Delay(50);
-        }
-    }
-
-    private IEnumerable<UIButton> Narrow() => ButtonsIn(Page()!.View!).Where(button => button.UserInteractionEnabled
-        && (button.Bounds.Width < Smallest || button.Bounds.Width + 1 < button.IntrinsicContentSize.Width));
-
-    private void Describe(UIButton button)
+    private void ScrollSlowly(bool toTheEnd)
     {
         var list = ListOf(Page()!.View!)!;
-        UIView? above = button;
-        while (above is not null and not DownloadCell)
-        {
-            above = above.Superview;
-        }
-
-        say($"  the button is {Wide(button)} by {(double)button.Bounds.Height:0}, says \"{button.TitleLabel?.Text}\", "
-            + $"wants {(double)button.IntrinsicContentSize.Width:0}, "
-            + $"fits {(double)button.SizeThatFits(new CGSize(0, 0)).Width:0}");
-        if (above is not DownloadCell cell)
-        {
-            say("  It stands in no row of a download.");
-            return;
-        }
-
-        var shows = list.VisibleCells.Contains(cell);
-        say($"  its row is #{cell.Number} {cell.Name}, {(shows ? "shows" : "DOES NOT SHOW")}, "
-            + $"at {list.IndexPathForCell(cell)?.ToString() ?? "no place"}, alpha {(double)cell.Alpha:0.0}, "
-            + $"from {(double)cell.Frame.Y:0} to {(double)cell.Frame.Bottom:0}");
-        foreach (var constraint in button.GetConstraintsAffectingLayout(UILayoutConstraintAxis.Horizontal).Take(16))
-        {
-            say($"  {constraint.Description.ReplaceLineEndings(" ")}");
-        }
-
-        cell.LayoutIfNeeded();
-        var first = Wide(button);
-        button.SetNeedsLayout();
-        cell.ContentView.SetNeedsLayout();
-        cell.LayoutIfNeeded();
-        var second = Wide(button);
-        button.SetNeedsUpdateConfiguration();
-        cell.LayoutIfNeeded();
-        var third = Wide(button);
-        button.InvalidateIntrinsicContentSize();
-        cell.LayoutIfNeeded();
-        say($"  after a layout {first}, after one that was asked for {second}, drawn again {third}, "
-            + $"asked for its size again {Wide(button)}");
+        var section = toTheEnd ? list.NumberOfSections() - 1 : 0;
+        list.ScrollToItem(
+            NSIndexPath.FromRowSection(0, section), UICollectionViewScrollPosition.CenteredVertically, true);
     }
 
-    private static string Wide(UIButton button) => $"{(double)button.Bounds.Width:0}";
+    private static async Task<bool> ForAWhileAsync(Func<string?> differs)
+    {
+        for (var attempt = 0; attempt < 24; attempt++)
+        {
+            if (!IsOther(differs))
+            {
+                return true;
+            }
+
+            await Task.Delay(50);
+        }
+
+        return false;
+    }
+
+    private static bool IsOther(Func<string?> differs)
+    {
+        try
+        {
+            return differs() is not null;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
+    // The first row of the list, which is the download that runs.
+    private DownloadCell? First() =>
+        ListOf(Page()!.View!)!.CellForItem(NSIndexPath.FromRowSection(0, 0)) as DownloadCell;
+
+    private string Row() => First() is not { } cell ? "no row"
+        : ButtonsIn(cell).FirstOrDefault() is not { } button ? $"#{cell.Number} without a button"
+        : $"#{cell.Number} {(double)button.Bounds.Width:0} of {Needed(button):0}";
+
+    private bool IsNarrow() => First() is { } cell
+        && ButtonsIn(cell).FirstOrDefault() is { } button
+        && (double)button.Bounds.Width + 1 < Needed(button);
+
+    private string? ShownNarrow()
+    {
+        var list = ListOf(Page()!.View!)!;
+        foreach (var cell in list.VisibleCells.OfType<DownloadCell>())
+        {
+            if (ButtonsIn(cell).FirstOrDefault() is { Layer.PresentationLayer: { } layer } button
+                && (double)layer.Bounds.Width + 1 < Needed(button))
+            {
+                return $"#{cell.Number} {cell.Name} {(double)layer.Bounds.Width:0} of {Needed(button):0}";
+            }
+        }
+
+        return null;
+    }
+
+    // What a button of its own needs for the same words.
+    private double Needed(UIButton button)
+    {
+        var text = button.Configuration?.AttributedTitle?.Value ?? string.Empty;
+        if (!_wide.TryGetValue(text, out var wide))
+        {
+            using var other = UIButton.GetButton(TitleRow.Button(text), null);
+            wide = Math.Max(Smallest, (double)other.SizeThatFits(new CGSize(0, 0)).Width);
+            _wide[text] = wide;
+        }
+
+        return wide;
+    }
 }

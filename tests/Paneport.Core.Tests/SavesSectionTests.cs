@@ -110,6 +110,36 @@ public sealed class SavesSectionTests
         }
     }
 
+    // A title with Windows files of its own can have a user folder to export and nothing in its own folder.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task WindowsFilesAloneDoNotReadAsTheSavesOfTheGame(bool titleFolder, bool forOne)
+    {
+        var export = new ExportedSaves("steam-4100000100", "steam-4100000100-1", 3, 1500) { IsTitleFolder = titleFolder };
+        var section = new SavesSection(
+            new FakeSaveExporter { Result = new SaveExportResult([export], 0) }, new RecordingLog());
+        var title = forOne ? TitleId.Steam(4_100_000_100) : null;
+        var nothingNew = forOne && !titleFolder;
+
+        await section.ExportCommand.ExecuteAsync(title);
+        Assert.Equal(
+            $"Exported 1 folder: 3 files, 1.5 KB. {Where}"
+                + (nothingNew ? " Paneport found nothing new in this game's folder." : string.Empty),
+            section.Message);
+
+        using (EnglishTexts.Chinese())
+        {
+            await section.ExportCommand.ExecuteAsync(title);
+            Assert.Equal(
+                "导出了 1 个文件夹，共 3 个文件，1.5 KB。打开“文件”应用，在 Paneport 的 Saves 文件夹里查看。"
+                    + (nothingNew ? "这个游戏的文件夹里没有找到新的文件。" : string.Empty),
+                section.Message);
+        }
+    }
+
     [Theory]
     [InlineData(false, 1, 1, false, false)]
     [InlineData(false, 2, 0, true, true)]
@@ -121,7 +151,8 @@ public sealed class SavesSectionTests
         bool hasFolder, int games, int large, bool forOne, bool canBeShared)
     {
         string[] names = ["Orchard", "Tin Kettle Workshop"];
-        var result = new SaveExportResult(hasFolder ? [new ExportedSaves("Orchard", "Orchard-1", 3, 1500)] : [], 0)
+        var result = new SaveExportResult(
+            hasFolder ? [new ExportedSaves("Orchard", "Orchard-1", 3, 1500) { IsTitleFolder = true }] : [], 0)
         {
             UnknownTitles = names[..games],
             UnknownCanBeShared = canBeShared,

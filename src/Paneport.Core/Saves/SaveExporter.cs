@@ -239,7 +239,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
                 var staging = Path.Combine(runFolder, name);
                 staged.Add((staging, Path.Combine(savesFolder, name)));
                 var (files, bytes) = Copy(source, staging, tally, cancellationToken);
-                exports.Add(new ExportedSaves(source.Name, name, files, bytes));
+                exports.Add(new ExportedSaves(source.Name, name, files, bytes) { IsTitleFolder = source.Title is not null });
             }
 
             // The renames make the folders appear and take little time, so a cancel that comes after
@@ -296,7 +296,8 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     }
 
     // The user folder of each prefix that has one, with its entries, in the order of the prefixes' names. Of one
-    // title, it is that of the prefix of its own.
+    // title, it is that of the prefix of its own, and only where it holds a file: an empty one would make the
+    // result read as if the title's saves were in it.
     private List<Source> FindSources(TitleId? title, CancellationToken cancellationToken)
     {
         var own = title?.ToString();
@@ -308,7 +309,10 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             if (FindUserFolder(Path.Combine(prefixesFolder, name)) is { } folder)
             {
                 var entries = _files.List(folder).Where(entry => !ValveCacheTable.IsUserData(entry.Path)).ToList();
-                sources.Add(new Source(name, folder, entries));
+                if (own is null || entries.Any(entry => entry.Kind == PrefixEntryKind.File))
+                {
+                    sources.Add(new Source(name, folder, entries));
+                }
             }
         }
 

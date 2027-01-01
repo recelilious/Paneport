@@ -8,12 +8,16 @@ namespace Paneport.Core.Saves;
 /// <param name="FolderName">The folder's name in the Saves folder.</param>
 /// <param name="Files">How many files it holds.</param>
 /// <param name="Bytes">The bytes that were copied, which can differ from the listing's sizes for a file that changed during the export.</param>
-public sealed record ExportedSaves(string SourceName, string FolderName, int Files, long Bytes);
+public sealed record ExportedSaves(string SourceName, string FolderName, int Files, long Bytes)
+{
+    /// <summary>Gets whether the folder holds what a title wrote into its own folder, and not a prefix's user folder.</summary>
+    public bool IsTitleFolder { get; init; }
+}
 
 /// <summary>What an export did.</summary>
 /// <param name="Exports">
 /// The folders that it made, one for each prefix that holds a user folder and one for each title whose own
-/// folder holds something to copy.
+/// folder holds something to copy. An export of one title leaves out a user folder without a file.
 /// </param>
 /// <param name="SkippedLinks">How many symbolic links it left out, which it never follows.</param>
 public sealed record SaveExportResult(IReadOnlyList<ExportedSaves> Exports, int SkippedLinks)

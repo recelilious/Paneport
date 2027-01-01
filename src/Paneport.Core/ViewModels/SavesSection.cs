@@ -135,18 +135,26 @@ public sealed partial class SavesSection : ObservableObject
                     string.Join(UiLanguage.Pick(", ", "、"), result.UnknownTitles), result.UnknownCanBeShared)
                 : string.Empty,
             result.LargeFilesLeft > 0 ? SaveTexts.LargeFilesStay(result.LargeFilesLeft) : string.Empty);
+
+        // Of one title whose own folder gave nothing, that is said too, unless what was left says why.
+        var nothingNew = title is not null && left.Length == 0 && !result.Exports.Any(export => export.IsTitleFolder)
+            ? SaveTexts.NothingNew
+            : string.Empty;
         if (result.Exports.Count == 0)
         {
-            return left.Length > 0 ? left
-                : title is null ? SaveTexts.NothingToExport
+            return title is null
+                ? left.Length > 0 ? left : SaveTexts.NothingToExport
                 : UiLanguage.Sentences(
-                    SaveTexts.NothingNew, title.Source == TitleSource.Local ? SaveTexts.OldSavesStay : string.Empty);
+                    left.Length > 0 ? left : SaveTexts.NothingOfTitle,
+                    nothingNew,
+                    title.Source == TitleSource.Local && left.Length == 0 ? SaveTexts.OldSavesStay : string.Empty);
         }
 
         return UiLanguage.Sentences(
             SaveTexts.Exported(result.Exports.Count, result.Files, LibraryText.Size(result.Bytes)),
             SaveTexts.OpenFiles,
             result.SkippedLinks > 0 ? SaveTexts.LinksNotCopied(result.SkippedLinks) : string.Empty,
-            left);
+            left,
+            nothingNew);
     }
 }

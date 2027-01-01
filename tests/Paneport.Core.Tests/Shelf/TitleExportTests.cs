@@ -35,7 +35,14 @@ public sealed class TitleExportTests : IDisposable
     private SavesSection _saves;
     private TitleId _id = TitleId.Steam(AppId);
 
-    public TitleExportTests() => _saves = new SavesSection(_exporter, _games.Fakes.Log);
+    public TitleExportTests()
+    {
+        _saves = new SavesSection(_exporter, _games.Fakes.Log);
+
+        // The title's own folder, as the export of one title makes it.
+        _exporter.Result = new SaveExportResult(
+            [new ExportedSaves(AddedName, "Orchard-20261115T120000Z", 3, 1500) { IsTitleFolder = true }], 0);
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

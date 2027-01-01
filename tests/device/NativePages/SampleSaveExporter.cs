@@ -19,6 +19,7 @@ internal sealed class SampleSaveExporter : ISaveExporter
         progress?.Report(new SaveExportProgress(Bytes / 2, Bytes));
         await Task.Delay(500, cancellationToken);
         var name = SampleTitles.First;
-        return new SaveExportResult([new ExportedSaves(name, $"{name}-20270102T152030Z", 12, Bytes)], 0);
+        var export = new ExportedSaves(name, $"{name}-20270102T152030Z", 12, Bytes) { IsTitleFolder = true };
+        return new SaveExportResult([export], 0);
     }
 }

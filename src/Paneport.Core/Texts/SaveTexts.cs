@@ -42,10 +42,13 @@ public static class SaveTexts
         "There are no game saves to export yet.",
         "还没有可以导出的存档。");
 
-    /// <summary>The export of one title found nothing to copy in its folder.</summary>
+    /// <summary>The export of one title made no folder.</summary>
+    public static string NothingOfTitle => UiLanguage.Pick("There is nothing to export.", "没有可以导出的。");
+
+    /// <summary>The export of one title found nothing to copy in the title's own folder.</summary>
     public static string NothingNew => UiLanguage.Pick(
-        "There is nothing to export. Paneport found nothing new in this game's folder.",
-        "没有可以导出的。这个游戏的文件夹里没有找到新的文件。");
+        "Paneport found nothing new in this game's folder.",
+        "这个游戏的文件夹里没有找到新的文件。");
 
     /// <summary>What the export of an added game leaves out, said where it found nothing.</summary>
     public static string OldSavesStay => UiLanguage.Pick(

@@ -143,8 +143,38 @@ public sealed class SaveExporterTitlesTests : IDisposable
 
         Assert.Equal(TitleId.Local("lantern"), _listed.Asked);
         Assert.Equal(
-            ownFiles ? ["local-lantern", "Lantern"] : ["Lantern"],
-            result.Exports.Select(export => export.SourceName));
+            ownFiles ? [("local-lantern", false), ("Lantern", true)] : [("Lantern", true)],
+            result.Exports.Select(export => (export.SourceName, export.IsTitleFolder)));
+    }
+
+    // Wine makes a user folder in every prefix. One without a file is no folder of saves, and in the export of
+    // one title it would read as if the title's saves had been exported.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AUserFolderWithoutAFileIsNoSourceOfOneTitle(bool oneTitle, bool gameFiles)
+    {
+        Directory.CreateDirectory(Path.Combine(_workspace.UserFolderOf("local-lantern"), "Saved Games"));
+        if (gameFiles)
+        {
+            AddGame("local-lantern", "Lantern", "slot.sav");
+        }
+
+        using var exporter = Exporter();
+
+        var result = await exporter.ExportAsync(oneTitle ? TitleId.Local("lantern") : null, null, Token);
+
+        string[] sources = (oneTitle, gameFiles) switch
+        {
+            (true, true) => ["Lantern"],
+            (true, false) => [],
+            (false, true) => ["local-lantern", "Lantern"],
+            _ => ["local-lantern"],
+        };
+        Assert.Equal(sources, result.Exports.Select(export => export.SourceName));
+        Assert.Equal(sources.Length, _workspace.SavesEntries().Count);
     }
 
     [Theory]

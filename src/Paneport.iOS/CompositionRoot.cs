@@ -222,10 +222,6 @@ internal static partial class CompositionRoot
         // Keeps the renames of the file manager and a launch apart, and what reads the games' files for
         // long from the deletion of a title's Windows files.
         var fileGate = new FileWorkGate();
-        // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
-        // section 4). It only reads the prefixes, so it needs no wait for their install.
-        var saveExporter = new SaveExporter(
-            root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log, work: fileGate);
         // One audio session for the app, whether a game or the console starts the Windows session.
         var audio = new GameAudioSession(log);
         // The scene delegate reports to it, and the input of a game follows the scene (input.md section 7).
@@ -299,6 +295,7 @@ internal static partial class CompositionRoot
             GameRuns = gameRuns,
             Gate = fileGate,
             PhoneLanguage = phoneLanguage,
+            LastUsed = lastUsed,
             CopyHold = copyHold,
             ClassifyAgain = classifier is { } again
                 ? appId => again.ClassifyAsync(appId, CancellationToken.None)
@@ -306,6 +303,12 @@ internal static partial class CompositionRoot
             FreeBytes = DeviceFreeSpace.Of,
             Log = log,
         });
+        // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
+        // section 4). It only reads the prefixes and the titles' folders, whose files the file manager
+        // lists for it, so it needs no wait for the prefixes' install.
+        var saveExporter = new SaveExporter(
+            root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log, work: fileGate,
+            written: fileManager, downloads: steam.Library, copyHold: copyHold);
         // While the player wants downloads on Wi-Fi only, they wait as long as the phone uses its cellular data
         // (library-and-downloads.md section 12).
         var wifiOnly = steam.Library is { } downloads

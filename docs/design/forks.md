@@ -114,6 +114,18 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 | `5a8a9746` | d3dx11_43, d3dx10_43: Create shader resource views from pictures. |
 | `0da3d93d` | vkd3d-shader: Keep a modifier out of typed stores too. |
 
+**The DXMT fork for the last of Direct3D 11 (S8.4.13).** Seven commits and two joins on `paneport/S8.4.13`, on `d07fef5`, change eight files, 190 lines added and 34 removed; what they do, [graphics-dxmt.md](graphics-dxmt.md) section 4 says. The pointer `external/Paneport-dxmt` moves to `c6cdae2`, the branch's tip.
+
+| Commit | Subject |
+|---|---|
+| `e585f08` | fix(d3d11): keep the depth bias of D24 beside a slope as well |
+| `5712b50` | fix(dxgi): let WaitForVBlank wait for a refresh |
+| `600e4ca` | fix(dxgi): list the display modes for the float format |
+| `d4022d7` | fix(d3d11): let ResizeBuffers take new flags |
+| `58546d5` | fix(dxmt): name a refused pipeline of the presenter |
+| `63ab685` | fix(dxgi): count the refreshes alike for every output object |
+| `c6cdae2` | fix(dxgi): wait for a refresh with a timer |
+
 ## 4. Branches, pointers and rebases
 
 ### 4.1 Branches in a fork

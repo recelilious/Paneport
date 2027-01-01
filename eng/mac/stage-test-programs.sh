@@ -32,7 +32,7 @@ case $build_dir in
 esac
 # The 32-bit programs that show something of their own on a device, those that
 # in_turn.exe graphics32 starts among them.
-x86_programs="checksum controls cpu_features d3d10_draws d3d10_stream d3d11_calls d3d11_compute d3d11_draws d3d11_edges d3d11_load d3d11_rules d3d11_scenes d3d11_stages d3d11_triangle direct2d dxgi_calls file_io jit loader_report loader_report_fixed pool smoke threads vectored window"
+x86_programs="checksum controls cpu_features d3d10_draws d3d10_stream d3d11_calls d3d11_compute d3d11_draws d3d11_edges d3d11_load d3d11_rules d3d11_scenes d3d11_stages d3d11_triangle d3dx_textures direct2d dxgi_calls file_io jit loader_report loader_report_fixed pool smoke threads vectored window"
 
 source_dir="$build_dir/win32/x86_64"
 x86_dir="$build_dir/win32/i686"

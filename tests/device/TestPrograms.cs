@@ -69,6 +69,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("d3d11_rules.exe", [], "What a shader reads and writes at the edges of Direct3D 11's rules, such as past the end of a buffer. It reads everything back and shows nothing.", false),
         ("d3d11_rules.exe", ["--survive", "ask"], "Questions about the same rules that only a run can answer. The graphics work may be lost at the last two, which reach far past a buffer.", false),
         ("d3d11_rules.exe", ["--survive", "vertices-stages"], "Vertices past the end of their buffer in geometry shaders and tessellation, which only a phone can draw.", false),
+        ("d3dx_textures.exe", [], "Textures that the D3DX libraries of Direct3D 10 and 11 load from BMP, PNG and DDS pictures, as small games do. It reads everything back and shows nothing.", false),
         ("d3d10_stream.exe", [], "What a game of Direct3D 10 does with stream output, which draws as well there, with predicates and with render target views. It reads everything back and shows nothing.", false),
         ("d3d11_edges.exe", [], "Direct3D 11 calls that Windows forgives or answers in its own way, such as clearing nothing or a read-only depth view, and textures that games make in ways that are easy to get wrong. It compares what comes back and shows nothing. The program may end at one of them.", false),
         ("d3d11_edges.exe", ["no-vertex-shader"], "Draws without a vertex shader, which should be left out. The program may end there.", false),
@@ -134,6 +135,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("x86_d3d11_edges.exe", [], "The forgiven calls of d3d11_edges.exe in a 32-bit program. The program may end at one of them.", false),
         ("x86_d3d11_rules.exe", [], "The edges of Direct3D 11's rules of d3d11_rules.exe in a 32-bit program.", false),
         ("x86_d3d11_stages.exe", [], "The geometry shaders, tessellation and stream output of d3d11_stages.exe in a 32-bit program.", false),
+        ("x86_d3dx_textures.exe", [], "The textures of d3dx_textures.exe in a 32-bit program.", false),
         ("x86_smoke.exe", [], "The smoke program as a 32-bit program, for 60 seconds: a turning triangle, a steady tone and the controller.", true),
     ];
 

@@ -86,11 +86,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        if (TitleHeadCell.Way == 2)
-        {
-            _list?.CollectionViewLayout.InvalidateLayout();
-        }
-
         _question.Show();
     }
 
@@ -113,11 +108,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         }
 
         DrawList();
-        if (TitleHeadCell.Way == 3)
-        {
-            _list?.CollectionViewLayout.InvalidateLayout();
-        }
-
         _contents.DrawSwitch();
         _question.Show();
     }

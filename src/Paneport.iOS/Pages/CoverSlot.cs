@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Diagnostics;
+using CoreAnimation;
 using Paneport.Core.Covers;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
@@ -17,6 +19,11 @@ internal sealed class CoverSlot(Func<UIView> view, Action<UIImage> show)
     private CoverSize _size;
     private UIImage? _picture;
     private CancellationTokenSource? _load;
+
+    // Never merged: which way to fade is tried, and when the last one began.
+    public static int Way { get; set; }
+
+    public static long FadedAt { get; set; }
 
     // The picture to show now. The title's own is asked for once, however often the view is drawn.
     public UIImage Draw(TitleCover? cover, string initial, CoverColors colors, CoverSize size)
@@ -83,12 +90,25 @@ internal sealed class CoverSlot(Func<UIView> view, Action<UIImage> show)
         if (picture is not null)
         {
             _picture = picture;
-            UIView.Transition(
-                view(),
-                SecondsToFade,
-                UIViewAnimationOptions.TransitionCrossDissolve | UIViewAnimationOptions.AllowUserInteraction,
-                () => show(picture),
-                static () => { });
+            Fade(view(), () => show(picture));
         }
+    }
+
+    public static void Fade(UIView view, Action change)
+    {
+        FadedAt = Stopwatch.GetTimestamp();
+        if (Way == 1)
+        {
+            view.Layer.AddAnimation(new CATransition { Duration = SecondsToFade }, "cover");
+            change();
+            return;
+        }
+
+        UIView.Transition(
+            view,
+            SecondsToFade,
+            UIViewAnimationOptions.TransitionCrossDissolve | UIViewAnimationOptions.AllowUserInteraction,
+            change,
+            static () => { });
     }
 }

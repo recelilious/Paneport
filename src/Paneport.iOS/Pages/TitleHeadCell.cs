@@ -38,9 +38,6 @@ internal sealed class TitleHeadCell : FollowingCell
     {
     }
 
-    // Never merged: which repair is tried.
-    public static int Way { get; set; }
-
     public void Show(TitlePageViewModel model)
     {
         _model.Value = model;
@@ -74,10 +71,6 @@ internal sealed class TitleHeadCell : FollowingCell
         _progress.Progress = (float)(model.Progress ?? 0);
         _line.Text = model.Line;
         _line.Hidden = model.Line.Length == 0;
-        if (Way == 1)
-        {
-            InvalidateIntrinsicContentSize();
-        }
     }
 
     protected override void Rested() => _cover.Rest();

@@ -233,6 +233,10 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         var savesFolder = StorageLayout.PathOf(_containerRoot, StorageLayout.Saves);
         _files.CreateDirectory(savesFolder);
 
+        // The names that are taken, as Windows compares them. The device tells names apart by case alone.
+        var taken = new HashSet<string>(
+            _files.ListFolders(savesFolder).Select(PlaceRules.Key), StringComparer.Ordinal);
+
         // The run's own staging folder, which is new: nothing of an earlier run is in it. If this call
         // fails, the folder is not this run's to delete.
         var runFolder = Path.Combine(stagingFolder, _newRunName());
@@ -242,12 +246,11 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         var tally = new Tally(total, progress);
         var staged = new List<(string Staging, string Final)>();
         var exports = new List<ExportedSaves>();
-        var given = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             foreach (var source in sources)
             {
-                var name = UniqueName(savesFolder, FolderNameOf(source, stamp), given);
+                var name = UniqueName(savesFolder, FolderNameOf(source, stamp), taken);
                 var staging = Path.Combine(runFolder, name);
                 staged.Add((staging, Path.Combine(savesFolder, name)));
                 var (files, bytes) = Copy(source, staging, tally, cancellationToken);
@@ -398,17 +401,17 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
 
     // The name that an export folder takes in the Saves folder, or drive_c and registry.reg in a staging folder:
     // the wanted one and its ending, or that with the first number from 2 on before the ending that no folder or
-    // file of the folder has and that given does not hold. Two titles can have one name, which Windows takes
+    // file of the folder has and that taken does not hold. Two titles can have one name, which Windows takes
     // for one name in any case of its letters.
-    private string UniqueName(string folder, string wanted, HashSet<string> given, string ending = "")
+    private string UniqueName(string folder, string wanted, HashSet<string> taken, string ending = "")
     {
         var name = wanted + ending;
-        for (var number = 2; given.Contains(PlaceRules.Key(name)) || Exists(Path.Combine(folder, name)); number++)
+        for (var number = 2; taken.Contains(PlaceRules.Key(name)) || Exists(Path.Combine(folder, name)); number++)
         {
             name = wanted + "-" + number.ToString(CultureInfo.InvariantCulture) + ending;
         }
 
-        _ = given.Add(PlaceRules.Key(name));
+        _ = taken.Add(PlaceRules.Key(name));
         return name;
     }
 

@@ -30,7 +30,7 @@
 #define STEP_MILLISECONDS 20U
 
 // How many modes the program prints, at most.
-#define MODES_MAX 64U
+#define MODES_MAX 128U
 
 // The window's state: the color that it paints, as the number of its image. The program has one
 // window and one thread, so this is a local of main that the window procedure reaches.

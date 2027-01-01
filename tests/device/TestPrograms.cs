@@ -74,6 +74,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("swap_chains.exe", ["fullscreen"], "Full screen as DXGI does it: the display modes, the change into full screen and back, with frames in each.", true),
         ("swap_chains.exe", ["borderless"], "A window that loses its frame and covers the whole game screen, with the swap chain resized to it and back.", true),
         ("small_window.exe", ["--demo"], "A game window that is smaller than the game screen, for 80 seconds: a wide one, the same with a box inside it and with one that stands out of it, a tall one and one over the whole screen, ten seconds each. It must show whole, centered and with its yellow border, and a white square follows the finger.", true),
+        ("screen_sizes.exe", ["--demo"], "A game that switches to other screen sizes, for half a minute: 640x480 drawn with GDI, then with 8 bits, a 1280x720 full screen of Direct3D 11, two of DirectDraw and the game screen's own size, five seconds each. Each must show whole and in its own shape, with black beside all but the last.", true),
         ("tone.exe", [], "The audio endpoints, then a 440 Hz tone of 2 seconds through WASAPI.", false),
         ("tone.exe", ["--xaudio2"], "The same tone through XAudio2.", false),
         ("tone.exe", ["--seconds", "30"], "A tone of 30 seconds, for a check of an interruption.", false),

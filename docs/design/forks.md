@@ -81,6 +81,13 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 | `4f9a81a1` | win32u: Keep two Latin letters as wide as a Chinese one under a requested width. |
 | `14de3239` | win32u: Report the own charset of a font that lacks the session's code page. |
 
+**The Wine fork for the usual full-screen sizes (S8.4.9).** Two commits on `paneport/S8.4.9`, on `14de3239`, change the display driver `dlls/wineios.drv` alone; why, [display-driver.md](display-driver.md) sections 3 and 6 say. The pointer `external/Paneport-wine` moves to `e5506753`, the branch's tip.
+
+| Commit | Subject |
+|---|---|
+| `18fc52b5` | wineios.drv: Offer the usual full-screen sizes. |
+| `e5506753` | wineios.drv: Set win32u's depth right after a process's end. |
+
 ## 4. Branches, pointers and rebases
 
 ### 4.1 Branches in a fork

@@ -1557,8 +1557,10 @@ fi
 # Unix libraries of the phone (docs/design/graphics-dxmt.md section 4), and dxgi_calls (L6) walks
 # from a device to its adapter, its display and its factory. small_window and
 # small_window_upscaled (L8) show a Direct3D 11 window that is smaller than the monitor
-# (docs/design/display-driver.md section 8). The x86_ cases below (M7.3, S7.0.4) are the same
-# programs built for 32-bit x86, whose pointers those libraries convert.
+# (docs/design/display-driver.md section 8). So do screen_sizes and x86_screen_sizes (S8.4.9), which
+# switch the monitor to other sizes and draw with GDI, Direct3D 11 and DirectDraw. The x86_ cases
+# below (M7.3, S7.0.4) are the same programs built for 32-bit x86, whose pointers those libraries
+# convert.
 #
 # text_directwrite and the text_gdi cases run from it so that DirectWrite and GDI have the Unix
 # libraries that the phone has, and the fonts of the bundle (docs/design/fonts.md), and so do the
@@ -1590,7 +1592,7 @@ runs_from_app() {
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
-            small_window | small_window_upscaled | \
+            small_window | small_window_upscaled | screen_sizes | x86_screen_sizes | \
             smoke | smoke_pixel_constants | crypto | adapters | tls | tls_host_roots | \
             d3d11_calls | d3d11_calls_d3d12_first | dxgi_calls | \
             modules_unity | modules_unreal | modules_gamemaker | modules_launcher | modules_unix | \

@@ -78,6 +78,8 @@ internal sealed class AddedTitleSide : TitleSide
     // What an older version's record says is checked first, which the start from the shelf waits for.
     public override Task CheckOnOpenAsync() => _model.FilesCheck;
 
+    public override Task ReadAgainAsync() => _model.LoadAsync(CancellationToken.None);
+
     public override Task ActAsync(CancellationToken cancellationToken) => _model.LaunchCommand.ExecuteAsync(null);
 
     // An added program has no switch.

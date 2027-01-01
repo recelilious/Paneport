@@ -78,6 +78,9 @@ internal abstract class TitleSide
     // What the page does by itself after its first load.
     public virtual Task CheckOnOpenAsync() => Task.CompletedTask;
 
+    // What is read of the title again when the page is back on the screen.
+    public abstract Task ReadAgainAsync();
+
     // The player moved the switch.
     public virtual Task SwitchAsync(bool on) => Task.CompletedTask;
 

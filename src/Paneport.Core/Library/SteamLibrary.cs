@@ -45,6 +45,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
     private SteamLibraryState _state = SteamLibraryState.Empty;
     private bool _started;
     private Task _forgetting = Task.CompletedTask;
+    private Task _opening = Task.CompletedTask;
     private Task _removals = Task.CompletedTask;
     private int _signOuts;
     private bool _wasLoggedOn;
@@ -238,45 +239,52 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         _options.Source.LicensesChanged -= OnLicensesChanged;
     }
 
-    // A logon starts a sync; so do changed licenses.
+    // A logon opens the gate and starts a sync, once what another account left has been forgotten. Changed licenses
+    // start a sync too.
     private void OnSteamChanged(object? sender, EventArgs e)
     {
-        var loggedOn = _options.Steam.Status.State == SteamSessionState.LoggedOn;
-        bool begin;
         lock (_stepsLock)
         {
             // A logon during a sign-out is not the next logon: the sign-out opens the gate itself.
-            begin = loggedOn && !_wasLoggedOn && _signOuts == 0;
+            var loggedOn = _options.Steam.Status.State == SteamSessionState.LoggedOn;
+            var begins = loggedOn && !_wasLoggedOn && _signOuts == 0 && !_stopped;
             _wasLoggedOn = loggedOn;
-        }
+            if (!begins)
+            {
+                return;
+            }
 
-        if (begin && !_stopped)
-        {
-            StartSyncAfterLogon();
+            // Inside the lock, so that a request that comes now finds the gate open or the task that opens it.
+            if (_forgetting.IsCompleted)
+            {
+                OpenAndSync();
+            }
+            else
+            {
+                _opening = _forgetting.ContinueWith(
+                    static (_, state) => ((SteamLibrary)state!).OpenAndSync(),
+                    this,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
         }
     }
 
-    // A logon opens the gate and starts a sync, once what another account left has been forgotten.
-    private void StartSyncAfterLogon()
+    // Completes once a logon that the status already tells has opened the gate. A request that comes with the logon
+    // would otherwise be refused as one without a sign-in.
+    private Task WhenOpenAsync()
     {
-        Task forgetting;
-        lock (_stepsLock)
+        if (!_sync.IsClosed)
         {
-            forgetting = _forgetting;
+            return Task.CompletedTask;
         }
 
-        if (forgetting.IsCompleted)
+        // The status is there a moment before its event.
+        OnSteamChanged(this, EventArgs.Empty);
+        lock (_stepsLock)
         {
-            OpenAndSync();
-        }
-        else
-        {
-            _ = forgetting.ContinueWith(
-                static (_, state) => ((SteamLibrary)state!).OpenAndSync(),
-                this,
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
+            return _opening;
         }
     }
 

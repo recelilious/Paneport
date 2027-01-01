@@ -9,6 +9,7 @@ namespace Paneport.DeviceTest.NativePages;
 internal sealed class SampleSteamService(SteamSessionStatus status) : ISteamService
 {
     private readonly SignedOutSteamService _none = new();
+    private TaskCompletionSource? _connecting;
 
     public event EventHandler? StatusChanged;
 
@@ -48,14 +49,16 @@ internal sealed class SampleSteamService(SteamSessionStatus status) : ISteamServ
     public bool TryBeginPasswordInput() => true;
 
     // With a sign-in that is kept it connects from then on, until the walk says how that ends.
-    public Task<SignInResult> ResumeAsync(CancellationToken cancellationToken)
+    public async Task<SignInResult> ResumeAsync(CancellationToken cancellationToken)
     {
         if (Status is { SignInSaved: true, State: not SteamSessionState.LoggedOn })
         {
             Say(Status with { State = SteamSessionState.Connecting, Problem = null });
+            _connecting ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await _connecting.Task;
         }
 
-        return _none.ResumeAsync(cancellationToken);
+        return await _none.ResumeAsync(cancellationToken);
     }
 
     public ISignInAttempt StartPasswordSignIn(string accountName, string password, SignInConfirmation confirmation) =>
@@ -71,6 +74,11 @@ internal sealed class SampleSteamService(SteamSessionStatus status) : ISteamServ
     {
         Status = next;
         StatusChanged?.Invoke(this, EventArgs.Empty);
+        if (next.State != SteamSessionState.Connecting)
+        {
+            _connecting?.SetResult();
+            _connecting = null;
+        }
     }
 
     private SampleSignIn Begin(SignInProgress start) => SignIn = new SampleSignIn(start, () =>

@@ -2293,8 +2293,8 @@ jobs:
       # the start, and a rest of 210. The worst end is 2 * (2000 + 100 + 100) = 4400 s, and the step's 82
       # minutes must stay 8 minutes above it, for the reason given at the walk. It runs only after a first part
       # that passed, and one that passes ends within 62 minutes, even at its second attempt (1987 and 100 s for
-      # the first, 1620 s for the second). With the 10 minutes of the steps before it, 154 minutes, the job's
-      # limit of 175 holds.
+      # the first, 1620 s for the second). With the 10 minutes of the steps before it and the 8 of the wait, 162
+      # minutes, the job's limit of 180 holds.
       - name: Take the pictures of the native pages (eng/mac/take-native-pictures.sh)
         id: native-pictures
         if: ${{ !cancelled() && steps.walk.outcome == 'success' }}

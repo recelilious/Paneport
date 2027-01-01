@@ -263,77 +263,95 @@ internal static class NativePageShow
         }
 
         await UntilAsync(() => !SampleCovers.AreComing, "The covers");
-        await SayReadyAsync(fullName, root.TraitCollection);
+        await SayReadyAsync(fullName, root);
     }
 
-    // Never merged: the picture "title-connecting" again and again, on a phone that has much to do. The tap comes with
-    // the page or long after it, and two repairs are tried.
+    // Never merged: how often a cell misses its height, without the repair and with it, on a phone with much to do.
     private static async Task MeasureAsync(UIWindow window)
     {
-        const int Rounds = 16;
-        const string Name = "title-connecting";
-        foreach (var (way, late) in ((int, bool)[])[(0, false), (3, false), (6, false), (0, true), (3, true), (6, true)])
+        foreach (var (what, isDeaf, rounds) in ((string, bool, int)[])
+            [
+                ("early", true, 16), ("early", false, 32), ("late", true, 16), ("late", false, 16),
+                ("row", true, 24), ("row", false, 24),
+            ])
         {
-            HeadTrace.Way = way;
-            var wrong = 0;
-            for (var round = 0; round < Rounds; round++)
+            FollowingCell.IsDeaf = isDeaf;
+            var (wrong, found) = (0, 0);
+            for (var round = 0; round < rounds; round++)
             {
                 using var stop = new CancellationTokenSource();
                 OwnCover.Forget();
-                var page = Make(Name);
+                var page = Make("title-connecting");
                 Burn(stop.Token);
                 _ = StallAsync(round, stop.Token);
                 window.RootViewController = page.Root;
                 await UntilAsync(() => page.Pages?.ViewIfLoaded?.Window is not null, "The window");
                 await UntilAsync(() => page.Frame.Shelf.Groups.Count > 0, "The page's state");
                 await Task.Delay(200, CancellationToken.None);
-                HeadTrace.Start();
-                var title = await TitlePictures.OpenAsync(page.Frame, SampleTitles.NotDownloaded);
-                if (late)
+                string text;
+                bool isWrong;
+                if (what == "row")
                 {
-                    await Task.Delay(700, CancellationToken.None);
-                    await stop.CancelAsync();
-                    await Task.Delay(700, CancellationToken.None);
+                    (text, isWrong) = await ChangeARowAsync(page);
+                }
+                else
+                {
+                    var title = await TitlePictures.OpenAsync(page.Frame, SampleTitles.NotDownloaded);
+                    await Task.Delay(what == "late" ? 1400 : 1, CancellationToken.None);
+                    title.ActCommand.Run();
+                    await Task.Delay(1100, CancellationToken.None);
+                    found += TitleHead.CutIn(page.Root.View!) is null ? 0 : 1;
+                    (text, isWrong) = HeightOf(CellsIn(page.Root.View!).OfType<TitleHeadCell>().First());
                 }
 
-                title.ActCommand.Run();
-                HeadTrace.Note("tapped");
-                await Task.Delay(late ? 700 : 1200, CancellationToken.None);
                 await stop.CancelAsync();
-                await Task.Delay(100, CancellationToken.None);
-                var trace = HeadTrace.Text;
-                var (text, isWrong) = HeightsIn(page.Root.View!);
                 wrong += isWrong ? 1 : 0;
-                if (round == 0 || (isWrong && wrong <= 2))
+                if (isWrong || round == 0)
                 {
-                    Append($"way {way}{(late ? ", late" : string.Empty)}, {round}: {text}");
-                    Append($"  trace: {trace}");
+                    Append($"{what}, {(isDeaf ? "as before" : "repaired")}, {round}: {text}");
                 }
             }
 
-            Append($"way {way}{(late ? ", late" : string.Empty)}: {wrong} of {Rounds} are wrong");
+            Append($"{what}, {(isDeaf ? "as before" : "repaired")}: {wrong} of {rounds} are wrong, the check finds {found}");
         }
 
-        HeadTrace.Way = 0;
+        FollowingCell.IsDeaf = false;
         throw new InvalidOperationException("That was the measurement.");
     }
 
-    private static (string Text, bool IsWrong) HeightsIn(UIView view)
+    // The bar of the download that runs goes as soon as the list shows, and comes back.
+    private static async Task<(string Text, bool IsWrong)> ChangeARowAsync(Shown page)
     {
-        if (HeadIn(view) is not { } head)
+        await page.Frame.SelectAsync(FrameTabKind.Downloads);
+        var downloads = (DownloadsPageViewModel)page.Frame.SelectedPages.Top;
+        await UntilAsync(() => downloads.Groups.Count > 0, "The downloads");
+        var list = page.Steam.State;
+        page.Steam.Publish(list with
         {
-            return ("no head", false);
-        }
+            Downloads = [list.Downloads[0] with { IsFinishing = true }, .. list.Downloads.Skip(1)],
+        });
+        await Task.Delay(800);
+        var (without, isWrongWithout) = HeightOf(row());
+        page.Steam.Publish(list);
+        await Task.Delay(800);
+        var (with, isWrongWith) = HeightOf(row());
+        return ($"without the bar {without}, with it {with}", isWrongWithout || isWrongWith);
 
-        double high = head.Bounds.Height;
-        var content = head.ContentView;
+        DownloadCell row() =>
+            CellsIn(page.Root.View!).OfType<DownloadCell>().OrderBy(cell => (double)cell.Frame.Y).First();
+    }
+
+    private static (string Text, bool IsWrong) HeightOf(UICollectionViewListCell cell)
+    {
+        double high = cell.Bounds.Height;
+        var content = cell.ContentView;
         double needed = content.SystemLayoutSizeFittingSize(new CGSize(content.Bounds.Width, 0), 1000, 50).Height;
         var isWrong = Math.Abs(high - needed) > 1;
         return ($"{(isWrong ? "WRONG " : string.Empty)}{high:0} high, needs {needed:0}", isWrong);
     }
 
-    private static TitleHeadCell? HeadIn(UIView view) =>
-        view as TitleHeadCell ?? view.Subviews.Select(HeadIn).FirstOrDefault(found => found is not null);
+    private static IEnumerable<FollowingCell> CellsIn(UIView view) =>
+        view.Hidden ? [] : view is FollowingCell cell ? [cell] : view.Subviews.SelectMany(CellsIn);
 
     private static void Burn(CancellationToken stop)
     {
@@ -395,16 +413,21 @@ internal static class NativePageShow
         }
     }
 
-    private static async Task SayReadyAsync(string name, UITraitCollection traits)
+    private static async Task SayReadyAsync(string name, UIViewController root)
     {
         await Task.Delay(1500);
         var language = NSBundle.MainBundle.PreferredLocalizations[0];
-        var dark = traits.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
+        var dark = root.TraitCollection.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
         var version = UIDevice.CurrentDevice.SystemVersion;
         var culture = CultureInfo.CurrentUICulture.Name;
         if (UiLanguage.IsChinese != language.StartsWith("zh", StringComparison.Ordinal))
         {
             throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
+        }
+
+        if (TitleHead.CutIn(root.View!) is { } cut)
+        {
+            throw new InvalidOperationException($"On the page of a title {cut}.");
         }
 
         Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");

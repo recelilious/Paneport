@@ -83,13 +83,12 @@ internal sealed class CoverSlot(Func<UIView> view, Action<UIImage> show)
         if (picture is not null)
         {
             _picture = picture;
-            HeadTrace.Note($"fade of {_size.Height}");
             UIView.Transition(
                 view(),
                 SecondsToFade,
                 UIViewAnimationOptions.TransitionCrossDissolve | UIViewAnimationOptions.AllowUserInteraction,
                 () => show(picture),
-                static () => HeadTrace.Note("fade over"));
+                static () => { });
         }
     }
 }

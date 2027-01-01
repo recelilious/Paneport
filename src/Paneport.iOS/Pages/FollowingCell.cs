@@ -14,6 +14,9 @@ internal abstract class FollowingCell : UICollectionViewListCell
     private INotifyPropertyChanged? _shown;
     private bool _listening;
 
+    // Never merged: whether the repair is off.
+    public static bool IsDeaf { get; set; }
+
     protected FollowingCell(NativeHandle handle)
         : base(handle)
     {
@@ -64,6 +67,17 @@ internal abstract class FollowingCell : UICollectionViewListCell
     }
 
     protected abstract void Render();
+
+    // For a cell with parts that come and go. UIKit asks a cell for its height again when something changes in it, but
+    // while a page comes in it misses such a change now and then, and never catches up. Before the cell is displayed,
+    // the list measures it anyway.
+    protected void MeasureAgain()
+    {
+        if (_listening && !IsDeaf)
+        {
+            (Superview as UICollectionView)?.CollectionViewLayout.InvalidateLayout();
+        }
+    }
 
     // The cell left the screen.
     protected virtual void Rested()

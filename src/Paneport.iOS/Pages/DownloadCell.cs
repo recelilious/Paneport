@@ -64,7 +64,12 @@ internal sealed class DownloadCell : FollowingCell
         _button!.Hidden = !row.HasAction;
         _button.Configuration = TitleRow.Button(row.ActionText);
         _button.AccessibilityLabel = row.ActionLabel;
-        _progress!.Hidden = !row.ShowsProgress;
+        if (_progress!.Hidden == row.ShowsProgress)
+        {
+            _progress.Hidden = !row.ShowsProgress;
+            MeasureAgain();
+        }
+
         _bar.Progress = (float)row.Progress;
         _amount.Text = row.AmountText;
         _percent.Text = row.PercentText;

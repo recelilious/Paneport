@@ -23,7 +23,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
     private string _shape = string.Empty;
     private string _footers = string.Empty;
-    private string _parts = string.Empty;
 
     public TitlePageController(TitlePageViewModel model)
     {
@@ -49,7 +48,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     public override void ViewDidLoad()
     {
         base.ViewDidLoad();
-        HeadTrace.Note("page loads");
         View!.BackgroundColor = UIColor.SystemGroupedBackground;
         _list = new UICollectionView(View.Bounds, new UICollectionViewCompositionalLayout(_contents.CreateSection))
         {
@@ -57,9 +55,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             BackgroundColor = UIColor.SystemGroupedBackground,
 
             // The line under the button comes and goes, and the head grows and shrinks with it.
-            SelfSizingInvalidation = HeadTrace.Way == 6
-                ? UICollectionViewSelfSizingInvalidation.Enabled
-                : UICollectionViewSelfSizingInvalidation.EnabledIncludingConstraints,
+            SelfSizingInvalidation = UICollectionViewSelfSizingInvalidation.EnabledIncludingConstraints,
         };
         TitlePageContents.Register(_list);
         _source = new UICollectionViewDiffableDataSource<NSString, NSString>(_list, _contents.CreateCell)
@@ -77,7 +73,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     public override void ViewWillAppear(bool animated)
     {
         base.ViewWillAppear(animated);
-        HeadTrace.Note("page will appear");
         _cells?.ListenAll();
         _follower.Start(_model);
         if (_model.Settings is { } settings)
@@ -91,7 +86,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        HeadTrace.Note("page did appear");
         _question.Show();
     }
 
@@ -106,7 +100,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
 
     private void Draw()
     {
-        HeadTrace.Note("page draws");
         if (!ReferenceEquals(_model.Menu, _menu))
         {
             _menu = _model.Menu;
@@ -144,7 +137,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             }
 
             _source.ApplySnapshot(snapshot, ViewIfLoaded?.Window is not null);
-            HeadTrace.Note("snapshot");
         }
 
         // A footer that came or went changes the layout, and so does the switch's note once it says
@@ -153,14 +145,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         {
             _footers = footers;
             _list.CollectionViewLayout.InvalidateLayout();
-        }
-
-        var parts = $"{_model.Line}|{_model.Progress is null}|{_model.Action}|{_model.SourceLine}|{_model.Rating?.Text}";
-        if (HeadTrace.Way == 3 && parts != _parts)
-        {
-            _parts = parts;
-            _list.CollectionViewLayout.InvalidateLayout();
-            HeadTrace.Note("measures again");
         }
 
         for (var index = 0; index < names.Count; index++)

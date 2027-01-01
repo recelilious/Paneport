@@ -145,8 +145,8 @@ SPDX-License-Identifier: MIT
         </WrapPanel>
         <ProgressBar x:Name="SavesProgress" Minimum="0" Maximum="1" Value="{Binding Progress}"
                      IsVisible="{Binding IsBusy}" />
-        <TextBlock x:Name="SavesMessage" Text="{Binding Message}" TextWrapping="Wrap"
-                   IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock x:Name="SavesMessage" Text="{Binding SettingsMessage}" TextWrapping="Wrap"
+                   IsVisible="{Binding SettingsMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </StackPanel>
 
       <!-- S9.0.2: the version, the licenses, and the LGPL notice with the source of this version. -->

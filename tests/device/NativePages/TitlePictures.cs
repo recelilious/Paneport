@@ -25,7 +25,7 @@ internal static class TitlePictures
     public const string OutOfReach = "title-out-of-reach";
 
     public static bool Has(string name) => AsksAboutOwnFiles(name) || ShowsAStartWithoutSteam(name)
-        || name is "title" or "title-menu" or "title-question" or "title-get" or "title-busy"
+        || name is "title" or "title-menu" or "title-question" or "title-export" or "title-get" or "title-busy"
         or "title-added" or "title-check" or "title-developer" or "title-advanced" or "title-presets" or "add"
         or "add-program";
 
@@ -52,6 +52,7 @@ internal static class TitlePictures
         "title-advanced" => OpenTheAdvancedAsync(frame),
         "title-presets" => OpenAtThePresetsAsync(frame, controller),
         "title-question" or "title-question-own" => AskAsync(frame),
+        "title-export" => ExportFromTheQuestionAsync(frame, controller),
         "title-menu" => OpenTheMenuAsync(frame, controller),
         "title-without-steam" => OpenTheTriableAsync(frame),
         SignedOut or OutOfReach => OpenAsync(frame, SampleTitles.Triable),
@@ -155,6 +156,22 @@ internal static class TitlePictures
         var page = await OpenAsync(frame, SampleTitles.First);
         await Task.Delay(700);
         page.Menu[^1][^1].Command.Run();
+    }
+
+    // The question's button above the others, once the question has come, and then the page with the result.
+    private static async Task ExportFromTheQuestionAsync(FrameViewModel frame, FrameController controller)
+    {
+        await AskAsync(frame);
+        await NativePageShow.UntilAsync(
+            () => Presenting.Topmost(controller) is UIAlertController { ViewIfLoaded.Window: not null } alert
+                && alert.GetTransitionCoordinator() is null,
+            "The question");
+        var page = (TitlePageViewModel)frame.SelectedPages.Top;
+        page.Question!.First!.Run();
+        await NativePageShow.UntilAsync(
+            () => Presenting.Topmost(controller) is not UIAlertController
+                && page.Line.Contains(SaveTexts.OpenFiles, StringComparison.Ordinal),
+            "The result of the export");
     }
 
     // The menu of the first setting, as a tap on its value opens it.

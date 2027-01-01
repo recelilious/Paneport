@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Library;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
+using Paneport.Tests.Fakes;
 using Xunit;
 
 namespace Paneport.Core.Tests.Shelf;
@@ -64,6 +66,34 @@ public sealed class FrameTests
         Assert.False(frame.ShowsStrip);
 
         Assert.Equal(3, changes);
+    }
+
+    [Fact]
+    public async Task TheSettingsAndTheTitlesShareOneExport()
+    {
+        var fixture = new ShelfFixture();
+        var exporter = new FakeSaveExporter { Holds = true };
+        fixture.Fakes.SaveExporter = exporter;
+        fixture.Library.Publish(SteamSamples.State(
+            [SteamSamples.Installed(SteamSamples.FirstId, "Lantern Test App")]));
+        await fixture.ShowAsync();
+        await fixture.Row("Lantern Test App").OpenCommand.ExecuteAsync(null);
+        var page = Assert.IsType<TitlePageViewModel>(fixture.Frame.SelectedPages.Top);
+        fixture.Run();
+
+        page.Menu[^1][^1].Command.Execute(null);
+        page.Question!.First!.Execute(null);
+
+        await fixture.SelectAsync(FrameTabKind.Settings);
+        var settings = Assert.IsType<SettingsPageViewModel>(fixture.Frame.SelectedPages.Top);
+        var export = SettingsPageTests.Plain(settings, "Export saves");
+        Assert.Same(fixture.Services.Saves.ExportCommand, export.Command);
+        Assert.Equal((true, "Copying the saves."), (export.IsBusy, export.Detail));
+        Assert.Equal([TitleId.Steam(SteamSamples.FirstId)], exporter.Asked);
+
+        exporter.Release();
+        await fixture.Services.Saves.ExportCommand.ExecutionTask!.WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal((false, string.Empty), (export.IsBusy, export.Detail));
     }
 
     [Fact]

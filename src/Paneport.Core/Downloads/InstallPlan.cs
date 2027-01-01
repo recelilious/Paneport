@@ -4,6 +4,8 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using Paneport.Core.Classification;
+using Paneport.Core.Files;
 
 namespace Paneport.Core.Downloads;
 
@@ -171,7 +173,10 @@ internal sealed class InstallPlan
                     continue;
                 }
 
-                if (!changed && installedSize == file.Size)
+                // A file that both versions give alike stays as it is, also with another size: a game may have
+                // written its progress over it.
+                if (!changed && installedSize is not null
+                    && (installedSize == file.Size || !MustBeAsSteamGaveIt(file.Path)))
                 {
                     continue;
                 }
@@ -220,6 +225,12 @@ internal sealed class InstallPlan
         ArgumentNullException.ThrowIfNull(chunk);
         return _installedPlaces is not null && _installedPlaces[chunk.Index] is { } places ? places : [];
     }
+
+    // By its name, a file of which a start without Steam asks that it is the one that Steam gave
+    // (ProgramFilesCheck): with another size an update writes it again.
+    private static bool MustBeAsSteamGaveIt(string path) =>
+        PlaceRules.IsProgramFile(PlaceRules.Key(path))
+        || string.Equals(Path.GetFileName(path), FolderClassifier.AppIdFileName, StringComparison.OrdinalIgnoreCase);
 
     private static long? SizeOf(InstalledFiles installed, Dictionary<string, long?> cache, string path)
     {

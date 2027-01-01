@@ -21,4 +21,10 @@ public sealed record TitleQuestion(
 
     /// <summary>Gets what the third button does, or null.</summary>
     public ICommand? Other { get; init; }
+
+    /// <summary>Gets the button that stands above the others and only prepares the answer, or null.</summary>
+    public string? FirstText { get; init; }
+
+    /// <summary>Gets what that button does, or null.</summary>
+    public ICommand? First { get; init; }
 }

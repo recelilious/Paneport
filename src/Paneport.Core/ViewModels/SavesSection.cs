@@ -4,6 +4,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Saves;
 
@@ -19,6 +20,12 @@ public sealed partial class SavesSection : ObservableObject
 {
     private readonly ISaveExporter? _exporter;
     private readonly ILog _log;
+
+    // Whether the message says what an export took. That gets old when a game is played; a failure does not.
+    private bool _isResult;
+
+    // Whether a game started or ended while the export ran.
+    private bool _wasPlayed;
 
     /// <summary>Creates the section.</summary>
     /// <param name="exporter">Makes the exports, or null where the head has no prefixes to export.</param>
@@ -42,23 +49,55 @@ public sealed partial class SavesSection : ObservableObject
     /// <summary>Gets whether the section offers the export, which needs an exporter.</summary>
     public bool OffersExport => _exporter is not null;
 
-    /// <summary>Gets whether an export runs now.</summary>
+    /// <summary>Gets whether an export runs now, of everything or of one title.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ExportCommand))]
+    [NotifyPropertyChangedFor(nameof(SettingsMessage))]
     public partial bool IsBusy { get; private set; }
+
+    /// <summary>Gets the one title of the export that runs or ran last, or null for everything or before any export.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SettingsMessage))]
+    public partial TitleId? Title { get; private set; }
 
     /// <summary>Gets how far the copy is, from 0 to 1.</summary>
     [ObservableProperty]
     public partial double Progress { get; private set; }
 
-    /// <summary>Gets what happened, for the user, or an empty text.</summary>
+    /// <summary>
+    /// Gets what happened, for the user, or an empty text. It belongs to <see cref="Title"/>, so the page of another
+    /// title does not show it.
+    /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SettingsMessage))]
     public partial string Message { get; private set; } = string.Empty;
+
+    /// <summary>Gets what Settings says: of every export while it runs, and how an export of everything ended.</summary>
+    public string SettingsMessage => IsBusy || Title is null ? Message : string.Empty;
 
     private bool CanExport => !IsBusy;
 
+    /// <summary>
+    /// Forgets what the last export took. The app calls it when a game starts and ends, because a result from before
+    /// the game was played would read as the state of its saves. An export that runs says it itself when it ends, and
+    /// a failure stays, because the player may not have seen it.
+    /// </summary>
+    public void Forget()
+    {
+        if (IsBusy)
+        {
+            _wasPlayed = true;
+        }
+        else if (_isResult)
+        {
+            Message = string.Empty;
+        }
+    }
+
+    // Its parameter is the one title to export, or null for everything. One cancel command stops either. Running it
+    // again without asking CanExecute would cancel the export that runs.
     [RelayCommand(CanExecute = nameof(CanExport), IncludeCancelCommand = true)]
-    private async Task ExportAsync(CancellationToken cancellationToken)
+    private async Task ExportAsync(TitleId? title, CancellationToken cancellationToken)
     {
         if (_exporter is not { } exporter)
         {
@@ -66,6 +105,9 @@ public sealed partial class SavesSection : ObservableObject
         }
 
         IsBusy = true;
+        _isResult = false;
+        _wasPlayed = false;
+        Title = title;
         Progress = 0;
         Message = SaveTexts.Copying;
         try
@@ -73,9 +115,11 @@ public sealed partial class SavesSection : ObservableObject
             // The progress arrives on the thread that made it, the UI thread.
             var progress = new Progress<SaveExportProgress>(step =>
                 Progress = step.TotalBytes > 0 ? (double)step.CopiedBytes / step.TotalBytes : 1);
-            var result = await exporter.ExportAsync(progress, cancellationToken);
+            var result = await exporter.ExportAsync(title, progress, cancellationToken);
             Progress = 1;
-            Message = Describe(result);
+            _isResult = true;
+            Message = UiLanguage.Sentences(
+                Describe(result, title), _wasPlayed ? SaveTexts.PlayedMeanwhile : string.Empty);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -109,20 +153,39 @@ public sealed partial class SavesSection : ObservableObject
         }
     }
 
-    private static string Describe(SaveExportResult result)
+    // What was left out is said after what was made, and in place of "nothing to export" where nothing was.
+    private static string Describe(SaveExportResult result, TitleId? title)
     {
+        var left = UiLanguage.Sentences(
+            result.UnknownTitles.Count > 0
+                ? SaveTexts.GamesNotRead(
+                    string.Join(UiLanguage.Pick(", ", "、"), result.UnknownTitles), result.UnknownCanBeShared)
+                : string.Empty,
+            result.LargeFilesLeft > 0 ? SaveTexts.LargeFilesStay(result.LargeFilesLeft) : string.Empty);
+
+        // Of one title whose own folder gave nothing, that is said too, unless what was left says why.
+        var nothingNew = title is not null && left.Length == 0 && !result.Exports.Any(export => export.IsTitleFolder)
+            ? SaveTexts.NothingNew
+            : string.Empty;
+
+        // The saves that came with an added game are never taken, so the export of that one says it each time.
+        // Of a folder that could not be told apart, nothing at all was taken, which is said already.
+        var oldSaves = title is { Source: TitleSource.Local } && result.UnknownTitles.Count == 0
+            ? SaveTexts.OldSavesStay
+            : string.Empty;
         if (result.Exports.Count == 0)
         {
-            return SaveTexts.NothingToExport;
+            return title is null
+                ? left.Length > 0 ? left : SaveTexts.NothingToExport
+                : UiLanguage.Sentences(left.Length > 0 ? left : SaveTexts.NothingOfTitle, nothingNew, oldSaves);
         }
 
-        var text = UiLanguage.Sentences(
-            SaveTexts.Exported(result.Exports.Count, result.Files, LibraryText.Size(result.Bytes)), SaveTexts.OpenFiles);
-        if (result.SkippedLinks > 0)
-        {
-            text = UiLanguage.Sentences(text, SaveTexts.LinksNotCopied(result.SkippedLinks));
-        }
-
-        return text;
+        return UiLanguage.Sentences(
+            SaveTexts.Exported(result.Exports.Count, result.Files, LibraryText.Size(result.Bytes)),
+            SaveTexts.OpenFiles,
+            result.SkippedLinks > 0 ? SaveTexts.LinksNotCopied(result.SkippedLinks) : string.Empty,
+            left,
+            nothingNew,
+            oldSaves);
     }
 }

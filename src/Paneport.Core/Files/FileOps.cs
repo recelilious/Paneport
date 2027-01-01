@@ -26,6 +26,9 @@ internal interface IFileOps
 
     // Deletes a folder, which has to be empty.
     void DeleteFolder(string path);
+
+    // Gives a file another time of its last change, in UTC.
+    void SetModified(string path, DateTime modified);
 }
 
 internal sealed class PhysicalFileOps : IFileOps
@@ -72,6 +75,8 @@ internal sealed class PhysicalFileOps : IFileOps
     }
 
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
+
+    public void SetModified(string path, DateTime modified) => File.SetLastWriteTimeUtc(path, modified);
 
     public void DeleteFile(string path)
     {

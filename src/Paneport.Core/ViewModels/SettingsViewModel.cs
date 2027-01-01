@@ -12,7 +12,6 @@ using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
-using Paneport.Core.Saves;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 
@@ -56,7 +55,9 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <param name="log">The log.</param>
     /// <param name="steamLibrary">The Steam library, which the sign-in and sign-out buttons use, or null where there is none.</param>
     /// <param name="about">What the About section reads; by default a version that is not known and no notices.</param>
-    /// <param name="saveExporter">Makes the exports of the Game saves section, or null where the head has none.</param>
+    /// <param name="saves">
+    /// The export of the saves, which the app has once; null for a Game saves section that offers none.
+    /// </param>
     /// <param name="inputCheck">What the Input check page reads, or null where the head has none.</param>
     /// <param name="openGameCheck">
     /// Gives what opens the page of the check program, or null while the library does not have it; null itself where
@@ -76,7 +77,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         ILog log,
         SteamLibraryServices? steamLibrary = null,
         AboutSources? about = null,
-        ISaveExporter? saveExporter = null,
+        SavesSection? saves = null,
         IInputCheckSource? inputCheck = null,
         Func<ICommand?>? openGameCheck = null,
         string? automaticLocale = null)
@@ -105,7 +106,7 @@ public sealed partial class SettingsViewModel : PageViewModel
 
         JitStateText = JitTexts.State(jit.Status);
         About = new AboutSection(about ?? AboutSources.None, navigator, log);
-        Saves = new SavesSection(saveExporter, log);
+        Saves = saves ?? new SavesSection(null, log);
     }
 
     /// <summary>Gets the About section.</summary>

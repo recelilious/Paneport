@@ -18,8 +18,8 @@ public static class SaveTexts
 
     /// <summary>What the export does, and which saves it leaves out.</summary>
     public static string ExportExplained => UiLanguage.Pick(
-        "Export copies the saves in the Windows user folder to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places are not copied, such as those in a game's own folder or in the registry.",
-        "导出会把 Windows 用户文件夹里的存档拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档不会拷贝，比如游戏自己的文件夹里或者注册表里的。");
+        "Export copies what your games saved, in the Windows user folder and in their own folders, to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places, such as the registry, are not copied yet. Saves that were already in a game's folder when you added it are not copied either.",
+        "导出会把游戏存在 Windows 用户文件夹和自己文件夹里的内容拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档现在还不会拷贝，比如注册表里的。添加游戏时就在里面的存档也不会拷贝。");
 
     /// <summary>While the saves are copied.</summary>
     public static string Copying => UiLanguage.Pick("Copying the saves.", "正在拷贝存档。");
@@ -41,6 +41,33 @@ public static class SaveTexts
     public static string NothingToExport => UiLanguage.Pick(
         "There are no game saves to export yet.",
         "还没有可以导出的存档。");
+
+    /// <summary>The export of one title made no folder.</summary>
+    public static string NothingOfTitle => UiLanguage.Pick("There is nothing to export.", "没有可以导出的。");
+
+    /// <summary>The export of one title found nothing to copy in the title's own folder.</summary>
+    public static string NothingNew => UiLanguage.Pick(
+        "Paneport found nothing new in this game's folder.",
+        "这个游戏的文件夹里没有找到新的文件。");
+
+    /// <summary>What the export of an added game leaves out, and the way to it.</summary>
+    public static string OldSavesStay => UiLanguage.Pick(
+        "Saves that were there when you added the game are not exported. You can share them from the Files page.",
+        "添加游戏时就在里面的存档不会导出，可以在“文件”页里自己共享出来。");
+
+    /// <summary>A game started or ended while the export ran.</summary>
+    public static string PlayedMeanwhile => UiLanguage.Pick(
+        "A game was running during the export, so its newest saves may be missing.",
+        "导出时有游戏在运行，它最新的存档可能没有带上。");
+
+    /// <summary>The games of whose folder nothing was taken, with their names already joined.</summary>
+    /// <param name="names">The names.</param>
+    /// <param name="canBeShared">Whether the Files page can share their files, which it cannot for a Steam game.</param>
+    public static string GamesNotRead(string names, bool canBeShared) => UiLanguage.Pick(
+        $"Nothing was copied from the folder of these games: {names}. Paneport could not tell their saves from the other files."
+            + (canBeShared ? " You can share them from the Files page." : string.Empty),
+        $"这些游戏的文件夹没有拷贝：{names}。Paneport 分不清里面哪些是存档"
+            + (canBeShared ? "，可以在“文件”页里自己共享出来。" : "。"));
 
     /// <summary>Where to find the export.</summary>
     public static string OpenFiles => UiLanguage.Pick(
@@ -67,6 +94,13 @@ public static class SaveTexts
         $"{Counted(links, "link")} {(links == 1 ? "was" : "were")} not copied.",
         string.Create(CultureInfo.InvariantCulture, $"有 {links} 个链接没有拷贝。"));
 
+    /// <summary>The changed files of games that stayed in the app, because they are too large.</summary>
+    public static string LargeFilesStay(int files) => UiLanguage.Pick(
+        files == 1
+            ? "1 large file of a game has changed and was not copied."
+            : string.Create(CultureInfo.InvariantCulture, $"{files} large files of games have changed and were not copied."),
+        string.Create(CultureInfo.InvariantCulture, $"有 {files} 个改过的游戏大文件没有拷贝。"));
+
     /// <summary>How many folders were whole when an export stopped.</summary>
     public static string FoldersWhole(int done, int all) => UiLanguage.Pick(
         string.Create(CultureInfo.InvariantCulture, $"{done} of {all} folders were already added to the Saves folder and are whole"),
@@ -74,6 +108,9 @@ public static class SaveTexts
 
     /// <summary>The button that exports the saves.</summary>
     public static string Export => UiLanguage.Pick("Export saves", "导出存档");
+
+    /// <summary>The button of the question before a removal that exports the title's saves.</summary>
+    public static string ExportFirst => UiLanguage.Pick("Export saves first", "先导出存档");
 
     private static string Counted(int number, string noun) =>
         string.Create(CultureInfo.InvariantCulture, $"{number} {noun}{(number == 1 ? string.Empty : "s")}");

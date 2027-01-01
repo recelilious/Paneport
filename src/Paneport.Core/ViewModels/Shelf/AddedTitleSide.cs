@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
@@ -13,9 +14,14 @@ internal sealed class AddedTitleSide : TitleSide
     private readonly TitleDetailsViewModel _model;
     private readonly Dictionary<string, AsyncRelayCommand> _choices = new(StringComparer.Ordinal);
 
-    public AddedTitleSide(TitleDetailsViewModel model) => _model = model;
+    public AddedTitleSide(TitleDetailsViewModel model)
+        : base(model.Title.Title.Id, model.Saves) => _model = model;
 
     public override PageViewModel Model => _model;
+
+    protected override (ICommand Keep, ICommand Ask) Removal => (_model.KeepTitleCommand, _model.AskRemovalCommand);
+
+    protected override void ForgetFilesAreRead() => _model.ForgetFilesAreRead();
 
     private bool CanChange => !_model.IsLaunchLive && !_model.IsChangingProgram && !_model.IsRemovingWindowsFiles;
 
@@ -29,7 +35,9 @@ internal sealed class AddedTitleSide : TitleSide
     // A record of another build says so in the place of its notes.
     private string Notes => _model.Note.Length > 0 ? _model.Note : _model.Entries?.Effective.LatestNotes ?? string.Empty;
 
-    public override TitleState Read() => _model.Title.Title.IsBuiltIn ? OfTheApp(ReadAdded()) : ReadAdded();
+    public override TitleState Read() => _model.Title.Title.IsBuiltIn
+        ? OfTheApp(ReadAdded())
+        : WithExport(ReadAdded(), IsInstalled && !_model.IsRemoved);
 
     // Nothing of the check program can be changed but its settings, and nobody rates it. What the app says of a start
     // goes before the words on what the program is for.
@@ -50,7 +58,15 @@ internal sealed class AddedTitleSide : TitleSide
     private TitleState ReadAdded()
     {
         var removable = _model.IsLocalGame && !_model.IsRemoved && _model.AskRemovalCommand.CanExecute(null);
-        return Button() with
+        var button = Button();
+
+        // A removal that has to wait says so also where the button's line says something else.
+        if (_model.Status == TitleTexts.FilesAreRead && !button.Line.Contains(_model.Status, StringComparison.Ordinal))
+        {
+            button = button with { Line = Lines(_model.Status, button.Line) };
+        }
+
+        return button with
         {
             SourceLine = TitlePageTexts.FromFile,
             Rating = TitleRating.Of(_model.Entries),
@@ -181,7 +197,8 @@ internal sealed class AddedTitleSide : TitleSide
             _model.HasOwnControlPresets,
             _model.RemoveCommand,
             _model.RemoveWithWindowsFilesCommand,
-            _model.KeepTitleCommand)
+            _model.KeepTitleCommand,
+            ExportFirst)
         : null;
 
     // The command of a program stays the same object, so that an unchanged menu compares as unchanged.

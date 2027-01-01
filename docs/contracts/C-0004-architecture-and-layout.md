@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.14 |
-| Date | 2026-12-31 |
+| Version | 1.15 |
+| Date | 2027-01-01 |
 | Owner | recelilious |
 
 This contract fixes how Paneport is split into components, who owns what at run time, and where every kind of file lives, both in the repository and on the device. Later contracts refine the individual interfaces. The reasoning behind these choices is in [the roadmap](../research/roadmap-2026-10.md).
@@ -161,16 +161,21 @@ All paths are inside the app container.
 | `Library/Application Support/Paneport/files/` | What a running work of the file manager writes, and what it moves aside to replace or delete it (below). Nothing is left there when the work ends; if the system ended the app in the middle, the app undoes the work at its next start. | No |
 | `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends. Also the unfinished copies of a save export and the copies that the file manager shares (below), which exist only while they are needed, or until the next such work if the system ended it. Also the covers of Steam titles (C-0007 section 4). | No |
 | `Documents/Import/` | Files the user brings in through the Files app, such as their own game copies or runtime installers. | User's choice |
-| `Documents/Saves/` | Exports of the Wine prefixes' user folders, one folder for each export, which the user makes from the app (below) and manages in the Files app or in the app's file manager. | User's choice |
+| `Documents/Saves/` | Exports of what the games wrote, which the user makes from the app (below) and manages in the Files app or in the app's file manager. Each export makes new folders. | User's choice |
 | Keychain | Steam refresh tokens and any other secret, stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and not synchronizable. | Never leaves the device |
 
 - Paneport marks the folders that say "No" as excluded from backup and marks them again after replacing files in them. iOS treats the mark as guidance, and `Library/Caches` is excluded by iOS itself.
 - Logs never contain passwords, tokens or other credentials. Before the user exports logs, the app removes the personal data listed in C-0012 section 4.
 
-**Saves.** Save files inside the prefixes are not backed up. Until cloud saves work (C-0007 section 7), the app tells the user so and offers to export a prefix's user folder to `Documents/Saves/`. recelilious decided on 2026-12-17 (plan decision D10) that this is enough until then.
+**Saves.** Save files are not backed up, neither those inside the prefixes nor those in a game's own folder. Until cloud saves work (C-0007 section 7), the app tells the user so and offers to export them to `Documents/Saves/`. recelilious decided on 2026-12-17 (plan decision D10) that an export is enough until then, and on 2027-01-01 that it also takes the files that the games wrote themselves.
 
-- The export copies the user folder of a prefix (`C:\users\<name>` inside it), without the data folders of Valve's client (C-0007 section 3), into a new folder of `Documents/Saves/`, named for the prefix and the time of the export. It copies into a staging folder of `Library/Caches/Paneport/` first, and renames that folder into `Documents/Saves/` in one step, only when the copy is whole. The Files app shows the folder, so the user can copy it elsewhere. Paneport sets no exclusion mark on `Documents/Saves/`, so the user's backup settings decide whether it is backed up.
-- The export only reads the prefix. It never changes or deletes a file inside a prefix, and it never follows a symbolic link out of the user folder.
+- The export copies the user folder of a prefix (`C:\users\<name>` inside it), without the data folders of Valve's client (C-0007 section 3), and what a game wrote into its own folder. Each export makes a new folder of `Documents/Saves/` for each prefix, and one for each title that has something to copy, named for it and the time of the export. It copies into a staging folder of `Library/Caches/Paneport/` first, and renames that folder into `Documents/Saves/` in one step, only when the copy is whole. The Files app shows the folder, so the user can copy it elsewhere. Paneport sets no exclusion mark on `Documents/Saves/`, so the user's backup settings decide whether it is backed up.
+- **From a title's folder** it takes the files that did not come with the title and those that changed since it came. Files that the user added are among them, because nothing tells them apart. It leaves out program files, caches, logs and the files of Valve's client.
+- **A file that Steam installed,** which is one that the manifests of the title name, those of an unfinished update too, is taken only when it is no program file, is not larger than 1 MiB, and its content is no longer what the manifests give. So settings and progress that a game wrote over one of its own small files come along, and the game's data stays in the app (C-0001 section 5). The app says how many larger files look changed and were not taken.
+- **Where the app cannot tell** which files came with a title, for example because a manifest cannot be read, it takes nothing from that title's folder and says so.
+- **Before a title is removed,** the player's page of the title offers to export its saves first.
+- **Other places.** The app says that saves in other places are not exported. A second step adds the registry entries of programs, `C:\users\Public`, `C:\ProgramData`, and the settings and save files directly in `C:\windows`, without what came with the prefix.
+- The export only reads the prefixes and the titles' folders. It never changes or deletes a file there, and it never follows a symbolic link.
 - The export replaces nothing in `Documents/Saves/` and never deletes anything there: the user manages that folder in the Files app or in the file manager. An export that fails or is cancelled leaves no partial folder there. The only things that an export deletes are staging folders in `Library/Caches/Paneport/`.
 
 **File manager.** Windows programs often need a file to be copied, moved or renamed, so the app has a file manager (recelilious decided this on 2026-12-22). The user can open, copy, move, rename, delete, unzip, import and share files in it. It is a plain file tool, under these rules:
@@ -178,7 +183,7 @@ All paths are inside the app container.
 - **Places.** It shows the folders of the installed and added titles in `library/`, drive `C:` of each prefix, `Documents/Import/` and `Documents/Saves/`, and nothing else of the container.
 - **Valve's client.** Its folder and its data folders in a prefix are never shown, because they may hold a cached sign-in state (C-0007 section 3). A folder above them is copied and shared without them, and cannot be moved or deleted as a whole.
 - **Program files that Steam manages.** An `.exe`, `.dll` or `.sys` file that the installed manifests of a Steam title name can be opened and copied, but not changed, replaced, renamed, moved or deleted. So the title stays as Steam installed it, and no check inside it can be swapped out (C-0001 section 7). Files that the manifests do not name, such as saves and additions of the user, and the other files that they name can be changed. It puts no file named `steam_appid.txt`, `steam_api.dll` or `steam_api64.dll` into the folder of a Steam title (C-0007 section 5).
-- **Game files stay in the app.** A file that the installed manifests of a Steam title name is not offered for sharing, and is not copied or moved into `Documents/`, which the Files app shows (C-0001 section 5).
+- **Game files stay in the app.** A file that the installed manifests of a Steam title name is not offered for sharing, and is not copied or moved into `Documents/`, which the Files app shows (C-0001 section 5). The one exception is the export of the saves, which takes such a file when it has changed, is no program file and is not larger than 1 MiB (above).
 - **When nothing changes.** It changes nothing while a Wine session runs, and nothing in the folder of a title that is being installed, updated or removed. A title as a whole is removed only from its page.
 - **Names** follow Windows: none of `\ / : * ? " < > |`, no dot or space at the end, no reserved device name, and two names in one folder that differ only in case are the same name.
 - **Links.** It follows no symbolic link and creates none.
@@ -208,3 +213,4 @@ All paths are inside the app container.
 | 1.12 | 2026-12-28 | Accepted by recelilious, together with C-0008 1.6. Comes from recelilious's request of 2026-12-28 for one system of control presets in a game. Section 2: Paneport.iOS also holds the on-screen controls, in UIKit. Section 4: a folder for the user's own control presets, which is part of the backups. |
 | 1.13 | 2026-12-31 | Accepted by recelilious, together with C-0008 1.8, C-0009 1.8, C-0010 1.6 and C-0011 1.15. Comes from recelilious's request of 2026-12-23 for a program inside Windows that shows which input arrives, and its plan of 2026-12-30. Section 2: a row for the check program. Section 3: its folder. |
 | 1.14 | 2026-12-31 | Accepted by recelilious, together with C-0003 1.17, C-0011 1.17 and C-0012 1.3. Comes from recelilious's request of 2026-12-31 for a web site for players. Section 3: its folder, `docs/site/`. |
+| 1.15 | 2027-01-01 | Accepted by recelilious. Comes from recelilious's decision of 2027-01-01 that an export of the saves also takes the files that the games wrote themselves. Section 4: the export also takes the new and the changed files of the titles' own folders, and in a second step the registry entries of programs and three more places of drive `C:`. A file that Steam installed leaves the app only when it is no program file, is not larger than 1 MiB and has changed. Before a title is removed, its page offers to export its saves. The row of `Documents/Saves/` and the file manager's rule on game files say so too. |

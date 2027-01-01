@@ -73,12 +73,13 @@ public sealed class WindowsFilesRemovalTests : IDisposable
         var save = _games.AddOwnFiles(s_id);
         using (await _games.FileGate.ReadAsync(Token))
         {
-            Assert.True(_games.Controller.AreFilesRead);
+            Assert.False(_games.Controller.TryKeepReadersOut(out _));
             Assert.False(await DeleteAsync());
         }
 
         Assert.True(File.Exists(save));
-        Assert.False(_games.Controller.AreFilesRead);
+        Assert.True(_games.Controller.TryKeepReadersOut(out var alone));
+        alone!.Dispose();
         _games.Prefixes.DeletionGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var deletion = DeleteAsync();
         var copy = _games.FileGate.ReadAsync(Token);

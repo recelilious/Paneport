@@ -53,8 +53,9 @@ internal sealed class FileRun
     internal string Relative(string path) =>
         Path.GetRelativePath(_container, path).Replace(Path.DirectorySeparatorChar, '/');
 
-    // Does all the renames of the journal, or none. renamed hears after each how many are done.
-    internal void Commit(FileJournal journal, Action<int> renamed)
+    // Does all the renames of the journal, or none. renamed hears after each how many are done. last runs after
+    // them and before the run is marked as done, so that an end of the app while it runs takes them back.
+    internal void Commit(FileJournal journal, Action<int> renamed, Action? last = null)
     {
         CheckPaths(journal);
         _files.CreateDirectory(Old);
@@ -67,6 +68,7 @@ internal sealed class FileRun
                 renamed(i + 1);
             }
 
+            last?.Invoke();
             _files.Move(Journal, Done);
         }
         catch (Exception exception)

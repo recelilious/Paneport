@@ -189,9 +189,9 @@ public sealed class PrefixRemovalTests : IDisposable
         Assert.Equal(2, Directory.GetDirectories(saves.PrefixesFolder).Length);
         using var exporter = saves.Exporter();
 
-        var result = await exporter.ExportAsync(null, Token);
+        var result = await exporter.ExportAsync(null, null, Token);
 
-        Assert.Equal(["shared"], result.Exports.Select(export => export.PrefixName));
+        Assert.Equal(["shared"], result.Exports.Select(export => export.SourceName));
     }
 
     // The files of a deletion that stops before anything has gone, as when the system ends the app

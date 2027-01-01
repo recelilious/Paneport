@@ -95,7 +95,7 @@ internal static class SampleServices
                 WifiOnly = new WifiOnlyDownloads(steam, settings, static () => true, running.Log),
             },
             About = running.About with { Notices = new SampleNotices() },
-            SaveExporter = running.SaveExporter,
+            SaveExporter = new SampleSaveExporter(),
             InputCheck = new SampleInputCheck(),
         };
     }

@@ -88,8 +88,18 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
 
     public Task CancelAsync(uint appId) => Record($"cancel {appId}");
 
-    public Task RemoveAsync(uint appId, CancellationToken cancellationToken) =>
-        RemoveFailure is { } failure ? Task.FromException(failure) : Record($"remove {appId}");
+    // Completes when RemoveAsync may go on, or null where nothing holds it back.
+    public Task? RemoveGate { get; set; }
+
+    public async Task RemoveAsync(uint appId, CancellationToken cancellationToken)
+    {
+        if (RemoveGate is { } gate)
+        {
+            await gate;
+        }
+
+        await (RemoveFailure is { } failure ? Task.FromException(failure) : Record($"remove {appId}"));
+    }
 
     public bool IsUpdatePending(uint appId) => State.Titles.Any(title => title.AppId == appId && title.IsUpdatePending);
 

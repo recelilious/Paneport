@@ -60,8 +60,8 @@ gone() {
 
 # The pages by name.
 shelf_pages="shelf scrolled covers covers-end empty search nothing-found shelf-connecting waiting-shelf-sign-in"
-title_pages="title title-get title-busy title-added title-question title-question-own title-menu title-developer"
-title_pages="$title_pages title-advanced title-presets title-check add add-program"
+title_pages="title title-get title-busy title-added title-question title-question-own title-export title-menu"
+title_pages="$title_pages title-developer title-advanced title-presets title-check add add-program"
 title_pages="$title_pages title-without-steam title-without-steam-question title-without-steam-on"
 title_pages="$title_pages title-protected title-older-download title-older-download-menu"
 title_pages="$title_pages title-signed-out title-out-of-reach title-connecting"

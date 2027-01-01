@@ -165,6 +165,35 @@ public sealed class FileRunEndTests
         Assert.Empty(wrong);
     }
 
+    // A move into an added title gives the files the time of the move. An end of the app before the last one has
+    // it takes the whole move back, so that no file stays in the title with a time by which it would count as
+    // what the title came with.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task AMoveThatTheSystemEndsWhileItDatesTheFilesIsTakenBack(int dating)
+    {
+        using var workspace = new FileWorkspace();
+        var title = workspace.AddAddedTitle();
+        Write(workspace.Imported, "pack/one.sav");
+        Write(workspace.Imported, "pack/two.sav");
+        var before = Describe(workspace.Imported);
+        var ops = new EndingOps { EndAtDating = dating };
+        using (var manager = workspace.Manager(ops))
+        {
+            var (plan, answer) = await PutAsync(
+                manager, FileWork.Move, FileAnswer.None, Imported, FilePlaceKind.AddedTitle, "pack");
+            _ = await manager.RunAsync(plan, answer, null, Token);
+        }
+
+        Assert.True(ops.HasEnded);
+        Assert.False(await RecoverAsync(workspace, int.MaxValue));
+
+        Assert.Equal(before, Describe(workspace.Imported));
+        Assert.False(Directory.Exists(At(title, "pack")));
+        Assert.Empty(workspace.StagingEntries());
+    }
+
     // What the work changes when nothing ends it, and in how many changes.
     private static async Task<(IReadOnlyList<string> Before, IReadOnlyList<string> After, int Changes)> WholeAsync(Work work)
     {
@@ -270,6 +299,10 @@ public sealed class FileRunEndTests
     {
         private readonly PhysicalFileOps _inner = new();
         private int _end = int.MaxValue;
+        private int _dated;
+
+        // The app ends at this setting of a time, counted from 1.
+        public int? EndAtDating { get; init; }
 
         public int Changes { get; private set; }
 
@@ -322,6 +355,17 @@ public sealed class FileRunEndTests
         {
             Change();
             _inner.DeleteFolder(path);
+        }
+
+        public void SetModified(string path, DateTime modified)
+        {
+            if (++_dated == EndAtDating)
+            {
+                _end = 0;
+            }
+
+            Change();
+            _inner.SetModified(path, modified);
         }
 
         private void Change(Action? begun = null)

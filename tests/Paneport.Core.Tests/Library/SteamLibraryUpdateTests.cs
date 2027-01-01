@@ -113,6 +113,35 @@ public sealed class SteamLibraryUpdateTests
         Assert.False(Directory.Exists(workspace.DownloadFolder()));
     }
 
+    // A game grew a small file that it came with, which the update gives as before. The progress in it stays,
+    // also through the commit; a program that changed its size is written again.
+    [Fact]
+    public async Task AnUpdateKeepsTheProgressThatAGameWroteOverItsOwnFile()
+    {
+        static SyntheticDepot with(SyntheticDepot depot) => depot.AddFile("data\\profile.sav", 3000, seed: 8);
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(with(V1()));
+        workspace.LogOn();
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+        var profile = Path.Combine(workspace.InstallFolder(), "data", "profile.sav");
+        byte[] progress = [.. with(V1()).ContentOf("data\\profile.sav"), .. s_save];
+        await File.WriteAllBytesAsync(profile, progress, Token);
+        await File.WriteAllBytesAsync(Path.Combine(workspace.InstallFolder(), "bin", "game.exe"), s_save, Token);
+        workspace.Offer(with(V2()), build: 200);
+        await library.SyncAsync(Token);
+
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(AppId) && !state.TitleOf(AppId)!.IsUpdatePending);
+
+        Assert.Equal(progress, await File.ReadAllBytesAsync(profile, Token));
+        var tree = ReadTree(workspace.InstallFolder());
+        Assert.Equal(V2().ContentOf("bin\\game.exe"), tree["bin/game.exe"]);
+        Assert.Equal(V2().ContentOf("data\\a.pak"), tree["data/a.pak"]);
+    }
+
     [Fact]
     public async Task AFileOfThePlayerWhereTheUpdateAddsOneIsKeptAside()
     {

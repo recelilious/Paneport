@@ -42,6 +42,7 @@ internal sealed class SteamTitleSide : TitleSide
         Action showDownloads,
         Func<CancellationToken, Task> signIn,
         Func<Task> askSteamAgain)
+        : base(TitleId.Steam(model.AppId), model.Saves)
     {
         _model = model;
         _steam = steam;
@@ -62,6 +63,8 @@ internal sealed class SteamTitleSide : TitleSide
 
     public override PageViewModel Model => _model;
 
+    protected override (ICommand Keep, ICommand Ask) Removal => (_model.KeepTitleCommand, _model.AskRemovalCommand);
+
     private string Name => _model.Header;
 
     public override TitleState Read()
@@ -78,7 +81,7 @@ internal sealed class SteamTitleSide : TitleSide
         var size = _model.IsOnDevice
             ? _model.HeldTitle?.Size
             : _model.HeldDownload?.TotalBytes ?? _model.HeldTitle?.Size;
-        return state with
+        var read = state with
         {
             // The answer to the latest request stands until the next one.
             Line = _model.AnswerText.Length > 0 ? _model.AnswerText : state.Line,
@@ -110,6 +113,7 @@ internal sealed class SteamTitleSide : TitleSide
                 new(DeveloperTexts.ReportNotes, _model.RatingNote, IsSentence: true),
             ],
         };
+        return WithExport(read, _model.IsOnDevice);
     }
 
     public override Task ActAsync(CancellationToken cancellationToken)
@@ -179,12 +183,15 @@ internal sealed class SteamTitleSide : TitleSide
 
     public override void Leave()
     {
+        base.Leave();
         if (_asksToStart is not null)
         {
             _asksToStart = null;
             RaiseChanged(redrawSwitch: false);
         }
     }
+
+    protected override void ForgetFilesAreRead() => _model.ForgetFilesAreRead();
 
     // The section stands where the game may be tried: also while the choice is on and the game is
     // not in the player's list any more, so that it can be taken back.
@@ -595,7 +602,8 @@ internal sealed class SteamTitleSide : TitleSide
                 losesPresets: false,
                 _model.RemoveCommand,
                 _model.RemoveWithWindowsFilesCommand,
-                _model.KeepTitleCommand);
+                _model.KeepTitleCommand,
+                ExportFirst);
         }
 
         if (!_model.ConfirmsCancel || _model.HeldDownload is not { } download)

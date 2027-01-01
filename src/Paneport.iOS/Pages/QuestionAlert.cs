@@ -61,6 +61,14 @@ internal sealed class QuestionAlert(UIViewController page, IQuestionSource model
         var alert = UIAlertController.Create(question.Title, question.Text, UIAlertControllerStyle.Alert);
         alert.OverrideUserInterfaceStyle = Look;
         alert.AddAction(UIAlertAction.Create(question.NoText, UIAlertActionStyle.Cancel, _ => Answer(yes: false)));
+
+        // In a column, iOS puts Cancel last and the others in the order in which they were added.
+        if (question.First is not null)
+        {
+            alert.AddAction(
+                UIAlertAction.Create(question.FirstText!, UIAlertActionStyle.Default, _ => AnswerFirst()));
+        }
+
         if (question.Other is not null)
         {
             alert.AddAction(
@@ -73,6 +81,16 @@ internal sealed class QuestionAlert(UIViewController page, IQuestionSource model
         _asked = question;
         _shown = false;
         Presenting.Topmost(root).PresentViewController(alert, true, () => _shown = true);
+    }
+
+    // What a tap on the button above the others does, where a question has one.
+    public void AnswerFirst()
+    {
+        if (_asked?.First is { } first)
+        {
+            _alert = null;
+            first.Run();
+        }
     }
 
     // What a tap on the third button does, where a question has one.

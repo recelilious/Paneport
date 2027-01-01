@@ -5,6 +5,7 @@ using Paneport.Core.Downloads;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Saves;
 using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 using Paneport.Core.Texts;
@@ -15,7 +16,7 @@ namespace Paneport.Core.Files;
 /// The rules of the file manager and its work on files (C-0004 section 4, "File manager";
 /// docs/design/file-manager.md). It shows the places only, follows no link and creates none.
 /// </summary>
-public sealed partial class FileManager : IDisposable
+public sealed partial class FileManager : IDisposable, IWrittenFiles
 {
     private const string LogSource = nameof(FileManager);
     private const string DriveFolder = "drive_c";
@@ -327,32 +328,53 @@ public sealed partial class FileManager : IDisposable
         }
 
         var named = new List<string>();
-        var unknown = false;
+        var read = await ReadManifestsAsync(place, data => named.AddRange(NamedBy(data)), cancellationToken)
+            .ConfigureAwait(false);
+        return new PlaceRules(named, !read.Known);
+    }
+
+    // Hands on each manifest that names files of a Steam title's place: the installed ones of its apps and
+    // those of an update that is not finished. Every rule on whose a file is starts here. Known is false
+    // when one is missing or cannot be read, so that not every file of Steam's is named.
+    private async Task<ManifestsRead> ReadManifestsAsync(
+        FilePlace place, Action<DepotManifestData> hand, CancellationToken cancellationToken)
+    {
+        var known = true;
+        var committing = false;
+        var updated = DateTimeOffset.MinValue;
         foreach (var appId in place.AppIds)
         {
             var manifest = await _installed.LoadAsync(appId, logProblems: false, cancellationToken).ConfigureAwait(false);
-            unknown |= manifest is null || manifest.Depots.Count == 0;
+            known &= manifest is { Depots.Count: > 0 };
+            if (manifest?.LastUpdated > updated)
+            {
+                updated = manifest.LastUpdated;
+            }
+
             var installed = new DownloadFolder(_manifestFiles, _library.InstalledManifestsOf(appId));
             foreach (var depot in manifest?.Depots ?? [])
             {
-                unknown |= !await NameFilesAsync(
-                    installed, new DepotVersion(appId, depot.DepotId, depot.ManifestId), named, cancellationToken).ConfigureAwait(false);
+                known &= await ReadManifestAsync(
+                    installed, new DepotVersion(appId, depot.DepotId, depot.ManifestId), hand, cancellationToken).ConfigureAwait(false);
             }
 
-            unknown |= !await NameFilesOfDownloadAsync(appId, named, cancellationToken).ConfigureAwait(false);
+            var download = await ReadDownloadAsync(appId, hand, cancellationToken).ConfigureAwait(false);
+            known &= download.Known;
+            committing |= download.IsCommitting;
         }
 
-        return new PlaceRules(named, unknown);
+        return new ManifestsRead(known, committing, updated);
     }
 
-    // Adds what the manifests of an unfinished download name. One that is not there yet has brought no file.
-    // It returns false when the download or one of its manifests is there and cannot be read.
-    private async Task<bool> NameFilesOfDownloadAsync(uint appId, List<string> named, CancellationToken cancellationToken)
+    // Hands on the manifests of an unfinished download. One that is not there yet has brought no file. Known
+    // is false when the download or one of its manifests is there and cannot be read.
+    private async Task<(bool Known, bool IsCommitting)> ReadDownloadAsync(
+        uint appId, Action<DepotManifestData> hand, CancellationToken cancellationToken)
     {
         var folder = new DownloadFolder(_manifestFiles, _library.DownloadOf(appId));
         if (!File.Exists(Path.Combine(folder.Path, DownloadFolder.RecordName)))
         {
-            return true;
+            return (true, false);
         }
 
         DownloadRecord? record = null;
@@ -371,16 +393,16 @@ public sealed partial class FileManager : IDisposable
             var version = new DepotVersion(depot.AppId, depot.DepotId, depot.ManifestId);
             if (File.Exists(folder.ManifestPathOf(version)))
             {
-                known &= await NameFilesAsync(folder, version, named, cancellationToken).ConfigureAwait(false);
+                known &= await ReadManifestAsync(folder, version, hand, cancellationToken).ConfigureAwait(false);
             }
         }
 
-        return known;
+        return (known, record?.Phase == DownloadPhase.Committing);
     }
 
-    // Adds what a manifest names. It returns false when it is missing or cannot be read.
-    private async Task<bool> NameFilesAsync(
-        DownloadFolder folder, DepotVersion version, List<string> named, CancellationToken cancellationToken)
+    // Hands on a manifest. It returns false when it is missing or cannot be read.
+    private async Task<bool> ReadManifestAsync(
+        DownloadFolder folder, DepotVersion version, Action<DepotManifestData> hand, CancellationToken cancellationToken)
     {
         DepotManifestData? data = null;
         try
@@ -392,16 +414,28 @@ public sealed partial class FileManager : IDisposable
             _options.Log.Write(LogLevel.Warning, LogSource, $"Reading a manifest failed with {exception.GetType().Name}.");
         }
 
-        foreach (var file in data?.Files.Where(file => !file.IsDirectory) ?? [])
+        if (data is not null)
         {
-            if (InstallPath.TryParse(file.Name, out var path))
-            {
-                named.Add(string.Join('/', path.Split('/').Select(PlaceRules.Key)));
-            }
+            hand(data);
         }
 
         return data is not null;
     }
+
+    // What a manifest names, also its links, each as the key of its path.
+    private static IEnumerable<string> NamedBy(DepotManifestData data)
+    {
+        foreach (var file in data.Files.Where(file => !file.IsDirectory))
+        {
+            if (InstallPath.TryParse(file.Name, out var path))
+            {
+                yield return KeyOf(path);
+            }
+        }
+    }
+
+    // The key of a path with '/' between its names.
+    private static string KeyOf(string path) => string.Join('/', path.Split('/').Select(PlaceRules.Key));
 
     // Finds a location among the places of now, one name at a time. Each name has to be one that
     // Windows allows and has to be on the disk exactly so, and nothing on the way may be a link. A
@@ -530,6 +564,10 @@ public sealed partial class FileManager : IDisposable
             IsUnreadable = !readable,
         };
     }
+
+    // What the manifests of a Steam title's place say besides the files that they name: whether all were
+    // read, whether an update is being put in place, and when the last one ended.
+    private sealed record ManifestsRead(bool Known, bool IsCommitting, DateTimeOffset LastUpdated);
 
     // A location that was found: its place's rules, what the disk has there, and the keys of its names.
     private sealed record Found(FileLocation Location, PlaceRules Rules, DiskEntry Entry, string[] Path);

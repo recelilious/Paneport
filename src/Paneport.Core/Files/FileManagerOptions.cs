@@ -57,6 +57,12 @@ public sealed class FileManagerOptions
     /// </summary>
     public string? PhoneLanguage { get; init; }
 
+    /// <summary>
+    /// Gets when each title came onto the phone, or null where nothing keeps it; then what an added title brought
+    /// is not known.
+    /// </summary>
+    public ILastUsedStore? LastUsed { get; init; }
+
     /// <summary>Gets what keeps the device at work during a run, or null where it needs no such thing.</summary>
     public ICopyHold? CopyHold { get; init; }
 

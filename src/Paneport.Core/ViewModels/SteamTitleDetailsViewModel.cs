@@ -1188,6 +1188,17 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
 
         ConfirmsRemoval = false;
+
+        // No copy and no export reads any files until the title has gone or stays. Without games, nothing does.
+        IDisposable? alone = null;
+        if (_steam.Games is { } games && !games.Controller.TryKeepReadersOut(out alone))
+        {
+            _answerFromCheck = false;
+            AnswerText = TitleTexts.FilesAreRead;
+            return;
+        }
+
+        using var removing = alone;
         if (!withWindowsFiles)
         {
             await RemoveTitleAsync(windowsFilesGone: false);
@@ -1196,11 +1207,6 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
         var (controller, id) = (_steam.Games!.Controller, TitleId.Steam(_appId));
         _answerFromCheck = false;
-        if (controller.AreFilesRead)
-        {
-            AnswerText = TitleTexts.FilesAreRead;
-            return;
-        }
 
         // From here until the title has gone or stays, every page of it is busy.
         using var removal = controller.BeginRemovalWithFiles(id);

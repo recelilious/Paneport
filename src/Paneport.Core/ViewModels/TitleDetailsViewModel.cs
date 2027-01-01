@@ -292,11 +292,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
         ConfirmsRemoval = false;
         var (controller, id) = (_games.Controller, Title.Title.Id);
-        if (withWindowsFiles && controller.AreFilesRead)
+        if (!controller.TryKeepReadersOut(out var alone))
         {
             Status = TitleTexts.FilesAreRead;
             return;
         }
+
+        // No copy and no export reads any files until the title has gone or stays.
+        using var removing = alone;
 
         // From here until the title has gone or stays, every page of it is busy.
         using var removal = withWindowsFiles ? controller.BeginRemovalWithFiles(id) : null;

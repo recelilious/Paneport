@@ -424,6 +424,18 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     internal partial bool WaitsForSteam { get; private set; }
 
+    // The export, where the page offers it before a removal.
+    internal SavesSection? Saves { get; init; }
+
+    // Takes back the answer that a removal waits for a copy or an export. Any other answer stays.
+    internal void ForgetFilesAreRead()
+    {
+        if (AnswerText == TitleTexts.FilesAreRead)
+        {
+            AnswerText = string.Empty;
+        }
+    }
+
     /// <inheritdoc/>
     protected override Task OnLoadAsync(CancellationToken cancellationToken) => LoadCompatAsync(cancellationToken);
 
@@ -1169,7 +1181,18 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private void KeepDownload() => ConfirmsCancel = false;
 
     [RelayCommand]
-    private void AskRemoval() => ConfirmsRemoval = CanRemove;
+    private void AskRemoval()
+    {
+        // No title is removed while an export runs, so no question comes, and none for a second export.
+        if (CanRemove && Saves?.IsBusy == true)
+        {
+            AnswerText = TitleTexts.FilesAreRead;
+            _answerFromCheck = false;
+            return;
+        }
+
+        ConfirmsRemoval = CanRemove;
+    }
 
     [RelayCommand]
     private void KeepTitle() => ConfirmsRemoval = false;

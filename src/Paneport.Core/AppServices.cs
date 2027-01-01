@@ -16,6 +16,7 @@ using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
+using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 
 namespace Paneport.Core;
@@ -174,6 +175,13 @@ public sealed class AppServices
     /// Settings uses, or null in a head or a test that has no prefixes.
     /// </summary>
     public ISaveExporter? SaveExporter { get; init; }
+
+    private SavesSection? _saves;
+
+    /// <summary>
+    /// Gets the export of the saves, one for the app, so that a page that was left finds its export again.
+    /// </summary>
+    public SavesSection Saves => _saves ??= new SavesSection(SaveExporter, Log);
 
     /// <summary>
     /// Gets what works on files for the Files tab, or null in a head or a test that has no file manager.

@@ -66,6 +66,11 @@ public static class TitlePageTexts
         "Its files are deleted, and so are saves inside its folder. It also has Windows files of its own, about 700 MB, which can hold saves too.",
         "它的文件会删掉，它文件夹里的存档也一起删掉。它还有单独的一份系统环境，约 700 MB，里面可能也有存档。");
 
+    /// <summary>What the export before a removal leaves out of Windows files of a title's own.</summary>
+    public static string OtherSavesNotExported => UiLanguage.Pick(
+        "Saves in other places of its Windows files, such as the registry, are not exported.",
+        "系统环境里其他地方的存档不会导出，比如注册表里的。");
+
     /// <summary>What else goes with a title that has control presets of its own.</summary>
     public static string OwnControlPresetsGo => UiLanguage.Pick(
         "Control presets made only for it are deleted too.",

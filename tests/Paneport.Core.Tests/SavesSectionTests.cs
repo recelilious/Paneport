@@ -6,6 +6,7 @@ using Paneport.Core.Logging;
 using Paneport.Core.Saves;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests;
@@ -28,7 +29,11 @@ public sealed class SavesSectionTests
         Assert.Contains("are not backed up", without.NoticeText, StringComparison.Ordinal);
         Assert.Equal(without.NoticeText, with.NoticeText);
         Assert.Contains("Saves folder", with.ExportText, StringComparison.Ordinal);
-        Assert.EndsWith("such as those in a game's own folder or in the registry.", with.ExportText, StringComparison.Ordinal);
+        Assert.Equal(
+            "Export copies what your games saved, in the Windows user folder and in their own folders, to the Saves "
+            + "folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it "
+            + "elsewhere. Saves in other places, such as the registry, are not copied yet.",
+            with.ExportText);
         Assert.False(without.OffersExport);
         Assert.True(with.OffersExport);
         Assert.Equal(string.Empty, without.Message);
@@ -77,6 +82,77 @@ public sealed class SavesSectionTests
 
         Assert.Equal("There are no game saves to export yet.", section.Message);
         Assert.False(section.IsBusy);
+    }
+
+    // Only a game that was added can have saves that came with it.
+    [Theory]
+    [InlineData(
+        TitleSource.Steam,
+        "There is nothing to export. Paneport found nothing new in this game's folder.",
+        "没有可以导出的。这个游戏的文件夹里没有找到新的文件。")]
+    [InlineData(
+        TitleSource.Local,
+        "There is nothing to export. Paneport found nothing new in this game's folder. "
+        + "Saves that were there when you added the game are not exported.",
+        "没有可以导出的。这个游戏的文件夹里没有找到新的文件。添加游戏时就在里面的存档不会导出。")]
+    public async Task AnExportOfOneTitleThatFoundNothingSaysSo(TitleSource source, string english, string chinese)
+    {
+        var title = source == TitleSource.Steam ? TitleId.Steam(4_100_000_100) : TitleId.Local("tin-kettle");
+        var section = new SavesSection(new FakeSaveExporter { Result = new SaveExportResult([], 0) }, new RecordingLog());
+
+        await section.ExportCommand.ExecuteAsync(title);
+        Assert.Equal(english, section.Message);
+
+        using (EnglishTexts.Chinese())
+        {
+            await section.ExportCommand.ExecuteAsync(title);
+            Assert.Equal(chinese, section.Message);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 1, 1, false)]
+    [InlineData(false, 2, 0, true)]
+    [InlineData(false, 0, 2, true)]
+    [InlineData(false, 2, 2, false)]
+    [InlineData(true, 1, 2, true)]
+    [InlineData(true, 2, 1, false)]
+    public async Task WhatCouldNotBeToldApartAndWhatStayedIsSaid(bool hasFolder, int games, int large, bool forOne)
+    {
+        string[] names = ["Orchard", "Tin Kettle Workshop"];
+        var result = new SaveExportResult(hasFolder ? [new ExportedSaves("Orchard", "Orchard-1", 3, 1500)] : [], 0)
+        {
+            UnknownTitles = names[..games],
+            LargeFilesLeft = large,
+        };
+        var title = forOne ? TitleId.Local("tin-kettle") : null;
+        var section = new SavesSection(new FakeSaveExporter { Result = result }, new RecordingLog());
+        string[] english =
+        [
+            hasFolder ? $"Exported 1 folder: 3 files, 1.5 KB. {Where}" : string.Empty,
+            games == 0 ? string.Empty
+            : $"Nothing was copied from the folder of these games: {string.Join(", ", names[..games])}. Paneport could "
+                + "not tell their saves from the other files. You can share them from the Files page.",
+            large == 0 ? string.Empty
+            : large == 1 ? "1 large file of a game has changed and was not copied."
+            : "2 large files of games have changed and were not copied.",
+        ];
+        string[] chinese =
+        [
+            hasFolder ? "导出了 1 个文件夹，共 3 个文件，1.5 KB。打开“文件”应用，在 Paneport 的 Saves 文件夹里查看。" : string.Empty,
+            games == 0 ? string.Empty
+            : $"这些游戏的文件夹没有拷贝：{string.Join('、', names[..games])}。Paneport 分不清里面哪些是存档，可以在“文件”页里自己共享出来。",
+            large == 0 ? string.Empty : $"有 {large} 个改过的游戏大文件没有拷贝。",
+        ];
+
+        await section.ExportCommand.ExecuteAsync(title);
+        Assert.Equal(string.Join(' ', english.Where(part => part.Length > 0)), section.Message);
+
+        using (EnglishTexts.Chinese())
+        {
+            await section.ExportCommand.ExecuteAsync(title);
+            Assert.Equal(string.Concat(chinese), section.Message);
+        }
     }
 
     [Fact]

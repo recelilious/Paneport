@@ -36,10 +36,21 @@ public sealed class HelpPageTests
             ["Why are the helper apps needed?", "The preparation keeps failing", "A game closed by itself", "Can saved games get lost?"],
             rows.Select(answer => answer.Name));
         Assert.StartsWith("To play a Windows game", rows[0].Detail, StringComparison.Ordinal);
-        Assert.EndsWith(
-            "\"Export saves\" in Settings copies only saves in the Windows user folder. To keep one from a game's folder, share it from Paneport's Files page first. Files that Steam installed cannot be shared.",
-            rows[3].Detail,
-            StringComparison.Ordinal);
+        Assert.Equal(
+            "When you remove a game, the saves in its folder go with it. You can export them first: the question before "
+            + "the removal has a button for it. Nothing backs up saves by itself. \"Export saves\" in Settings copies "
+            + "what all your games saved to the Files app. Saves in other places, such as the registry, are not copied "
+            + "yet. What is in a game's folder can also be shared from the Files page, apart from files that Steam "
+            + "installed.",
+            rows[3].Detail);
+        using (EnglishTexts.Chinese())
+        {
+            Assert.Equal(
+                "删除游戏时，放在游戏文件夹里的存档会一起删掉。删除前的提问里有“先导出存档”，可以先导出来。存档没有自动备份。"
+                + "设置里的“导出存档”会把所有游戏存下的内容拷到“文件”应用。其他地方的存档现在还不会拷贝，比如注册表里的。"
+                + "游戏文件夹里的文件也可以在“文件”页里自己共享，Steam 装的除外。",
+                HelpTexts.SavesAnswer);
+        }
     }
 
     [Fact]

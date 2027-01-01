@@ -170,6 +170,18 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     // Whether a removal deletes control presets that belong to the title alone.
     internal bool HasOwnControlPresets => _games?.Importer.HasOwnControlPresets(Title.Title.Id) == true;
 
+    // The export, where the page offers it before a removal.
+    internal SavesSection? Saves { get; init; }
+
+    // Takes back the answer that a removal waits for a copy or an export. Any other answer stays.
+    internal void ForgetFilesAreRead()
+    {
+        if (Status == TitleTexts.FilesAreRead)
+        {
+            Status = _launchStatus;
+        }
+    }
+
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
@@ -267,6 +279,13 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     {
         if (!CanChange())
         {
+            return;
+        }
+
+        // No title is removed while an export runs, so no question comes, and none for a second export.
+        if (Saves?.IsBusy == true)
+        {
+            Status = TitleTexts.FilesAreRead;
             return;
         }
 

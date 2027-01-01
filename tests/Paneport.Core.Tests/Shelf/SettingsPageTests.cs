@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.About;
+using Paneport.Core.Library;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
@@ -250,6 +251,45 @@ public sealed class SettingsPageTests
         await UntilAsync(() => Group(page, "saves").Rows.Count == 1);
         Assert.Equal(string.Empty, export.Value);
         Assert.StartsWith("The export was cancelled.", export.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheSettingsShowATitlesExportWhileItRunsAndCanCancelIt()
+    {
+        var fixture = new ShelfFixture();
+        fixture.Fakes.SaveExporter = new FakeSaveExporter { Holds = true };
+        var page = await OpenAsync(fixture);
+        var export = Plain(page, "Export saves");
+        var saves = fixture.Services.Saves;
+
+        saves.ExportCommand.Execute(TitleId.Steam(4_100_000_100));
+
+        Assert.Equal((true, "Copying the saves."), (export.IsBusy, export.Detail));
+        Assert.Equal(["Export saves", "Cancel"], Names(page, "saves"));
+        Plain(page, "Cancel").Command!.Execute(null);
+        await saves.ExportCommand.ExecutionTask!.WaitAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal((false, string.Empty, string.Empty), (export.IsBusy, export.Value, export.Detail));
+        Assert.Equal(["Export saves"], Names(page, "saves"));
+    }
+
+    [Fact]
+    public async Task TheResultOfATitlesExportIsNotTheSettings()
+    {
+        var fixture = new ShelfFixture();
+        var exporter = new FakeSaveExporter();
+        fixture.Fakes.SaveExporter = exporter;
+        var page = await OpenAsync(fixture);
+        var export = Plain(page, "Export saves");
+        var title = TitleId.Steam(4_100_000_100);
+
+        await fixture.Services.Saves.ExportCommand.ExecuteAsync(title);
+        Assert.Equal(string.Empty, export.Detail);
+
+        export.Command!.Execute(null);
+
+        Assert.Equal([title, null], exporter.Asked);
+        Assert.StartsWith("Exported 1 folder", export.Detail, StringComparison.Ordinal);
     }
 
     [Fact]

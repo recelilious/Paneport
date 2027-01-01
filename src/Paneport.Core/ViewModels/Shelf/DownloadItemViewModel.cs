@@ -167,7 +167,10 @@ public sealed partial class DownloadItemViewModel : ObservableObject
             case InstallStatus.Queued:
                 if (note.Length > 0)
                 {
-                    return note;
+                    // One that ran until the Wi-Fi went has no bar any more.
+                    return download is { WaitsFor: DownloadWait.Wifi, WrittenBytes: > 0 }
+                        ? ShelfTexts.Joined(note, PercentOf(download))
+                        : note;
                 }
 
                 if (download.TotalBytes is not { } total)

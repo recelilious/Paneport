@@ -125,6 +125,14 @@ public interface ISteamLibrary
     void SetForeground(bool isForeground);
 
     /// <summary>
+    /// Tells the library whether downloads wait for Wi-Fi now (<see cref="WifiOnlyDownloads"/>). While they do, nothing
+    /// is fetched, what is written stays, and a download that has everything is still installed. They go on by
+    /// themselves once the wait ends.
+    /// </summary>
+    /// <param name="waits">Whether they wait for Wi-Fi.</param>
+    void SetWaitsForWifi(bool waits);
+
+    /// <summary>
     /// Gets whether the background task of the downloads has run without a break since the app last
     /// entered the background. iOS did not suspend the app then, so its connections are as they were.
     /// </summary>

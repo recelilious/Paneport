@@ -323,8 +323,31 @@ public sealed class SteamSessionTests : IDisposable
         _kit.Session.EndSignIn();
     }
 
-    // The session with the kept sign-in has given up. It stays out of the way of a sign-in that runs, and nobody tells
-    // of the same change again after that one.
+    // The change came while a logon was on its way that a sign-off ended. It has nothing to do with the sign-in after it.
+    [Fact]
+    public async Task AChangeFromBeforeASignOffDoesNotHoldBackTheNextOne()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _ = _kit.Session.LogOnAsync(_kit.SampleSignIn(), token);
+        _kit.Service.NotifyNetworkChanged();
+        var signOff = _kit.Session.SignOffAsync(token);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        await signOff.WaitAsync(SteamTestKit.Patience, token);
+
+        _kit.Session.BeginSignIn();
+        _ = _kit.Session.ConnectAsync(token);
+        FailAttempts(1);
+        var connects = _kit.Connection.Count(FakeConnection.Connect);
+
+        _kit.Service.NotifyNetworkChanged();
+
+        Assert.Empty(_kit.Delays.Pending);
+        Assert.Equal(connects + 1, _kit.Connection.Count(FakeConnection.Connect));
+        _kit.Session.EndSignIn();
+    }
+
+    // The session with the kept sign-in has given up. A change does not bring it back beside a sign-in that runs, and
+    // nobody tells of the same change again after that one.
     [Fact]
     public async Task AChangeWhileASignInRunsBringsTheKeptOneBackOnlyAfterIt()
     {

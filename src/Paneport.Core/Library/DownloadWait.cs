@@ -3,10 +3,10 @@
 
 namespace Paneport.Core.Library;
 
-/// <summary>What of the session with Steam a download waits for before it can go on.</summary>
+/// <summary>What a download waits for before it can go on: something of the session with Steam, or Wi-Fi.</summary>
 public enum DownloadWait
 {
-    /// <summary>Nothing. It fetches, or something else than the session holds it.</summary>
+    /// <summary>Nothing. It fetches, or something else holds it.</summary>
     None,
 
     /// <summary>A connection, which comes by itself.</summary>
@@ -17,4 +17,7 @@ public enum DownloadWait
 
     /// <summary>A sign-in. None is kept any more, so nothing connects by itself.</summary>
     SignIn,
+
+    /// <summary>Wi-Fi, because the phone uses its cellular data and the player lets downloads run on Wi-Fi only.</summary>
+    Wifi,
 }

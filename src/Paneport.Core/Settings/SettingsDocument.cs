@@ -47,6 +47,10 @@ internal sealed class SettingsDocument
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? ShelfShowsTools { get; set; }
 
+    [JsonPropertyName("downloadsOnWifiOnly")]
+    [JsonConverter(typeof(LenientBooleanConverter))]
+    public bool? DownloadsOnWifiOnly { get; set; }
+
     [JsonPropertyName("developerMode")]
     [JsonConverter(typeof(LenientBooleanConverter))]
     public bool? DeveloperMode { get; set; }

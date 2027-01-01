@@ -291,6 +291,7 @@ internal sealed class SteamSession : IConnectionListener
         if (_goal == Goal.None)
         {
             _goal = Goal.Connected;
+            CountAnew();
         }
 
         Publish();
@@ -727,8 +728,8 @@ internal sealed class SteamSession : IConnectionListener
         _networkChanged = false;
     }
 
-    // Tries at once after a change of the network where the session waits or has given up. While a sign-in runs, one that
-    // has given up stays so, because the kept sign-in must not log on beside it; the sign-in's end calls this again.
+    // Tries at once after a change of the network where the session waits or has given up. While a sign-in runs, a change
+    // does not bring back one that has given up, whose kept sign-in would log on beside it; its end calls this again.
     private void FollowNetworkChange()
     {
         if ((_wait is not null || (_offline && _signIns == 0)) && TakeNetworkChange(givesUp: _offline))

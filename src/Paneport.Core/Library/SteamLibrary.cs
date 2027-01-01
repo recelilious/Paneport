@@ -161,6 +161,9 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
     }
 
     /// <inheritdoc />
+    public void SetWaitsForWifi(bool waits) => _queue.SetWaitsForWifi(waits);
+
+    /// <inheritdoc />
     public bool KeptRunning => _background.KeptRunning;
 
     /// <inheritdoc />

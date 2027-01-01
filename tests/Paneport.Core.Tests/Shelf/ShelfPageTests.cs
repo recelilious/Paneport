@@ -140,6 +140,14 @@ public sealed class ShelfPageTests
 
         Assert.Equal(("Nothing from this source", LibraryTexts.CannotReachSteam), (fixture.Shelf.Empty.Title, fixture.Shelf.Empty.Detail));
         Assert.Equal("Show everything", Assert.Single(fixture.Shelf.Empty.Buttons).Text);
+
+        // A kept sign-in that connects, and one that nothing connects with until the player pulls the page down.
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { State = SteamSessionState.Connecting };
+        fixture.Run();
+        Assert.Equal("Connecting to Steam", fixture.Shelf.Empty.Detail);
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { State = SteamSessionState.SignedOut };
+        fixture.Run();
+        Assert.Equal("Not connected to Steam", fixture.Shelf.Empty.Detail);
     }
 
     [Theory]

@@ -69,7 +69,7 @@ internal sealed class DownloadRequests(
         }
         else if (answer.Needs == SteamNeed.Connection && services.Steam.Status.IsAtRest)
         {
-            // The download waits in the queue, and nothing else connects again while the app is open.
+            // The download waits in the queue, and nothing else may connect again while the app is open.
             _ = ConnectAsync();
         }
     }

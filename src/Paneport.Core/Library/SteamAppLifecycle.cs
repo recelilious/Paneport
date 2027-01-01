@@ -9,7 +9,7 @@ namespace Paneport.Core.Library;
 
 /// <summary>
 /// What the app head tells the Steam library and the Steam service about the life of the app: the
-/// start at launch, the returns to the foreground and the trips to the background
+/// start at launch, the returns to the foreground, the trips to the background and the returns of the phone's network
 /// (<c>docs/design/ios-app-head.md</c> section 3, <c>docs/design/steam-service.md</c> section 4).
 /// </summary>
 /// <remarks>Nothing here blocks the calling thread for long, and a failure is logged by its type.</remarks>
@@ -46,6 +46,12 @@ public sealed class SteamAppLifecycle
         _beforeStart = beforeStart;
         _log = log;
     }
+
+    /// <summary>Gets what tells the service that the phone's network came back, or null in a head that does not watch it.</summary>
+    public Action? NetworkReturned { get; init; }
+
+    /// <summary>Gets what says whether a game starts or runs, or null where none can. It is called on any thread.</summary>
+    public Func<bool>? GameRuns { get; init; }
 
     /// <summary>
     /// Gets how the resume of the saved sign-in at the start ended, with its time, once it has: null when it
@@ -123,6 +129,18 @@ public sealed class SteamAppLifecycle
             Guard("Telling the service about the return", _foregroundReturned);
         }
     }
+
+    /// <summary>
+    /// The phone's network came back. Nothing connects by itself while a game starts or runs, because the logon and the
+    /// reading of the library after it would take time from the game. It may be called on any thread.
+    /// </summary>
+    public void NetworkCameBack() => Guard("Telling the service about the network", () =>
+    {
+        if (GameRuns?.Invoke() != true)
+        {
+            NetworkReturned?.Invoke();
+        }
+    });
 
     /// <summary>The app entered the background.</summary>
     public void EnteredBackground() =>

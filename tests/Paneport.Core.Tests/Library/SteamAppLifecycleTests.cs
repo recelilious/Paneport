@@ -156,6 +156,46 @@ public sealed class SteamAppLifecycleTests
         Assert.Equal(1, _returns);
     }
 
+    // S8.6.6: the logon and the reading of the library would take time from a game.
+    [Fact]
+    public void TheNetworksReturnIsToldExceptWhileAGameRuns()
+    {
+        var (told, runs) = (0, false);
+        var lifecycle = new SteamAppLifecycle(_library, _service, () => _returns++, _log)
+        {
+            NetworkReturned = () => told++,
+            GameRuns = () => runs,
+        };
+
+        lifecycle.NetworkCameBack();
+        Assert.Equal((1, 0), (told, _returns));
+
+        runs = true;
+        lifecycle.NetworkCameBack();
+        Assert.Equal(1, told);
+
+        runs = false;
+        lifecycle.NetworkCameBack();
+        Assert.Equal(2, told);
+    }
+
+    // The network watch calls it from the system's callback. A head without a watch or without games gives neither part.
+    [Fact]
+    public void AnAnswerToTheNetworksReturnThatFailsNeverReachesTheCaller()
+    {
+        Make().NetworkCameBack();
+        Assert.Empty(_log.Lines);
+
+        new SteamAppLifecycle(_library, _service, () => _returns++, _log)
+        {
+            NetworkReturned = () => throw new InvalidOperationException("a secret path"),
+        }.NetworkCameBack();
+
+        var line = Assert.Single(_log.Lines).Message;
+        Assert.Contains("InvalidOperationException", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", line, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AFailingLibraryNeverReachesTheCaller()
     {

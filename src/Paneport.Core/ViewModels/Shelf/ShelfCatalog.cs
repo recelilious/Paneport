@@ -370,7 +370,7 @@ internal sealed class ShelfCatalog
 
         try
         {
-            if (_services.Steam.Status.HasGivenUp)
+            if (_services.Steam.Status.IsAtRest)
             {
                 _ = await _services.Steam.ResumeAsync(CancellationToken.None);
             }

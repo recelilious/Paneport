@@ -187,13 +187,13 @@ public sealed class DockSteamHandoffTests : IDisposable
     }
 
     [Fact]
-    public async Task AForegroundReturnOrAnotherNetworkDuringTheLeaseDoesNothing()
+    public async Task AForegroundReturnOrTheNetworksReturnDuringTheLeaseDoesNothing()
     {
         await using var lease = await SignOffAsync();
         var requests = _kit.Connection.Requests.Count;
 
         _kit.Service.NotifyForegroundReturned();
-        _kit.Service.NotifyNetworkChanged();
+        _kit.Service.NotifyNetworkReturned();
         await _kit.Session.SignOffAsync(Token);
 
         Assert.Equal(requests, _kit.Connection.Requests.Count);

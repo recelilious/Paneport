@@ -338,6 +338,13 @@ public sealed class SignInFlowTests : IDisposable
         var result = await attempt.Completion.WaitAsync(SteamTestKit.Patience, TestContext.Current.CancellationToken);
         Assert.Equal(SignInOutcome.Failed, result.Outcome);
         Assert.Equal("Paneport could not reach Steam to log on.", result.Problem);
+
+        // Its tokens went with it, so nothing logs on with them once the connection is back.
+        Assert.Equal(SteamSessionState.SignedOut, _kit.Service.Status.State);
+        var requests = _kit.Connection.Requests.Count;
+        _kit.Service.NotifyNetworkReturned();
+        _kit.Service.NotifyForegroundReturned();
+        Assert.Equal(requests, _kit.Connection.Requests.Count);
     }
 
     // A sign-in that replaces one whose logon waits to connect again after a drop connects when the

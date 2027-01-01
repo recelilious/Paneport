@@ -10,6 +10,17 @@ namespace Paneport.Core.Files;
 // path is given as the keys of its names (PlaceRules.Key), so case does not matter.
 internal static class WrittenRules
 {
+    // A folder that holds the program and one of the libraries is Valve's client. It keeps sign-ins and the
+    // account's number in many files, and the games that it installed in one folder.
+    private static readonly string s_clientProgram = PlaceRules.Key("steam.exe");
+    private static readonly string[] s_clientLibraries =
+        [PlaceRules.Key("steamclient.dll"), PlaceRules.Key("steamclient64.dll")];
+    private static readonly string s_clientGames = PlaceRules.Key("steamapps");
+
+    // Ren'Py keeps compiled code in game/cache, beside its folder renpy. Other games may keep saves there.
+    private static readonly string[] s_renPyCache = Keys("game/cache");
+    private static readonly string s_renPy = PlaceRules.Key("renpy");
+
     // Folders that stay out as a whole. One with a slash is two names that stand in a row. The data
     // folders of Valve's client below a user folder are among them.
     private static readonly string[][] s_folders =
@@ -17,7 +28,7 @@ internal static class WrittenRules
         .. new[]
         {
             "Crashes", "Crashpad", "GPUCache", "Code Cache", "DawnCache", "GrShaderCache", "ShaderCache",
-            "shader_cache", "com.unity.addressables", "Service Worker/CacheStorage", "game/cache",
+            "shader_cache", "com.unity.addressables", "Service Worker/CacheStorage",
         }
             .Concat(ValveCacheTable.UserDataFolders)
             .Select(Keys),
@@ -31,9 +42,21 @@ internal static class WrittenRules
     private static readonly string[] s_endings =
         [.. new[] { ".log", ".dmp", ".upipelinecache" }.Select(PlaceRules.Key)];
 
+    // Whether a folder that holds files of these keys is Valve's client, of which nothing is taken.
+    internal static bool IsValveClient(IReadOnlyCollection<string> files) =>
+        files.Contains(s_clientProgram) && s_clientLibraries.Any(files.Contains);
+
+    // Whether a folder of the client's with this key holds its games, into which the walk still goes.
+    internal static bool IsClientGamesFolder(string name) => name == s_clientGames;
+
+    // Whether a folder with this key makes the folder game beside it one of Ren'Py.
+    internal static bool IsRenPyFolder(string name) => name == s_renPy;
+
     // Whether a folder with this path stays out with everything in it, wherever the names stand.
-    internal static bool IsFolderOut(IReadOnlyList<string> path) =>
-        s_folders.Any(names => EndsWith(path, path.Count, names));
+    // besideRenPy says of the folder above it that a folder of Ren'Py stands beside that one.
+    internal static bool IsFolderOut(IReadOnlyList<string> path, bool besideRenPy) =>
+        s_folders.Any(names => EndsWith(path, path.Count, names))
+        || (besideRenPy && EndsWith(path, path.Count, s_renPyCache));
 
     // Whether a file with this path stays out. The folders above it are asked about on their own.
     internal static bool IsFileOut(IReadOnlyList<string> path)

@@ -334,7 +334,6 @@ public sealed class FileWrittenTests : IDisposable
     [InlineData("Shader_Cache/data.sav")]
     [InlineData("COM.UNITY.ADDRESSABLES/data.sav")]
     [InlineData("service worker/CACHESTORAGE/data.sav")]
-    [InlineData("GAME/Cache/data.sav")]
     [InlineData("SSFN123456")]
     [InlineData("Config/CONFIG.VDF")]
     [InlineData("CONFIG/LoginUsers.vdf")]
@@ -352,6 +351,88 @@ public sealed class FileWrittenTests : IDisposable
         var written = Assert.Single(await ListAsync());
 
         Assert.Equal(["kept.sav"], Files(written));
+    }
+
+    // Ren'Py keeps compiled code there. Another game may keep its saves under that name.
+    [Theory]
+    [InlineData("renpy", "game/cache/data.sav", false)]
+    [InlineData("RenPy", "deeper/GAME/Cache/data.sav", false)]
+    [InlineData(null, "game/cache/slot.sav", true)]
+    [InlineData("game/renpy", "game/cache/slot.sav", true)]
+    [InlineData("renpy", "deeper/game/cache/slot.sav", true)]
+    [InlineData("renpy.txt", "game/cache/slot.sav", true)]
+    public async Task GameCacheStaysOnlyBesideAFolderOfRenPy(string? renPy, string path, bool taken)
+    {
+        var folder = _workspace.AddAddedTitle();
+        if (renPy is not null)
+        {
+            // Where the folder of Ren'Py stands beside the one that holds game, or not.
+            var above = path.StartsWith("deeper/", StringComparison.Ordinal) && renPy == "RenPy" ? "deeper/" : string.Empty;
+            if (renPy == "renpy.txt")
+            {
+                Save(folder, renPy);
+            }
+            else
+            {
+                Directory.CreateDirectory(At(folder, above + renPy));
+            }
+        }
+
+        Save(folder, path);
+        Save(folder, "kept.sav");
+
+        var written = Assert.Single(await ListAsync());
+
+        Assert.Equal(taken, Files(written).Contains(path));
+        Assert.Contains("kept.sav", Files(written));
+    }
+
+    // Valve's client keeps sign-ins and the account's number in files of many names, so nothing of it goes
+    // into an export, but for what lies among its games.
+    [Theory]
+    [InlineData("", "steam.exe", "steamclient.dll")]
+    [InlineData("", "Steam.EXE", "SteamClient64.DLL")]
+    [InlineData("tools/Steam/", "steam.exe", "steamclient64.dll")]
+    [InlineData("tools/Steam/", "STEAM.EXE", "steamclient.dll")]
+    public async Task OfValvesClientOnlyWhatLiesAmongItsGamesIsLookedAt(string client, string program, string library)
+    {
+        var folder = _workspace.AddAddedTitle();
+        Date(Write(folder, client + program, "MZ"), s_later);
+        Date(Write(folder, client + library, "MZ"), s_later);
+        string[] kept =
+        [
+            "config/htmlcache/Cookies", "config/libraryfolders.vdf", "userdata/12345678/config/localconfig.vdf",
+            "logs/connection_log.txt", "registry.vdf", "appcache/appinfo.vdf",
+        ];
+        foreach (var path in kept)
+        {
+            Save(folder, client + path);
+        }
+
+        Save(folder, client + "SteamApps/common/Tin Kettle/slot.sav");
+        Save(folder, "kept.sav");
+
+        var written = Assert.Single(await ListAsync());
+
+        // Beside the client the title's files are its own; where the client is the title's folder, they are
+        // the client's.
+        string[] taken = client.Length > 0
+            ? ["kept.sav", client + "SteamApps/common/Tin Kettle/slot.sav"]
+            : ["SteamApps/common/Tin Kettle/slot.sav"];
+        Assert.Equal(taken, Files(written));
+    }
+
+    [Theory]
+    [InlineData("steam.exe")]
+    [InlineData("steamclient.dll")]
+    [InlineData("steamclient64.dll")]
+    public async Task OneFileOfTheClientAloneMakesNoClient(string name)
+    {
+        var folder = _workspace.AddAddedTitle();
+        Date(Write(folder, name, "MZ"), s_later);
+        Save(folder, "slot.sav");
+
+        Assert.Equal(["slot.sav"], Files(Assert.Single(await ListAsync())));
     }
 
     [Fact]

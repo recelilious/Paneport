@@ -195,7 +195,8 @@ public sealed partial class FileManager
 
     // The files of a title's folder that the table of names lets through, that isWritten takes and that
     // are no Windows program, each after the folders above it; and the links, which nothing follows.
-    // isWritten gets the entry, its path below the folder and that path's key.
+    // isWritten gets the entry, its path below the folder and that path's key. Of Valve's client only
+    // what lies in its folder of games is looked at, also where the client is the title's folder.
     private static List<PrefixEntry> Walk(
         string root, Func<DiskEntry, string, string, bool> isWritten, CancellationToken cancellationToken)
     {
@@ -205,15 +206,27 @@ public sealed partial class FileManager
         // The folders down to where the walk is, and how many of them the entries hold already.
         var above = new List<string>();
         var listed = 0;
-        visit(root, []);
+        visit(root, [], besideRenPy: false);
         return entries;
 
-        void visit(string folder, string[] keys)
+        void visit(string folder, string[] keys, bool besideRenPy)
         {
-            foreach (var entry in DiskEntry.Read(folder))
+            var found = DiskEntry.Read(folder);
+            var isClient = WrittenRules.IsValveClient(
+                [.. found.Where(entry => !entry.IsFolder).Select(entry => PlaceRules.Key(entry.Name))]);
+
+            // It stands beside the folders of this one.
+            var holdsRenPy = found.Any(entry => entry.IsFolder && !rules.IsLink(entry)
+                && WrittenRules.IsRenPyFolder(PlaceRules.Key(entry.Name)));
+            foreach (var entry in found)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string[] path = [.. keys, PlaceRules.Key(entry.Name)];
+                if (isClient && !(entry.IsFolder && !rules.IsLink(entry) && WrittenRules.IsClientGamesFolder(path[^1])))
+                {
+                    continue;
+                }
+
                 var relative = above.Count == 0 ? entry.Name : above[^1] + "/" + entry.Name;
                 if (rules.IsLink(entry))
                 {
@@ -221,7 +234,7 @@ public sealed partial class FileManager
                 }
                 else if (entry.IsFolder)
                 {
-                    if (WrittenRules.IsFolderOut(path))
+                    if (WrittenRules.IsFolderOut(path, besideRenPy))
                     {
                         continue;
                     }
@@ -230,7 +243,7 @@ public sealed partial class FileManager
                     above.Add(relative);
                     try
                     {
-                        visit(entry.FullPath, path);
+                        visit(entry.FullPath, path, holdsRenPy);
                     }
                     catch (DirectoryNotFoundException) when (!Directory.Exists(entry.FullPath))
                     {

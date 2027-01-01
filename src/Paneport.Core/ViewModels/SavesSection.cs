@@ -92,7 +92,7 @@ public sealed partial class SavesSection : ObservableObject
                 Progress = step.TotalBytes > 0 ? (double)step.CopiedBytes / step.TotalBytes : 1);
             var result = await exporter.ExportAsync(title, progress, cancellationToken);
             Progress = 1;
-            Message = Describe(result);
+            Message = Describe(result, title);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -126,20 +126,26 @@ public sealed partial class SavesSection : ObservableObject
         }
     }
 
-    private static string Describe(SaveExportResult result)
+    // What was left out is said after what was made, and in place of "nothing to export" where nothing was.
+    private static string Describe(SaveExportResult result, TitleId? title)
     {
+        var left = UiLanguage.Sentences(
+            result.UnknownTitles.Count > 0
+                ? SaveTexts.GamesNotRead(string.Join(UiLanguage.Pick(", ", "、"), result.UnknownTitles))
+                : string.Empty,
+            result.LargeFilesLeft > 0 ? SaveTexts.LargeFilesStay(result.LargeFilesLeft) : string.Empty);
         if (result.Exports.Count == 0)
         {
-            return SaveTexts.NothingToExport;
+            return left.Length > 0 ? left
+                : title is null ? SaveTexts.NothingToExport
+                : UiLanguage.Sentences(
+                    SaveTexts.NothingNew, title.Source == TitleSource.Local ? SaveTexts.OldSavesStay : string.Empty);
         }
 
-        var text = UiLanguage.Sentences(
-            SaveTexts.Exported(result.Exports.Count, result.Files, LibraryText.Size(result.Bytes)), SaveTexts.OpenFiles);
-        if (result.SkippedLinks > 0)
-        {
-            text = UiLanguage.Sentences(text, SaveTexts.LinksNotCopied(result.SkippedLinks));
-        }
-
-        return text;
+        return UiLanguage.Sentences(
+            SaveTexts.Exported(result.Exports.Count, result.Files, LibraryText.Size(result.Bytes)),
+            SaveTexts.OpenFiles,
+            result.SkippedLinks > 0 ? SaveTexts.LinksNotCopied(result.SkippedLinks) : string.Empty,
+            left);
     }
 }

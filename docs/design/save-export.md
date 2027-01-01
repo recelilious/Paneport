@@ -270,7 +270,7 @@ Each is there only when it has something in it. A link in the three places is co
 | `Wine` | Wine's own settings |
 | `Valve\Steam` | Names the account (C-0007 section 3). Everything else below `Valve` is taken |
 | `dotnet`, and below `Microsoft`: `.NETFramework`, `NET Framework Setup`, `ASP.NET`, `Fusion`, `MSBuild`, `VisualStudio`, `DevDiv`, `DirectX`, `XNA`, `Updates` | What the installers of .NET, Visual C++, DirectX and XNA write |
-| Below `Microsoft`: `ActiveMovie` | The list of DirectShow filters, which Wine makes when a program asks for one |
+| Below `Microsoft`: `ActiveMovie`, `Installer`, `Multimedia`, `PCHealth`, `Windows Error Reporting` | What Wine writes for a program that keeps nothing: the list of DirectShow filters, what an installer puts on record for the user, the order of the sound codecs, and the programs that want no error reports |
 | Below `Microsoft`: `SystemCertificates`, `EnterpriseCertificates` | The certificates that Windows trusts. An import must never add one to another computer, so they stand here although the template has both names |
 | Below `Microsoft`: `Windows`, `Windows NT`, and each name that stands directly below `Microsoft` in the template, in either file and either view | Windows' own branches, with the lists of installed programs and the data of installers. Any other name below `Microsoft` is taken, because games of Microsoft keep their keys there |
 | `C:\ProgramData\Steam`, and the data folders of Valve's client below `C:\users\Public` | They can hold a sign-in (C-0007 section 3). The file manager hides them too |

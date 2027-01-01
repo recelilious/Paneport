@@ -38,8 +38,11 @@ internal static class PrefixSaveRules
         @"Microsoft\Fusion", @"Microsoft\MSBuild", @"Microsoft\VisualStudio", @"Microsoft\DevDiv",
         @"Microsoft\DirectX", @"Microsoft\XNA", @"Microsoft\Updates",
 
-        // The list of DirectShow filters, which Wine makes when a program asks for one.
-        @"Microsoft\ActiveMovie",
+        // What Wine writes for a program that keeps nothing: the list of DirectShow filters, what an
+        // installer puts on record for the user, the order of the sound codecs, and the programs that want
+        // no error reports.
+        @"Microsoft\ActiveMovie", @"Microsoft\Installer", @"Microsoft\Multimedia", @"Microsoft\PCHealth",
+        @"Microsoft\Windows Error Reporting",
 
         // The certificates that Windows trusts. An import must never add one to another computer, so they
         // stand here although the template has both names.

@@ -67,4 +67,16 @@
 = rules: clear-uav: structured-buffer: drawing
 = rules: clear-uav: structured-buffer: pass
 = rules: clear-uav: pass
+= rules: numbers: drawing
+= rules: numbers: subtract: drawing
+= rules: numbers: subtract: pass
+= rules: numbers: bool: drawing
+= rules: numbers: bool: pass
+= rules: numbers: assign: drawing
+= rules: numbers: assign: pass
+= rules: numbers: two-types: drawing
+= rules: numbers: two-types: pass
+= rules: numbers: negated: drawing
+= rules: numbers: negated: pass
+= rules: numbers: pass
 = result: pass

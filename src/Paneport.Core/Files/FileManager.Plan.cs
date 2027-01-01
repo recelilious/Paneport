@@ -393,6 +393,7 @@ public sealed partial class FileManager
 
             var copy = node.IsFolder && (held || node.LeftOut);
             layout.Shares.Add(new Shared(node, rules, copy));
+            layout.StaysOut += files.Count - shared.Count;
             layout.Files += shared.Count;
             layout.Bytes += copy ? shared.Sum(file => file.Size) : 0;
         }

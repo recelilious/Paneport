@@ -140,6 +140,23 @@ public static class FileTexts
     /// <summary>What a new name of an entry of Windows or Steam asks.</summary>
     public static string RenameOne(string name) => UiLanguage.Pick($"Rename \"{name}\"?", $"给“{name}”改名？");
 
+    /// <summary>What a share of one folder asks when it leaves files out.</summary>
+    public static string ShareOne(string name) => UiLanguage.Pick($"Share \"{name}\"?", $"共享“{name}”？");
+
+    /// <summary>What a share of several entries asks when it leaves files out.</summary>
+    public static string ShareMany(int count) => UiLanguage.Pick(
+        string.Create(CultureInfo.InvariantCulture, $"Share {count} items?"),
+        string.Create(CultureInfo.InvariantCulture, $"共享 {count} 项？"));
+
+    /// <summary>How many files a share leaves out.</summary>
+    public static string StaysOut(int files) => UiLanguage.Pick(
+        files == 1
+            ? "One file stays out, because files that Steam installed cannot be shared."
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"{files} files stay out, because files that Steam installed cannot be shared."),
+        string.Create(CultureInfo.InvariantCulture, $"里面有 {files} 个文件是 Steam 装的，不能共享，不会带上。"));
+
     /// <summary>One name is there already.</summary>
     public static string NameThere(string name) => UiLanguage.Pick(
         $"\"{name}\" is there already", $"这里已经有“{name}”");
@@ -238,7 +255,7 @@ public static class FileTexts
             "Files that Steam installed cannot go there, because other apps can see that folder.",
             "Steam 装的文件不能放到这里，因为别的应用看得到这个文件夹。"),
         FileProblem.SteamNotShared => UiLanguage.Pick(
-            "Files that Steam installed cannot be shared.", "Steam 装的文件不能分享。"),
+            "Files that Steam installed cannot be shared.", "Steam 装的文件不能共享。"),
         FileProblem.SystemFolder => UiLanguage.Pick(
             "Windows needs this folder, so it stays where it is.", "Windows 需要这个文件夹，整个不能动。"),
         FileProblem.Reserved => UiLanguage.Pick("Paneport keeps this place for itself.", "这个位置由 Paneport 自己使用。"),
@@ -260,7 +277,7 @@ public static class FileTexts
             "This would replace program files that Steam installed.", "这会覆盖 Steam 装的程序文件。"),
         FileProblem.NoSpace => UiLanguage.Pick("There is not enough free space.", "剩余空间不够。"),
         FileProblem.Changed => UiLanguage.Pick("Something changed meanwhile. Try again.", "这中间有变化，请再试一次。"),
-        FileProblem.NothingToShare => UiLanguage.Pick("There is nothing here that can be shared.", "这里没有可以分享的东西。"),
+        FileProblem.NothingToShare => UiLanguage.Pick("There is nothing here that can be shared.", "这里没有可以共享的东西。"),
         FileProblem.InsideApp => UiLanguage.Pick("It is already inside Paneport.", "它本来就在 Paneport 里面。"),
         FileProblem.NotDownloaded => UiLanguage.Pick(
             "Some of it is only in the cloud. Download it in the Files app first.",

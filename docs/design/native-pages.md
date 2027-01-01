@@ -540,6 +540,7 @@ The tab Files (文件, the symbol `folder.fill`), between Downloads and Settings
 | A deletion | The name, or the number of items; how many files and bytes, and that it cannot be undone. Delete and Cancel |
 | Names that are there, for a copy, a move or an import | "Keep both" (两个都留), Replace (替换) and Cancel. A button whose refusal the plan names is left out, and the sentence of the refusal stands below. For folders, how many files Replace replaces |
 | A move or a new name of something of Windows' or Steam's | Says that the files change, with Move or Rename and Cancel; for a move that meets a name that is there, in that alert |
+| A share of folders that hold files which Steam installed | How many files stay out, with Share (共享) and Cancel. Nothing is asked where none does |
 
 Files of Windows or of a title that Steam installed are named in the alert. A page that is left with a question open counts it as cancelled. A new name and the name of a new folder are asked for in an alert with a text field, with the part before the extension selected. A name that is not allowed is refused, and the alert comes again with what was typed. A refusal of any work shows as an alert; one that comes while an alert is up shows after it.
 

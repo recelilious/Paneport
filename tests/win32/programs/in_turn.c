@@ -23,7 +23,8 @@
 // textures of its own or draws nothing, and the window that dxgi_calls.exe makes is never shown.
 // Left out are the programs and arguments that draw to the display, such as d3d11_load.exe and
 // swap_chains.exe, and d3d11_compute.exe refused, d3d11_edges.exe no-vertex-shader and
-// d3d11_stages.exe gap-short, which are made to try what may end the program or hang the GPU.
+// d3d11_stages.exe gap-short, which are made to try what may end the program or hang the GPU. So is
+// d3d11_calls.exe d3d12-first, which asks for Direct3D 12.
 // Each program of the list ends with 0 when every check passes, and with --survive also when a gap
 // step is wrong. d3d11_stages.exe gaps runs without it, so it ends with 1 while DXMT has one of
 // those gaps, as it does for stream output (docs/design/graphics-dxmt.md section 7).
@@ -67,6 +68,9 @@ struct program {
     const char *expected;
 };
 
+// From harmless to risky. The gap rows of Direct3D 10 and Direct2D have run to their end on a Mac.
+// A step of d3d11_edges.exe may end the program, and the last two runs may also lose the work of
+// the GPU.
 static const struct program graphics[] = {
     {.file = "dxgi_calls.exe", .arguments = ""},
     {.file = "d3d11_calls.exe", .arguments = ""},
@@ -77,11 +81,11 @@ static const struct program graphics[] = {
     {.file = "direct2d.exe", .arguments = ""},
     {.file = "d3d10_draws.exe", .arguments = ""},
     {.file = "d3d10_stream.exe", .arguments = ""},
-    {.file = "d3d11_edges.exe", .arguments = ""},
-    {.file = "d3d11_rules.exe", .arguments = ""},
-    {.file = "d3d11_stages.exe", .arguments = ""},
     {.file = "d3d10_draws.exe", .arguments = "--survive gaps"},
     {.file = "direct2d.exe", .arguments = "--survive gaps"},
+    {.file = "d3d11_rules.exe", .arguments = ""},
+    {.file = "d3d11_stages.exe", .arguments = ""},
+    {.file = "d3d11_edges.exe", .arguments = ""},
     {.file = "d3d11_rules.exe", .arguments = "--survive vertices-stages"},
     {.file = "d3d11_rules.exe", .arguments = "--survive ask"},
     {.file = "d3d11_stages.exe", .arguments = "gaps"},
@@ -236,8 +240,9 @@ static void run_program(struct pp_test_run *run, const struct list *list, size_t
     }
 
     const char *wanted = program->expected != NULL ? program->expected : "pass";
-    char what[NAME_MAX_BYTES + VERDICT_BYTES + 32U];
-    (void)snprintf(what, sizeof what, "%s: %s is reported as %s", place, verdict->name, wanted);
+    char what[NAME_MAX_BYTES + (2U * VERDICT_BYTES) + sizeof place + 16U];
+    (void)snprintf(what, sizeof what, "%s: %s: %s, not %s", place, verdict->name, verdict->text,
+                   wanted);
     (void)pp_test_check(run, strcmp(verdict->text, wanted) == 0, what);
 }
 

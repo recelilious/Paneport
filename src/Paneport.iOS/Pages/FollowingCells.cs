@@ -35,6 +35,9 @@ internal abstract class FollowingCells : UICollectionViewDelegate
             if (cell is TitleHeadCell)
             {
                 HeadTrace.Note("displayed");
+                var once = HeadTrace.BeforeItShows;
+                HeadTrace.BeforeItShows = null;
+                HeadTrace.Run(once);
             }
 
             if (_listening)

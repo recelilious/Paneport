@@ -26,6 +26,10 @@ internal abstract class FollowingCell : UICollectionViewListCell
         if (_shown is not null)
         {
             _follower.Start(_shown);
+            if (HeadTrace.Way == 5)
+            {
+                CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(InvalidateIntrinsicContentSize);
+            }
         }
     }
 
@@ -53,7 +57,7 @@ internal abstract class FollowingCell : UICollectionViewListCell
     protected void Follow(INotifyPropertyChanged model)
     {
         _shown = model;
-        if (_listening)
+        if (_listening || HeadTrace.Way == 4)
         {
             _follower.Start(model);
         }

@@ -89,6 +89,11 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     {
         base.ViewDidAppear(animated);
         HeadTrace.Note("page did appear");
+        if (HeadTrace.Way == 2)
+        {
+            _list?.CollectionViewLayout.InvalidateLayout();
+        }
+
         _question.Show();
     }
 

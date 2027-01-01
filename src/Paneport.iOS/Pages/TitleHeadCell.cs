@@ -45,6 +45,9 @@ internal sealed class TitleHeadCell : FollowingCell
         double asked = layoutAttributes.Frame.Height;
         var answer = base.PreferredLayoutAttributesFittingAttributes(layoutAttributes);
         HeadTrace.Note($"asked {asked:0}, says {(double)answer.Frame.Height:0}");
+        var once = HeadTrace.OnceAsked;
+        HeadTrace.OnceAsked = null;
+        HeadTrace.Run(once);
         return answer;
     }
 
@@ -64,6 +67,9 @@ internal sealed class TitleHeadCell : FollowingCell
     {
         _model.Value = model;
         Follow(model);
+        var once = HeadTrace.OnceMade;
+        HeadTrace.OnceMade = null;
+        HeadTrace.Run(once);
     }
 
     protected override void Render()

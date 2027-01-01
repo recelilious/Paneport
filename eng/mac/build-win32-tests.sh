@@ -9,8 +9,8 @@
 #   eng/mac/build-win32-tests.sh <target>
 #
 #   <target>  x86_64 or i686. The i686 build leaves out shared_data.exe, steam_token.exe, seh.exe,
-#             console.exe and engine_addresses.exe, the structured exception handling check and
-#             the check of function tables (S7.3.1).
+#             console.exe, engine_addresses.exe and constant_rows.exe, the structured exception
+#             handling check and the check of function tables (S7.3.1).
 #
 # The programs of tests/win32/programs, and the libraries of tests/win32/libraries that some
 # cases put beside their program, go to $PANEPORT_BUILD_DIR/win32/<target>/, by default
@@ -60,6 +60,9 @@ esac
 #
 # i686, engine_addresses.exe: it asks for blocks of addresses that only 64-bit code can name.
 #
+# i686, constant_rows.exe: it times work of the graphics chip, for which DXMT makes the same shaders
+# out of the same bytecode for both targets, so one build measures it.
+#
 # i686, shared_data.exe: its thunks are those of the x64 ntdll, and the thunks of the i386 ntdll
 # have another form. Its check is still compiled into every program, with an i686 branch that fails
 # and names M7.3, so that all programs link the same objects.
@@ -77,6 +80,9 @@ skip_reason() {
     case "$target:$1" in
         i686:engine_addresses)
             echo "only 64-bit code can ask for its sizes of addresses."
+            ;;
+        i686:constant_rows)
+            echo "one build measures the graphics chip's work, which is the same for both."
             ;;
         i686:shared_data)
             echo "its checks are for 64-bit programs."
@@ -340,14 +346,14 @@ for source in "${libraries[@]}" "${programs[@]}"; do
     #
     # d3d11_triangle.exe, d3d11_load.exe and smoke.exe import Direct3D 11, DXGI and the shader
     # compiler; dxguid holds the interface IDs they ask for. d3d11_draws.exe, d3d11_scenes.exe,
-    # d3d11_compute.exe, d3d11_stages.exe, d3d11_edges.exe and d3d11_rules.exe, which have no
-    # window, leave DXGI out. d3d11_calls.exe imports Direct3D 11 alone, and small_window.exe,
-    # dxgi_calls.exe and swap_chains.exe Direct3D 11 and DXGI. screen_sizes.exe imports those two
-    # and DirectDraw, and dxguid holds the IDs of both. d3d10_stream.exe imports Direct3D 10 and the
-    # shader compiler, and d3d10_draws.exe Direct3D 10. d3dx_textures.exe imports Direct3D 11 and
-    # Direct3D 10, and loads the two D3DX libraries itself. direct2d.exe imports Direct2D,
-    # Direct3D 10, whose compiler it uses, COM and uuid for its IDs; it loads Direct3D 10.1, which
-    # has no import library, and DirectWrite itself.
+    # d3d11_compute.exe, d3d11_stages.exe, d3d11_edges.exe, d3d11_rules.exe and constant_rows.exe,
+    # which have no window, leave DXGI out. d3d11_calls.exe imports Direct3D 11 alone, and
+    # small_window.exe, dxgi_calls.exe and swap_chains.exe Direct3D 11 and DXGI. screen_sizes.exe
+    # imports those two and DirectDraw, and dxguid holds the IDs of both. d3d10_stream.exe imports
+    # Direct3D 10 and the shader compiler, and d3d10_draws.exe Direct3D 10. d3dx_textures.exe
+    # imports Direct3D 11 and Direct3D 10, and loads the two D3DX libraries itself. direct2d.exe
+    # imports Direct2D, Direct3D 10, whose compiler it uses, COM and uuid for its IDs; it loads
+    # Direct3D 10.1, which has no import library, and DirectWrite itself.
     # saves.exe imports COM, whose memory the known folders'
     # paths come in, and uuid holds the IDs of those folders. missing_dll.exe imports
     # paneport_absent.dll, by the import library that the link of that library wrote, and nothing
@@ -370,7 +376,7 @@ for source in "${libraries[@]}" "${programs[@]}"; do
         sockets) program_libraries=(-lws2_32) ;;
         d3d11_calls) program_libraries=(-ld3d11 -ldxguid) ;;
         d3d10_stream) program_libraries=(-ld3d10 -ld3dcompiler_47 -ldxguid) ;;
-        d3d11_draws | d3d11_scenes | d3d11_compute | d3d11_stages | d3d11_edges | d3d11_rules) program_libraries=(-ld3d11 -ld3dcompiler_47 -ldxguid) ;;
+        d3d11_draws | d3d11_scenes | d3d11_compute | d3d11_stages | d3d11_edges | d3d11_rules | constant_rows) program_libraries=(-ld3d11 -ld3dcompiler_47 -ldxguid) ;;
         d3d10_draws) program_libraries=(-ld3d10 -ldxguid) ;;
         d3dx_textures) program_libraries=(-ld3d11 -ld3d10 -ldxguid) ;;
         direct2d) program_libraries=(-ld2d1 -ld3d10 -lole32 -luuid -ldxguid) ;;

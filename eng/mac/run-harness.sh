@@ -968,9 +968,10 @@ runs_alone() {
         kill_d3d_device | self_exit_stragglers) return 0 ;;
         # They use 4 s of the 5 s that the end of a Dock host's session may take.
         dockhost_end_at_limit | dockhost_end_in_*_blocks) return 0 ;;
-        # Nobody judges the figures of speed.exe, compile.exe and poll_waits.exe, but beside another
-        # case they say nothing.
-        speed | speed_* | poll_waits_* | compile | compile_* | x86_compile | x86_compile_*) return 0 ;;
+        # Nobody judges the figures of speed.exe, compile.exe, poll_waits.exe and constant_rows.exe,
+        # but beside another case they say nothing.
+        speed | speed_* | poll_waits_* | compile | compile_* | x86_compile | x86_compile_* | \
+            constant_rows) return 0 ;;
         # They judge the clocks of Windows with about 17 ms to spare, the time that the wineserver's
         # thread has to store them.
         console | console_* | session_bundle_layout | shared_data) return 0 ;;
@@ -1845,12 +1846,12 @@ show_case_details() {
             # The processor time of a program case, and for each frame that it showed where it showed any.
             sed -n "s/^paneport harness: processor time/    processor time/p" "$logs/$name/stderr.txt" 2> /dev/null || true
             # The figures of speed.exe, poll_waits.exe, compile.exe and d3d11_load.exe, which nothing
-            # judges, what engine_addresses.exe got, and what Direct3D says about the device to a
-            # program that draws.
+            # judges, what engine_addresses.exe got, the times of constant_rows.exe, and what
+            # Direct3D says about the device to a program that draws.
             case "$name" in
                 speed | speed_*) sed -n '/[nu]s$/s/^speed: /    speed: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 poll_waits_*) sed -n '/ rounds in /s/^poll_waits: /    poll_waits: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
-                engine_addresses) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+                engine_addresses | constant_rows) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 d3d11_load* | x86_d3d11_load*) sed -n -E '/ (us|ms)$/s/^load: /    load: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | d3d11_rules* | x86_d3d11_rules* | d3dx_textures* | x86_d3dx_textures* | d3d11_layers_pass | d3d10_* | x86_d3d10_* | direct2d* | x86_direct2d* | swap_chains* | dxgi_calls* | x86_dxgi_calls*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;

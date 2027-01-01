@@ -2406,14 +2406,17 @@ static void ask_gather(struct rules *rules) {
 
 // ---- ask: depth bias ------------------------------------------------------------------------
 
-// One quad over the viewport at the depth that the constant buffer gives.
-static const char depth_hlsl[] =
-    "cbuffer given : register(b0) {\n"
-    "    float depth;\n"
-    "};\n"
-    "float4 vs_depth(uint id : SV_VertexID) : SV_POSITION {\n"
-    "    return float4((id & 1) * 2.0 - 1.0, 1.0 - (id & 2), depth, 1.0);\n"
-    "}\n";
+// One quad over the viewport at the depth that the constant buffer gives. Its corners are chosen
+// and not computed, because Wine's compiler negates an unsigned number before it makes a fraction
+// of it: 1.0 - (id & 2) gives more than four billion there in place of -1.
+static const char depth_hlsl[] = "cbuffer given : register(b0) {\n"
+                                 "    float depth;\n"
+                                 "};\n"
+                                 "float4 vs_depth(uint id : SV_VertexID) : SV_POSITION {\n"
+                                 "    float x = (id & 1) != 0 ? 1.0 : -1.0;\n"
+                                 "    float y = (id & 2) != 0 ? -1.0 : 1.0;\n"
+                                 "    return float4(x, y, depth, 1.0);\n"
+                                 "}\n";
 
 struct depth_case {
     const char *part;

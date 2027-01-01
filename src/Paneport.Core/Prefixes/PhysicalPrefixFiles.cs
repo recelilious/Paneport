@@ -18,10 +18,10 @@ public sealed class PhysicalPrefixFiles : IPrefixFiles
     public bool FileExists(string path) => File.Exists(path);
 
     /// <inheritdoc />
-    public IReadOnlyList<PrefixEntry> List(string root)
+    public IReadOnlyList<PrefixEntry> List(string root, bool isDeep = true)
     {
         var entries = new List<PrefixEntry>();
-        Walk(new DirectoryInfo(root), string.Empty, entries);
+        Walk(new DirectoryInfo(root), string.Empty, isDeep, entries);
         entries.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
         return entries;
     }
@@ -162,7 +162,7 @@ public sealed class PhysicalPrefixFiles : IPrefixFiles
         }
     }
 
-    private static void Walk(DirectoryInfo folder, string parent, List<PrefixEntry> entries)
+    private static void Walk(DirectoryInfo folder, string parent, bool isDeep, List<PrefixEntry> entries)
     {
         foreach (var info in folder.EnumerateFileSystemInfos())
         {
@@ -174,7 +174,10 @@ public sealed class PhysicalPrefixFiles : IPrefixFiles
             else if (info is DirectoryInfo directory)
             {
                 entries.Add(new PrefixEntry(path, PrefixEntryKind.Directory));
-                Walk(directory, path + "/", entries);
+                if (isDeep)
+                {
+                    Walk(directory, path + "/", isDeep, entries);
+                }
             }
             else
             {

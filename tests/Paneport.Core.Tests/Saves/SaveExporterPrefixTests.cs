@@ -72,6 +72,7 @@ public sealed class SaveExporterPrefixTests : IDisposable
 
     [Theory]
     [InlineData("orchard.ini", true)]
+    [InlineData("Orchard.cfg", true)]
     [InlineData("orchard.SAV", true)]
     [InlineData("orchard.dat", true)]
     [InlineData("orchard.dll", false)]

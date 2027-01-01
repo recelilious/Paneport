@@ -33,7 +33,8 @@ public sealed class SavesSectionTests
             "Export copies what your games saved, in the Windows user folder, in their own folders, in the registry and "
             + "in the shared folders of Windows, to the Saves folder of Paneport in the Files app. A copy there can go "
             + "into your device backup, or you can move it elsewhere. Saves in other places are not copied. Saves that "
-            + "were already in a game's folder when you added it are not copied either.",
+            + "were already in a game's folder when you added it are not copied either. An export can also hold the "
+            + "sign-in of another game launcher, so do not give the whole folder to others.",
             with.ExportText);
         Assert.False(without.OffersExport);
         Assert.True(with.OffersExport);

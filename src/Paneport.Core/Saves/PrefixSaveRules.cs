@@ -33,10 +33,17 @@ internal static class PrefixSaveRules
         // Names the account (C-0007 section 3).
         @"Valve\Steam",
 
-        // What the installers of .NET, Visual C++ and DirectX write.
+        // What the installers of .NET, Visual C++, DirectX and XNA write.
         "dotnet", @"Microsoft\.NETFramework", @"Microsoft\NET Framework Setup", @"Microsoft\ASP.NET",
-        @"Microsoft\Fusion", @"Microsoft\VisualStudio", @"Microsoft\DevDiv", @"Microsoft\DirectX",
-        @"Microsoft\Updates",
+        @"Microsoft\Fusion", @"Microsoft\MSBuild", @"Microsoft\VisualStudio", @"Microsoft\DevDiv",
+        @"Microsoft\DirectX", @"Microsoft\XNA", @"Microsoft\Updates",
+
+        // The list of DirectShow filters, which Wine makes when a program asks for one.
+        @"Microsoft\ActiveMovie",
+
+        // The certificates that Windows trusts. An import must never add one to another computer, so they
+        // stand here although the template has both names.
+        @"Microsoft\SystemCertificates", @"Microsoft\EnterpriseCertificates",
 
         // Windows' own branches, with the lists of installed programs and the data of installers.
         @"Microsoft\Windows", @"Microsoft\Windows NT",
@@ -54,7 +61,7 @@ internal static class PrefixSaveRules
 
     // The kinds of settings and saves that are taken of the files directly in C:\windows. Everything else
     // there is Windows' own.
-    private static readonly string[] s_windowsKinds = [".ini", ".sav", ".dat"];
+    private static readonly string[] s_windowsKinds = [".ini", ".cfg", ".sav", ".dat"];
 
     // The names that stand directly below Microsoft in the template's registry, in every file and both
     // views. Games of Microsoft keep keys there too, under names that the template lacks.

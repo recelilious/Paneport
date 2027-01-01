@@ -19,7 +19,10 @@ internal sealed class PrefixExtras(IPrefixFiles files, string? templateFolder, I
     private const string LogSource = nameof(PrefixExtras);
     private const string DriveC = "drive_c";
 
-    private static readonly string[] s_places = ["users/Public", "ProgramData", "windows"];
+    // Of C:\windows only what lies directly in it. Nothing below it is taken, and a temporary file there
+    // that goes while it is listed would fail the export.
+    private static readonly (string Path, bool IsDeep)[] s_places =
+        [("users/Public", true), ("ProgramData", true), ("windows", false)];
 
     private static readonly (string File, string Root)[] s_registries =
         [("user.reg", "HKEY_CURRENT_USER"), ("system.reg", "HKEY_LOCAL_MACHINE")];
@@ -31,7 +34,7 @@ internal sealed class PrefixExtras(IPrefixFiles files, string? templateFolder, I
     {
         var kept = new List<PrefixEntry>();
         var folders = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var place in s_places)
+        foreach (var (place, isDeep) in s_places)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (FindFolder(prefixFolder, $"{DriveC}/{place}") is not { } folder)
@@ -39,7 +42,7 @@ internal sealed class PrefixExtras(IPrefixFiles files, string? templateFolder, I
                 continue;
             }
 
-            foreach (var entry in files.List(folder))
+            foreach (var entry in files.List(folder, isDeep))
             {
                 var found = entry with { Path = $"{place}/{entry.Path}" };
                 if (found.Kind == PrefixEntryKind.Directory || !PrefixSaveRules.TakesFile(found.Path))

@@ -18,8 +18,8 @@ public static class SaveTexts
 
     /// <summary>What the export does, and which saves it leaves out.</summary>
     public static string ExportExplained => UiLanguage.Pick(
-        "Export copies what your games saved, in the Windows user folder, in their own folders, in the registry and in the shared folders of Windows, to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places are not copied. Saves that were already in a game's folder when you added it are not copied either.",
-        "导出会把游戏存在 Windows 用户文件夹、自己的文件夹、注册表和 Windows 公用文件夹里的内容拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档不会拷贝。添加游戏时就在游戏文件夹里的存档也不会拷贝。");
+        "Export copies what your games saved, in the Windows user folder, in their own folders, in the registry and in the shared folders of Windows, to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places are not copied. Saves that were already in a game's folder when you added it are not copied either. An export can also hold the sign-in of another game launcher, so do not give the whole folder to others.",
+        "导出会把游戏存在 Windows 用户文件夹、自己的文件夹、注册表和 Windows 公用文件夹里的内容拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档不会拷贝。添加游戏时就在游戏文件夹里的存档也不会拷贝。导出的内容里可能有其他游戏平台的登录信息，不要整个发给别人。");
 
     /// <summary>While the saves are copied.</summary>
     public static string Copying => UiLanguage.Pick("Copying the saves.", "正在拷贝存档。");

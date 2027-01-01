@@ -61,7 +61,7 @@ internal sealed class WatchedPrefixFiles(
 
     public bool FileExists(string path) => _inner.FileExists(path);
 
-    public IReadOnlyList<PrefixEntry> List(string root) => _inner.List(root);
+    public IReadOnlyList<PrefixEntry> List(string root, bool isDeep = true) => _inner.List(root, isDeep);
 
     public IReadOnlyList<string> ListFolders(string path) => _inner.ListFolders(path);
 

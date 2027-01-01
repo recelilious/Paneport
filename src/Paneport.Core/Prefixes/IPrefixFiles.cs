@@ -24,10 +24,11 @@ public interface IPrefixFiles
     /// <returns>True when the file exists.</returns>
     bool FileExists(string path);
 
-    /// <summary>Lists every entry below a folder, at any depth, without following symbolic links.</summary>
+    /// <summary>Lists every entry below a folder, without following symbolic links.</summary>
     /// <param name="root">The folder's full path.</param>
+    /// <param name="isDeep">True to list entries at any depth, false to list only those directly in the folder.</param>
     /// <returns>The entries, ordered by path, so that a folder comes before what it holds. A file's entry holds its size.</returns>
-    IReadOnlyList<PrefixEntry> List(string root);
+    IReadOnlyList<PrefixEntry> List(string root, bool isDeep = true);
 
     /// <summary>Lists the folders that lie directly in a folder, without the symbolic links.</summary>
     /// <param name="path">The folder's full path.</param>

@@ -33,6 +33,7 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     private TaskCompletionSource _changed = NewSignal();
     private bool _foreground;
     private bool _waitsForWifi;
+    private bool _closed;
     private bool _suspended;
     private bool _abandoned;
     private bool _disposed;
@@ -203,6 +204,18 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
 
         Signal();
         Raise(ChangeKind.Structure, 0);
+    }
+
+    // While a sign-out or another account has closed the library's gate, nothing begins that needs the session. What the
+    // last account left would otherwise begin with the next logon, before the library has paused it.
+    internal void SetClosed(bool closed)
+    {
+        lock (_lock)
+        {
+            _closed = closed;
+        }
+
+        Signal();
     }
 
     // While downloads wait for Wi-Fi, nothing is fetched: the active one goes back to the queue with what it has

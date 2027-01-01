@@ -163,13 +163,16 @@ public sealed class DownloadQueueTests
     }
 
     // The commit stands behind the download, so the worker has passed that one once the commit is done.
-    [Fact]
-    public async Task WithoutWifiOnlyWhatIsLeftToInstallRuns()
+    [Theory]
+    [InlineData(false, DownloadWait.Wifi)]
+    [InlineData(true, DownloadWait.None)]
+    public async Task WithoutWifiOrBehindAClosedGateOnlyWhatIsLeftToInstallRuns(bool closed, DownloadWait waitsFor)
     {
         using var harness = new RunHarness();
         await using var queue = new DownloadQueue(harness.Env);
         await queue.LoadAsync(Token);
-        queue.SetWaitsForWifi(true);
+        queue.SetWaitsForWifi(!closed);
+        queue.SetClosed(closed);
         var waiting = Queued(new SyntheticDepot());
         waiting.AppId = RunHarness.AppId + 100;
         await queue.AddAsync(waiting, Token);
@@ -180,7 +183,7 @@ public sealed class DownloadQueueTests
         Assert.Single(harness.Saved);
         var view = Assert.Single(queue.Snapshot());
         Assert.Equal(
-            (RunHarness.AppId + 100, EntryStatus.Queued, DownloadWait.Wifi), (view.AppId, view.Status, view.WaitsFor));
+            (RunHarness.AppId + 100, EntryStatus.Queued, waitsFor), (view.AppId, view.Status, view.WaitsFor));
         Assert.Equal((0, 0), (harness.Server.ManifestCalls, harness.Server.ChunkCalls));
     }
 

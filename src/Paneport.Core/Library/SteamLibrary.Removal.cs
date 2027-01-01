@@ -135,7 +135,7 @@ public sealed partial class SteamLibrary
             return;
         }
 
-        _sync.Close();
+        CloseGate();
         _owned.Clear();
         Task previous;
         lock (_stepsLock)
@@ -192,7 +192,20 @@ public sealed partial class SteamLibrary
             _signOuts++;
         }
 
+        CloseGate();
+    }
+
+    // The gate holds for the list and for the downloads.
+    private void CloseGate()
+    {
         _sync.Close();
+        _queue.SetClosed(true);
+    }
+
+    private void OpenGate()
+    {
+        _sync.Open();
+        _queue.SetClosed(false);
     }
 
     // The gate stays closed until the next logon, unless the session is still logged on: then the
@@ -206,7 +219,7 @@ public sealed partial class SteamLibrary
             reopen = _signOuts == 0 && !_stopped && _options.Steam.Status.State == SteamSessionState.LoggedOn;
             if (reopen)
             {
-                _sync.Open();
+                OpenGate();
             }
         }
 

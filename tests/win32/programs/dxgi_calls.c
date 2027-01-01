@@ -13,6 +13,9 @@
 //   objects     an adapter found again by its number, interfaces that an object has and has not,
 //               and data that a program leaves with it
 //   window      the window that DXGI is told to leave alone, as nearly every engine does
+//   displays    the modes of the first display, which are the same for the 8-bit format and for the
+//               float one, and WaitForVBlank, by which some programs pace themselves, also with a
+//               new object of the display in every frame
 //   memory      the memory of the first card, which games choose their textures by, and its budget,
 //               which they stay below. A phone has one memory for everything, so DXMT must say what
 //               Windows says for a GPU without memory of its own: half of the computer's memory at
@@ -48,6 +51,16 @@
 
 // More adapters or displays than any computer has. A list that is still not over then has no end.
 #define LIST_MAX 64U
+
+// The refreshes that are waited for. They may take a fifth less than the display's rate says,
+// because the first wait can end late, and no more than two seconds.
+#define REFRESHES 30U
+#define REFRESHES_TIME_MAX 2.0
+// A lower rate is none: 0 and 1 stand for a default rate.
+#define REFRESH_RATE_MIN 24U
+// How often a new object of the display is asked to wait in the middle of a refresh. The shortest
+// wait counts, because any of them can be late.
+#define NEW_OBJECTS 10U
 
 // The least memory that a game of the last fifteen years takes for a card at all.
 #define CARD_MEMORY_MIN (256ULL << 20U)
@@ -298,6 +311,118 @@ static void check_window(struct pp_test_run *run, IDXGIFactory1 *factory) {
     }
 }
 
+// ---- The displays ---------------------------------------------------------------------------
+
+// The first display of the first adapter that has one, or NULL.
+static IDXGIOutput *first_display(IDXGIFactory1 *factory) {
+    IDXGIOutput *display = NULL;
+    for (UINT index = 0U; index < LIST_MAX && display == NULL; index++) {
+        IDXGIAdapter1 *adapter = NULL;
+        if (FAILED(IDXGIFactory1_EnumAdapters1(factory, index, &adapter)) || adapter == NULL) {
+            break;
+        }
+        if (FAILED(IDXGIAdapter1_EnumOutputs(adapter, 0U, &display))) {
+            display = NULL;
+        }
+        RELEASE(adapter);
+    }
+    return display;
+}
+
+static UINT count_modes(IDXGIOutput *display, DXGI_FORMAT format) {
+    UINT count = 0U;
+    return SUCCEEDED(IDXGIOutput_GetDisplayModeList(display, format, 0U, &count, NULL)) ? count
+                                                                                        : 0U;
+}
+
+// The refreshes of the display in one second, or 0.
+static unsigned refresh_rate(IDXGIOutput *display) {
+    DXGI_OUTPUT_DESC description;
+    DEVMODEW mode = {.dmSize = sizeof(mode)};
+    memset(&description, 0, sizeof(description));
+    return SUCCEEDED(IDXGIOutput_GetDesc(display, &description)) &&
+                   EnumDisplaySettingsW(description.DeviceName, ENUM_CURRENT_SETTINGS, &mode) != 0
+               ? (unsigned)mode.dmDisplayFrequency
+               : 0U;
+}
+
+static double seconds(void) {
+    LARGE_INTEGER frequency = {.QuadPart = 1};
+    LARGE_INTEGER now = {.QuadPart = 0};
+    (void)QueryPerformanceFrequency(&frequency);
+    (void)QueryPerformanceCounter(&now);
+    return (double)now.QuadPart / (double)frequency.QuadPart;
+}
+
+static void check_modes(struct pp_test_run *run, IDXGIOutput *display) {
+    const UINT plain = count_modes(display, DXGI_FORMAT_R8G8B8A8_UNORM);
+    const UINT wide = count_modes(display, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    DXGI_MODE_DESC wanted = {.Format = DXGI_FORMAT_R16G16B16A16_FLOAT};
+    DXGI_MODE_DESC closest;
+    memset(&closest, 0, sizeof(closest));
+    pp_test_line(run, "info: modes: %u of the 8-bit format, %u of the float format", plain, wide);
+    report(run, (plain > 0U && wide == plain) != 0,
+           "displays: the float format has the modes of the 8-bit one");
+    report(run,
+           (SUCCEEDED(IDXGIOutput_FindClosestMatchingMode(display, &wanted, &closest, NULL)) &&
+            closest.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && closest.Width > 0U) != 0,
+           "displays: a mode of the float format is found");
+}
+
+static void check_refreshes(struct pp_test_run *run, IDXGIOutput *display) {
+    const unsigned rate = refresh_rate(display);
+    bool waited = SUCCEEDED(IDXGIOutput_WaitForVBlank(display)) != 0;
+    const double start = seconds();
+    for (unsigned refresh = 0U; refresh < REFRESHES; refresh++) {
+        waited = SUCCEEDED(IDXGIOutput_WaitForVBlank(display)) && waited;
+    }
+    const double time = seconds() - start;
+    pp_test_line(run, "info: %u refreshes of a display with %u in a second took %.1f ms", REFRESHES,
+                 rate, time * 1000.0);
+    const double least = rate >= REFRESH_RATE_MIN ? 0.8 * (double)REFRESHES / (double)rate : 0.0;
+    report(run, (waited && time >= least && time <= REFRESHES_TIME_MAX) != 0,
+           "displays: WaitForVBlank waits for one refresh");
+}
+
+// Many programs ask for the display in every frame and wait with the new object. It waits for the
+// display's next refresh as the old one does, and not for a whole refresh from its own beginning.
+static void check_new_objects(struct pp_test_run *run, IDXGIFactory1 *factory,
+                              IDXGIOutput *display) {
+    const unsigned rate = refresh_rate(display);
+    const double refresh = rate >= REFRESH_RATE_MIN ? 1.0 / (double)rate : 0.0;
+    double least = REFRESHES_TIME_MAX;
+    for (unsigned index = 0U; index < NEW_OBJECTS; index++) {
+        (void)IDXGIOutput_WaitForVBlank(display);
+        const double middle = seconds() + (0.5 * refresh);
+        while (seconds() < middle) {
+            YieldProcessor();
+        }
+        IDXGIOutput *again = first_display(factory);
+        const double start = seconds();
+        if (again != NULL && SUCCEEDED(IDXGIOutput_WaitForVBlank(again))) {
+            const double time = seconds() - start;
+            least = time < least ? time : least;
+        }
+        RELEASE(again);
+    }
+    pp_test_line(run, "info: a new object waited %.1f ms from the middle of a refresh",
+                 least * 1000.0);
+    report(run, (least < REFRESHES_TIME_MAX && (refresh == 0.0 || least < 0.8 * refresh)) != 0,
+           "displays: a new object of the display waits for the same refreshes");
+}
+
+static void check_displays(struct pp_test_run *run, IDXGIFactory1 *factory) {
+    IDXGIOutput *display = first_display(factory);
+    if (display == NULL) {
+        pp_test_line(run, "dxgi: displays: left out, no adapter has a display");
+        return;
+    }
+    check_modes(run, display);
+    check_refreshes(run, display);
+    check_new_objects(run, factory, display);
+    RELEASE(display);
+}
+
 // ---- The memory that a game reads -----------------------------------------------------------
 
 // What the first card says about its memory, and the computer's memory, in bytes.
@@ -446,6 +571,7 @@ int main(void) {
         check_factory(&run, factory);
         check_objects(&run, factory);
         check_window(&run, factory);
+        check_displays(&run, factory);
         check_memory(&run, factory);
     }
     RELEASE(factory);

@@ -46,6 +46,9 @@ internal sealed class FakeServices
     // The covers of the Steam pages, or null for pages that show none.
     public CoverStore? Covers { get; set; }
 
+    // Whether the phone uses its cellular data, which the switch of the Wi-Fi asks for.
+    public bool UsesCellularData { get; set; }
+
     // Stands in for the fake Steam library where a test shows the pages over the real one.
     public SteamLibraryServices? RealSteamLibrary { get; set; }
 
@@ -141,6 +144,7 @@ internal sealed class FakeServices
                 Classification = UseSteamClassification ? SteamClassification : null,
                 Covers = Covers,
                 Games = UseSteamClassification ? Games : null,
+                WifiOnly = new WifiOnlyDownloads(SteamLibrary, Settings, () => UsesCellularData, Log),
             }
             : null);
 

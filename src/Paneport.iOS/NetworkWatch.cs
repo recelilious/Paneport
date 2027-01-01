@@ -11,7 +11,9 @@ namespace Paneport.IOS;
 // Follows the system's network path (NWPathMonitor) and writes what it is into the log, when it
 // starts and at each change of what the line says, so that a connection that fails can be told from
 // a network that was away (steam-service.md section 8). The line names no interface and no address.
-// It asks for no permission.
+// It also says when the network came back or became another one, so that the Steam session tries
+// again at once (section 4), and whether the phone uses its cellular data, for the downloads
+// (library-and-downloads.md section 12). It asks for no permission.
 // Not yet verified on device.
 internal sealed class NetworkWatch : IDisposable
 {
@@ -24,6 +26,9 @@ internal sealed class NetworkWatch : IDisposable
     // Read and written on the queue only.
     private string? _last;
 
+    // Written on the queue only.
+    private volatile bool _usesCellularData;
+
     public NetworkWatch(ILog log)
     {
         _log = log;
@@ -31,6 +36,15 @@ internal sealed class NetworkWatch : IDisposable
         _monitor.SnapshotHandler = Note;
         _monitor.Start();
     }
+
+    // The network came back, or became another one. Raised on the queue.
+    public event EventHandler? Changed;
+
+    // UsesCellularData is another one now. Raised on the queue.
+    public event EventHandler? CellularDataChanged;
+
+    // False until the first path is there. It may be read on any thread.
+    public bool UsesCellularData => _usesCellularData;
 
     public void Dispose()
     {
@@ -45,21 +59,40 @@ internal sealed class NetworkWatch : IDisposable
     {
         try
         {
+            var status = StatusOf(path.Status);
+            var wifi = path.UsesInterfaceType(NWInterfaceType.Wifi);
+            var cellular = path.UsesInterfaceType(NWInterfaceType.Cellular);
+            var wired = path.UsesInterfaceType(NWInterfaceType.Wired);
             var line = NetworkPathText.Describe(
-                StatusOf(path.Status),
-                wifi: path.UsesInterfaceType(NWInterfaceType.Wifi),
-                cellular: path.UsesInterfaceType(NWInterfaceType.Cellular),
-                wired: path.UsesInterfaceType(NWInterfaceType.Wired),
+                status,
+                wifi: wifi,
+                cellular: cellular,
+                wired: wired,
                 loopback: path.UsesInterfaceType(NWInterfaceType.Loopback),
                 other: path.UsesInterfaceType(NWInterfaceType.Other),
                 dns: path.HasDns,
                 ipv4: path.HasIPV4,
                 ipv6: path.HasIPV6,
                 constrained: path.IsConstrained);
+            var worthATry = false;
             if (line != _last)
             {
+                worthATry = NetworkPathText.IsWorthATry(_last, line, status);
                 _last = line;
                 _log.Write(LogLevel.Information, LogSource, line);
+            }
+
+            // Before the session hears of the network, so that nothing is fetched over it that has to wait.
+            var usesCellularData = NetworkPathText.UsesCellularData(status, wifi, cellular, wired, path.IsExpensive);
+            if (usesCellularData != _usesCellularData)
+            {
+                _usesCellularData = usesCellularData;
+                CellularDataChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            if (worthATry)
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
             }
         }
         catch (Exception exception)

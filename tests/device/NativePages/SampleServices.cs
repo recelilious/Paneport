@@ -90,6 +90,9 @@ internal static class SampleServices
                 Classification = steamGames ?? (ISteamClassification)new SampleRuntime(),
                 Games = games,
                 Covers = SampleCovers.StoreFor(steam.State.Titles, folder, running.Log),
+
+                // As on a phone that uses its cellular data, so that the library hears of each turn of the switch.
+                WifiOnly = new WifiOnlyDownloads(steam, settings, static () => true, running.Log),
             },
             About = running.About with { Notices = new SampleNotices() },
             SaveExporter = running.SaveExporter,

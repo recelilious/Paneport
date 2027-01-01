@@ -156,6 +156,54 @@ public sealed class SteamAppLifecycleTests
         Assert.Equal(1, _returns);
     }
 
+    // S8.6.6: a logon reads the library and the covers again, which would take time from a game.
+    [Fact]
+    public void AChangeOfTheNetworkDuringAGameCountsOnceAfterIt()
+    {
+        var (told, runs) = (0, false);
+        var lifecycle = new SteamAppLifecycle(_library, _service, () => _returns++, _log)
+        {
+            TellOfNetworkChange = () => told++,
+            GameRuns = () => runs,
+        };
+
+        lifecycle.GameChanged();
+        Assert.Equal(0, told);
+        lifecycle.NetworkChanged();
+        Assert.Equal((1, 0), (told, _returns));
+
+        runs = true;
+        lifecycle.GameChanged();
+        lifecycle.NetworkChanged();
+        lifecycle.NetworkChanged();
+        lifecycle.GameChanged();
+        Assert.Equal(1, told);
+
+        runs = false;
+        lifecycle.GameChanged();
+        lifecycle.GameChanged();
+        Assert.Equal(2, told);
+        lifecycle.NetworkChanged();
+        Assert.Equal(3, told);
+    }
+
+    // The network watch calls it from the system's callback. A head without a watch or without games gives neither part.
+    [Fact]
+    public void AnAnswerToAChangeOfTheNetworkThatFailsNeverReachesTheCaller()
+    {
+        Make().NetworkChanged();
+        Assert.Empty(_log.Lines);
+
+        new SteamAppLifecycle(_library, _service, () => _returns++, _log)
+        {
+            TellOfNetworkChange = () => throw new InvalidOperationException("a secret path"),
+        }.NetworkChanged();
+
+        var line = Assert.Single(_log.Lines).Message;
+        Assert.Contains("InvalidOperationException", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", line, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AFailingLibraryNeverReachesTheCaller()
     {

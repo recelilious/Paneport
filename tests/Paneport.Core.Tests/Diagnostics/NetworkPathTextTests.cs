@@ -74,4 +74,40 @@ public sealed class NetworkPathTextTests
         // The export of a session takes the line from the app's log as it is.
         Assert.Equal(line, new PersonalDataRedactor([]).Redact(line));
     }
+
+    // S8.6.6: when downloads on Wi-Fi only wait. A VPN is an interface of another kind, and only expensive over the
+    // cellular network. The hotspot of another phone is expensive too, and is reached over Wi-Fi or a cable.
+    [Theory]
+    [InlineData(NetworkPathStatus.Satisfied, "cellular", true, true)]
+    [InlineData(NetworkPathStatus.Satisfied, "cellular", false, true)]
+    [InlineData(NetworkPathStatus.Satisfied, "VPN", true, true)]
+    [InlineData(NetworkPathStatus.Satisfied, "VPN", false, false)]
+    [InlineData(NetworkPathStatus.Satisfied, "Wi-Fi", false, false)]
+    [InlineData(NetworkPathStatus.Satisfied, "Wi-Fi", true, false)]
+    [InlineData(NetworkPathStatus.Satisfied, "Wi-Fi and cellular", true, false)]
+    [InlineData(NetworkPathStatus.Satisfied, "wired", true, false)]
+    [InlineData(NetworkPathStatus.Unsatisfied, "cellular", true, false)]
+    [InlineData(NetworkPathStatus.Satisfiable, "cellular", true, false)]
+    [InlineData(NetworkPathStatus.Unknown, "cellular", true, false)]
+    public void OnlyAConnectionOverTheCellularNetworkUsesItsData(
+        NetworkPathStatus status, string kinds, bool expensive, bool uses) =>
+        Assert.Equal(uses, NetworkPathText.UsesCellularData(
+            status,
+            wifi: kinds.Contains("Wi-Fi", StringComparison.Ordinal),
+            cellular: kinds.Contains("cellular", StringComparison.Ordinal),
+            wired: kinds.Contains("wired", StringComparison.Ordinal),
+            expensive));
+
+    // S8.6.6: when the Steam session tries again. At the first path of a run it begins by itself.
+    [Theory]
+    [InlineData(null, "Wi-Fi", NetworkPathStatus.Satisfied, false)]
+    [InlineData("none", "Wi-Fi", NetworkPathStatus.Satisfied, true)]
+    [InlineData("Wi-Fi", "cellular", NetworkPathStatus.Satisfied, true)]
+    [InlineData("Wi-Fi", "Wi-Fi", NetworkPathStatus.Satisfied, false)]
+    [InlineData("Wi-Fi", "none", NetworkPathStatus.Unsatisfied, false)]
+    [InlineData("none", "on demand", NetworkPathStatus.Satisfiable, false)]
+    [InlineData("none", "not known", NetworkPathStatus.Unknown, false)]
+    public void OnlyAnotherPathThatCarriesDataIsWorthATry(
+        string? before, string now, NetworkPathStatus status, bool worthIt) =>
+        Assert.Equal(worthIt, NetworkPathText.IsWorthATry(before, now, status));
 }

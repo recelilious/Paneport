@@ -6,6 +6,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.About;
 using Paneport.Core.Hosting;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
@@ -25,6 +26,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
     private static readonly TimeSpan s_tapPause = TimeSpan.FromSeconds(3);
 
     private readonly SettingsViewModel _page;
+    private readonly WifiOnlyDownloads? _wifiOnly;
     private readonly DeveloperMode _developer;
     private readonly IUiDispatcher _dispatcher;
     private readonly TimeProvider _time;
@@ -32,6 +34,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
     private readonly PlainRowViewModel _steam;
     private readonly PlainRowViewModel _signIn;
     private readonly PlainRowViewModel _signOut;
+    private readonly SwitchRowViewModel _wifiOnlyRow;
     private readonly PlainRowViewModel _defaults;
     private readonly PlainRowViewModel _checkInput;
     private readonly PlainRowViewModel _export;
@@ -44,6 +47,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
     private readonly PlainRowViewModel _developerRow;
 
     private bool _shown;
+    private bool _wifiOnlyLost;
     private bool _asksTurnOn;
     private int _taps;
     private int _tapRound;
@@ -51,6 +55,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
 
     internal SettingsPageViewModel(
         SettingsViewModel page,
+        WifiOnlyDownloads? wifiOnly,
         DeveloperMode developer,
         INoticeSource? notices,
         Func<PageViewModel> developerPage,
@@ -63,6 +68,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         : base(log)
     {
         _page = page;
+        _wifiOnly = wifiOnly;
         _developer = developer;
         _dispatcher = dispatcher;
         _time = time;
@@ -70,6 +76,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         _steam = new("Steam", RowKind.Fact);
         _signIn = new(LibraryTexts.SignInToSteam, RowKind.Page, page.SignInToSteamCommand);
         _signOut = new(SettingsTexts.SignOutOfSteam, RowKind.Destructive, page.AskSignOutCommand);
+        _wifiOnlyRow = new(DownloadTexts.WifiOnly, on => _ = TurnWifiOnlyAsync(on));
         _defaults = new(DefaultsTexts.Header, RowKind.Page, new AsyncRelayCommand(
             token => navigator.PushAsync(defaultsPage(), token)))
         {
@@ -96,6 +103,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
         await _developer.LoadAsync(cancellationToken);
+        await (_wifiOnly?.LoadAsync(cancellationToken) ?? Task.CompletedTask);
         await _page.LoadAsync(cancellationToken);
         if (_page.LoadError is not null)
         {
@@ -136,6 +144,16 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs e) => Update();
 
     private void OnDeveloperChanged(object? sender, EventArgs e) => Update();
+
+    // It counts before it is saved, and the page says when it could not be.
+    private async Task TurnWifiOnlyAsync(bool on)
+    {
+        var saving = _wifiOnly!.TurnAsync(on);
+        _wifiOnlyLost = false;
+        Update();
+        _wifiOnlyLost = !await saving;
+        Update();
+    }
 
     private void TapVersion()
     {
@@ -229,6 +247,16 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
             }
 
             groups.Add(new("account", SettingsTexts.Account, account, _page.SignOutProblem));
+        }
+
+        if (_wifiOnly is not null)
+        {
+            _wifiOnlyRow.IsOn = _wifiOnly.IsOn;
+            groups.Add(new(
+                "downloads",
+                string.Empty,
+                [_wifiOnlyRow],
+                _wifiOnlyLost ? SettingsTexts.SaveFailed : DownloadTexts.WifiOnlyExplained));
         }
 
         groups.Add(new("programs", string.Empty, [_defaults], DefaultsTexts.RowExplained));

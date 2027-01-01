@@ -32,6 +32,8 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     private Task _worker = Task.CompletedTask;
     private TaskCompletionSource _changed = NewSignal();
     private bool _foreground;
+    private bool _waitsForWifi;
+    private bool _closed;
     private bool _suspended;
     private bool _abandoned;
     private bool _disposed;
@@ -202,6 +204,44 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
 
         Signal();
         Raise(ChangeKind.Structure, 0);
+    }
+
+    // While a sign-out or another account has closed the library's gate, nothing begins that needs the session. What the
+    // last account left would otherwise begin with the next logon, before the library has paused it.
+    internal void SetClosed(bool closed)
+    {
+        lock (_lock)
+        {
+            _closed = closed;
+        }
+
+        Signal();
+    }
+
+    // While downloads wait for Wi-Fi, nothing is fetched: the active one goes back to the queue with what it has
+    // written, and the worker takes only what is left to install. They go on by themselves once the wait ends.
+    internal void SetWaitsForWifi(bool waits)
+    {
+        lock (_lock)
+        {
+            if (_waitsForWifi == waits)
+            {
+                return;
+            }
+
+            _waitsForWifi = waits;
+        }
+
+        StopWhatWaitsForWifi();
+        Signal();
+        Raise(ChangeKind.Structure, 0);
+    }
+
+    // The run fetches again what its check found damaged, so it has not got everything any more.
+    internal void FetchAgain(QueueEntry entry)
+    {
+        Update(entry, ChangeKind.Structure, () => entry.Finishing = false);
+        StopWhatWaitsForWifi();
     }
 
     // The system ends the background task: the active download is paused, and when the app is in the
@@ -384,8 +424,24 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
             waitsFor);
     }
 
+    // A run that has everything only reads it back and installs it, which needs no network. Called without the lock.
+    private void StopWhatWaitsForWifi()
+    {
+        bool waits;
+        lock (_lock)
+        {
+            waits = _waitsForWifi;
+        }
+
+        if (waits)
+        {
+            Track(StopActiveAsync(static entry => !entry.Finishing, StopKind.Requeue, DownloadStopReason.None));
+        }
+    }
+
     // Must be called with the lock held. What the session lacks for the entry: one that runs fetches what Steam granted
-    // it before, until a fetch waits. A commit needs nothing of Steam, and a hold is the nearer reason.
+    // it before, until a fetch waits. A commit needs nothing of Steam, and a hold is the nearer reason. A sign-in stands
+    // before Wi-Fi, because only the player brings it, and Wi-Fi before a connection, which comes with it.
     private DownloadWait WaitOf(QueueEntry entry, SteamSessionStatus steam)
     {
         var waits = entry.Status switch
@@ -394,9 +450,11 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
             EntryStatus.Queued => _holdReasons.Count == 0 && entry.Record.Phase != DownloadPhase.Committing,
             _ => false,
         };
-        return !waits || steam.State == SteamSessionState.LoggedOn ? DownloadWait.None
-            : steam.IsAtRest ? DownloadWait.NewTry
+        return !waits ? DownloadWait.None
             : steam.NeedsSignIn ? DownloadWait.SignIn
+            : _waitsForWifi ? DownloadWait.Wifi
+            : steam.State == SteamSessionState.LoggedOn ? DownloadWait.None
+            : steam.IsAtRest ? DownloadWait.NewTry
             : DownloadWait.Connection;
     }
 

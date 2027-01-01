@@ -201,10 +201,15 @@ public sealed partial class DownloadsPageViewModel : PageViewModel, IRefusalSour
             false => DownloadTexts.NoBackground,
             null => string.Empty,
         };
+        var waitsForWifi = next.Any(static item => item.Download is { WaitsFor: DownloadWait.Wifi });
         List<DownloadGroup> groups =
         [
             new(DownloadGroupKind.Running, string.Empty, running, footer),
-            new(DownloadGroupKind.Next, DownloadTexts.GroupNext, next),
+            new(
+                DownloadGroupKind.Next,
+                DownloadTexts.GroupNext,
+                next,
+                waitsForWifi ? DownloadTexts.WaitsBecauseOfTheSwitch : string.Empty),
             new(DownloadGroupKind.Stopped, DownloadTexts.GroupStopped, stopped),
             new(DownloadGroupKind.Updates, DownloadTexts.GroupUpdates, known),
         ];

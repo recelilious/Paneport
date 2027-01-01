@@ -16,10 +16,30 @@ public sealed class DownloadQueueTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    private static SyntheticDepot Program => new SyntheticDepot().AddFile("bin\\game.exe", 1500, seed: 1);
+
     private static DownloadRecord Queued(SyntheticDepot depot, bool startedByUser = true)
     {
         var record = RunHarness.RecordOf(DownloadKind.Install, depot);
         record.StartedByUser = startedByUser;
+        return record;
+    }
+
+    // A download of which everything is there, as it is when the app ended during its commit.
+    private static async Task<DownloadRecord> ReadyToCommitAsync(RunHarness harness, bool startedByUser)
+    {
+        var depot = Program;
+        harness.Server.Add(depot);
+        var plan = PlanOf(depot);
+        var download = harness.Download;
+        await download.SaveManifestAsync(depot.Version(RunHarness.AppId), depot.Manifest(), Token);
+        using (var staged = download.OpenStaging(plan))
+        {
+            WriteAll(staged, plan, depot);
+        }
+
+        var record = Queued(depot, startedByUser);
+        record.Phase = DownloadPhase.Committing;
         return record;
     }
 
@@ -117,6 +137,56 @@ public sealed class DownloadQueueTests
         Assert.Equal((EntryStatus.Queued, waitsFor, note), (view.Status, view.WaitsFor, view.Note));
     }
 
+    // What only the player can bring stands before the Wi-Fi, and a connection comes with it.
+    [Theory]
+    [InlineData(SteamSessionState.LoggedOn, true, DownloadWait.Wifi, "Waiting for Wi-Fi")]
+    [InlineData(SteamSessionState.Connecting, true, DownloadWait.Wifi, "Waiting for Wi-Fi")]
+    [InlineData(SteamSessionState.Offline, true, DownloadWait.Wifi, "Waiting for Wi-Fi")]
+    [InlineData(SteamSessionState.SignedOut, false, DownloadWait.SignIn, "Sign in to Steam again")]
+    public async Task WithoutWifiADownloadSaysWhatItLacksFirst(
+        SteamSessionState state, bool saved, DownloadWait waitsFor, string note)
+    {
+        using var harness = new RunHarness();
+        harness.Steam.Status = new(state, saved, SteamTransport.None, Problem: null);
+        await using var queue = new DownloadQueue(harness.Env);
+        await queue.AddAsync(Queued(new SyntheticDepot()), Token);
+
+        queue.SetWaitsForWifi(true);
+
+        var view = queue.ViewOf(RunHarness.AppId)!;
+        Assert.Equal((EntryStatus.Queued, waitsFor, note), (view.Status, view.WaitsFor, view.Note));
+
+        // A game that runs is the nearer reason.
+        await using var hold = await queue.HoldAsync("A test holds the queue.", Token);
+        view = queue.ViewOf(RunHarness.AppId)!;
+        Assert.Equal((DownloadWait.None, "A test holds the queue."), (view.WaitsFor, view.Note));
+    }
+
+    // The commit stands behind the download, so the worker has passed that one once the commit is done.
+    [Theory]
+    [InlineData(false, DownloadWait.Wifi)]
+    [InlineData(true, DownloadWait.None)]
+    public async Task WithoutWifiOrBehindAClosedGateOnlyWhatIsLeftToInstallRuns(bool closed, DownloadWait waitsFor)
+    {
+        using var harness = new RunHarness();
+        await using var queue = new DownloadQueue(harness.Env);
+        await queue.LoadAsync(Token);
+        queue.SetWaitsForWifi(!closed);
+        queue.SetClosed(closed);
+        var waiting = Queued(new SyntheticDepot());
+        waiting.AppId = RunHarness.AppId + 100;
+        await queue.AddAsync(waiting, Token);
+
+        await queue.AddAsync(await ReadyToCommitAsync(harness, startedByUser: true), Token);
+        await queue.WhenCommitsDoneAsync(Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        Assert.Single(harness.Saved);
+        var view = Assert.Single(queue.Snapshot());
+        Assert.Equal(
+            (RunHarness.AppId + 100, EntryStatus.Queued, waitsFor), (view.AppId, view.Status, view.WaitsFor));
+        Assert.Equal((0, 0), (harness.Server.ManifestCalls, harness.Server.ChunkCalls));
+    }
+
     [Fact]
     public async Task ACommitThatTheUserDidNotStartFinishesInTheBackground()
     {
@@ -124,23 +194,11 @@ public sealed class DownloadQueueTests
         await using var queue = new DownloadQueue(harness.Env);
         await queue.LoadAsync(Token);
         queue.SetForeground(false);
-        var depot = new SyntheticDepot().AddFile("bin\\game.exe", 1500, seed: 1);
-        harness.Server.Add(depot);
-        var plan = PlanOf(depot);
-        var download = harness.Download;
-        await download.SaveManifestAsync(depot.Version(RunHarness.AppId), depot.Manifest(), Token);
-        using (var staged = download.OpenStaging(plan))
-        {
-            WriteAll(staged, plan, depot);
-        }
 
-        var record = Queued(depot, startedByUser: false);
-        record.Phase = DownloadPhase.Committing;
-
-        await queue.AddAsync(record, Token);
+        await queue.AddAsync(await ReadyToCommitAsync(harness, startedByUser: false), Token);
         await queue.WhenCommitsDoneAsync(Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
 
         Assert.Single(harness.Saved);
-        Assert.Equal(depot.ContentOf("bin\\game.exe"), File.ReadAllBytes(Path.Combine(harness.InstallFolder, "bin", "game.exe")));
+        Assert.Equal(Program.ContentOf("bin\\game.exe"), File.ReadAllBytes(Path.Combine(harness.InstallFolder, "bin", "game.exe")));
     }
 }

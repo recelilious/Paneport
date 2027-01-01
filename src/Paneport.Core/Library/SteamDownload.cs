@@ -27,7 +27,7 @@ public sealed record SteamDownload(uint AppId, string Name, InstallStatus Status
     /// <summary>Gets what it does when it does not fetch, such as waiting for Steam, or why it stopped; null when there is nothing to say.</summary>
     public string? Note { get; init; }
 
-    /// <summary>Gets what of the session it waits for, which <see cref="Note"/> then says.</summary>
+    /// <summary>Gets what of the session it waits for, or that it waits for Wi-Fi, which <see cref="Note"/> then says.</summary>
     public DownloadWait WaitsFor { get; init; }
 
     /// <summary>Gets whether every chunk is written and the files are being checked and moved, which cannot be paused or cancelled.</summary>

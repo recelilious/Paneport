@@ -13,6 +13,7 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
     private readonly Lock _lock = new();
     private readonly List<string> _calls = [];
     private readonly List<bool> _foreground = [];
+    private readonly List<bool> _wifiWaits = [];
     private SteamLibraryState _state = SteamLibraryState.Empty;
 
     public event EventHandler? Changed;
@@ -144,6 +145,26 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
         if (ForegroundFailure is { } failure)
         {
             throw failure;
+        }
+    }
+
+    // Each time that the library heard whether downloads wait for Wi-Fi, and what.
+    public IReadOnlyList<bool> WifiWaits
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _wifiWaits];
+            }
+        }
+    }
+
+    public void SetWaitsForWifi(bool waits)
+    {
+        lock (_lock)
+        {
+            _wifiWaits.Add(waits);
         }
     }
 

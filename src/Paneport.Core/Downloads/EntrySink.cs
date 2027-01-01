@@ -17,6 +17,8 @@ internal sealed class EntrySink(DownloadQueue queue, QueueEntry entry) : IRunSin
 
     public void Finishing() => queue.Update(entry, ChangeKind.Structure, () => entry.Finishing = true);
 
+    public void FetchingAgain() => queue.FetchAgain(entry);
+
     public bool TryBeginCommit() => queue.TryBeginCommit(entry);
 
     public void RecordChanged(DownloadRecord record) => queue.Update(entry, ChangeKind.Structure, () =>

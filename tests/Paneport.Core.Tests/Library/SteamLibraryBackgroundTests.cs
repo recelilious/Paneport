@@ -191,6 +191,54 @@ public sealed class SteamLibraryBackgroundTests
         Assert.Equal(InstallStatus.Paused, library.State.DownloadOf(OtherAppId)!.Status);
     }
 
+    // S8.6.6: the percentage of iOS's own line stands still then, so the line says why. Where the system ends the task,
+    // nothing is paused, and the downloads go on with the app.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhileTheDownloadsWaitForWifiTheTaskSaysSoAndStaysUntilTheSystemEndsIt(bool ends)
+    {
+        await using var workspace = new LibraryWorkspace();
+        OfferTwo(workspace);
+        workspace.LogOn();
+        var library = await workspace.StartAsync(withBackground: true);
+        using var watcher = new StateWatcher(library);
+        var hold = workspace.Server.HoldFrom(1);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await library.InstallAsync(OtherAppId, CancellationToken.None);
+        await hold.WhenEnteredAsync(ChunkFetcher.Workers, Token);
+        library.SetForeground(false);
+
+        library.SetWaitsForWifi(true);
+        await watcher.WhenAsync(static state => state.IsStatus(AppId, InstallStatus.Queued));
+
+        // The state is there a moment before the task hears of it, so one second of the clock could come too early.
+        while (workspace.Background.Reports is not [.., { Title: "Lantern Test App", Subtitle: "Waiting for Wi-Fi" }])
+        {
+            workspace.Clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(5, Token);
+        }
+
+        Assert.Empty(workspace.Background.Finishes);
+        if (ends)
+        {
+            workspace.Background.Expire();
+            await workspace.Background.WhenAsync(static task => task.Finishes.Count == 1, Token);
+            Assert.Equal([InstallStatus.Queued, InstallStatus.Queued], library.State.Downloads.Select(download => download.Status));
+        }
+
+        hold.Release();
+        library.SetWaitsForWifi(false);
+        if (ends)
+        {
+            library.SetForeground(true);
+        }
+
+        await watcher.WhenAsync(static state => state.IsFinished(AppId) && state.IsFinished(OtherAppId));
+        await workspace.Background.WhenAsync(task => task.Finishes.Count == (ends ? 2 : 1), Token);
+        Assert.Equal(ends ? [false, true] : [true], workspace.Background.Finishes);
+    }
+
     [Fact]
     public async Task ADownloadThatRunsWhenTheAppComesToTheForegroundGetsATaskThen()
     {

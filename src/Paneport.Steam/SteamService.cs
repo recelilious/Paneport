@@ -55,7 +55,7 @@ public sealed class SteamService : ISteamService, IDisposable
         _log = log;
         _store = tokens;
         _tokens = new TokenKeeper(new ProtectingTokenStore(tokens, log), log);
-        _session = new SteamSession(connection, _tokens, delays, policy, log);
+        _session = new SteamSession(connection, _tokens, delays, policy, time, log);
         _session.StatusChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
         _session.AccountChanged += (_, _) => TellAccountChanged();
     }
@@ -199,6 +199,7 @@ public sealed class SteamService : ISteamService, IDisposable
         catch (Exception exception)
         {
             _log.Write(LogLevel.Error, "SteamService", $"Deleting the saved sign-in failed with {exception.GetType().Name}.");
+            _session.SetSignOutFailed();
             failure = ExceptionDispatchInfo.Capture(exception);
         }
 
@@ -242,6 +243,12 @@ public sealed class SteamService : ISteamService, IDisposable
     /// on connects and logs on again, because iOS may have closed the socket of the suspended app.
     /// </summary>
     public void NotifyForegroundReturned() => _session.OnForegroundReturned();
+
+    /// <summary>
+    /// Tells the service that the phone's network came back or became another one. A session that works towards a
+    /// connection and has none tries again at once, also after it had given up. It may be called from any thread.
+    /// </summary>
+    public void NotifyNetworkChanged() => _session.OnNetworkChanged();
 
     /// <summary>Cancels a running sign-in and releases the service's resources.</summary>
     public void Dispose()

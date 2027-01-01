@@ -12,7 +12,7 @@ namespace Paneport.DeviceTest.NativePages;
 
 // Opens what the pictures show of downloads while Steam is not there for them (docs/design/native-pages.md section 11):
 // what a tap leads to, which is the sign-in with what comes after it, or a row and a page that wait for the connection;
-// and downloads that wait in the queue, on each page that shows them.
+// and downloads that wait in the queue, also for Wi-Fi, on each page that shows them.
 internal static class DownloadPictures
 {
     public const string SignIn = "sign-in-download";
@@ -30,7 +30,7 @@ internal static class DownloadPictures
     // A sign-in is kept, and the try to connect never ends.
     public static bool Waits(string name) => name is Shelf or Title;
 
-    // What the downloads in the queue lack of the session.
+    // What the downloads in the queue lack.
     public static DownloadWait LackOf(string name)
     {
         string[] pages = [WaitingOnTheShelf, WaitingInTheList, WaitingOnThePage];
@@ -41,6 +41,7 @@ internal static class DownloadPictures
             "sign-in" => DownloadWait.SignIn,
             "connecting" => DownloadWait.Connection,
             "out-of-reach" => DownloadWait.NewTry,
+            "wifi" => DownloadWait.Wifi,
             _ => DownloadWait.None,
         };
     }

@@ -198,6 +198,31 @@ public sealed class DownloadsPageTests
         Assert.Equal(("Pause", "Cancel download"), (item.ActionText, Assert.Single(item.Menu).Text));
     }
 
+    // One that ran stands among the next ones then, without its bar, so its line says how far it is. It goes on by
+    // itself, and the group says what that takes and where the switch is.
+    [Fact]
+    public async Task DownloadsThatWaitForWifiSayHowFarTheyAreAndWhereTheSwitchIs()
+    {
+        var (fixture, page) = await ShowAsync();
+
+        fixture.Publish(
+            [Absent],
+            SteamSamples.Waiting(Download(InstallStatus.Queued, 0.4), DownloadWait.Wifi),
+            SteamSamples.Waiting(SteamSamples.Download(Id + 1, "Paper Kite", InstallStatus.Queued, 0), DownloadWait.Wifi));
+
+        var group = Assert.Single(page.Groups);
+        Assert.Equal(["Waiting for Wi-Fi · 40%", "Waiting for Wi-Fi"], group.Rows.Select(row => row.Line));
+        Assert.Equal(
+            "They go on once there is Wi-Fi and Paneport is open. To use cellular data, turn off \"Download on Wi-Fi "
+                + "only\" in the settings.",
+            group.Footer);
+        Assert.All(group.Rows, row => Assert.False(row.HasAction));
+        Assert.Equal(["Pause", "Cancel download"], group.Rows[0].Menu.Select(entry => entry.Text));
+
+        fixture.Publish([Absent], Download(InstallStatus.Queued, 0.4));
+        Assert.Equal(("Queued · 40%", string.Empty), (Item(page).Line, Assert.Single(page.Groups).Footer));
+    }
+
     [Theory]
     [MemberData(nameof(Lines))]
     public async Task ARowSaysWhereItsDownloadStands(
@@ -480,15 +505,23 @@ public sealed class DownloadsPageTests
         Assert.Contains("sync", fixture.Library.Calls);
     }
 
-    // Steam refused the logon, or another client took the session: nothing connects again by itself.
+    // Steam refused the logon, another client took the session, or the player opened a new sign-in and left it:
+    // nothing connects again by itself. The last one signed out, and the sign-in could not be deleted.
     [Theory]
-    [InlineData(true, "Made up.", 1)]
-    [InlineData(true, null, 0)]
-    [InlineData(false, "Made up.", 0)]
-    public async Task PullingTheListDownConnectsAgainAfterASessionThatEnded(bool saved, string? problem, int resumes)
+    [InlineData(true, "Made up.", false, 1)]
+    [InlineData(true, null, false, 1)]
+    [InlineData(false, "Made up.", false, 0)]
+    [InlineData(true, null, true, 0)]
+    public async Task PullingTheListDownConnectsAgainWithAKeptSignIn(
+        bool saved, string? problem, bool signOutFailed, int resumes)
     {
         var (fixture, page) = await ShowAsync();
-        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { SignInSaved = saved, Problem = problem };
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with
+        {
+            SignInSaved = saved,
+            Problem = problem,
+            SignOutFailed = signOutFailed,
+        };
 
         await page.RefreshCommand.ExecuteAsync(null);
 

@@ -23,6 +23,9 @@ public sealed class SteamFlowTests : IAsyncDisposable
 
     private readonly SteamFlow _flow = new();
 
+    // As in the app, the page works on one thread. On two, an older drawing could end after a newer one and stay.
+    public SteamFlowTests() => _flow.Dispatcher.KeepsAwaits = true;
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public async ValueTask DisposeAsync() => await _flow.DisposeAsync();

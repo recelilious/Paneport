@@ -45,7 +45,7 @@ public sealed class FileSettingsStoreTests
 
         await store.SaveAsync(German, TestContext.Current.CancellationToken);
 
-        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40,\n  \"shelfView\": \"list\",\n  \"shelfSource\": \"all\",\n  \"shelfShowsTools\": false,\n  \"developerMode\": false,\n  \"preparationWorked\": false,\n  \"touchMouseExplained\": false,\n  \"keyboardAtTheTop\": false,\n  \"keyboardOpacity\": 85,\n  \"prefixesNoted\": false\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\",\n  \"heatPreset\": \"balanced\",\n  \"heatNormalRate\": 80,\n  \"heatHighRate\": 40,\n  \"shelfView\": \"list\",\n  \"shelfSource\": \"all\",\n  \"shelfShowsTools\": false,\n  \"downloadsOnWifiOnly\": true,\n  \"developerMode\": false,\n  \"preparationWorked\": false,\n  \"touchMouseExplained\": false,\n  \"keyboardAtTheTop\": false,\n  \"keyboardOpacity\": 85,\n  \"prefixesNoted\": false\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
     }
 
     [Theory]
@@ -160,6 +160,38 @@ public sealed class FileSettingsStoreTests
         using var store = new FileSettingsStore(Folder, files, log);
 
         Assert.Equal(German, await store.LoadAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(log.Lines);
+    }
+
+    [Fact]
+    public async Task ThatDownloadsMayUseCellularDataRoundTrips()
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+        var settings = German with { DownloadsOnWifiOnly = false };
+
+        await store.SaveAsync(settings, TestContext.Current.CancellationToken);
+
+        Assert.Contains("\"downloadsOnWifiOnly\": false", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal(settings, await store.LoadAsync(TestContext.Current.CancellationToken));
+    }
+
+    // A file from before the switch has no word of it.
+    [Theory]
+    [InlineData("")]
+    [InlineData(", \"downloadsOnWifiOnly\": \"false\"")]
+    [InlineData(", \"downloadsOnWifiOnly\": null")]
+    public async Task DownloadsKeepToWifiUntilThePlayerTurnsThatOff(string members)
+    {
+        var files = new FakeFileSystem();
+        files.SetContent(FilePath, Encoding.UTF8.GetBytes("{\"version\": 1, \"locale\": \"de-DE\"" + members + "}"));
+        var log = new RecordingLog();
+        using var store = new FileSettingsStore(Folder, files, log);
+
+        var settings = await store.LoadAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(German, settings);
+        Assert.True(settings.DownloadsOnWifiOnly);
         Assert.Empty(log.Lines);
     }
 

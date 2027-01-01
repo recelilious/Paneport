@@ -83,6 +83,10 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
     {
     }
 
+    public void SetWaitsForWifi(bool waits)
+    {
+    }
+
     public bool KeptRunning => false;
 
     private sealed class Hold(FakeSteamLibrary library) : IAsyncDisposable

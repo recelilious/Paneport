@@ -251,6 +251,41 @@ public sealed class SteamLibrarySignInTests
         Assert.Equal((InstallAnswer.Accepted, InstallAnswer.Accepted), (await resuming, await installing));
     }
 
+    // What the last account left is still in the queue when the next one is logged on.
+    [Fact]
+    public async Task NoDownloadOfTheLastAccountBeginsWithTheNextOne()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (library, watcher) = await WithAPausedDownloadAsync(workspace);
+        using var _ = watcher;
+        workspace.SetSession(SteamSessionState.LoggingOn);
+        await library.ResumeAsync(OtherAppId, Token);
+        using var reached = new ManualResetEventSlim();
+        using var goesOn = new ManualResetEventSlim();
+        var stopped = 0;
+        library.Changed += (_, _) =>
+        {
+            if (Interlocked.Exchange(ref stopped, 1) == 0)
+            {
+                reached.Set();
+                goesOn.Wait(TimeSpan.FromSeconds(30));
+            }
+        };
+        var hold = workspace.Server.HoldFrom(1);
+
+        workspace.Steam.RaiseAccountChanged();
+        Assert.True(reached.Wait(TimeSpan.FromSeconds(30), Token));
+        workspace.LogOn();
+
+        await Assert.ThrowsAsync<TimeoutException>(
+            () => hold.WhenEnteredAsync(1, Token).WaitAsync(TimeSpan.FromMilliseconds(300), Token));
+        goesOn.Set();
+        var left = (await watcher.WhenAsync(
+            static state => state.DownloadOf(OtherAppId) is { Status: InstallStatus.Paused })).DownloadOf(OtherAppId)!;
+        Assert.Equal("Signed out of Steam", left.Note);
+        hold.Release();
+    }
+
     // A page hears of the logon in the same moment as the library does, and may be the first.
     [Fact]
     public async Task ARequestBeforeTheLibraryHasHeardOfTheLogonIsAccepted()

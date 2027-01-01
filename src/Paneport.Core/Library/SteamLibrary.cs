@@ -161,6 +161,9 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
     }
 
     /// <inheritdoc />
+    public void SetWaitsForWifi(bool waits) => _queue.SetWaitsForWifi(waits);
+
+    /// <inheritdoc />
     public bool KeptRunning => _background.KeptRunning;
 
     /// <inheritdoc />
@@ -298,7 +301,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             }
 
             // Inside the lock: a sign-out that begins now closes the gate after this.
-            _sync.Open();
+            OpenGate();
         }
 
         _ = _sync.Request();

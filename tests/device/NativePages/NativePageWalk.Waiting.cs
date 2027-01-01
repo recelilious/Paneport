@@ -11,14 +11,16 @@ using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// The walk's part on downloads that wait in the queue while the session is not there (docs/design/native-pages.md
-// section 11). Each says what it lacks, and where only the player can bring that, its button does.
+// The walk's part on downloads that wait in the queue while the session or the Wi-Fi is not there
+// (docs/design/native-pages.md section 11). Each says what it lacks, and where only the player can bring that, its
+// button does.
 internal sealed partial class NativePageWalk
 {
     private async Task BringWhatTheDownloadsLackAsync()
     {
         var all = steam.State;
         TapTab(FrameTabKind.Downloads);
+        await WaitForWifiAsync(all);
         await ConnectOnceMoreAsync(all);
         await SignInFromTheQueueAsync(all);
         await SignInFromThePageAsync(all);
@@ -38,6 +40,20 @@ internal sealed partial class NativePageWalk
             () => PagesDiffer(1) ?? AskedTwiceDiffers($"resume {running}") ?? StripDiffers(true)
                 ?? (RowOf(running)?.Action == ShelfAction.ShowDownload ? ShelfDiffers() : "the row still asks"),
             "The shelf once its downloads go on");
+    }
+
+    // What ran stands among the next ones, and the group says when they go on and where the switch is.
+    private async Task WaitForWifiAsync(SteamLibraryState all)
+    {
+        Lack(DownloadWait.Wifi, all);
+        await UntilAsync(
+            () => GroupOf(DownloadGroupKind.Next) is var next
+                && (next.Rows.Count != 3 || next.Footer != DownloadTexts.WaitsBecauseOfTheSwitch)
+                    ? $"{next.Rows.Count} rows stand over \"{next.Footer}\""
+                    : DownloadsDiffer(groups: 3),
+            "The downloads that wait for Wi-Fi");
+        Lack(DownloadWait.None, all);
+        await UntilAsync(() => WaitsDiffer(DownloadWait.None), "The downloads once there is Wi-Fi");
     }
 
     // While the app connects, the rows say so and ask for nothing. Once it has given up, a tap has it try again.
@@ -99,7 +115,7 @@ internal sealed partial class NativePageWalk
             () => PagesDiffer(1) ?? WaitsDiffer(DownloadWait.None), "The downloads after the title's page");
     }
 
-    // The session lacks this, which what runs and waits then says. With nothing lacking all goes on.
+    // What runs and waits lacks this and says so, and the session is as that needs it. With nothing lacking all go on.
     private void Lack(DownloadWait wait, SteamLibraryState all)
     {
         Session.Say(SampleSteamService.Lacking(wait));

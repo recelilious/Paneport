@@ -2186,13 +2186,19 @@ jobs:
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
-    # The two long steps have limits of their own, which add up to 158 minutes, and the steps before
-    # them take under 10.
-    timeout-minutes: 175
+    # The two long steps have limits of their own, which add up to 158 minutes, and so has the wait
+    # before them with 8. The other steps take under 10.
+    timeout-minutes: 180
     concurrency:
       group: pages-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
+      # Before anything is installed, so that Spotlight never indexes the SDK's packs. mdutil(1) needs root.
+      - name: Turn the indexing of Spotlight off
+        continue-on-error: true
+        timeout-minutes: 3
+        run: sudo -n mdutil -a -i off
+
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2236,6 +2242,16 @@ jobs:
           dotnet build tests/device/Paneport.DeviceTest.csproj -c Release --no-restore \
             -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER" \
             -p:PaneportRunUrl="$RUN_URL"
+
+      # GitHub hands a Mac out right after its start, when macOS has work of its own, and the build adds to
+      # it. A simulated iPhone that starts meanwhile can bring the whole Mac to a stop: of the first 32
+      # walks of this job, 16 were slow, failed or lost the Mac, against 3 of 25 at the end of the ios job,
+      # half an hour after its start (2026-12-29 to 2027-01-01). The wait fails nothing.
+      - name: Wait until the Mac is no longer busy (eng/mac/wait-for-idle-mac.sh)
+        if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        run: eng/mac/wait-for-idle-mac.sh
 
       # The script plants six broken pages first, each of which must fail the walk and be named, and
       # then walks the real ones. Its verdict is the app's final line within a time limit.

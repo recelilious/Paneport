@@ -79,6 +79,7 @@ Back to the [development plan](../development-plan.md).
 | S8.6.4 | The choice and the start without Steam | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.6.5 | The page of such a game | Small | In progress: only the run on the iPhone is left | `feat/m8-6-without-steam` | 2026-12-31 |
 | S8.6.6 | Warn before a start instead of refusing it | Small | In progress: only the run on the iPhone is left | `feat/s8-6-6-steam`, `feat/s8-6-6-added`, `feat/m8-6-choose-on-the-button`, `feat/m8-6-sign-in-on-the-button` | 2026-12-31 |
+| S8.6.7 | A message at the start can be answered, and old programs show their letters | Small | In progress: only the run on the iPhone is left | `feat/s8-6-7-first-picture`, `feat/s8-6-7-phone-language` | 2027-01-01 |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
@@ -1458,7 +1459,7 @@ Back to the [development plan](../development-plan.md).
 | Depends on | M7.2, M8.3; S8.5.3 and S8.5.5 of M8.5, whose pages it changes |
 | Size | M |
 | Branch | One for each Small stage, `feat/s8-6-<n>-<summary>`; the contracts and the design on `feat/m8-6-without-steam` |
-| Decisions needed | None left. recelilious chose the direction and accepted C-0007 1.8 and C-0008 1.9 on 2026-12-31, and on the same day asked for fewer refusals and accepted C-0007 1.9 and C-0008 1.11 for it (S8.6.6). If Steam's launch options name one program for hardly any game, the rule on them comes back to recelilious before S8.6.3 ships. |
+| Decisions needed | None left. recelilious chose the direction and accepted C-0007 1.8 and C-0008 1.9 on 2026-12-31, and on the same day asked for fewer refusals and accepted C-0007 1.9 and C-0008 1.11 for it (S8.6.6). On 2027-01-01 they accepted C-0008 1.12 and the phone's language for programs (S8.6.7). If Steam's launch options name one program for hardly any game, the rule on them comes back to recelilious before S8.6.3 ships. |
 | Design document | [start-without-steam.md](../start-without-steam.md) |
 
 **Goal.** Let the player try a game from Steam without Steam. The game runs as Steam installed it, finds no Steam, and decides itself whether it goes on. For this the phone learns from Steam which program starts a game and whether the game has CEG, which also opens the games that have no Steam file at all.
@@ -1467,6 +1468,7 @@ Back to the [development plan](../development-plan.md).
 
 - In: what Steam says of a game, kept beside its manifests; the comparison of the program files with the manifests; the values `ceg` and the program for a game without a reviewed entry; the player's choice for one game at a time, the checks before each such start, the page and its texts.
 - In since S8.6.6: a game with SteamStub or CEG, or one for which they cannot be ruled out, which may be tried like the others; the program that the player chooses; the added games, which are refused only when a file of the Steam API is in them; what the app says after a start that failed.
+- In since S8.6.7: a finger as the mouse until the first picture, and the phone's language for programs whose language nobody chose. Both hold for every game.
 - Out: anything that stands in Steam's place (C-0007 section 5); an added game with a file of the Steam API in it; arguments for a program; cloud saves; a look at drive `C:` and the registry.
 
 **Read first.**
@@ -1492,6 +1494,7 @@ Back to the [development plan](../development-plan.md).
 | S8.6.4 | The player's choice, the start without Steam, and the sentence after a quick end | `src/Paneport.Core`, `compat/schema`, `tools/` | S8.6.2, S8.6.3 | Unit tests of the decision, the start and its guarantees; the compatibility check with a failing fixture |
 | S8.6.5 | The page: the switch, the question, the lines, the pictures, and the documents | `src/Paneport.Core`, `src/Paneport.iOS`, `tests/device`, `docs/` | S8.6.4 | View model tests, pictures and a walk. On the iPhone: the list below |
 | S8.6.6 | Warn before a start instead of refusing it: a game with copy protection, a game without a known program, the added games, and the likely causes after a start that failed | `src/Paneport.Core`, `src/Paneport.UI`, `tests/device`, `docs/` | S8.6.5; C-0007 1.9, C-0008 1.11 | Unit tests of the decision and of what stays refused; pictures and a walk. On the iPhone: the list below |
+| S8.6.7 | A message at the start can be answered: a finger is the mouse until the first picture, and a likely cause is named after a longer wait. Programs whose language nobody chose take the phone's | `src/Paneport.Core`, `src/Paneport.iOS`, `docs/` | S8.6.6; C-0008 1.12 for the first half | Unit tests of both; a walk in the simulator. On the iPhone: the list below |
 
 **Order.** S8.6.1 and S8.6.2 change no launch rule, share no file and are written side by side. S8.6.1 goes to the iPhone first, because a game that is downloaded without it has to be downloaded again, and because its lines in the log show whether Steam's words are the ones that the design assumes. S8.6.3 follows S8.6.1, and S8.6.4 follows both. The page can be written beside S8.6.4, with stand-ins.
 
@@ -1510,8 +1513,9 @@ Back to the [development plan](../development-plan.md).
 9. After S8.6.6: what a game with copy protection does without Steam, and whether what the app says after it fits.
 10. A game whose program Steam does not name: whether the list of its programs is short enough to choose from, and whether the chosen one starts.
 11. An added game that starts without a question, and one with a missing library, whose name the app says.
+12. After S8.6.7: a message box at the start that a finger closes, and an old program in the phone's language with its letters right.
 
-**Done when.** The six Small stages are merged, the points above are answered on the phone or marked as open, and the change meets the definition of done in C-0012 section 1.
+**Done when.** The seven Small stages are merged, the points above are answered on the phone or marked as open, and the change meets the definition of done in C-0012 section 1.
 
 **Risks and fallbacks.**
 
@@ -1557,4 +1561,12 @@ Back to the [development plan](../development-plan.md).
   - **Reviewed once.** No game starts while the list does not have it, and the question before the first try stays. One point of medium weight, repaired: while the app started and had yet to look for a kept sign-in, the page asked for a new one, and a start from the shelf got lost. With it, the session says "connecting" on the whole way to a logon, also while it changes the server, and a start that waits is given up once the player turns to a question of the page.
   - **Found beside it and not changed.** Download, Update, Resume and Try again answer a player who is signed out only with a sentence: on the game's page, on the shelf and among the downloads.
   - **Verification.** Unit tests on Windows: no kept sign-in, a kept one while the app starts and connects, one without a connection, a list that cannot be read, and the way from the page to the sign-in and back. In the simulator (run 53050967422): both new pages in both languages, the one without a connection also with larger texts, the walk over the start without Steam, which now signs in from the page of a game, comes back to it, and connects again, and the walks over the first start and over a start and an end. The run before it (53042615607) lost its Mac and says nothing.
+  - **Not yet verified on device.** All of it.
+- **2027-01-01 (UTC), branches `feat/s8-6-7-first-picture`, `feat/s8-6-7-phone-language` and `work/batch-22`: S8.6.7, a message at the start can be answered, and old programs show their letters.** Claude Sonnet 5.6 wrote the two halves side by side, on 2026-12-31. Claude Opus 5.6 checked, repaired and joined them.
+  - **Why.** The steps for the phone were walked through in the code before anyone tried them. A game that fails at its start shows a message box of Windows, and beside the usual gamepad on the screen a finger did nothing on its button. An old Chinese or Japanese program showed broken letters until the player had found the setting of its language, although it runs well on a PC in that language. recelilious accepted both changes and C-0008 1.12.
+  - **Done.** Until the first picture of a game a finger is the mouse, whatever the switch "Disable the touch mouse" says. Where a program showed no picture and ended with another code than 0, a likely cause is named for five minutes instead of one, because the player reads the message first. A program whose language nobody chose runs in the phone's, where the app offers it. The page of the defaults says which one that is. A new download from Steam takes the files of that language, and an installed game keeps its own.
+  - **Checked once.** No fault of high or medium weight. Repaired were a wrong sentence of the design, and the finger of a preset whose mouse only buttons click, which moved the pointer and clicked nothing on the message.
+  - **Decided on the way.** A program that draws with GDI alone never presents, so a finger stays its mouse for the whole session. A phone in an English other than that of the United Kingdom keeps the English of the United States, as before. The Dock's tries keep it too, because their results are compared.
+  - **Left.** A message box that comes after the first picture. For it the Wine fork's driver would have to say that a window stands above the game's.
+  - **Verification.** Unit tests on Windows, and on Linux in the pull request; each new rule was broken on purpose, and each time a test failed.
   - **Not yet verified on device.** All of it.

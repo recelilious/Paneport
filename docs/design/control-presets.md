@@ -115,7 +115,7 @@ The merged settings (`EffectiveControlPresets`, [compat-db.md](compat-db.md) sec
 
 | While the game runs | A finger on the picture |
 |---|---|
-| The app's keyboard is open, or the user has turned the controls off, or the game has shown no picture yet (S8.6.7) | The mouse, as the preset says (section 14), whatever `touchMouse` says (C-0008 section 7; the case of the picture waits for C-0008 1.12). A preset whose mouse is off counts as one that points, with tap and hold. One that only buttons click is clicked by tap and hold, because these buttons are away then, or send a gamepad |
+| The app's keyboard is open, or the user has turned the controls off, or the game has shown no picture yet (S8.6.7) | The mouse, as the preset says (section 14), whatever `touchMouse` says (C-0008 section 7). A preset whose mouse is off counts as one that points, with tap and hold. One that only buttons click is clicked by tap and hold, because these buttons are away then, or send a gamepad |
 | Else, the preset sends a gamepad alone, and `touchMouse` is off | Nothing. The first time that this happens to a player, a notice says where the switch is, and never again (`touchMouseExplained` in the app's settings) |
 | Else | The mouse, as the preset says, which can be none for a preset that sends more than a gamepad. Where the menu offers the switch, none counts as pointing, with tap and hold |
 

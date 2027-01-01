@@ -80,7 +80,7 @@ internal static class NativePageShow
 
     private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
         || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name)) || FilePictures.Has(Upright(name))
-        || GamePictures.Has(Upright(name)) || PresetPictures.Has(Upright(name))
+        || GamePictures.Has(Upright(name)) || PresetPictures.Has(Upright(name)) || DownloadPictures.Has(Upright(name))
         || Upright(name) is "shelf" or "scrolled" or "covers" or "covers-end" or "empty" or "search" or "nothing-found"
             or "walk";
 
@@ -201,6 +201,11 @@ internal static class NativePageShow
         else if (TitlePictures.Has(name))
         {
             await TitlePictures.OpenAsync(name, frame, controller);
+        }
+
+        if (DownloadPictures.Has(name))
+        {
+            await DownloadPictures.OpenAsync(name, frame, controller);
         }
 
         if (SettingsPictures.Has(name))

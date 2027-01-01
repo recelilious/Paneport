@@ -1,0 +1,11 @@
+= d3d10: an x86-64 build
+= d3d10: gaps: gap-view-released: drawing
+~ info: gap-view-released: references: the texture [0-9]+, its view [0-9]+, a texture without a view [0-9]+
+= d3d10: gaps: gap-view-released: wrong
+= d3d10: gaps: gap-predicate: drawing
+~ info: gap-predicate: CreatePredicate gave 0x[0-9A-F]{8}
+= d3d10: gaps: gap-predicate: left out
+= d3d10: gaps: gap-statistics: drawing
+~ info: gap-statistics: GetDataSize [0-9]+, the structure 64
+= d3d10: gaps: gap-statistics: wrong
+= result: pass

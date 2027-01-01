@@ -1,0 +1,11 @@
+= stages: an x86-64 build
+~ info: feature level 1[12]_[01]
+= stages: stream: drawing
+= stages: stream: into a buffer: drawing
+= stages: stream: into a buffer: pass
+= stages: stream: as vertices: drawing
+= stages: stream: as vertices: pass
+= stages: stream: feeding itself: drawing
+= stages: stream: feeding itself: pass
+= stages: stream: pass
+= result: pass

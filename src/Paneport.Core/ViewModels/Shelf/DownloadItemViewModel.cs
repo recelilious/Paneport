@@ -128,7 +128,7 @@ public sealed partial class DownloadItemViewModel : ObservableObject
         Progress = 0;
         AmountText = PercentText = string.Empty;
         Line = update.Line;
-        Offer(ShelfAction.Update);
+        Offer(update.Action);
         Menu = [];
     }
 

@@ -1,0 +1,1 @@
+{"program": "direct2d.exe", "architecture": "x86", "arguments": ["--survive", "gaps"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "x86_direct2d_gaps.txt"}

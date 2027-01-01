@@ -67,6 +67,12 @@ internal sealed class SteamTitleSide : TitleSide
     public override TitleState Read()
     {
         var state = Button();
+        if (_model.WaitsForSteam
+            && state.Action is TitleAction.Download or TitleAction.Update or TitleAction.Resume or TitleAction.Retry)
+        {
+            state = state with { CanAct = false, IsBusy = true, Line = LibraryTexts.ConnectingToSteam };
+        }
+
         // An update's total is only what it writes, not the size of the game.
         var size = _model.IsOnDevice
             ? _model.HeldTitle?.Size
@@ -232,7 +238,12 @@ internal sealed class SteamTitleSide : TitleSide
 
         if (!_model.IsKnown)
         {
-            return new(TitleAction.None, string.Empty, CanAct: false) { Line = _model.MissingText };
+            return BringTheList(
+                    _model.MissingFrom,
+                    new(TitleAction.Download, ShelfTexts.Download, CanAct: false) { ActionLabel = ShelfTexts.DownloadOf(Name) },
+                    LibraryTexts.SignInToInstall,
+                    LibraryTexts.SteamNotReached)
+                ?? new(TitleAction.None, string.Empty, CanAct: false) { Line = _model.MissingText };
         }
 
         if (_model.HeldDownload is { } download && DownloadButton(download) is { } downloading)
@@ -305,7 +316,12 @@ internal sealed class SteamTitleSide : TitleSide
             // where the model's headline is that of a refused start.
             if (!offer.IsInLibrary)
             {
-                return WithoutTheList(offer.List);
+                return BringTheList(
+                        offer.List,
+                        Start(canAct: false, string.Empty),
+                        TitlePageTexts.SignInToTry,
+                        TitlePageTexts.ListOutOfReach)
+                    ?? Start(canAct: false, LaunchTexts.NotInSteamLibrary);
             }
 
             // The button asks first. While the flow is not free, the line says why.
@@ -335,21 +351,20 @@ internal sealed class SteamTitleSide : TitleSide
             : Start(canAct: false, WhyNot());
     }
 
-    // The button does what brings the list. Only where no sign-in is kept does it ask for one.
-    private TitleState WithoutTheList(ListAnswer list) => list switch
-    {
-        ListAnswer.SignedOut => new(TitleAction.SignIn, LibraryTexts.SignInToSteam, CanAct: true)
+    // The button does what brings the list, or it is the grey one while that is on its way. Only where no sign-in is
+    // kept does it ask for one. Null when the list is there.
+    private static TitleState? BringTheList(ListAnswer? list, TitleState grey, string toSignIn, string outOfReach) =>
+        list switch
         {
-            Line = TitlePageTexts.SignInToTry,
-        },
-        ListAnswer.Connecting => Start(canAct: false, LibraryTexts.ConnectingToSteam) with { IsBusy = true },
-        ListAnswer.Reading => Start(canAct: false, LibraryTexts.ReadingFromSteam) with { IsBusy = true },
-        ListAnswer.OutOfReach => new(TitleAction.AskSteamAgain, CommonTexts.TryAgain, CanAct: true)
-        {
-            Line = TitlePageTexts.ListOutOfReach,
-        },
-        _ => Start(canAct: false, LaunchTexts.NotInSteamLibrary),
-    };
+            ListAnswer.SignedOut => new(TitleAction.SignIn, LibraryTexts.SignInToSteam, CanAct: true) { Line = toSignIn },
+            ListAnswer.Connecting => grey with { IsBusy = true, Line = LibraryTexts.ConnectingToSteam },
+            ListAnswer.Reading => grey with { IsBusy = true, Line = LibraryTexts.ReadingFromSteam },
+            ListAnswer.OutOfReach => new(TitleAction.AskSteamAgain, CommonTexts.TryAgain, CanAct: true)
+            {
+                Line = outOfReach,
+            },
+            _ => null,
+        };
 
     private TitleState? DownloadButton(SteamDownload download)
     {

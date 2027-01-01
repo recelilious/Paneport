@@ -95,7 +95,8 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
     // For tests, which report to the running work.
     internal FileDesk Desk => _desk;
 
-    // The reading that the latest return or work started, which nothing else awaits; tests do.
+    // The readings that returns and works started, which nothing else awaits; tests do. A newer one shows in place of
+    // an older one and does not end it, so this ends with the last of them.
     internal Task Reading { get; private set; } = Task.CompletedTask;
 
     /// <inheritdoc/>
@@ -111,7 +112,7 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
         OnPropertyChanged(nameof(Refusal));
         if (_loaded)
         {
-            Reading = ReadAsync(CancellationToken.None);
+            ReadAgain();
         }
     }
 
@@ -338,7 +339,9 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
 
     private void ShowBar() => Bar = FileBar.Of(_desk, _loaded && _changeable ? _put : null);
 
-    private void OnStale(object? sender, EventArgs e) => Reading = ReadAsync(CancellationToken.None);
+    private void OnStale(object? sender, EventArgs e) => ReadAgain();
+
+    private void ReadAgain() => Reading = Task.WhenAll(Reading, ReadAsync(CancellationToken.None));
 
     private void OnDeskChanged(object? sender, PropertyChangedEventArgs e)
     {

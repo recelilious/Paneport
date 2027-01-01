@@ -137,7 +137,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
           perl -e 'alarm 60; exec @ARGV' xcrun simctl shutdown all || true
-          eng/mac/take-native-pictures.sh --budget 540 --pages title-signed-out,title-out-of-reach,title-without-steam \
+          eng/mac/take-native-pictures.sh --budget 540 --pages sign-in-download,shelf-connecting,title-connecting \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 
@@ -160,7 +160,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/walks"
           perl -e 'alarm 60; exec @ARGV' xcrun simctl shutdown all || true
-          eng/mac/take-native-pictures.sh --budget 540 --pages without-steam-walk,first-start-walk,play-walk \
+          eng/mac/take-native-pictures.sh --budget 540 --pages without-steam-walk,walk,first-start-walk \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/walks" 2>&1 | tee "$RUNNER_TEMP/walks/log.txt"
 

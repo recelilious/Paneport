@@ -23,6 +23,7 @@ public sealed partial class ShelfRowViewModel : ObservableObject
     private DateOnly _today;
     private string? _searchName;
     private int _coverRound;
+    private bool _waits;
 
     internal ShelfRowViewModel(ShelfCatalog catalog, TitleId id)
     {
@@ -96,6 +97,9 @@ public sealed partial class ShelfRowViewModel : ObservableObject
 
     internal bool IsOther { get; private set; }
 
+    // Whether an update is known and not started, also while a tap on it waits for Steam.
+    internal bool OffersUpdate { get; private set; }
+
     internal DateTimeOffset? LastUsed => _use.Latest;
 
     // The place among the downloads of a title that is not on the phone, which orders the second group.
@@ -126,8 +130,9 @@ public sealed partial class ShelfRowViewModel : ObservableObject
         var onDevice = IsOnDevice(title);
         place = onDevice ? int.MaxValue : place;
         var coverRound = _catalog.CoverRound;
+        var waits = _catalog.WaitsForSteam(title.AppId);
         if (ReferenceEquals(title, _steam) && finishing == _finishing && written == _written && place == Place
-            && use == _use && today == _today && coverRound == _coverRound)
+            && use == _use && today == _today && coverRound == _coverRound && waits == _waits)
         {
             return false;
         }
@@ -145,6 +150,7 @@ public sealed partial class ShelfRowViewModel : ObservableObject
         IsOther = isOther;
         Place = place;
         _coverRound = coverRound;
+        _waits = waits;
         Rename(name);
         Cover = _catalog.CoverOf(title);
 
@@ -242,6 +248,12 @@ public sealed partial class ShelfRowViewModel : ObservableObject
 
     private void Offer(string line, ShelfAction action, int percent = 0)
     {
+        OffersUpdate = action == ShelfAction.Update;
+        if (_waits && action is ShelfAction.Download or ShelfAction.Update or ShelfAction.Resume or ShelfAction.Retry)
+        {
+            (line, action) = (LibraryTexts.ConnectingToSteam, ShelfAction.None);
+        }
+
         Line = Local is { IsBuiltIn: false } ? ShelfTexts.AddedLine(line) : line;
         ShortLine = line;
         Action = action;

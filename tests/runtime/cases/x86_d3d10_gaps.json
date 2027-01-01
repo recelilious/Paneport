@@ -1,0 +1,1 @@
+{"program": "d3d10_draws.exe", "architecture": "x86", "arguments": ["--survive", "gaps"], "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "x86_d3d10_gaps.txt"}

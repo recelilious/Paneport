@@ -236,24 +236,25 @@ public sealed partial class FileManager
                     var whole = writes ? layout.Bytes : plan.Work == FileWork.Delete ? layout.Files : layout.Steps.Count;
                     tell(writes ? whole : 0, whole);
                     run ??= _runs.New();
-                    run.Commit(JournalOf(plan.Work, layout, run), count =>
-                    {
-                        renamed = count;
-                        if (plan.Work is FileWork.Move or FileWork.Rename)
-                        {
-                            // A rename that makes way for another counts with it.
-                            tell(Math.Min(count, whole), whole);
-                        }
-                    });
 
                     // The files that a move brings into an added title from elsewhere keep their old times,
                     // by which they would count as what the title came with (save-export.md section 9.2).
                     // A move within the title keeps them, or the title's own files would look written.
-                    if (plan.Work == FileWork.Move && plan.Request.Target?.Place is { Kind: FilePlaceKind.AddedTitle } into
-                        && into.Id != plan.Request.Items[0].Place.Id)
-                    {
-                        DateNow(layout);
-                    }
+                    var dates = plan.Work == FileWork.Move
+                        && plan.Request.Target?.Place is { Kind: FilePlaceKind.AddedTitle } into
+                        && into.Id != plan.Request.Items[0].Place.Id;
+                    run.Commit(
+                        JournalOf(plan.Work, layout, run),
+                        count =>
+                        {
+                            renamed = count;
+                            if (plan.Work is FileWork.Move or FileWork.Rename)
+                            {
+                                // A rename that makes way for another counts with it.
+                                tell(Math.Min(count, whole), whole);
+                            }
+                        },
+                        dates ? () => DateNow(layout) : null);
                 }
             }
 

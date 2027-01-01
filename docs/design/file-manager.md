@@ -6,7 +6,7 @@
 
 Back to the [design index](README.md).
 
-This document records the rules of the file manager and its work on files, as `src/Paneport.Core/Files/` has them (stage S8.5.9). It applies C-0004 1.11 section 4, "File manager". Where this document and a contract differ, the [contracts](../contracts/README.md) win. The pages over these rules are in [native-pages.md](native-pages.md) section 24; opening a text file and starting a program from a file come later.
+This document records the rules of the file manager and its work on files, as `src/Paneport.Core/Files/` has them (stage S8.5.9). It applies C-0004 1.11 section 4, "File manager", and what 1.15 says there of the export of the saves. Where this document and a contract differ, the [contracts](../contracts/README.md) win. The pages over these rules are in [native-pages.md](native-pages.md) section 24; opening a text file and starting a program from a file come later.
 
 A mistake here deletes a player's saves. Where a rule left something open, the code takes the answer that deletes and replaces less.
 
@@ -44,6 +44,8 @@ Names are compared without case and without regard to the form of accents. A fol
 
 **Three files come into the folder of a Steam title by no way at all:** `steam_appid.txt`, `steam_api.dll` and `steam_api64.dll`, which decide how a game connects to Steam (C-0004 section 4, C-0007 section 5). A copy, a move, an import, a new name or an archive that would put a file of such a name there is refused as a whole, also when it lies deep in a folder, when one is there already, and when it comes from another folder of the same title. What may be done with one that is there already, the table says. An added title may get them, as every other place may.
 
+**One way leads a file that a manifest names into Exported:** the export of the saves takes it when it has changed, is no program file and is not larger than 1 MiB (C-0004 1.15, [save-export.md](save-export.md) section 9.2). The file manager makes the list for that export (`FileManager.ListWrittenAsync` in `FileManager.Written.cs`): it reads the manifests of the titles as its own rules do, and only reads.
+
 A path that a manifest names as a program file stays Steam's when the file is missing, so nothing may take its name. The manifests are the installed ones and those of a download that is not finished, whose files may already be in the folder. When one of them is there and cannot be read, or no installed one is there, every file of the folder counts as named and every program file as Steam's.
 
 ## 3. When nothing changes
@@ -56,7 +58,7 @@ Listing, copying out of such a title and sharing still work, also into Imported 
 
 **A launch and the renames keep apart** through `FileWorkGate`, which the app has once. A launch first sets its phase and then passes the gate, before it reads or uses any file. A run holds the gate from its last look at the files until its renames are done or taken back, and that look asks once more for a session and for a title at work. So a launch waits until nothing is renamed, and no rename begins once a launch has passed. The Steam library passes nothing: its start waits for the recovery of section 4, and the renames of a run are over long before a new download puts files into place.
 
-**A deletion of Windows files does not break into a work that reads.** A copy can take minutes, and it can be the one that brings the saves to safety. So every run, and every export of the saves, makes itself known to the same gate until it has read its last file (`FileWorkGate.ReadAsync`). While one is under way, no title's own Windows files are deleted (`TryKeepOut` gives nothing), and the title's page says that files are being copied or exported. A run or an export that begins during a deletion waits until the files have gone, which takes seconds, and then finds what is there.
+**A removal does not break into a work that reads.** A copy can take minutes, and it can be the one that brings the saves to safety. So every run, and every export of the saves, makes itself known to the same gate until it has read its last file (`FileWorkGate.ReadAsync`). While one is under way, no title is removed, with or without Windows files of its own (`TryKeepOut` gives nothing), and the title's page says that files are being copied or exported. A run or an export that begins during a removal waits until it is over, which takes seconds, and then finds what is there.
 
 ## 4. Work
 
@@ -71,7 +73,7 @@ A **run** takes the plan and the answer and checks everything again. It refuses 
 | New folder | The name that the user types, which nothing in the folder has; offered is "New folder", then " 2", " 3" |
 | Rename | A name of Windows that nothing else in the folder has; the case of its own name may change |
 | Copy | Entries of one folder into a folder. Into its own folder, and for two entries of one name, the next free name, "name 2.ext" |
-| Move | Renames only. A folder cannot go into itself, nor be joined into a folder that holds it. Out of Imported and Exported, the names have to be names of Windows, no two of them one, as for a copy. Into them, a folder with a link in it is refused, because a move would take the link along |
+| Move | Renames only. A folder cannot go into itself, nor be joined into a folder that holds it. Out of Imported and Exported, the names have to be names of Windows, no two of them one, as for a copy. Into them, a folder with a link in it is refused, because a move would take the link along. What comes into an added title from another place gets the time of the move, so that the export of the saves does not take it for what the title came with ([save-export.md](save-export.md) section 9.2) |
 | Delete | Final. The plan gives the files and the bytes |
 | Import | Full paths from outside the container are copied. A path that leads into the container, also through a link, is refused, and so is a file that is only in the cloud, in whose place iOS keeps `.name.icloud` |
 | Share | Gives paths. Where a folder holds a link, something of Valve's or a file that a manifest names, the path is that of a copy without it, which stays until `ReleaseShareAsync`. The plan says how many files that a manifest names stay out (`StaysOut`) |
@@ -130,7 +132,9 @@ The whole archive is refused before anything is written for: an absolute path, a
 | Whole or not at all | `FileRunEndTests`, below. `ARenameThatFailsLeavesTheTargetAndTheSourceAsTheyWere`, `ADeleteThatFailsHalfWayDeletesNothing`, `ACancelInTheMiddleOfACopyLeavesNothing`, `ACancelAfterTheRenamesBeganIsNotTaken` |
 | What stands in the way of the recovery, and who waits for whom | `FileRecoveryTests` |
 | What comes after the last look at the files, and a plan that is wrong | `FileRunTests` |
-| Game runs, title at work | `WhileAGameRunsOrATitleIsUpdatedNoWorkRuns`, `AGameThatStartsWhileFilesAreCopiedStopsTheCopy`, `CopyingOutOfATitleThatIsUpdatedStillWorks`, `FilePlacesTests.ATitleWithADownloadOnTheDiskIsAtWorkBeforeTheLibraryHasReadIt`, `AnAddedTitleThatIsBeingRemovedIsAtWork`, `TheDriveOfATitleWhoseWindowsFilesAreBeingDeletedIsAtWork`, `AnotherUserOfTheOneSessionCountsAsAGame`, `WindowsFilesRemovalTests.TheFilesGoOnceTheFileManagerRenamesNothing`, `WindowsFilesRemovalTests.FilesThatAreBeingReadStayAndWhatComesDuringTheDeletionWaits`, `FileRecoveryTests.NoWindowsFilesAreDeletedUnderACopy`, `SaveExporterTests.NoWindowsFilesAreDeletedUnderAnExport` |
+| Game runs, title at work | `WhileAGameRunsOrATitleIsUpdatedNoWorkRuns`, `AGameThatStartsWhileFilesAreCopiedStopsTheCopy`, `CopyingOutOfATitleThatIsUpdatedStillWorks`, `FilePlacesTests.ATitleWithADownloadOnTheDiskIsAtWorkBeforeTheLibraryHasReadIt`, `AnAddedTitleThatIsBeingRemovedIsAtWork`, `TheDriveOfATitleWhoseWindowsFilesAreBeingDeletedIsAtWork`, `AnotherUserOfTheOneSessionCountsAsAGame`, `WindowsFilesRemovalTests.TheFilesGoOnceTheFileManagerRenamesNothing`, `WindowsFilesRemovalTests.FilesThatAreBeingReadStayAndWhatComesDuringTheDeletionWaits`, `FileRecoveryTests.NoWindowsFilesAreDeletedUnderACopy`, `SaveExporterTests.NoWindowsFilesAreDeletedUnderAnExport`, `RemovalUnderTheGateTests.NoTitleIsRemovedWhileFilesAreRead` |
+| What the games wrote, for the export of the saves | `FileWrittenTests` |
+| The time of what a move brings into an added title | `FileMoveTimeTests` |
 | An unfinished update | `FilePlacesTests.AnUnfinishedUpdateLeavesThePlayersFilesToThePlayer`, `OfAnUpdateThatCannotBeReadNothingIsKnown` |
 | Space, afterwards, log | `ACopyNeedsItsBytesAndTheMargin`, `AChangedTitleIsClassifiedAgainAndItsFolderMarkedAgain`, `AFailedWorkClassifiesOnlyWhenSomethingMoved`, `TheLogHoldsNoName` |
 | Import and share | `FileImportShareTests` |
@@ -147,7 +151,8 @@ The tests use a container in a temporary folder with invented names. Tests that 
 - The preview of iOS can let the user select a text or lift the subject of a picture, also in a file that Steam installed. What it offers there is not known (section 8).
 - Between the end of the app in the middle of a run and its next start, another app can change files in `Documents/`. What the ended run had brought there goes away again with such a change.
 - When a rename fails and what the run had brought cannot be taken away either, that stays at its place until the app's next start. Then it goes, with whatever a game wrote into it since, and the old file comes back.
-- The export of saves does not wait for a run. One that reads drive C in the moment of the renames can miss a file.
+- The export of saves does not wait for a run. One that reads drive C or a title's folder in the moment of the renames can miss a file.
+- A file that a move brought into an added title and whose time could not be set keeps its old time, and the export takes it for part of what the title came with.
 - A move never copies and deletes. Every place lies on the app container's one volume.
 - Modification times are not kept by a copy.
 

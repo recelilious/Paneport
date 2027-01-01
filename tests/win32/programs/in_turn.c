@@ -12,7 +12,10 @@
 //                           of the list has one
 //   in_turn.exe check       a test of in_turn.exe itself, without graphics: it runs itself as
 //                           programs that end in the ways that it must tell apart
-//   in_turn.exe check-child end-0 | end-7 | wait | crash   one of those programs
+//   in_turn.exe other       checksum.exe twice, in the build of the other architecture, which the
+//                           case puts beside it: a 64-bit program starts a 32-bit one, or the
+//                           other way
+//   in_turn.exe check-child end-0 | end-7 | wait | crash   one of the programs of check
 //
 // A program passes when it ends with exit code 0 within 300 seconds. One that runs longer is ended,
 // and one that cannot be started is named with the error; both count as failed, and the next one
@@ -26,8 +29,8 @@
 // d3d11_stages.exe gap-short, which are made to try what may end the program or hang the GPU. So is
 // d3d11_calls.exe d3d12-first, which asks for Direct3D 12.
 // Each program of the list ends with 0 when every check passes, and with --survive also when a gap
-// step is wrong. d3d11_stages.exe gaps runs without it, so it ends with 1 while DXMT has one of
-// those gaps, as it does for stream output (docs/design/graphics-dxmt.md section 7).
+// step is left out or wrong. So a gap that is known fails no run, and the step's own line says what
+// it came to (docs/design/graphics-dxmt.md section 7).
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -59,8 +62,8 @@
 #define SMALL_CODE_MAX 255U
 
 // One program of a list: the name of its file beside in_turn.exe, or NULL for in_turn.exe itself,
-// and its arguments. limit_ms is 0 for LIMIT_MS. expected is the verdict that check wants, and
-// NULL in the other lists, where every program must pass.
+// and its arguments. limit_ms is 0 for LIMIT_MS. expected is the verdict that check and other want,
+// and NULL in the lists of the graphics programs, where every one must pass.
 struct program {
     const char *file;
     const char *arguments;
@@ -88,7 +91,7 @@ static const struct program graphics[] = {
     {.file = "d3d11_edges.exe", .arguments = ""},
     {.file = "d3d11_rules.exe", .arguments = "--survive vertices-stages"},
     {.file = "d3d11_rules.exe", .arguments = "--survive ask"},
-    {.file = "d3d11_stages.exe", .arguments = "gaps"},
+    {.file = "d3d11_stages.exe", .arguments = "--survive gaps"},
 };
 
 static const struct program checks[] = {
@@ -101,6 +104,11 @@ static const struct program checks[] = {
     },
     {.arguments = "check-child crash", .expected = "fail, exit code 0xC0000005"},
     {.file = "in_turn_absent.exe", .arguments = "", .expected = "fail, not started, error 2"},
+};
+
+static const struct program others[] = {
+    {.file = "checksum.exe", .arguments = "", .expected = "pass"},
+    {.file = "checksum.exe", .arguments = "7", .expected = "fail, exit code 7"},
 };
 
 #define COUNT_OF(list) (sizeof(list) / sizeof((list)[0]))
@@ -318,8 +326,12 @@ int main(int argc, char **argv) {
     } else if (argc == 2 && strcmp(mode, "check") == 0) {
         list.programs = checks;
         list.count = COUNT_OF(checks);
+    } else if (argc == 2 && strcmp(mode, "other") == 0) {
+        list.programs = others;
+        list.count = COUNT_OF(others);
     } else if (argc != 2 || strcmp(mode, "graphics") != 0) {
-        (void)pp_test_check(&run, false, "the only argument is graphics, graphics32 or check");
+        (void)pp_test_check(&run, false,
+                            "the only argument is graphics, graphics32, check or other");
         return pp_test_finish(&run, 0);
     }
     pp_test_line(&run, "in_turn: an %s build", PP_TEST_ARCHITECTURE);

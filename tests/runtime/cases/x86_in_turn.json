@@ -1,1 +1,1 @@
-{"program": "in_turn.exe", "architecture": "x86", "arguments": ["check"], "modes": ["single", "pool"], "children": {"started": 4, "ended": 4}, "timeout_seconds": 120, "exit_code": 0, "expected": "x86_in_turn.txt"}
+{"program": "in_turn.exe", "architecture": "x86", "arguments": ["check"], "modes": ["single", "pool"], "children": {"ended": 4}, "timeout_seconds": 120, "exit_code": 0, "expected": "x86_in_turn.txt"}

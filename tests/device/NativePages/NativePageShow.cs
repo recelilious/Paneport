@@ -196,7 +196,7 @@ internal static class NativePageShow
 
         if (name == TitlePictures.WithoutSteamWalk)
         {
-            await new NativePageWalk(services, frame, controller, steam, Append).MeasureAsync();
+            await new NativePageWalk(services, frame, controller, steam, Append).RunWithoutSteamAsync();
         }
         else if (TitlePictures.Has(name))
         {
@@ -310,7 +310,7 @@ internal static class NativePageShow
             throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
         }
 
-        if (CellHeights.WrongIn(root.View!) is { } wrong)
+        if (CellSizes.WrongIn(root.View!) is { } wrong)
         {
             throw new InvalidOperationException($"On the page {wrong}.");
         }

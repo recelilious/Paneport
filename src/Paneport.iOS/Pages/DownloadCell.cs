@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using System.Runtime.CompilerServices;
-using CoreGraphics;
 using ObjCRuntime;
 using Paneport.Core.ViewModels.Shelf;
 using UIKit;
@@ -24,42 +23,12 @@ internal sealed class DownloadCell : FollowingCell
     private UIStackView? _top;
     private NSLayoutConstraint? _headAcross;
     private IReadOnlyList<ShelfMenuItem>? _menu;
-    private NSLayoutConstraint? _width;
-
-    private static int s_count;
 
     // UIKit makes the cells of a registered class.
     public DownloadCell(NativeHandle handle)
         : base(handle)
     {
         _cover = new CoverSlot(() => ContentView, _ => Render());
-    }
-
-    // Never merged: the ways of NativePageWalk.Trial.cs.
-    public static int Way { get; set; }
-
-    public int Number { get; } = ++s_count;
-
-    public string Name => _row.Value?.Name ?? "nothing";
-
-    public override void LayoutSubviews()
-    {
-        base.LayoutSubviews();
-        Note("lays out");
-    }
-
-    public override UICollectionViewLayoutAttributes PreferredLayoutAttributesFittingAttributes(
-        UICollectionViewLayoutAttributes layoutAttributes)
-    {
-        var fitting = base.PreferredLayoutAttributesFittingAttributes(layoutAttributes);
-        Note($"is measured, {(double)fitting.Frame.Height:0} high");
-        return fitting;
-    }
-
-    public override void PrepareForReuse()
-    {
-        Note("is used again");
-        base.PrepareForReuse();
     }
 
     public void Show(DownloadItemViewModel row)
@@ -92,17 +61,14 @@ internal sealed class DownloadCell : FollowingCell
         _top!.Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
         _top.Alignment = largest ? UIStackViewAlignment.Leading : UIStackViewAlignment.Center;
         _headAcross!.Active = largest;
-        DrawButton(row);
+        _button!.Hidden = !row.HasAction;
+        _button.Configure(TitleRow.Button(row.ActionText));
+        _button.AccessibilityLabel = row.ActionLabel;
         _progress!.Hidden = !row.ShowsProgress;
         _bar.Progress = (float)row.Progress;
         _amount.Text = row.AmountText;
         _percent.Text = row.PercentText;
-        if (Way != 1)
-        {
-            Refit();
-        }
-
-        Note($"drew \"{row.ActionText}\"");
+        Refit();
 
         // The row, with what its bar says, and its button are two things for VoiceOver.
         _head.AccessibilityLabel = row.Name;
@@ -115,55 +81,7 @@ internal sealed class DownloadCell : FollowingCell
         }
     }
 
-    protected override void Rested()
-    {
-        Note("rests");
-        _cover.Rest();
-    }
-
-    private void Note(string what)
-    {
-        if (Name == HeadTrace.Watched)
-        {
-            var hidden = _button?.Hidden == true ? " hidden" : string.Empty;
-            HeadTrace.Note($"#{Number} {what}, {(double)(_button?.Bounds.Width ?? -1):0}{hidden}");
-        }
-    }
-
-    private void DrawButton(DownloadItemViewModel row)
-    {
-        var button = _button!;
-        if (Way != 5)
-        {
-            button.Hidden = !row.HasAction;
-        }
-
-        if (Way != 2 || row.HasAction)
-        {
-            button.Configuration = TitleRow.Button(row.ActionText);
-            button.AccessibilityLabel = row.ActionLabel;
-        }
-
-        if (Way == 5)
-        {
-            button.Hidden = !row.HasAction;
-        }
-
-        if (Way == 3)
-        {
-            button.InvalidateIntrinsicContentSize();
-        }
-
-        _width ??= button.WidthAnchor.ConstraintEqualTo(44).Yielding();
-        _width.Active = Way == 4;
-        var priority = Way == 4 ? 1 : 1000;
-        button.SetContentHuggingPriority(priority, UILayoutConstraintAxis.Horizontal);
-        button.SetContentCompressionResistancePriority(priority, UILayoutConstraintAxis.Horizontal);
-        if (Way == 4)
-        {
-            _width.Constant = (nfloat)Math.Max(44, (double)button.SizeThatFits(new CGSize(0, 0)).Width);
-        }
-    }
+    protected override void Rested() => _cover.Rest();
 
     private static UIAccessibilityCustomAction ActionFor(ShelfMenuItem item)
     {

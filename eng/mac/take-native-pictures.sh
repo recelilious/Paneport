@@ -513,7 +513,6 @@ picture() {
         gone "$file is on the screen, and the simulator gives no picture of it."
     echo "$file" >> "$state/taken"
     say "$file: $(grep '^ready ' "$signal" | tail -n 1)"
-    cat "$signal"
     rm -f "$signal"
 }
 

@@ -68,7 +68,7 @@ internal sealed class LastRunView : UICollectionReusableView
 
         var isAnother = _text.Text is { Length: > 0 } before && before != model.Text;
         _text.Text = model.Text;
-        _report.Configuration = TitleRow.Button(model.Report.Text);
+        _report.Configure(TitleRow.Button(model.Report.Text));
 
         // What became of the report can need more lines, and the list measures this view again only when it is told to.
         if (isAnother)

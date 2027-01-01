@@ -90,4 +90,13 @@ internal static class Styles
 
     public static NSAttributedString ButtonTitle(string title, UIFont font) =>
         new(title, new UIStringAttributes { Font = font });
+
+    // For a button in a list, which may have had other words. iOS asks for the width of the new ones only as the button
+    // draws them. Where the list measures the row at that time, iOS misses it and never catches up, and the button
+    // stays as wide as the last words were (docs/design/native-pages.md section 6).
+    public static void Configure(this UIButton button, UIButtonConfiguration configuration)
+    {
+        button.Configuration = configuration;
+        button.InvalidateIntrinsicContentSize();
+    }
 }

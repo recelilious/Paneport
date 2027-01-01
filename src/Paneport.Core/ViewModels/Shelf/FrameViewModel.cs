@@ -72,7 +72,7 @@ public sealed partial class FrameViewModel : ObservableObject
             log,
             services.SteamLibrary,
             services.About,
-            services.SaveExporter,
+            services.Saves,
             services.InputCheck,
             () => catalog.OpenGameCheck,
             services.AutomaticLocale);

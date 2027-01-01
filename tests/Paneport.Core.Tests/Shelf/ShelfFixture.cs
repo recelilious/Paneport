@@ -17,6 +17,7 @@ internal sealed class ShelfFixture
     public const string Folder = "/container/settings";
 
     private FrameViewModel? _frame;
+    private AppServices? _services;
 
     public ShelfFixture()
     {
@@ -39,7 +40,10 @@ internal sealed class ShelfFixture
 
     public FakeSteamLibrary Library => Fakes.SteamLibrary;
 
-    public FrameViewModel Frame => _frame ??= new FrameViewModel(Fakes.ToAppServices(), Fakes.Dispatcher, Fakes.Time);
+    public FrameViewModel Frame => _frame ??= new FrameViewModel(Services, Fakes.Dispatcher, Fakes.Time);
+
+    // The services of the frame, made once, so that a test reaches what the pages share.
+    public AppServices Services => _services ??= Fakes.ToAppServices();
 
     public ShelfViewModel Shelf => Frame.Shelf;
 

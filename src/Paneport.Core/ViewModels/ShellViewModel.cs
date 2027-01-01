@@ -224,7 +224,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
             _services.Log,
             _services.SteamLibrary,
             _services.About,
-            _services.SaveExporter,
+            _services.Saves,
             _services.InputCheck,
             automaticLocale: _services.AutomaticLocale),
         ShellSection.Diagnostics => new DiagnosticsViewModel(_services.Host, _services.Diagnostics, _services.Log),

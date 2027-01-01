@@ -68,7 +68,7 @@ public sealed class DefaultsPageTests : IDisposable
     [InlineData("Upscaling", "Automatic", "Automatic")]
     [InlineData("Aspect ratio", "Automatic", "Automatic")]
     [InlineData("On-screen controls", "Automatic", "Automatic")]
-    [InlineData("Program language", "Automatic", "Automatic")]
+    [InlineData("Program language", "Automatic: English (United States)", "Automatic")]
     [InlineData("How programs run", "Safe", "Safe")]
     [InlineData("Translation memory", "Automatic", "Automatic")]
     [InlineData("Windows files", "Shared", "Shared")]
@@ -124,7 +124,8 @@ public sealed class DefaultsPageTests : IDisposable
             await ChooseAsync(page, name, takeAway);
 
             AssertFile(start);
-            Assert.Equal(takeAway, Row(page, name).Value);
+            var unset = name == "Program language" ? "Automatic: English (United States)" : takeAway;
+            Assert.Equal(unset, Row(page, name).Value);
         }
     }
 
@@ -242,7 +243,7 @@ public sealed class DefaultsPageTests : IDisposable
         await ChooseAsync(page, "Program language", "Japanese (Japan)");
 
         Assert.Equal("The settings could not be saved.", page.Groups[0].Footer);
-        Assert.Equal("Automatic", Row(page, "Program language").Value);
+        Assert.Equal("Automatic: English (United States)", Row(page, "Program language").Value);
         Assert.DoesNotContain(_log.Lines, line => line.Message.Contains("made-up", StringComparison.Ordinal));
 
         store.SaveFailure = null;
@@ -291,6 +292,25 @@ public sealed class DefaultsPageTests : IDisposable
         Assert.Equal(("Automatic", true, 2), (row.Value, row.CanChange, row.Menu.Count));
     }
 
+    // S8.6.7: the row says which language Automatic is on this phone, and so does the entry that brings it
+    // back.
+    [Fact]
+    public async Task AutomaticSaysWhichLanguageTheProgramsHave()
+    {
+        var page = await OpenAsync(language: "zh-CN");
+        var row = Row(page, "Program language");
+
+        Assert.Equal("Automatic: Chinese (Simplified, China)", row.Value);
+        Assert.Equal(
+            "The recommended one for tested games, \"Chinese (Simplified, China)\" for the others",
+            row.Menu[0][0].Detail);
+
+        await ChooseAsync(page, "Program language", "English (United States)");
+        Assert.Equal("English (United States)", Row(page, "Program language").Value);
+        await ChooseAsync(page, "Program language", "Automatic");
+        Assert.Equal("Automatic: Chinese (Simplified, China)", Row(page, "Program language").Value);
+    }
+
     [Fact]
     public async Task TheRowsAreChineseForAChinesePlayer()
     {
@@ -302,6 +322,7 @@ public sealed class DefaultsPageTests : IDisposable
         Assert.Equal(["运行方式", "翻译内存", "系统环境"], page.Groups[2].Rows.Select(row => row.Name));
         Assert.Equal("自动", Row(page, "分辨率").Value);
         Assert.Equal("测过的游戏用推荐的，其他是“100%”", Row(page, "分辨率").Menu[0][0].Detail);
+        Assert.Equal("自动：英语（美国）", Row(page, "程序语言").Value);
     }
 
     private static SettingRowViewModel Row(DefaultsPageViewModel page, string name) =>
@@ -346,9 +367,11 @@ public sealed class DefaultsPageTests : IDisposable
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(written)), written);
     }
 
-    private async Task<DefaultsPageViewModel> OpenAsync(int refreshRate = 120, IUserDefaultsStore? store = null)
+    private async Task<DefaultsPageViewModel> OpenAsync(
+        int refreshRate = 120, IUserDefaultsStore? store = null, string? language = null)
     {
-        var page = new DefaultsPageViewModel(store ?? _store, _settings, refreshRate, null, new FakeNavigator(), _log);
+        var page = new DefaultsPageViewModel(
+            store ?? _store, _settings, refreshRate, null, new FakeNavigator(), _log, automaticLocale: language);
         await page.LoadAsync(Token);
         return page;
     }

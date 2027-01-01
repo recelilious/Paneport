@@ -427,6 +427,30 @@ public sealed class TitleSettingsTests : IDisposable
         Assert.False(page.CanReset);
     }
 
+    // S8.6.7: the row shows the language in force, the phone's where nobody named one. A reviewed value and
+    // the user's default go before it.
+    [Theory]
+    [InlineData(null, null, "Japanese (Japan)", "Use the default (Japanese (Japan))")]
+    [InlineData("ko-KR", null, "Korean (Korea)", "Use the recommended one (Korean (Korea))")]
+    [InlineData("ko-KR", "en-US", "English (United States)", "Use the default (English (United States))")]
+    public async Task TheLanguageRowShowsThePhonesWhereNoneIsNamed(
+        string? reviewed, string? all, string value, string first)
+    {
+        if (reviewed is not null)
+        {
+            var play = new PlaySettings { Locale = reviewed };
+            await ReviewEntryAsync(new TitleEntry { Id = EntryId, Name = "Orchard", Play = play });
+        }
+
+        _workspace.UserDefaults.Saved = new() { Play = new() { Locale = all } };
+        var page = new TitleSettingsViewModel(
+            _id, "Orchard", _workspace.CompatOnPhone("ja-JP"), 120, null, new FakeNavigator(), _log);
+
+        await page.LoadAsync(Token);
+
+        Assert.Equal((value, first), (page.Rows[Language].Value, page.Rows[Language].Menu[0][0].Text));
+    }
+
     // The settings with no more than the member that a row sets.
     private static GraphicsSettings Only(int row, GraphicsSettings all) => row switch
     {

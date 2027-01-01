@@ -33,6 +33,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly Func<ICommand?>? _openGameCheck;
     private readonly SteamLibraryServices? _steamLibrary;
     private readonly SteamFollower? _follower;
+    private readonly string _automaticLocale;
     private AppSettings _settings = AppSettings.Default;
 
     // What the page shows of the settings that the user's defaults hold.
@@ -61,6 +62,10 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// Gives what opens the page of the check program, or null while the library does not have it; null itself where
     /// nothing opens it.
     /// </param>
+    /// <param name="automaticLocale">
+    /// The language that the programs have while the user chose none
+    /// (<see cref="Compat.CompatDatabase.AutomaticLocale"/>); null for <c>en-US</c>.
+    /// </param>
     public SettingsViewModel(
         ISettingsStore store,
         IUserDefaultsStore userDefaults,
@@ -73,7 +78,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         AboutSources? about = null,
         ISaveExporter? saveExporter = null,
         IInputCheckSource? inputCheck = null,
-        Func<ICommand?>? openGameCheck = null)
+        Func<ICommand?>? openGameCheck = null,
+        string? automaticLocale = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -91,6 +97,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         _steamLibrary = steamLibrary;
         _inputCheck = inputCheck;
         _openGameCheck = openGameCheck;
+        _automaticLocale = automaticLocale ?? AppSettings.Default.Locale;
         if (steamLibrary is not null)
         {
             _follower = new SteamFollower(steamLibrary.Dispatcher, ShowSteamAccount);
@@ -231,7 +238,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         _settings = await _store.LoadAsync(cancellationToken);
         var defaults = await _userDefaults.LoadAsync(cancellationToken);
-        _locale = defaults.Play?.Locale ?? AppSettings.Default.Locale;
+        _locale = defaults.Play?.Locale ?? _automaticLocale;
         _heat = defaults.Graphics?.HeatPreset ?? HeatPreset.Balanced;
         SelectedLocale = LocaleOption.Find(_locale);
         SelectedHeatPreset = HeatPresetOption.Find(_heat);

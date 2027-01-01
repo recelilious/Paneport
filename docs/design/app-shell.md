@@ -78,7 +78,7 @@ Rules that the types enforce:
 
 | Setting | Values | Default | Used by |
 |---|---|---|---|
-| Locale | A BCP 47 language tag from the list below | `en-US` | The session configuration of `pp_session_start`, which takes the title's effective `play.locale` (C-0005 section 2), and the language of an install |
+| Locale | A BCP 47 language tag from the list below | The phone's first language where the list has it, else `en-US` ([compat-db.md](compat-db.md) section 4) | The session configuration of `pp_session_start`, which takes the title's effective `play.locale` (C-0005 section 2), and the language of an install |
 | Touch mode | `direct`, `trackpad` or `off` | `direct` | What a touch on the game does with the mouse: `TouchToMouse` ([input.md](input.md) section 9) |
 | Heat preset | `saving`, `balanced`, `performance` or `custom` | `balanced` | Which frame rate cap applies in each thermal state ([memory.md](memory.md) section 4), and under Custom the two points below |
 | Custom's points | Two frame rates from 24 to 120, the hot one not above the cool one | 80 and 40 | The preset `custom`; out of range, or only one of the two in the file, gives the default |

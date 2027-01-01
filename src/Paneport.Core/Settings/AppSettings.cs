@@ -13,6 +13,8 @@ namespace Paneport.Core.Settings;
 public sealed record AppSettings
 {
     /// <summary>Gets the settings that apply until the user changes one.</summary>
+    // The locale here is not the language of a program whose user chose none: that one follows the phone
+    // (CompatDatabase.AutomaticLocale), and this one stands where the phone's is not offered.
     public static AppSettings Default { get; } = new() { Locale = "en-US" };
 
     /// <summary>

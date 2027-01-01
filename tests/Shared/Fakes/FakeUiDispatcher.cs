@@ -14,6 +14,10 @@ internal sealed class FakeUiDispatcher : IUiDispatcher
 
     public int Pending => _queue.Count;
 
+    // Whether what the work awaits goes on here too, as on the app's UI thread. Otherwise it goes on beside
+    // the test, on another thread.
+    public bool KeepsAwaits { get; set; }
+
     // How many of the posts were background ones; both kinds run in the order of their posts.
     public int BackgroundPosts { get; private set; }
 
@@ -28,12 +32,32 @@ internal sealed class FakeUiDispatcher : IUiDispatcher
     public int RunPending()
     {
         var count = 0;
-        while (_queue.TryDequeue(out var action))
+        var before = SynchronizationContext.Current;
+        if (KeepsAwaits)
         {
-            action();
-            count++;
+            SynchronizationContext.SetSynchronizationContext(new Context(this));
+        }
+
+        try
+        {
+            while (_queue.TryDequeue(out var action))
+            {
+                action();
+                count++;
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
         }
 
         return count;
+    }
+
+    private sealed class Context(FakeUiDispatcher dispatcher) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state) => dispatcher.Post(() => d(state));
+
+        public override SynchronizationContext CreateCopy() => this;
     }
 }

@@ -20,7 +20,7 @@ public sealed partial class GameSessionController
     /// Gets what may be wrong with an added game whose start failed or that ended soon, or
     /// null: the player did not end it, it did not end with 0 after a picture of it was seen, and no
     /// exact cause is known (session-flow.md section 3). A crash is no such cause. It is a part of
-    /// <see cref="Guess"/>.
+    /// <see cref="Guess"/>, except for a game on a browser engine.
     /// </summary>
     public string? MayBeIncompleteNote
     {

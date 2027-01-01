@@ -948,6 +948,22 @@ public sealed class SessionEndTests : IDisposable
     }
 
     [Fact]
+    public async Task ABrowserEngineOfAGameThatDidNotGetAsFarIsNotSaidOfTheNextOne()
+    {
+        var engine = await OnAnEngineAsync();
+        var next = await _workspace.ImportAsync("Quarry", "clean");
+        _host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+        await _controller.LaunchAsync(engine, Token);
+        Assert.Equal(GameLaunchPhase.NeedsJit, _controller.Phase);
+
+        _host.JitStatus = new JitStatus { State = JitState.Ready };
+        await _controller.LaunchAsync(next, Token);
+        await EndAsync(1);
+
+        Assert.Equal(GameEndTexts.FilesMayBeIncomplete, _controller.Guess);
+    }
+
+    [Fact]
     public async Task AMissingFileIsSaidBesideTheApiAndAnExactCauseAlone()
     {
         await RunAsync("d3d9.dll");

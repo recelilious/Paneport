@@ -15,7 +15,7 @@
 //   bias-lod      the MipLODBias of a sampler with SampleGrad and CalculateLevelOfDetail
 //   clear-uav     ClearUnorderedAccessViewUint and Float on textures and buffers
 //   constants-update  a default constant buffer that UpdateSubresource fills before each of many
-//                 draws, in one pass, around a command list that runs twice and around a copy, and
+//                 draws, in one pass, around a command list that runs twice and around copies, and
 //                 rows behind the end of it and of a dynamic one. It prints the time of the many,
 //                 which nothing judges
 //   numbers       what the compiler makes of a - b and a -= b when the two have different types, of
@@ -2254,13 +2254,17 @@ static void updates_list(struct rules *rules) {
 }
 
 // After every 30 updates the GPU copies another color into the buffer, which then lies anywhere in
-// its memory, and the next draw takes it.
+// its memory, and the next draw takes it. Windows leaves out a copy from a buffer of another size,
+// so the draw after one still finds that color.
 static void updates_copied(struct rules *rules) {
     static const float copied[4] = {0.5F, 0.25F, 0.125F, 1.0F};
+    static const float larger[64] = {57.0F, 57.0F, 57.0F, 57.0F};
+    const unsigned after = 300U;
     struct updates updates;
     const bool ready = make_updates(rules, &updates);
     ID3D11Buffer *source = plain_buffer(rules, D3D11_BIND_CONSTANT_BUFFER, sizeof copied, copied);
-    if (ready && source != NULL) {
+    ID3D11Buffer *other = plain_buffer(rules, D3D11_BIND_CONSTANT_BUFFER, sizeof larger, larger);
+    if (ready && source != NULL && other != NULL) {
         ID3D11DeviceContext *context = rules->gpu.context;
         bind_updates(context, &updates);
         for (unsigned turn = 0U; turn < 8U; turn++) {
@@ -2268,15 +2272,21 @@ static void updates_copied(struct rules *rules) {
             ID3D11DeviceContext_CopyResource(context, (ID3D11Resource *)updates.constants,
                                              (ID3D11Resource *)source);
             draw_pixel(context, (turn * 31U) + 30U);
+            ID3D11DeviceContext_CopyResource(context, (ID3D11Resource *)updates.constants,
+                                             (ID3D11Resource *)other);
+            draw_pixel(context, after + turn);
         }
         float *pixels = read_updates(rules, &updates);
         for (unsigned turn = 0U; pixels != NULL && turn < 8U; turn++) {
             const unsigned last = (turn * 31U) + 30U;
             expect_pixels(rules, "updated", pixels, turn * 31U, last, 1U);
             expect_floats(rules, "copied", &pixels[(size_t)last * 4U], copied, 4U, 0.0F);
+            expect_floats(rules, "after a copy of another size",
+                          &pixels[(size_t)(after + turn) * 4U], copied, 4U, 0.0F);
         }
         free(pixels);
     }
+    RELEASE(other);
     RELEASE(source);
     release_updates(&updates);
 }

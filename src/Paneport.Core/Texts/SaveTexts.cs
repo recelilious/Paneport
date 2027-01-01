@@ -53,9 +53,13 @@ public static class SaveTexts
         "添加游戏时就在里面的存档不会导出。");
 
     /// <summary>The games of whose folder nothing was taken, with their names already joined.</summary>
-    public static string GamesNotRead(string names) => UiLanguage.Pick(
-        $"Nothing was copied from the folder of these games: {names}. Paneport could not tell their saves from the other files. You can share them from the Files page.",
-        $"这些游戏的文件夹没有拷贝：{names}。Paneport 分不清里面哪些是存档，可以在“文件”页里自己共享出来。");
+    /// <param name="names">The names.</param>
+    /// <param name="canBeShared">Whether the Files page can share their files, which it cannot for a Steam game.</param>
+    public static string GamesNotRead(string names, bool canBeShared) => UiLanguage.Pick(
+        $"Nothing was copied from the folder of these games: {names}. Paneport could not tell their saves from the other files."
+            + (canBeShared ? " You can share them from the Files page." : string.Empty),
+        $"这些游戏的文件夹没有拷贝：{names}。Paneport 分不清里面哪些是存档"
+            + (canBeShared ? "，可以在“文件”页里自己共享出来。" : "。"));
 
     /// <summary>Where to find the export.</summary>
     public static string OpenFiles => UiLanguage.Pick(

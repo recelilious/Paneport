@@ -170,12 +170,38 @@ public sealed class SaveExporterTitlesTests : IDisposable
         var result = await exporter.ExportAsync(null, null, Token);
 
         Assert.Equal(["Pond"], result.UnknownTitles);
+
+        // One of them is from Steam, and the Files page shares nothing that may be Steam's.
+        Assert.False(result.UnknownCanBeShared);
         Assert.Equal(3, result.LargeFilesLeft);
         Assert.Equal(somethingToCopy ? 1 : 0, result.Exports.Count);
         Assert.Equal(somethingToCopy, Directory.Exists(_workspace.SavesFolder));
         var line = Assert.Single(_workspace.Log.Lines);
         Assert.Contains("titles not told apart 1, large files left out 3", line.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Pond", line.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task TheFilesPageCanShareOnlyWhereEveryUnreadGameWasAdded(bool steamToo, bool shareable)
+    {
+        var nowhere = Path.Combine(_workspace.Container, "nowhere");
+        _listed.Games.Add(new WrittenFiles(TitleId.Local("pond"), "Pond", nowhere, []) { IsUnknown = true });
+        _listed.Games.Add(new WrittenFiles(TitleId.Local("mill"), "Mill", nowhere, []) { IsUnknown = true });
+        if (steamToo)
+        {
+            _listed.Games.Add(new WrittenFiles(TitleId.Steam(4100000100), "Orchard", nowhere, []) { IsUnknown = true });
+        }
+
+        // The same answer where there is something to copy and where there is nothing.
+        using var exporter = Exporter();
+        var without = await exporter.ExportAsync(null, null, Token);
+        AddGame("local-lantern", "Lantern", "slot.sav");
+        var with = await exporter.ExportAsync(null, null, Token);
+
+        Assert.Equal((shareable, 0), (without.UnknownCanBeShared, without.Exports.Count));
+        Assert.Equal((shareable, 1), (with.UnknownCanBeShared, with.Exports.Count));
     }
 
     // The export of one title leaves less besides its copy: a game is removed where the device is full.

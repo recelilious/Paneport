@@ -24,6 +24,12 @@ public sealed record SaveExportResult(IReadOnlyList<ExportedSaves> Exports, int 
     /// </summary>
     public IReadOnlyList<string> UnknownTitles { get; init; } = [];
 
+    /// <summary>
+    /// Gets whether the player can share the files of every one of <see cref="UnknownTitles"/> from the Files page,
+    /// which takes all of an added title's and none of what may be Steam's.
+    /// </summary>
+    public bool UnknownCanBeShared { get; init; }
+
     /// <summary>Gets how many files of Steam's look changed and stayed in the app, because they are too large.</summary>
     public int LargeFilesLeft { get; init; }
 

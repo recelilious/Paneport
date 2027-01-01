@@ -131,7 +131,8 @@ public sealed partial class SavesSection : ObservableObject
     {
         var left = UiLanguage.Sentences(
             result.UnknownTitles.Count > 0
-                ? SaveTexts.GamesNotRead(string.Join(UiLanguage.Pick(", ", "、"), result.UnknownTitles))
+                ? SaveTexts.GamesNotRead(
+                    string.Join(UiLanguage.Pick(", ", "、"), result.UnknownTitles), result.UnknownCanBeShared)
                 : string.Empty,
             result.LargeFilesLeft > 0 ? SaveTexts.LargeFilesStay(result.LargeFilesLeft) : string.Empty);
         if (result.Exports.Count == 0)

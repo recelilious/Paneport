@@ -111,18 +111,20 @@ public sealed class SavesSectionTests
     }
 
     [Theory]
-    [InlineData(false, 1, 1, false)]
-    [InlineData(false, 2, 0, true)]
-    [InlineData(false, 0, 2, true)]
-    [InlineData(false, 2, 2, false)]
-    [InlineData(true, 1, 2, true)]
-    [InlineData(true, 2, 1, false)]
-    public async Task WhatCouldNotBeToldApartAndWhatStayedIsSaid(bool hasFolder, int games, int large, bool forOne)
+    [InlineData(false, 1, 1, false, false)]
+    [InlineData(false, 2, 0, true, true)]
+    [InlineData(false, 0, 2, true, false)]
+    [InlineData(false, 2, 2, false, true)]
+    [InlineData(true, 1, 2, true, false)]
+    [InlineData(true, 2, 1, false, true)]
+    public async Task WhatCouldNotBeToldApartAndWhatStayedIsSaid(
+        bool hasFolder, int games, int large, bool forOne, bool canBeShared)
     {
         string[] names = ["Orchard", "Tin Kettle Workshop"];
         var result = new SaveExportResult(hasFolder ? [new ExportedSaves("Orchard", "Orchard-1", 3, 1500)] : [], 0)
         {
             UnknownTitles = names[..games],
+            UnknownCanBeShared = canBeShared,
             LargeFilesLeft = large,
         };
         var title = forOne ? TitleId.Local("tin-kettle") : null;
@@ -132,7 +134,8 @@ public sealed class SavesSectionTests
             hasFolder ? $"Exported 1 folder: 3 files, 1.5 KB. {Where}" : string.Empty,
             games == 0 ? string.Empty
             : $"Nothing was copied from the folder of these games: {string.Join(", ", names[..games])}. Paneport could "
-                + "not tell their saves from the other files. You can share them from the Files page.",
+                + "not tell their saves from the other files."
+                + (canBeShared ? " You can share them from the Files page." : string.Empty),
             large == 0 ? string.Empty
             : large == 1 ? "1 large file of a game has changed and was not copied."
             : "2 large files of games have changed and were not copied.",
@@ -141,7 +144,8 @@ public sealed class SavesSectionTests
         [
             hasFolder ? "导出了 1 个文件夹，共 3 个文件，1.5 KB。打开“文件”应用，在 Paneport 的 Saves 文件夹里查看。" : string.Empty,
             games == 0 ? string.Empty
-            : $"这些游戏的文件夹没有拷贝：{string.Join('、', names[..games])}。Paneport 分不清里面哪些是存档，可以在“文件”页里自己共享出来。",
+            : $"这些游戏的文件夹没有拷贝：{string.Join('、', names[..games])}。Paneport 分不清里面哪些是存档"
+                + (canBeShared ? "，可以在“文件”页里自己共享出来。" : "。"),
             large == 0 ? string.Empty : $"有 {large} 个改过的游戏大文件没有拷贝。",
         ];
 

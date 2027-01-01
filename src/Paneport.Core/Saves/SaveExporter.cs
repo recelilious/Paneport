@@ -195,13 +195,19 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             .Select(game => new Source(game.Name, game.Folder, game.Entries) { Title = game.Title }));
         IReadOnlyList<string> unknown =
             [.. written.Where(game => game.IsUnknown).Select(game => game.Name).Distinct(StringComparer.Ordinal)];
+        var shareable = written.Where(game => game.IsUnknown).All(game => game.Title.Source == TitleSource.Local);
         var large = written.Sum(game => game.LargeFilesChanged);
         var left = string.Create(
             CultureInfo.InvariantCulture, $"titles not told apart {unknown.Count}, large files left out {large}");
         if (sources.Count == 0)
         {
             _log.Write(LogLevel.Information, LogSource, $"There is nothing to export ({left}).");
-            return new SaveExportResult([], 0) { UnknownTitles = unknown, LargeFilesLeft = large };
+            return new SaveExportResult([], 0)
+            {
+                UnknownTitles = unknown,
+                UnknownCanBeShared = shareable,
+                LargeFilesLeft = large,
+            };
         }
 
         var total = sources.Sum(source => source.Bytes);
@@ -281,7 +287,12 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             LogLevel.Information,
             LogSource,
             $"Exported saves (folders {exports.Count}, files {exports.Sum(export => export.Files)}, links left out {links}, {left}).");
-        return new SaveExportResult(exports, links) { UnknownTitles = unknown, LargeFilesLeft = large };
+        return new SaveExportResult(exports, links)
+        {
+            UnknownTitles = unknown,
+            UnknownCanBeShared = shareable,
+            LargeFilesLeft = large,
+        };
     }
 
     // The user folder of each prefix that has one, with its entries, in the order of the prefixes' names. Of one

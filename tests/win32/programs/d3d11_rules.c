@@ -22,7 +22,8 @@
 //   ask           what only a run on another GPU can answer. Not run unless named, and each step
 //                 has a device of its own and a name that runs it alone: nan (NaN in min, max and
 //                 saturate), constants-end (constants past the end), gather (offsets beyond -8
-//                 to 7), bias-depth (the depth bias of 24-bit depth), vertices-far and
+//                 to 7), bias-depth (the depth bias of 24-bit depth, alone and with a slope and
+//                 a clamp, and when only the state or the topology changes), vertices-far and
 //                 atomics-unbound (far past the end and without a view, each followed by an
 //                 ordinary draw or dispatch that must be right)
 //   vertices-stages  the vertex pulling of geometry and tessellation pipelines past the end of a
@@ -2845,16 +2846,20 @@ static void ask_gather(struct rules *rules) {
 
 // ---- ask: depth bias ------------------------------------------------------------------------
 
-// One quad over the viewport at the depth that the constant buffer gives. Its corners are chosen
-// and not computed, because Wine's compiler negates an unsigned number before it makes a fraction
-// of it: 1.0 - (id & 2) gives more than four billion there in place of -1.
+// One quad over the viewport at the depth that the constant buffer gives in its middle, which grows
+// by tilt from there to the right edge. With a width of 0 the four corners of a line strip are one
+// line from the top to the bottom. The corners are chosen and not computed, because Wine's compiler
+// negates an unsigned number before it makes a fraction of it: 1.0 - (id & 2) gives more than four
+// billion there in place of -1.
 static const char depth_hlsl[] = "cbuffer given : register(b0) {\n"
                                  "    float depth;\n"
+                                 "    float tilt;\n"
+                                 "    float width;\n"
                                  "};\n"
                                  "float4 vs_depth(uint id : SV_VertexID) : SV_POSITION {\n"
                                  "    float x = (id & 1) != 0 ? 1.0 : -1.0;\n"
                                  "    float y = (id & 2) != 0 ? -1.0 : 1.0;\n"
-                                 "    return float4(x, y, depth, 1.0);\n"
+                                 "    return float4(x * width, y, depth + x * tilt, 1.0);\n"
                                  "}\n";
 
 struct depth_case {
@@ -2862,6 +2867,8 @@ struct depth_case {
     INT bias;
     float clamp;
     float slope;
+    // How much deeper the quad gets from one pixel to the next.
+    float steep;
     // What the viewport makes of a depth of 0 and of 1.
     float nearest;
     float deepest;
@@ -2880,12 +2887,15 @@ static const float depth_places[DEPTH_COLUMNS] = {0.75F, 0.3F, 0.05F};
 #define MOVED_HALF (100000.0F / 33554432.0F)
 #define MOVED_FAR (100000.0F / 268435456.0F)
 
-#define DEPTH_CASES 7U
+// How much deeper a tilted quad gets from one pixel to the next. Its deepest point stays below the
+// next power of two, by which the unit on D32 goes.
+#define STEEP 0.02F
 
-static const struct depth_case depth_cases[DEPTH_CASES] = {
+static const struct depth_case depth_cases[] = {
     {
         "no bias",
         0,
+        0.0F,
         0.0F,
         0.0F,
         0.0F,
@@ -2900,6 +2910,7 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         0.0F,
         0.0F,
         0.0F,
+        0.0F,
         1.0F,
         true,
         {MOVED_FINE, MOVED_FINE, MOVED_FINE},
@@ -2911,6 +2922,7 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         0.001F,
         0.0F,
         0.0F,
+        0.0F,
         1.0F,
         true,
         {0.001F, 0.001F, 0.001F},
@@ -2920,6 +2932,7 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         // The depths are 0.375, 0.15 and 0.025 then; the bias is not scaled with them.
         "MaxDepth 0.5",
         DEPTH_BIAS,
+        0.0F,
         0.0F,
         0.0F,
         0.0F,
@@ -2935,30 +2948,164 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         0.001F,
         0.0F,
         0.0F,
+        0.0F,
         1.0F,
         true,
         {-MOVED_FINE, -MOVED_FINE, -MOVED_FINE},
         {-MOVED_FINE, -MOVED_HALF, -MOVED_FAR},
     },
     {
-        // The quads are flat, so the slope adds nothing. DXMT keeps the float rule on D24 when a
-        // state has a slope.
-        "slope 1, not judged",
+        // The quads are flat, so the slope adds nothing. Most shadow maps have a state with both
+        // parts.
+        "slope 1",
         DEPTH_BIAS,
         0.0F,
         1.0F,
         0.0F,
+        0.0F,
         1.0F,
-        false,
+        true,
         {MOVED_FINE, MOVED_FINE, MOVED_FINE},
         {MOVED_FINE, MOVED_HALF, MOVED_FAR},
     },
     {
+        // Both parts add up.
+        "tilted, slope 1",
+        DEPTH_BIAS,
+        0.0F,
+        1.0F,
+        STEEP,
+        0.0F,
+        1.0F,
+        true,
+        {STEEP + MOVED_FINE, STEEP + MOVED_FINE, STEEP + MOVED_FINE},
+        {STEEP + MOVED_FINE, STEEP + MOVED_HALF, STEEP + MOVED_FAR},
+    },
+    {
+        "tilted, slope 5",
+        DEPTH_BIAS,
+        0.0F,
+        5.0F,
+        STEEP,
+        0.0F,
+        1.0F,
+        true,
+        {(5.0F * STEEP) + MOVED_FINE, (5.0F * STEEP) + MOVED_FINE, (5.0F * STEEP) + MOVED_FINE},
+        {(5.0F * STEEP) + MOVED_FINE, (5.0F * STEEP) + MOVED_HALF, (5.0F * STEEP) + MOVED_FAR},
+    },
+    {
+        "tilted, slope -1, nearer",
+        -DEPTH_BIAS,
+        0.0F,
+        -1.0F,
+        STEEP,
+        0.0F,
+        1.0F,
+        true,
+        {-STEEP - MOVED_FINE, -STEEP - MOVED_FINE, -STEEP - MOVED_FINE},
+        {-STEEP - MOVED_FINE, -STEEP - MOVED_HALF, -STEEP - MOVED_FAR},
+    },
+    {
+        // The two parts have different signs.
+        "tilted, slope 1, nearer",
+        -DEPTH_BIAS,
+        0.0F,
+        1.0F,
+        STEEP,
+        0.0F,
+        1.0F,
+        true,
+        {STEEP - MOVED_FINE, STEEP - MOVED_FINE, STEEP - MOVED_FINE},
+        {STEEP - MOVED_FINE, STEEP - MOVED_HALF, STEEP - MOVED_FAR},
+    },
+    {
+        // The clamp limits the sum: the slope alone is beyond it, the bias alone is not.
+        "tilted, slope 1, clamp 0.01",
+        DEPTH_BIAS,
+        0.01F,
+        1.0F,
+        STEEP,
+        0.0F,
+        1.0F,
+        true,
+        {0.01F, 0.01F, 0.01F},
+        {0.01F, 0.01F, 0.01F},
+    },
+    {
+        // The sum is within the clamp.
+        "tilted, slope 0.1, clamp 0.01",
+        DEPTH_BIAS,
+        0.01F,
+        0.1F,
+        STEEP,
+        0.0F,
+        1.0F,
+        true,
+        {(0.1F * STEEP) + MOVED_FINE, (0.1F * STEEP) + MOVED_FINE, (0.1F * STEEP) + MOVED_FINE},
+        {(0.1F * STEEP) + MOVED_FINE, (0.1F * STEEP) + MOVED_HALF, (0.1F * STEEP) + MOVED_FAR},
+    },
+    {
+        // The bias alone is beyond the clamp on D24.
+        "tilted, slope 1, clamp 0.001",
+        DEPTH_BIAS,
+        0.001F,
+        1.0F,
+        STEEP,
+        0.0F,
+        1.0F,
+        true,
+        {0.001F, 0.001F, 0.001F},
+        {0.001F, 0.001F, 0.001F},
+    },
+    {
+        "tilted, slope -1, clamp -0.01",
+        -DEPTH_BIAS,
+        -0.01F,
+        -1.0F,
+        STEEP,
+        0.0F,
+        1.0F,
+        true,
+        {-0.01F, -0.01F, -0.01F},
+        {-0.01F, -0.01F, -0.01F},
+    },
+    {
+        // The clamp has the other sign.
+        "tilted, slope 1, clamp -0.01",
+        DEPTH_BIAS,
+        -0.01F,
+        1.0F,
+        STEEP,
+        0.0F,
+        1.0F,
+        true,
+        {STEEP + MOVED_FINE, STEEP + MOVED_FINE, STEEP + MOVED_FINE},
+        {STEEP + MOVED_FINE, STEEP + MOVED_HALF, STEEP + MOVED_FAR},
+    },
+    {
+        // The depths are 0.575, 0.35 and 0.225 and half as steep, and the slope is taken from them.
+        "tilted, slope 1, depths 0.2 to 0.7",
+        DEPTH_BIAS,
+        0.0F,
+        1.0F,
+        STEEP,
+        0.2F,
+        0.7F,
+        true,
+        {(0.5F * STEEP) + MOVED_FINE, (0.5F * STEEP) + MOVED_FINE, (0.5F * STEEP) + MOVED_FINE},
+        {
+            (0.5F * STEEP) + MOVED_FINE,
+            (0.5F * STEEP) + MOVED_HALF,
+            (0.5F * STEEP) + (100000.0F / 67108864.0F),
+        },
+    },
+    {
         // Not allowed in Direct3D. Under DXMT it says whether Metal takes depths of a viewport
-        // outside 0 to 1, which could carry the bias of a state with a slope: 0.85 0.4 0.15 if it
+        // outside 0 to 1, which carry the bias of a state with a slope on D24: 0.85 0.4 0.15 if it
         // does.
         "viewport 0.1 to 1.1, not judged",
         0,
+        0.0F,
         0.0F,
         0.0F,
         0.1F,
@@ -2968,6 +3115,8 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         {0.0F, 0.0F, 0.0F},
     },
 };
+
+#define DEPTH_CASES (sizeof depth_cases / sizeof depth_cases[0])
 
 struct depth_scene {
     ID3D11VertexShader *vertices;
@@ -2991,7 +3140,8 @@ static void judge_depths(struct rules *rules, ID3D11Texture2D *texture,
         } else {
             memcpy(&is[column], &words[column], sizeof is[column]);
         }
-        wanted[column] = (depth_places[column] * depth->deepest) + moved[column];
+        wanted[column] = depth->nearest +
+                         (depth_places[column] * (depth->deepest - depth->nearest)) + moved[column];
     }
     char part[64];
     (void)snprintf(part, sizeof part, "%s, %s", fine ? "D24" : "D32", depth->part);
@@ -3045,7 +3195,7 @@ static void draw_depths(struct rules *rules, const struct depth_scene *scene,
         ID3D11DeviceContext_OMSetDepthStencilState(context, scene->always, 0U);
         ID3D11DeviceContext_OMSetRenderTargets(context, 0U, NULL, view);
         for (unsigned column = 0U; column < DEPTH_COLUMNS; column++) {
-            const float values[4] = {depth_places[column], 0.0F, 0.0F, 0.0F};
+            const float values[4] = {depth_places[column], 0.5F * depth->steep, 1.0F, 0.0F};
             const D3D11_VIEWPORT viewport = {
                 (float)column, 0.0F, 1.0F, (float)DEPTH_ROWS, depth->nearest, depth->deepest,
             };
@@ -3060,6 +3210,146 @@ static void draw_depths(struct rules *rules, const struct depth_scene *scene,
     RELEASE(biased);
     RELEASE(view);
     RELEASE(texture);
+}
+
+// The states and the cells of a D24 texture that one pass draws into. All draws have the viewport
+// of the whole texture, so that only the state or the topology changes between them, and the
+// scissor picks the cell.
+#define CELL_COLUMNS 3U
+#define CELL_ROWS 3U
+#define CELLS 9U
+#define CELL_DEPTH 0.3F
+
+enum cell_state { CELL_PLAIN, CELL_BIASED, CELL_SLOPED, CELL_STATES };
+
+struct cell {
+    enum cell_state state;
+    // A line has no bias in Direct3D, whatever the state says.
+    bool line;
+    float moved;
+};
+
+static const struct cell cells[CELLS] = {
+    {CELL_PLAIN, false, 0.0F},        {CELL_SLOPED, false, MOVED_FINE},
+    {CELL_PLAIN, false, 0.0F},        {CELL_BIASED, false, MOVED_FINE},
+    {CELL_SLOPED, true, 0.0F},        {CELL_SLOPED, false, MOVED_FINE},
+    {CELL_BIASED, false, MOVED_FINE}, {CELL_PLAIN, false, 0.0F},
+    {CELL_SLOPED, false, MOVED_FINE},
+};
+
+// The constants of a quad and of a line, which is one pixel wide and in the middle column.
+static void draw_cells(ID3D11DeviceContext *context, const struct depth_scene *scene,
+                       ID3D11Buffer *const shapes[2], ID3D11RasterizerState *const *states,
+                       ID3D11DepthStencilView *view) {
+    const D3D11_VIEWPORT viewport = {0.0F, 0.0F, (float)CELL_COLUMNS, (float)CELL_ROWS, 0.0F, 1.0F};
+    ID3D11DeviceContext_VSSetShader(context, scene->vertices, NULL, 0U);
+    ID3D11DeviceContext_OMSetDepthStencilState(context, scene->always, 0U);
+    ID3D11DeviceContext_OMSetRenderTargets(context, 0U, NULL, view);
+    ID3D11DeviceContext_RSSetViewports(context, 1U, &viewport);
+    for (unsigned index = 0U; index < CELLS; index++) {
+        const struct cell *cell = &cells[index];
+        const LONG column = (LONG)(index % CELL_COLUMNS);
+        const LONG row = (LONG)(index / CELL_COLUMNS);
+        const D3D11_RECT scissor = {column, row, column + 1, row + 1};
+        ID3D11DeviceContext_VSSetConstantBuffers(context, 0U, 1U, &shapes[cell->line ? 1 : 0]);
+        ID3D11DeviceContext_IASetPrimitiveTopology(
+            context, cell->line ? D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP
+                                : D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        ID3D11DeviceContext_RSSetState(context, states[cell->state]);
+        ID3D11DeviceContext_RSSetScissorRects(context, 1U, &scissor);
+        ID3D11DeviceContext_Draw(context, 4U, 0U);
+    }
+    ID3D11DeviceContext_OMSetRenderTargets(context, 0U, NULL, NULL);
+}
+
+static void judge_cells(struct rules *rules, const char *part, ID3D11Texture2D *texture) {
+    uint32_t words[CELLS] = {0U};
+    if (!read_texture(rules, texture, 4U, (uint8_t *)words)) {
+        return;
+    }
+    float is[CELLS];
+    float wanted[CELLS];
+    for (unsigned index = 0U; index < CELLS; index++) {
+        is[index] = (float)(words[index] & 0xFFFFFFU) / 16777215.0F;
+        wanted[index] = CELL_DEPTH + cells[index].moved;
+    }
+    say_floats(rules, part, is, CELLS);
+    expect_floats(rules, part, is, wanted, CELLS, 0.000002F);
+}
+
+// Draws the cells on the immediate context, and once more from a command list.
+static void draw_passes(struct rules *rules, const struct depth_scene *scene,
+                        ID3D11Buffer *const shapes[2], ID3D11RasterizerState *const *states) {
+    const D3D11_TEXTURE2D_DESC description = {
+        .Width = CELL_COLUMNS,
+        .Height = CELL_ROWS,
+        .MipLevels = 1U,
+        .ArraySize = 1U,
+        .Format = DXGI_FORMAT_D24_UNORM_S8_UINT,
+        .SampleDesc = {.Count = 1U, .Quality = 0U},
+        .Usage = D3D11_USAGE_DEFAULT,
+        .BindFlags = D3D11_BIND_DEPTH_STENCIL,
+    };
+    ID3D11DeviceContext *context = rules->gpu.context;
+    ID3D11DeviceContext *deferred = NULL;
+    ID3D11CommandList *list = NULL;
+    ID3D11Texture2D *texture = NULL;
+    ID3D11DepthStencilView *view = NULL;
+    if (made(rules, "CreateTexture2D (cells)",
+             ID3D11Device_CreateTexture2D(rules->gpu.device, &description, NULL, &texture)) &&
+        made(rules, "CreateDepthStencilView (cells)",
+             ID3D11Device_CreateDepthStencilView(rules->gpu.device, (ID3D11Resource *)texture, NULL,
+                                                 &view)) &&
+        made(rules, "CreateDeferredContext",
+             ID3D11Device_CreateDeferredContext(rules->gpu.device, 0U, &deferred))) {
+        ID3D11DeviceContext_ClearDepthStencilView(context, view, D3D11_CLEAR_DEPTH, 1.0F, 0U);
+        draw_cells(context, scene, shapes, states, view);
+        judge_cells(rules, "D24, one pass", texture);
+        draw_cells(deferred, scene, shapes, states, view);
+        if (made(rules, "FinishCommandList",
+                 ID3D11DeviceContext_FinishCommandList(deferred, FALSE, &list))) {
+            ID3D11DeviceContext_ClearDepthStencilView(context, view, D3D11_CLEAR_DEPTH, 1.0F, 0U);
+            ID3D11DeviceContext_ExecuteCommandList(context, list, FALSE);
+            judge_cells(rules, "D24, one pass of a command list", texture);
+        }
+    }
+    RELEASE(list);
+    RELEASE(deferred);
+    RELEASE(view);
+    RELEASE(texture);
+}
+
+static void bias_passes(struct rules *rules, const struct depth_scene *scene) {
+    const float quad[4] = {CELL_DEPTH, 0.0F, 1.0F, 0.0F};
+    const float line[4] = {CELL_DEPTH, 0.0F, 0.0F, 0.0F};
+    ID3D11Buffer *shapes[2] = {
+        plain_buffer(rules, D3D11_BIND_CONSTANT_BUFFER, sizeof quad, quad),
+        plain_buffer(rules, D3D11_BIND_CONSTANT_BUFFER, sizeof line, line),
+    };
+    ID3D11RasterizerState *states[CELL_STATES] = {NULL, NULL, NULL};
+    bool ready = (shapes[0] != NULL && shapes[1] != NULL) != 0;
+    for (unsigned state = 0U; state < CELL_STATES; state++) {
+        const D3D11_RASTERIZER_DESC raster = {
+            .FillMode = D3D11_FILL_SOLID,
+            .CullMode = D3D11_CULL_NONE,
+            .DepthBias = state == CELL_PLAIN ? 0 : DEPTH_BIAS,
+            .SlopeScaledDepthBias = state == CELL_SLOPED ? 1.0F : 0.0F,
+            .DepthClipEnable = TRUE,
+            .ScissorEnable = TRUE,
+        };
+        if (!made(rules, "CreateRasterizerState (cells)",
+                  ID3D11Device_CreateRasterizerState(rules->gpu.device, &raster, &states[state]))) {
+            ready = false;
+        }
+    }
+    if (ready) {
+        draw_passes(rules, scene, shapes, states);
+    }
+    for (unsigned state = 0U; state < CELL_STATES; state++) {
+        RELEASE(states[state]);
+    }
+    RELEASE(shapes[1]);
+    RELEASE(shapes[0]);
 }
 
 static void ask_bias_depth(struct rules *rules) {
@@ -3078,6 +3368,7 @@ static void ask_bias_depth(struct rules *rules) {
             draw_depths(rules, &scene, &depth_cases[index], true);
             draw_depths(rules, &scene, &depth_cases[index], false);
         }
+        bias_passes(rules, &scene);
     }
     RELEASE(scene.always);
     RELEASE(scene.constants);

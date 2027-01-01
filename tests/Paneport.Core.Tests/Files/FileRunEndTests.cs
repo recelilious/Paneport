@@ -324,6 +324,12 @@ public sealed class FileRunEndTests
             _inner.DeleteFolder(path);
         }
 
+        public void SetModified(string path, DateTime modified)
+        {
+            Change();
+            _inner.SetModified(path, modified);
+        }
+
         private void Change(Action? begun = null)
         {
             if (HasEnded || ++Changes >= _end)

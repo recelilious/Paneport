@@ -245,6 +245,15 @@ public sealed partial class FileManager
                             tell(Math.Min(count, whole), whole);
                         }
                     });
+
+                    // The files that a move brings into an added title from elsewhere keep their old times,
+                    // by which they would count as what the title came with (save-export.md section 9.2).
+                    // A move within the title keeps them, or the title's own files would look written.
+                    if (plan.Work == FileWork.Move && plan.Request.Target?.Place is { Kind: FilePlaceKind.AddedTitle } into
+                        && into.Id != plan.Request.Items[0].Place.Id)
+                    {
+                        DateNow(layout);
+                    }
                 }
             }
 
@@ -462,6 +471,58 @@ public sealed partial class FileManager
         }
 
         return journal;
+    }
+
+    // Gives every file that a move brought the time of now. The move is done by then, so nothing here fails it.
+    // A link is neither followed nor changed, and a folder keeps its time.
+    private void DateNow(Layout layout)
+    {
+        var rules = new PlaceRules(isDriveC: false);
+        var now = DateTime.UtcNow;
+        string? failed = null;
+        foreach (var step in layout.Steps)
+        {
+            try
+            {
+                if (SafeTree.IsLink(step.To) || step.To.EndsWith('?'))
+                {
+                    continue;
+                }
+
+                date(step.To, Directory.Exists(step.To));
+            }
+            catch (Exception exception)
+            {
+                failed = exception.GetType().Name;
+            }
+        }
+
+        if (failed is not null)
+        {
+            _options.Log.Write(LogLevel.Warning, LogSource, $"A moved file keeps its old time: {failed}.");
+        }
+
+        // One entry that cannot be dated does not keep the others from it.
+        void date(string path, bool isFolder)
+        {
+            try
+            {
+                if (!isFolder)
+                {
+                    _files.SetModified(path, now);
+                    return;
+                }
+
+                foreach (var entry in DiskEntry.Read(path).Where(entry => !rules.IsLink(entry)))
+                {
+                    date(entry.FullPath, entry.IsFolder);
+                }
+            }
+            catch (Exception exception)
+            {
+                failed = exception.GetType().Name;
+            }
+        }
     }
 
     private void DeleteShare(string folder)

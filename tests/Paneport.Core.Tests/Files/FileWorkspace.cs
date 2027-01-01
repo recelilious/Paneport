@@ -448,7 +448,8 @@ internal sealed class FailingOps(
     Action<int>? beforeCopy = null,
     Action<int>? beforeMove = null,
     Action? afterCopy = null,
-    Action? beforeDelete = null) : IFileOps
+    Action? beforeDelete = null,
+    Action? beforeDate = null) : IFileOps
 {
     private readonly PhysicalFileOps _inner = new();
 
@@ -483,6 +484,12 @@ internal sealed class FailingOps(
     }
 
     public void CreateDirectory(string path) => _inner.CreateDirectory(path);
+
+    public void SetModified(string path, DateTime modified)
+    {
+        beforeDate?.Invoke();
+        _inner.SetModified(path, modified);
+    }
 
     public void DeleteFile(string path)
     {

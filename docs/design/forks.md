@@ -88,6 +88,8 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 | `18fc52b5` | wineios.drv: Offer the usual full-screen sizes. |
 | `e5506753` | wineios.drv: Set win32u's depth right after a process's end. |
 
+**The DXMT fork for Direct3D 10 and 11 as Windows answers them (S8.4.10).** 36 commits and three joins on `paneport/S8.4.10`, on `81b60996`, change 49 files, 1,496 lines added and 383 removed; what they do, [graphics-dxmt.md](graphics-dxmt.md) section 4 says. They were written in three parts, for stream output, for calls and states and for shaders, and a last one for the end of a device, and the fork's log names each change. The pointer `external/Paneport-dxmt` moves to `90cc5690`, the branch's tip.
+
 ## 4. Branches, pointers and rebases
 
 ### 4.1 Branches in a fork

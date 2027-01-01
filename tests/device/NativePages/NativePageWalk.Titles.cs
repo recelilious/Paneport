@@ -261,7 +261,7 @@ internal sealed partial class NativePageWalk
     // The heights are looked at before the texts, for which the list scrolls.
     private string? TitleDiffers()
     {
-        if ((PagesDiffer(2) ?? StripDiffers(false) ?? CellHeights.WrongIn(Page()!.View!)) is { } difference)
+        if ((PagesDiffer(2) ?? StripDiffers(false) ?? CellSizes.WrongIn(Page()!.View!)) is { } difference)
         {
             return difference;
         }
@@ -411,7 +411,7 @@ internal sealed partial class NativePageWalk
         view as UICollectionView ?? view.Subviews.Select(ListOf).FirstOrDefault(found => found is not null);
 
     // The parts of iOS's stepper are its own.
-    private static IEnumerable<UIButton> ButtonsIn(UIView view) =>
+    internal static IEnumerable<UIButton> ButtonsIn(UIView view) =>
         view.Hidden || view is UIStepper ? []
         : view is UIButton button ? [button]
         : view.Subviews.SelectMany(ButtonsIn);

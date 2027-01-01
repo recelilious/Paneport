@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// d3dx_textures.exe: shader resource views that d3dx11_43.dll and d3dx10_43.dll make of pictures,
-// as the small games of 2007 to 2013 load their textures. It has no window. It writes a BMP, a PNG
-// and a DDS file itself, loads them from the file, from memory and from a resource of its own,
-// reads the textures back and compares them with what Microsoft's libraries give. The arguments
-// name rows: d3dx11 or d3dx10; without one both run.
+// d3dx_textures.exe: what the small games of 2007 to 2014 ask of d3dx11_43.dll and d3dx10_43.dll
+// at their first picture, above all shader resource views of pictures. It has no window. It writes
+// its pictures and shaders itself, loads them from files, from memory and from a resource of its
+// own, reads the textures back and compares them with what Microsoft's libraries give. The
+// arguments name rows: d3dx11 or d3dx10; without one both run.
 //
 //   file      a BMP and a DDS file by a wide name and a PNG file by a narrow one
 //   memory    the same three pictures, and a call that asks for no result
@@ -14,10 +14,16 @@
 //   errors    a missing file and resource, data that is no picture, and missing arguments. The view
 //             of the caller stays as it was then
 //   texture   the same file as a texture without a view
+//   levels    the levels that the library makes: by default, and with a box and a point filter
+//   srgb      pictures from and into sRGB formats, and the sRGB flags of the filters
+//   slices    a DDS file with three slices, whose view shows the first one
+//   blocks    DDS files in the formats of BC6H and BC7, which D3DX 10 refuses
+//   filter    FilterTexture, and with D3DX 10 a copy of a part of a texture into another one
+//   compile   shaders from files, and a resource that is missing
+//   pump      a load through a thread pump
 //
-// The levels that the library makes of a picture are not compared but for one that every filter
-// makes alike: Wine takes one texel of four for the next level, and Windows their average. The line
-// with info: says what the last level holds.
+// The steps above levels print the last level of the squares with info: and do not compare it. The
+// step levels compares all levels, of a picture made for it.
 //
 //   --warp         uses Microsoft's software device
 //   --wrong-value  the first comparison of the run expects another value, so that the run must fail
@@ -39,12 +45,22 @@
 #define FROM_FILE 0xFFFFFFFDU
 #define CHOOSE 0xFFFFFFFFU
 #define NO_SUCH_RESOURCE ((HRESULT)0x88760B59L)
+#define INVALID_CALL ((HRESULT)0x8876086CL)
+
+// D3DX's filters and their flags for sRGB. Those of D3DX 10 have the same values.
+#define FILTER_NONE 1U
+#define FILTER_POINT 2U
+#define FILTER_LINEAR 3U
+#define FILTER_BOX 5U
+#define FILTER_SRGB_IN 0x200000U
+#define FILTER_SRGB 0x600000U
 
 // The pictures: 4x4 texels in four squares of one color each, with up to three levels.
 #define SIDE 4U
 #define LEVELS 3U
 #define TEXELS (SIDE * SIDE)
 #define DDS_HEADER 128U
+#define DDS10_HEADER (DDS_HEADER + 20U)
 #define DDS_BYTES_MAX 1024U
 #define BMP_HEADER 54U
 #define BMP_BYTES (BMP_HEADER + (TEXELS * 3U))
@@ -99,6 +115,43 @@ typedef HRESULT(WINAPI *from_resource_a)(void *device, HMODULE module, const cha
 typedef HRESULT(WINAPI *from_resource_w)(void *device, HMODULE module, const wchar_t *name,
                                          struct load_info *load, void *pump, IUnknown **object,
                                          HRESULT *result);
+
+typedef HRESULT(WINAPI *filter11)(ID3D11DeviceContext *context, ID3D11Resource *texture, UINT level,
+                                  UINT filter);
+typedef HRESULT(WINAPI *filter10)(ID3D10Resource *texture, UINT level, UINT filter);
+// The macros are those of d3dcommon.h, and the blobs are taken as IUnknown.
+typedef HRESULT(WINAPI *compile_file_a)(const char *file, const void *macros, void *include,
+                                        const char *entry, const char *target, UINT flags,
+                                        UINT effect_flags, void *pump, IUnknown **code,
+                                        IUnknown **errors, HRESULT *result);
+typedef HRESULT(WINAPI *compile_file_w)(const wchar_t *file, const void *macros, void *include,
+                                        const char *entry, const char *target, UINT flags,
+                                        UINT effect_flags, void *pump, IUnknown **code,
+                                        IUnknown **errors, HRESULT *result);
+typedef HRESULT(WINAPI *compile_resource_a)(HMODULE module, const char *name, const char *file,
+                                            const void *macros, void *include, const char *entry,
+                                            const char *target, UINT flags, UINT effect_flags,
+                                            void *pump, IUnknown **code, IUnknown **errors,
+                                            HRESULT *result);
+
+// ID3DX11ThreadPump and ID3DX10ThreadPump, which have the same methods.
+struct pump;
+struct pump_methods {
+    HRESULT(WINAPI *query_interface)(struct pump *pump, REFIID id, void **object);
+    ULONG(WINAPI *add_ref)(struct pump *pump);
+    ULONG(WINAPI *release)(struct pump *pump);
+    HRESULT(WINAPI *add_work_item)(struct pump *pump, void *loader, void *processor,
+                                   HRESULT *result, void **object);
+    UINT(WINAPI *get_work_item_count)(struct pump *pump);
+    HRESULT(WINAPI *wait_for_all_items)(struct pump *pump);
+    HRESULT(WINAPI *process_device_work_items)(struct pump *pump, UINT count);
+    HRESULT(WINAPI *purge_all_items)(struct pump *pump);
+    HRESULT(WINAPI *get_queue_status)(struct pump *pump, UINT *load, UINT *process, UINT *device);
+};
+struct pump {
+    const struct pump_methods *vtbl;
+};
+typedef HRESULT(WINAPI *create_pump)(UINT load_threads, UINT process_threads, struct pump **pump);
 
 struct picture {
     const char *name;
@@ -198,6 +251,22 @@ static void release(void *object) {
     }
 }
 
+// ---- Outcomes of the libraries --------------------------------------------------------------
+
+typedef void (*any_function)(void);
+
+// A step asks for the functions that only it needs, so that the steps before it run on a library
+// that lacks one.
+static any_function function_of(struct check *check, const char *name) {
+    char full[80];
+    (void)snprintf(full, sizeof full, "%s%s", check->library->prefix, name);
+    any_function function = (any_function)GetProcAddress(check->module, full);
+    if (function == NULL) {
+        report(check, full, "is not in the library");
+    }
+    return function;
+}
+
 // ---- Pictures -------------------------------------------------------------------------------
 
 static void put_word(uint8_t *at, uint32_t value) { memcpy(at, &value, sizeof value); }
@@ -269,14 +338,12 @@ static void add_chunk(struct picture *picture, const char *kind, const uint8_t *
     picture->size += count + 12U;
 }
 
-// A PNG of 8-bit RGBA whose data is one stored block, without compression.
-static void make_png(struct picture *picture) {
+// A PNG of 8-bit RGBA of the first level, whose data is one stored block, without compression.
+static void write_png(struct picture *picture) {
     static const uint8_t signature[8] = {0x89U, 'P', 'N', 'G', 0x0DU, 0x0AU, 0x1AU, 0x0AU};
     uint8_t header[13] = {0};
     uint8_t data[7U + (SIDE * ((SIDE * 4U) + 1U)) + 4U] = {0x78U, 0x01U, 0x01U};
     const uint32_t count = SIDE * ((SIDE * 4U) + 1U);
-    picture->name = "png";
-    paint_squares(picture, true);
     memcpy(picture->bytes, signature, sizeof signature);
     picture->size = sizeof signature;
     put_big(header, SIDE);
@@ -301,6 +368,12 @@ static void make_png(struct picture *picture) {
     put_big(data + 7 + count, (high << 16U) | low);
     add_chunk(picture, "IDAT", data, sizeof data);
     add_chunk(picture, "IEND", data, 0U);
+}
+
+static void make_png(struct picture *picture) {
+    picture->name = "png";
+    paint_squares(picture, true);
+    write_png(picture);
 }
 
 static uint32_t swap_red_and_blue(uint32_t texel) {
@@ -729,6 +802,857 @@ static void load_texture(struct check *check) {
     release(texture);
 }
 
+// ---- Pictures of the later steps ------------------------------------------------------------
+
+// A PNG of 4x4 whose red counts up in tens from texel to texel, so that every way of making a level
+// gives its own numbers.
+static void make_ramp(struct picture *picture) {
+    memset(picture, 0, sizeof *picture);
+    picture->name = "ramp";
+    for (unsigned index = 0U; index < TEXELS; index++) {
+        picture->texels[0][index] = 0x8000C800U | (index * 10U);
+    }
+    write_png(picture);
+}
+
+// A DDS file with a DX10 header: a 2D picture in any format of DXGI, whose data holds all levels of
+// each slice in turn.
+static void make_dds10(struct picture *picture, UINT format, UINT side, UINT levels, UINT slices,
+                       const void *data, size_t count) {
+    uint8_t *bytes = picture->bytes;
+    memset(picture, 0, sizeof *picture);
+    picture->name = "dds10";
+    put_word(bytes, 0x20534444U);
+    put_word(bytes + 4, 124U);
+    put_word(bytes + 8, 0x00021007U);
+    put_word(bytes + 12, side);
+    put_word(bytes + 16, side);
+    put_word(bytes + 28, levels);
+    put_word(bytes + 76, 32U);
+    // The four letters DX10 send the reader to the second header.
+    put_word(bytes + 80, 4U);
+    put_word(bytes + 84, 0x30315844U);
+    put_word(bytes + 108, 0x00401008U);
+    put_word(bytes + DDS_HEADER, format);
+    // A texture of two dimensions.
+    put_word(bytes + DDS_HEADER + 4U, 3U);
+    put_word(bytes + DDS_HEADER + 12U, slices);
+    memcpy(bytes + DDS10_HEADER, data, count);
+    picture->size = DDS10_HEADER + count;
+}
+
+// The reds of the three levels of the ramp, 16, 4 and 1 of them, as Windows makes them.
+#define RAMP 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150
+static const uint8_t average_reds[21] = {RAMP, 25, 45, 105, 125, 75};
+static const uint8_t point_reds[21] = {RAMP, 0, 20, 80, 100, 0};
+// The average of squares, which both sRGB flags of the mip filter ask for.
+static const uint8_t square_reds[21] = {RAMP, 32, 49, 107, 127, 88};
+// Into sRGB after the levels were made, and out of it.
+static const uint8_t encoded_reds[21] = {
+    0,   59,  80,  96,  110, 122, 132, 142, 151, 159, 167,
+    174, 181, 188, 194, 200, 89,  116, 170, 184, 146,
+};
+static const uint8_t decoded_reds[21] = {
+    0, 0, 1, 2, 4, 7, 11, 15, 20, 26, 33, 40, 49, 58, 68, 79, 3, 7, 38, 55, 25,
+};
+
+// Compares a texel whose colors may differ by this much. The alpha has to be the same.
+static void expect_near(struct check *check, const char *part, const char *name, uint32_t is,
+                        uint32_t wanted, int tolerance) {
+    bool alike = (is >> 24U) == (wanted >> 24U);
+    for (unsigned shift = 0U; shift < 24U; shift += 8U) {
+        const int difference = (int)((is >> shift) & 0xFFU) - (int)((wanted >> shift) & 0xFFU);
+        alike = (alike && difference <= tolerance && difference >= -tolerance) != 0;
+    }
+    if (!alike) {
+        expect(check, part, name, is, wanted);
+    }
+}
+
+// Compares the levels of a texture of the ramp with the reds that it has to hold.
+static void judge_reds(struct check *check, const char *part, const struct seen *seen,
+                       const uint8_t *reds, uint8_t green, int tolerance) {
+    // Where each level starts in the reds.
+    static const unsigned first[LEVELS] = {0U, 16U, 20U};
+    for (unsigned level = 0U; level < LEVELS && level < seen->levels; level++) {
+        const unsigned side = SIDE >> level;
+        for (unsigned index = 0U; index < side * side; index++) {
+            const uint32_t red = reds[first[level] + index];
+            uint32_t wanted = 0x80000000U | ((uint32_t)green << 8U) | red;
+            if (seen->format == (UINT)DXGI_FORMAT_B8G8R8A8_UNORM) {
+                wanted = swap_red_and_blue(wanted);
+            }
+            char name[48];
+            (void)snprintf(name, sizeof name, "level %u, texel %u", level, index);
+            expect_near(check, part, name, seen->texels[level][index], wanted, tolerance);
+        }
+    }
+}
+
+// Judges a call that has to give a view of the ramp, and releases it.
+static void judge_ramp(struct check *check, const char *part, HRESULT returned, IUnknown *view,
+                       UINT format, UINT levels, const uint8_t *reds, uint8_t green,
+                       int tolerance) {
+    if (!made(check, part, returned)) {
+        return;
+    }
+    if (view == NULL || view == OLD_VIEW) {
+        report(check, part, "gave no view");
+        return;
+    }
+    struct seen seen;
+    if (look_at_view(check, view, &seen)) {
+        expect(check, part, "the format", seen.format, format);
+        expect(check, part, "the number of levels", seen.levels, levels);
+        expect(check, part, "the view's levels", seen.view_levels, levels);
+        judge_reds(check, part, &seen, reds, green, tolerance);
+    }
+    release(view);
+}
+
+// The levels that the library makes of a picture.
+static void make_levels(struct check *check) {
+    static const struct {
+        const char *part;
+        UINT mip_filter;
+        const uint8_t *reds;
+    } cases[] = {
+        {"by default", CHOOSE, average_reds},
+        {"box", FILTER_BOX, average_reds},
+        {"point", FILTER_POINT, point_reds},
+    };
+    static struct picture ramp;
+    make_ramp(&ramp);
+    for (size_t index = 0U; index < sizeof cases / sizeof cases[0]; index++) {
+        struct load_info load = chosen_by_d3dx();
+        load.mip_filter = cases[index].mip_filter;
+        IUnknown *view = OLD_VIEW;
+        const HRESULT returned =
+            check->view_memory(check->device, ramp.bytes, ramp.size, &load, NULL, &view, NULL);
+        judge_ramp(check, cases[index].part, returned, view, (UINT)DXGI_FORMAT_R8G8B8A8_UNORM,
+                   LEVELS, cases[index].reds, 200U, 0);
+    }
+}
+
+// Pictures from and into sRGB formats. A color may differ by one, as the roundings do.
+static void convert_srgb(struct check *check) {
+    static const struct {
+        const char *part;
+        bool dds;
+        UINT format;
+        UINT levels;
+        UINT filter;
+        UINT mip_filter;
+        UINT wanted_format;
+        const uint8_t *reds;
+        uint8_t green;
+    } cases[] = {
+        {
+            "into sRGB",
+            false,
+            DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+            CHOOSE,
+            CHOOSE,
+            CHOOSE,
+            DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+            encoded_reds,
+            228U,
+        },
+        {
+            "a file that a flag calls sRGB",
+            false,
+            DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+            CHOOSE,
+            FILTER_NONE | FILTER_SRGB_IN,
+            CHOOSE,
+            DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+            average_reds,
+            200U,
+        },
+        {
+            "an average of squares",
+            false,
+            DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+            CHOOSE,
+            FILTER_NONE | FILTER_SRGB_IN,
+            FILTER_LINEAR | FILTER_SRGB,
+            DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+            square_reds,
+            200U,
+        },
+        {
+            "an sRGB file as it is",
+            true,
+            FROM_FILE,
+            CHOOSE,
+            CHOOSE,
+            CHOOSE,
+            DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+            square_reds,
+            200U,
+        },
+        {
+            "out of sRGB",
+            true,
+            DXGI_FORMAT_R8G8B8A8_UNORM,
+            CHOOSE,
+            CHOOSE,
+            CHOOSE,
+            DXGI_FORMAT_R8G8B8A8_UNORM,
+            decoded_reds,
+            149U,
+        },
+        // The texture is what the file is said to be, so there is nothing that the flag could do.
+        {
+            "a flag with nothing to filter",
+            false,
+            DXGI_FORMAT_R8G8B8A8_UNORM,
+            1U,
+            FILTER_NONE | FILTER_SRGB_IN,
+            CHOOSE,
+            DXGI_FORMAT_R8G8B8A8_UNORM,
+            average_reds,
+            200U,
+        },
+        // D3DX 10 makes no texture of this format on a device of Direct3D 10.0.
+        {
+            "a flag and another order of bytes",
+            false,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+            1U,
+            FILTER_NONE | FILTER_SRGB_IN,
+            CHOOSE,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+            decoded_reds,
+            149U,
+        },
+    };
+    static struct picture ramp;
+    static struct picture dds;
+    make_ramp(&ramp);
+    make_dds10(&dds, (UINT)DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, SIDE, 1U, 1U, ramp.texels[0],
+               sizeof ramp.texels[0]);
+    for (size_t index = 0U; index < sizeof cases / sizeof cases[0]; index++) {
+        if (cases[index].format == (UINT)DXGI_FORMAT_B8G8R8A8_UNORM && !check->library->eleven) {
+            continue;
+        }
+        const struct picture *picture = cases[index].dds ? &dds : &ramp;
+        struct image_info source;
+        memset(&source, 0, sizeof source);
+        struct load_info load = chosen_by_d3dx();
+        load.format = cases[index].format;
+        load.levels = cases[index].levels;
+        load.filter = cases[index].filter;
+        load.mip_filter = cases[index].mip_filter;
+        load.source = &source;
+        IUnknown *view = OLD_VIEW;
+        const HRESULT returned = check->view_memory(check->device, picture->bytes, picture->size,
+                                                    &load, NULL, &view, NULL);
+        judge_ramp(check, cases[index].part, returned, view, cases[index].wanted_format,
+                   cases[index].levels == 1U ? 1U : LEVELS, cases[index].reds, cases[index].green,
+                   1);
+        expect(check, cases[index].part, "the format of the file", (uint32_t)source.format,
+               cases[index].dds ? (uint32_t)DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
+                                : (uint32_t)DXGI_FORMAT_R8G8B8A8_UNORM);
+    }
+}
+
+// A picture with three slices that is no cube map: the view shows the first of them.
+static void view_slices(struct check *check) {
+    static uint32_t data[3][TEXELS + 4U + 1U];
+    static struct picture picture;
+    uint32_t texels[LEVELS][TEXELS] = {{0}};
+    for (unsigned slice = 0U; slice < 3U; slice++) {
+        unsigned at = 0U;
+        for (unsigned level = 0U; level < LEVELS; level++) {
+            const unsigned side = SIDE >> level;
+            for (unsigned index = 0U; index < side * side; index++) {
+                data[slice][at] = 0xFF000000U | (slice << 16U) | (level << 8U) | index;
+                if (slice == 0U) {
+                    texels[level][index] = data[slice][at];
+                }
+                at++;
+            }
+        }
+    }
+    make_dds10(&picture, (UINT)DXGI_FORMAT_R8G8B8A8_UNORM, SIDE, LEVELS, 3U, data, sizeof data);
+    IUnknown *view = OLD_VIEW;
+    const HRESULT returned =
+        check->view_memory(check->device, picture.bytes, picture.size, NULL, NULL, &view, NULL);
+    if (!made(check, "slices", returned)) {
+        return;
+    }
+    if (view == NULL || view == OLD_VIEW) {
+        report(check, "slices", "gave no view");
+        return;
+    }
+    struct seen seen;
+    if (look_at_view(check, view, &seen)) {
+        // Both versions of Direct3D give a 2D view the same number.
+        expect(check, "slices", "the view's dimension", seen.view_dimension,
+               (uint32_t)D3D11_SRV_DIMENSION_TEXTURE2D);
+        expect(check, "slices", "the view's first level", seen.first_level, 0U);
+        expect(check, "slices", "the view's levels", seen.view_levels, LEVELS);
+        expect(check, "slices", "the number of slices", seen.array_size, 3U);
+        for (unsigned level = 0U; level < LEVELS; level++) {
+            const unsigned side = SIDE >> level;
+            for (unsigned index = 0U; index < side * side; index++) {
+                expect(check, "slices", "a texel", seen.texels[level][index], texels[level][index]);
+            }
+        }
+    }
+    release(view);
+}
+
+// Reads the blocks of a texture of 8x8 in a format of 16 bytes for a block, with its two levels:
+// 2x2 blocks and then one.
+static bool read_blocks11(struct check *check, const char *part, ID3D11Resource *resource,
+                          UINT format, uint8_t blocks[80]) {
+    ID3D11Texture2D *texture = NULL;
+    if (!made(check, "QueryInterface (texture)",
+              ID3D11Resource_QueryInterface(resource, &IID_ID3D11Texture2D, (void **)&texture))) {
+        return false;
+    }
+    D3D11_TEXTURE2D_DESC description;
+    ID3D11Texture2D_GetDesc(texture, &description);
+    expect(check, part, "the format", (uint32_t)description.Format, format);
+    expect(check, part, "the width", description.Width, 8U);
+    expect(check, part, "the height", description.Height, 8U);
+    expect(check, part, "the number of levels", description.MipLevels, 2U);
+    description.Usage = D3D11_USAGE_STAGING;
+    description.BindFlags = 0U;
+    description.MiscFlags = 0U;
+    description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D *staging = NULL;
+    bool good =
+        (description.Width == 8U && description.Height == 8U && description.MipLevels == 2U &&
+         (UINT)description.Format == format &&
+         made(check, "CreateTexture2D (staging)",
+              ID3D11Device_CreateTexture2D(check->device11, &description, NULL, &staging))) != 0;
+    if (good) {
+        ID3D11DeviceContext_CopyResource(check->context, (ID3D11Resource *)staging, resource);
+    }
+    size_t at = 0U;
+    for (unsigned level = 0U; good && level < 2U; level++) {
+        D3D11_MAPPED_SUBRESOURCE mapped = {NULL, 0U, 0U};
+        good = made(check, "Map",
+                    ID3D11DeviceContext_Map(check->context, (ID3D11Resource *)staging, level,
+                                            D3D11_MAP_READ, 0U, &mapped));
+        if (good) {
+            const unsigned rows = 2U >> level;
+            const size_t bytes = (size_t)rows * 16U;
+            for (unsigned row = 0U; row < rows; row++) {
+                memcpy(blocks + at, (const uint8_t *)mapped.pData + ((size_t)row * mapped.RowPitch),
+                       bytes);
+                at += bytes;
+            }
+            ID3D11DeviceContext_Unmap(check->context, (ID3D11Resource *)staging, level);
+        }
+    }
+    release(staging);
+    release(texture);
+    return good;
+}
+
+// DDS files in the formats of BC6H and BC7, whose blocks go into the texture as they are. Direct3D
+// 10 has neither, and D3DX 10 refuses them.
+static void load_blocks(struct check *check) {
+    static const struct {
+        const char *part;
+        UINT format;
+        bool ten;
+    } cases[] = {
+        {"BC6H, unsigned", DXGI_FORMAT_BC6H_UF16, true},
+        {"BC6H, signed", DXGI_FORMAT_BC6H_SF16, false},
+        {"BC7", DXGI_FORMAT_BC7_UNORM, true},
+        {"BC7, sRGB", DXGI_FORMAT_BC7_UNORM_SRGB, false},
+    };
+    static struct picture picture;
+    uint8_t data[80];
+    for (unsigned index = 0U; index < sizeof data; index++) {
+        // The first byte of a block names its mode.
+        data[index] = (index % 16U) == 0U ? 0x40U : (uint8_t)((index * 7U) + 1U);
+    }
+    for (size_t index = 0U; index < sizeof cases / sizeof cases[0]; index++) {
+        const char *part = cases[index].part;
+        if (!check->library->eleven && !cases[index].ten) {
+            continue;
+        }
+        make_dds10(&picture, cases[index].format, 8U, 2U, 1U, data, sizeof data);
+        struct load_info load = chosen_by_d3dx();
+        load.levels = 2U;
+        IUnknown *view = OLD_VIEW;
+        HRESULT result = OLD_RESULT;
+        const HRESULT returned = check->view_memory(check->device, picture.bytes, picture.size,
+                                                    &load, NULL, &view, &result);
+        if (!check->library->eleven) {
+            judge_failure(check, part, returned, E_FAIL, result, E_FAIL, view);
+            continue;
+        }
+        if (!made(check, part, returned)) {
+            continue;
+        }
+        if (view == NULL || view == OLD_VIEW) {
+            report(check, part, "gave no view");
+            continue;
+        }
+        ID3D11Resource *resource = NULL;
+        ID3D11ShaderResourceView_GetResource((ID3D11ShaderResourceView *)view, &resource);
+        uint8_t blocks[80] = {0};
+        if (read_blocks11(check, part, resource, cases[index].format, blocks) &&
+            memcmp(blocks, data, sizeof data) != 0) {
+            report(check, part, "does not hold the blocks of the file");
+        }
+        release(resource);
+        release(view);
+    }
+}
+
+// A texture of 4x4 with three levels and the ramp in the first one.
+static ID3D11Resource *ramp_texture11(struct check *check, const struct picture *ramp,
+                                      DXGI_FORMAT format) {
+    static const uint32_t zeros[4] = {0};
+    const D3D11_TEXTURE2D_DESC description = {
+        SIDE, SIDE, 0U, 1U, format, {1U, 0U}, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE,
+        0U,   0U,
+    };
+    ID3D11Texture2D *texture = NULL;
+    if (!made(check, "CreateTexture2D",
+              ID3D11Device_CreateTexture2D(check->device11, &description, NULL, &texture))) {
+        return NULL;
+    }
+    for (unsigned level = 0U; level < LEVELS; level++) {
+        ID3D11DeviceContext_UpdateSubresource(check->context, (ID3D11Resource *)texture, level,
+                                              NULL, level == 0U ? ramp->texels[0] : zeros,
+                                              (SIDE >> level) * 4U, 0U);
+    }
+    return (ID3D11Resource *)texture;
+}
+
+static ID3D10Resource *ramp_texture10(struct check *check, const struct picture *ramp,
+                                      DXGI_FORMAT format) {
+    static const uint32_t zeros[4] = {0};
+    const D3D10_TEXTURE2D_DESC description = {
+        SIDE, SIDE, 0U, 1U, format, {1U, 0U}, D3D10_USAGE_DEFAULT, D3D10_BIND_SHADER_RESOURCE,
+        0U,   0U,
+    };
+    ID3D10Texture2D *texture = NULL;
+    if (!made(check, "CreateTexture2D",
+              ID3D10Device_CreateTexture2D(check->device10, &description, NULL, &texture))) {
+        return NULL;
+    }
+    for (unsigned level = 0U; level < LEVELS; level++) {
+        ID3D10Device_UpdateSubresource(check->device10, (ID3D10Resource *)texture, level, NULL,
+                                       level == 0U ? ramp->texels[0] : zeros, (SIDE >> level) * 4U,
+                                       0U);
+    }
+    return (ID3D10Resource *)texture;
+}
+
+// Reads the first block of one level of a BC1 texture.
+static bool read_block(struct check *check, void *texture, unsigned level, uint32_t block[2]) {
+    bool good = false;
+    if (check->library->eleven) {
+        D3D11_TEXTURE2D_DESC description;
+        ID3D11Texture2D_GetDesc((ID3D11Texture2D *)texture, &description);
+        description.Usage = D3D11_USAGE_STAGING;
+        description.BindFlags = 0U;
+        description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ID3D11Texture2D *staging = NULL;
+        D3D11_MAPPED_SUBRESOURCE mapped = {NULL, 0U, 0U};
+        if (made(check, "CreateTexture2D (staging)",
+                 ID3D11Device_CreateTexture2D(check->device11, &description, NULL, &staging))) {
+            ID3D11DeviceContext_CopyResource(check->context, (ID3D11Resource *)staging,
+                                             (ID3D11Resource *)texture);
+            good = made(check, "Map",
+                        ID3D11DeviceContext_Map(check->context, (ID3D11Resource *)staging, level,
+                                                D3D11_MAP_READ, 0U, &mapped));
+        }
+        if (good) {
+            memcpy(block, mapped.pData, 8U);
+            ID3D11DeviceContext_Unmap(check->context, (ID3D11Resource *)staging, level);
+        }
+        release(staging);
+    } else {
+        D3D10_TEXTURE2D_DESC description;
+        ID3D10Texture2D_GetDesc((ID3D10Texture2D *)texture, &description);
+        description.Usage = D3D10_USAGE_STAGING;
+        description.BindFlags = 0U;
+        description.CPUAccessFlags = D3D10_CPU_ACCESS_READ;
+        ID3D10Texture2D *staging = NULL;
+        D3D10_MAPPED_TEXTURE2D mapped = {NULL, 0U};
+        if (made(check, "CreateTexture2D (staging)",
+                 ID3D10Device_CreateTexture2D(check->device10, &description, NULL, &staging))) {
+            ID3D10Device_CopyResource(check->device10, (ID3D10Resource *)staging,
+                                      (ID3D10Resource *)texture);
+            good = made(check, "Map",
+                        ID3D10Texture2D_Map(staging, level, D3D10_MAP_READ, 0U, &mapped));
+        }
+        if (good) {
+            memcpy(block, mapped.pData, 8U);
+            ID3D10Texture2D_Unmap(staging, level);
+        }
+        release(staging);
+    }
+    return good;
+}
+
+// FilterTexture on a BC1 texture of 8x8 that is red all over, with four levels. The two smallest
+// ones are smaller than a block of 4x4.
+static void filter_compressed(struct check *check, any_function function) {
+    // Blocks of one color: red as both colors of a block, and no other texel than the first color.
+    static const uint32_t red[8] = {
+        0xF800F800U, 0U, 0xF800F800U, 0U, 0xF800F800U, 0U, 0xF800F800U, 0U,
+    };
+    static const uint32_t zeros[8] = {0};
+    const bool eleven = check->library->eleven;
+    void *texture = NULL;
+    if (eleven) {
+        const D3D11_TEXTURE2D_DESC description = {
+            8U,
+            8U,
+            4U,
+            1U,
+            DXGI_FORMAT_BC1_UNORM,
+            {1U, 0U},
+            D3D11_USAGE_DEFAULT,
+            D3D11_BIND_SHADER_RESOURCE,
+            0U,
+            0U,
+        };
+        (void)made(check, "CreateTexture2D",
+                   ID3D11Device_CreateTexture2D(check->device11, &description, NULL,
+                                                (ID3D11Texture2D **)&texture));
+    } else {
+        const D3D10_TEXTURE2D_DESC description = {
+            8U,
+            8U,
+            4U,
+            1U,
+            DXGI_FORMAT_BC1_UNORM,
+            {1U, 0U},
+            D3D10_USAGE_DEFAULT,
+            D3D10_BIND_SHADER_RESOURCE,
+            0U,
+            0U,
+        };
+        (void)made(check, "CreateTexture2D",
+                   ID3D10Device_CreateTexture2D(check->device10, &description, NULL,
+                                                (ID3D10Texture2D **)&texture));
+    }
+    if (texture == NULL) {
+        return;
+    }
+    for (unsigned level = 0U; level < 4U; level++) {
+        // Level 0 has two rows of two blocks, and each other level one block.
+        const UINT pitch = level == 0U ? 16U : 8U;
+        const uint32_t *data = level == 0U ? red : zeros;
+        if (eleven) {
+            ID3D11DeviceContext_UpdateSubresource(check->context, (ID3D11Resource *)texture, level,
+                                                  NULL, data, pitch, 0U);
+        } else {
+            ID3D10Device_UpdateSubresource(check->device10, (ID3D10Resource *)texture, level, NULL,
+                                           data, pitch, 0U);
+        }
+    }
+    const HRESULT returned =
+        eleven ? ((filter11)function)(check->context, (ID3D11Resource *)texture, 0U, CHOOSE)
+               : ((filter10)function)((ID3D10Resource *)texture, 0U, CHOOSE);
+    expect(check, "BC1", "what it returned", (uint32_t)returned, (uint32_t)S_OK);
+    for (unsigned level = 1U; level < 4U; level++) {
+        uint32_t block[2];
+        if (read_block(check, texture, level, block)) {
+            // The index of the first texel chooses between the two colors. Which blocks an
+            // encoder writes for one color is its own matter.
+            const uint32_t color = (block[1] & 3U) == 1U ? block[0] >> 16U : block[0] & 0xFFFFU;
+            char name[48];
+            (void)snprintf(name, sizeof name, "the color of level %u", level);
+            expect(check, "BC1", name, color, 0xF800U);
+        }
+    }
+    release(texture);
+}
+
+// D3DX10_TEXTURE_LOAD_INFO, which the headers of llvm-mingw do not have.
+struct copy_info {
+    D3D10_BOX *source;
+    D3D10_BOX *destination;
+    UINT source_level, first_level, levels;
+    UINT source_slice, first_slice, slices;
+    UINT filter, mip_filter;
+};
+typedef HRESULT(WINAPI *copy_texture10)(ID3D10Resource *source, struct copy_info *info,
+                                        ID3D10Resource *destination);
+
+// The first square of the ramp goes into the last square of another texture, as a program does that
+// puts small pictures together in a large one. The rest stays as it was.
+static void copy_part(struct check *check, const struct picture *ramp) {
+    copy_texture10 function = (copy_texture10)function_of(check, "LoadTextureFromTexture");
+    static struct picture empty;
+    memset(&empty, 0, sizeof empty);
+    ID3D10Resource *source = ramp_texture10(check, ramp, DXGI_FORMAT_R8G8B8A8_UNORM);
+    ID3D10Resource *destination = ramp_texture10(check, &empty, DXGI_FORMAT_R8G8B8A8_UNORM);
+    if (function != NULL && source != NULL && destination != NULL) {
+        D3D10_BOX from = {0U, 0U, 0U, 2U, 2U, 1U};
+        D3D10_BOX into = {2U, 2U, 0U, 4U, 4U, 1U};
+        struct copy_info info = {
+            &from, &into, 0U, 0U, 1U, 0U, 0U, 1U, FILTER_NONE, FILTER_NONE,
+        };
+        expect(check, "a part", "what it returned", (uint32_t)function(source, &info, destination),
+               (uint32_t)S_OK);
+        struct seen seen;
+        memset(&seen, 0, sizeof seen);
+        if (read_texture10(check, destination, &seen)) {
+            for (unsigned index = 0U; index < TEXELS; index++) {
+                const unsigned x = index % SIDE;
+                const unsigned y = index / SIDE;
+                const bool inside = (x >= 2U && y >= 2U) != 0;
+                expect(check, "a part", "a texel", seen.texels[0][index],
+                       inside ? ramp->texels[0][index - (2U * SIDE) - 2U] : 0U);
+            }
+        }
+    }
+    release(source);
+    release(destination);
+}
+
+// FilterTexture, which fills the levels of a texture from one of them.
+static void filter_textures(struct check *check) {
+    static const struct {
+        const char *part;
+        DXGI_FORMAT format;
+        const uint8_t *reds;
+        int tolerance;
+    } cases[] = {
+        {"a texture", DXGI_FORMAT_R8G8B8A8_UNORM, average_reds, 0},
+        {"an sRGB texture", DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, square_reds, 1},
+    };
+    static struct picture ramp;
+    make_ramp(&ramp);
+    const any_function function = function_of(check, "FilterTexture");
+    for (size_t index = 0U; function != NULL && index < sizeof cases / sizeof cases[0]; index++) {
+        const char *part = cases[index].part;
+        const bool eleven = check->library->eleven;
+        void *texture = eleven ? (void *)ramp_texture11(check, &ramp, cases[index].format)
+                               : (void *)ramp_texture10(check, &ramp, cases[index].format);
+        if (texture == NULL) {
+            continue;
+        }
+        // The level to start from, the filter, and what the call returns.
+        const UINT calls[4][3] = {
+            {0U, CHOOSE, (UINT)S_OK},
+            {2U, FILTER_LINEAR, (UINT)S_OK},
+            {9U, FILTER_LINEAR, (UINT)S_OK},
+            {0U, 9U, (UINT)INVALID_CALL},
+        };
+        for (unsigned call = 0U; call < 4U; call++) {
+            const HRESULT returned =
+                eleven ? ((filter11)function)(check->context, (ID3D11Resource *)texture,
+                                              calls[call][0], calls[call][1])
+                       : ((filter10)function)((ID3D10Resource *)texture, calls[call][0],
+                                              calls[call][1]);
+            expect(check, part, "what it returned", (uint32_t)returned, calls[call][2]);
+        }
+        struct seen seen;
+        memset(&seen, 0, sizeof seen);
+        const bool good =
+            (eleven ? (int)read_texture11(check, (ID3D11Resource *)texture, &seen)
+                    : (int)read_texture10(check, (ID3D10Resource *)texture, &seen)) != 0;
+        if (good) {
+            judge_reds(check, part, &seen, cases[index].reds, 200U, cases[index].tolerance);
+        }
+        release(texture);
+    }
+    if (function != NULL) {
+        filter_compressed(check, function);
+    }
+    if (!check->library->eleven) {
+        copy_part(check, &ramp);
+    }
+}
+
+// ---- Compiling ------------------------------------------------------------------------------
+
+// What a call has to leave in the place of a blob.
+enum blob { BLOB_NONE, BLOB_MADE, BLOB_KEPT };
+
+static void judge_blob(struct check *check, const char *part, const char *name, IUnknown *blob,
+                       enum blob wanted) {
+    enum blob is = BLOB_MADE;
+    if (blob == NULL) {
+        is = BLOB_NONE;
+    } else if (blob == OLD_VIEW) {
+        is = BLOB_KEPT;
+    }
+    expect(check, part, name, (uint32_t)is, (uint32_t)wanted);
+    if (is == BLOB_MADE) {
+        release(blob);
+    }
+}
+
+static void judge_compile(struct check *check, const char *part, HRESULT returned, HRESULT wanted,
+                          HRESULT result, HRESULT wanted_result, IUnknown *code,
+                          enum blob wanted_code, IUnknown *errors, enum blob wanted_errors) {
+    expect(check, part, "what it returned", (uint32_t)returned, (uint32_t)wanted);
+    expect(check, part, "the result", (uint32_t)result, (uint32_t)wanted_result);
+    judge_blob(check, part, "the code", code, wanted_code);
+    judge_blob(check, part, "the messages", errors, wanted_errors);
+}
+
+static bool write_source(struct check *check, const wchar_t *path, const char *text) {
+    HANDLE file =
+        CreateFileW(path, GENERIC_WRITE, 0U, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD written = 0U;
+    bool good = false;
+    if (file != INVALID_HANDLE_VALUE) {
+        good = (WriteFile(file, text, (DWORD)strlen(text), &written, NULL) != 0 &&
+                written == strlen(text)) != 0;
+        (void)CloseHandle(file);
+    }
+    if (!good) {
+        report(check, "a shader's file", "could not be written");
+    }
+    return good;
+}
+
+// The shaders of the step compile, in a folder of their own: one that includes a file beside it,
+// one that does not compile, and the included file.
+enum { SOURCE_GOOD, SOURCE_BAD, SOURCE_PART, SOURCE_MISSING, SOURCES };
+
+static void compile_shaders(struct check *check) {
+    static const wchar_t *const names[SOURCES] = {
+        L"good.hlsl",
+        L"bad.hlsl",
+        L"part.hlsli",
+        L"absent.hlsl",
+    };
+    static const char *const texts[SOURCE_MISSING] = {
+        "#include \"part.hlsli\"\nfloat4 main() : SV_Target { return VALUE; }\n",
+        "float4 main() : SV_Target { return nothing; }\n",
+        "#define VALUE 0.5\n",
+    };
+    compile_file_a file_a = (compile_file_a)function_of(check, "CompileFromFileA");
+    compile_file_w file_w = (compile_file_w)function_of(check, "CompileFromFileW");
+    compile_resource_a resource_a = (compile_resource_a)function_of(check, "CompileFromResourceA");
+    if (file_a == NULL || file_w == NULL || resource_a == NULL) {
+        return;
+    }
+    wchar_t folder[MAX_PATH];
+    wchar_t temporary[MAX_PATH];
+    const DWORD length = GetTempPathW(MAX_PATH, temporary);
+    if (length == 0U || length >= MAX_PATH ||
+        GetTempFileNameW(temporary, L"ppd", 0U, folder) == 0U || DeleteFileW(folder) == 0 ||
+        CreateDirectoryW(folder, NULL) == 0) {
+        report(check, "a shader's folder", "could not be made");
+        return;
+    }
+    wchar_t paths[SOURCES][MAX_PATH];
+    char paths_a[SOURCES][MAX_PATH];
+    bool ready = true;
+    for (unsigned index = 0U; index < SOURCES; index++) {
+        const int count = _snwprintf(paths[index], MAX_PATH, L"%ls\\%ls", folder, names[index]);
+        if (count < 0 || count >= MAX_PATH ||
+            WideCharToMultiByte(CP_ACP, 0U, paths[index], -1, paths_a[index], MAX_PATH, NULL,
+                                NULL) == 0) {
+            report(check, "a shader's file", "has no name");
+            ready = false;
+        } else if (index < SOURCE_MISSING && !write_source(check, paths[index], texts[index])) {
+            ready = false;
+        }
+    }
+    const HRESULT no_file = check->library->no_such_file;
+    IUnknown *code = OLD_VIEW;
+    IUnknown *errors = OLD_VIEW;
+    HRESULT result = OLD_RESULT;
+    if (ready) {
+        HRESULT returned = file_a(paths_a[SOURCE_GOOD], NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL,
+                                  &code, &errors, &result);
+        judge_compile(check, "a shader, narrow", returned, S_OK, result, S_OK, code, BLOB_MADE,
+                      errors, BLOB_NONE);
+        code = errors = OLD_VIEW;
+        result = OLD_RESULT;
+        returned = file_w(paths[SOURCE_GOOD], NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL, &code,
+                          &errors, &result);
+        judge_compile(check, "a shader, wide", returned, S_OK, result, S_OK, code, BLOB_MADE,
+                      errors, BLOB_NONE);
+        code = errors = OLD_VIEW;
+        result = OLD_RESULT;
+        returned = file_w(paths[SOURCE_BAD], NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL, &code,
+                          &errors, &result);
+        judge_compile(check, "a fault in the shader", returned, E_FAIL, result, E_FAIL, code,
+                      BLOB_NONE, errors, BLOB_MADE);
+        code = errors = OLD_VIEW;
+        result = OLD_RESULT;
+        returned = file_a(paths_a[SOURCE_MISSING], NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL,
+                          &code, &errors, &result);
+        judge_compile(check, "a missing file, narrow", returned, no_file, result, no_file, code,
+                      BLOB_NONE, errors, BLOB_NONE);
+        code = errors = OLD_VIEW;
+        result = OLD_RESULT;
+        returned = file_w(paths[SOURCE_MISSING], NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL, &code,
+                          &errors, &result);
+        judge_compile(check, "a missing file, wide", returned, no_file, result, no_file, code,
+                      BLOB_NONE, errors, BLOB_NONE);
+        // The calls that end before they read anything leave all three alone.
+        code = errors = OLD_VIEW;
+        result = OLD_RESULT;
+        returned =
+            file_w(NULL, NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL, &code, &errors, &result);
+        judge_compile(check, "no file name", returned, E_FAIL, result, OLD_RESULT, code, BLOB_KEPT,
+                      errors, BLOB_KEPT);
+        returned =
+            file_a(NULL, NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL, &code, &errors, &result);
+        judge_compile(check, "no narrow file name", returned, E_FAIL, result, OLD_RESULT, code,
+                      BLOB_KEPT, errors, BLOB_KEPT);
+        returned = resource_a(NULL, "ABSENT", NULL, NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL,
+                              &code, &errors, &result);
+        judge_compile(check, "a missing resource", returned, NO_SUCH_RESOURCE, result, OLD_RESULT,
+                      code, BLOB_KEPT, errors, BLOB_KEPT);
+    }
+    for (unsigned index = 0U; index < SOURCE_MISSING; index++) {
+        (void)DeleteFileW(paths[index]);
+    }
+    (void)RemoveDirectoryW(folder);
+}
+
+// ---- The thread pump ------------------------------------------------------------------------
+
+// A loading screen gives its pictures to a thread pump and then waits for it.
+static void load_with_pump(struct check *check) {
+    create_pump create = (create_pump)function_of(check, "CreateThreadPump");
+    struct pump *pump = NULL;
+    if (create == NULL || !made(check, "CreateThreadPump", create(0U, 0U, &pump))) {
+        return;
+    }
+    if (pump == NULL) {
+        report(check, "CreateThreadPump", "gave no pump");
+        return;
+    }
+    // The pump writes the view and the result when it has done the load, at the latest in the wait.
+    const struct picture *picture = &check->pictures[PICTURE_PNG];
+    IUnknown *view = OLD_VIEW;
+    HRESULT result = OLD_RESULT;
+    const HRESULT returned =
+        check->view_file_w(check->device, picture->path_w, NULL, pump, &view, &result);
+    expect(check, "the load", "what it returned", (uint32_t)returned, (uint32_t)S_OK);
+    expect(check, "WaitForAllItems", "what it returned",
+           (uint32_t)pump->vtbl->wait_for_all_items(pump), (uint32_t)S_OK);
+    judge_view(check, "the load", picture, returned, result, view, LEVELS);
+    expect(check, "GetWorkItemCount", "the number", pump->vtbl->get_work_item_count(pump), 0U);
+    UINT queues[3] = {1U, 1U, 1U};
+    expect(check, "GetQueueStatus", "what it returned",
+           (uint32_t)pump->vtbl->get_queue_status(pump, &queues[0], &queues[1], &queues[2]),
+           (uint32_t)S_OK);
+    expect(check, "GetQueueStatus", "the queues", queues[0] + queues[1] + queues[2], 0U);
+    expect(check, "ProcessDeviceWorkItems", "what it returned",
+           (uint32_t)pump->vtbl->process_device_work_items(pump, 4U), (uint32_t)S_OK);
+    expect(check, "PurgeAllItems", "what it returned", (uint32_t)pump->vtbl->purge_all_items(pump),
+           (uint32_t)S_OK);
+    expect(check, "Release", "the number of references", pump->vtbl->release(pump), 0U);
+}
+
+// ---- The list of steps ----------------------------------------------------------------------
+
 struct step {
     const char *name;
     void (*run)(struct check *check);
@@ -737,23 +1661,14 @@ struct step {
 static const struct step steps[] = {
     {"file", load_files},           {"memory", load_memory},     {"resource", load_resources},
     {"options", load_with_options}, {"errors", fail_as_windows}, {"texture", load_texture},
+    {"levels", make_levels},        {"srgb", convert_srgb},      {"slices", view_slices},
+    {"blocks", load_blocks},        {"filter", filter_textures}, {"compile", compile_shaders},
+    {"pump", load_with_pump},
 };
 
 #define STEPS (sizeof steps / sizeof steps[0])
 
 // ---- Libraries ------------------------------------------------------------------------------
-
-typedef void (*any_function)(void);
-
-static any_function function_of(struct check *check, const char *name) {
-    char full[80];
-    (void)snprintf(full, sizeof full, "%s%s", check->library->prefix, name);
-    any_function function = (any_function)GetProcAddress(check->module, full);
-    if (function == NULL) {
-        report(check, full, "is not in the library");
-    }
-    return function;
-}
 
 static bool open_library(struct check *check) {
     check->module = LoadLibraryA(check->library->file);

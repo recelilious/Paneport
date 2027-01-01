@@ -16,6 +16,21 @@
 = textures: d3dx11: errors: pass
 = textures: d3dx11: texture: loading
 = textures: d3dx11: texture: pass
+= textures: d3dx11: levels: loading
+= textures: d3dx11: levels: pass
+= textures: d3dx11: srgb: loading
+= textures: d3dx11: srgb: pass
+= textures: d3dx11: slices: loading
+= textures: d3dx11: slices: pass
+= textures: d3dx11: blocks: loading
+= textures: d3dx11: blocks: pass
+= textures: d3dx11: filter: loading
+= textures: d3dx11: filter: pass
+= textures: d3dx11: compile: loading
+= textures: d3dx11: compile: pass
+= textures: d3dx11: pump: loading
+~ info: textures: d3dx11: pump: the load: the last level is 0x[0-9A-F]+
+= textures: d3dx11: pump: pass
 = textures: d3dx11: pass
 = textures: d3dx10: start
 = textures: d3dx10: file: loading
@@ -34,5 +49,20 @@
 = textures: d3dx10: errors: pass
 = textures: d3dx10: texture: loading
 = textures: d3dx10: texture: pass
+= textures: d3dx10: levels: loading
+= textures: d3dx10: levels: pass
+= textures: d3dx10: srgb: loading
+= textures: d3dx10: srgb: pass
+= textures: d3dx10: slices: loading
+= textures: d3dx10: slices: pass
+= textures: d3dx10: blocks: loading
+= textures: d3dx10: blocks: pass
+= textures: d3dx10: filter: loading
+= textures: d3dx10: filter: pass
+= textures: d3dx10: compile: loading
+= textures: d3dx10: compile: pass
+= textures: d3dx10: pump: loading
+~ info: textures: d3dx10: pump: the load: the last level is 0x[0-9A-F]+
+= textures: d3dx10: pump: pass
 = textures: d3dx10: pass
 = result: pass

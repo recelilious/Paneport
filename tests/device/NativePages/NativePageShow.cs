@@ -266,33 +266,52 @@ internal static class NativePageShow
         await SayReadyAsync(fullName, root.TraitCollection);
     }
 
-    // Never merged: the line under the button comes while the cell of the head is made, asked for its size, or shown.
+    // Never merged: the picture "title-connecting" again and again, on a phone that has much to do. The tap comes with
+    // the page or long after it, and two repairs are tried.
     private static async Task MeasureAsync(UIWindow window)
     {
+        const int Rounds = 16;
         const string Name = "title-connecting";
-        foreach (var way in (int[])[0, 2, 4, 5, 0])
+        foreach (var (way, late) in ((int, bool)[])[(0, false), (3, false), (6, false), (0, true), (3, true), (6, true)])
         {
             HeadTrace.Way = way;
-            foreach (var moment in (string[])["made", "asked", "shows"])
+            var wrong = 0;
+            for (var round = 0; round < Rounds; round++)
             {
+                using var stop = new CancellationTokenSource();
                 OwnCover.Forget();
                 var page = Make(Name);
+                Burn(stop.Token);
+                _ = StallAsync(round, stop.Token);
                 window.RootViewController = page.Root;
                 await UntilAsync(() => page.Pages?.ViewIfLoaded?.Window is not null, "The window");
                 await UntilAsync(() => page.Frame.Shelf.Groups.Count > 0, "The page's state");
-                await Task.Delay(400);
+                await Task.Delay(200, CancellationToken.None);
                 HeadTrace.Start();
-                void tap() => ((TitlePageViewModel)page.Frame.SelectedPages.Top).ActCommand.Run();
-                HeadTrace.OnceMade = moment == "made" ? new Action(tap) : null;
-                HeadTrace.OnceAsked = moment == "asked" ? new Action(tap) : null;
-                HeadTrace.BeforeItShows = moment == "shows" ? new Action(tap) : null;
-                await TitlePictures.OpenAsync(page.Frame, SampleTitles.NotDownloaded);
-                await Task.Delay(1500);
+                var title = await TitlePictures.OpenAsync(page.Frame, SampleTitles.NotDownloaded);
+                if (late)
+                {
+                    await Task.Delay(700, CancellationToken.None);
+                    await stop.CancelAsync();
+                    await Task.Delay(700, CancellationToken.None);
+                }
+
+                title.ActCommand.Run();
+                HeadTrace.Note("tapped");
+                await Task.Delay(late ? 700 : 1200, CancellationToken.None);
+                await stop.CancelAsync();
+                await Task.Delay(100, CancellationToken.None);
                 var trace = HeadTrace.Text;
-                var (text, _) = HeightsIn(page.Root.View!);
-                Append($"way {way}, when it is {moment}: {text}");
-                Append($"  trace: {trace}");
+                var (text, isWrong) = HeightsIn(page.Root.View!);
+                wrong += isWrong ? 1 : 0;
+                if (round == 0 || (isWrong && wrong <= 2))
+                {
+                    Append($"way {way}{(late ? ", late" : string.Empty)}, {round}: {text}");
+                    Append($"  trace: {trace}");
+                }
             }
+
+            Append($"way {way}{(late ? ", late" : string.Empty)}: {wrong} of {Rounds} are wrong");
         }
 
         HeadTrace.Way = 0;
@@ -315,6 +334,33 @@ internal static class NativePageShow
 
     private static TitleHeadCell? HeadIn(UIView view) =>
         view as TitleHeadCell ?? view.Subviews.Select(HeadIn).FirstOrDefault(found => found is not null);
+
+    private static void Burn(CancellationToken stop)
+    {
+        for (var count = 0; count < Environment.ProcessorCount * 3; count++)
+        {
+            var thread = new Thread(() => Spin(stop)) { IsBackground = true, Priority = ThreadPriority.Highest };
+            thread.Start();
+        }
+    }
+
+    private static void Spin(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            Thread.SpinWait(5000);
+        }
+    }
+
+    // The main thread has other work again and again.
+    private static async Task StallAsync(int round, CancellationToken stop)
+    {
+        for (var step = round * 7; !stop.IsCancellationRequested; step++)
+        {
+            await Task.Delay(1 + (step * 5 % 11), CancellationToken.None);
+            Thread.Sleep(2 + (step * 13 % 43));
+        }
+    }
 
     // For the walk as well.
     internal static async Task TurnAsync(UIWindow window, bool onItsSide)

@@ -14,23 +14,7 @@ internal static class HeadTrace
     // Which repair is tried.
     public static int Way { get; set; }
 
-    // What happens once: right after the cell was made, after it was asked for its size, or before it is displayed.
-    public static Action? OnceMade { get; set; }
-
-    public static Action? OnceAsked { get; set; }
-
-    public static Action? BeforeItShows { get; set; }
-
     public static string Text => string.Join("; ", s_notes);
-
-    public static void Run(Action? once)
-    {
-        if (once is not null)
-        {
-            Note("the model changes");
-            once();
-        }
-    }
 
     public static void Start()
     {

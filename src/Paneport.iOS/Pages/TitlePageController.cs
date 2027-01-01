@@ -23,6 +23,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
     private string _shape = string.Empty;
     private string _footers = string.Empty;
+    private string _parts = string.Empty;
 
     public TitlePageController(TitlePageViewModel model)
     {
@@ -56,7 +57,9 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             BackgroundColor = UIColor.SystemGroupedBackground,
 
             // The line under the button comes and goes, and the head grows and shrinks with it.
-            SelfSizingInvalidation = UICollectionViewSelfSizingInvalidation.EnabledIncludingConstraints,
+            SelfSizingInvalidation = HeadTrace.Way == 6
+                ? UICollectionViewSelfSizingInvalidation.Enabled
+                : UICollectionViewSelfSizingInvalidation.EnabledIncludingConstraints,
         };
         TitlePageContents.Register(_list);
         _source = new UICollectionViewDiffableDataSource<NSString, NSString>(_list, _contents.CreateCell)
@@ -89,11 +92,6 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     {
         base.ViewDidAppear(animated);
         HeadTrace.Note("page did appear");
-        if (HeadTrace.Way == 2)
-        {
-            _list?.CollectionViewLayout.InvalidateLayout();
-        }
-
         _question.Show();
     }
 
@@ -155,6 +153,14 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
         {
             _footers = footers;
             _list.CollectionViewLayout.InvalidateLayout();
+        }
+
+        var parts = $"{_model.Line}|{_model.Progress is null}|{_model.Action}|{_model.SourceLine}|{_model.Rating?.Text}";
+        if (HeadTrace.Way == 3 && parts != _parts)
+        {
+            _parts = parts;
+            _list.CollectionViewLayout.InvalidateLayout();
+            HeadTrace.Note("measures again");
         }
 
         for (var index = 0; index < names.Count; index++)

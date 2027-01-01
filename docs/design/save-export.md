@@ -241,9 +241,76 @@ The pages of the web site on deleting Paneport and on questions change when a te
 
 ### 9.6 The second step (S8.5.31)
 
-- **The registry.** From each prefix the keys below `Software` and `Software\Wow6432Node` in `user.reg` and `system.reg` that the template does not have, without the branches of Wine and Windows and without `Valve\Steam`, which names the account. One `registry.reg` that Windows can import. `RegistryAdditions.TryRead` reads Wine's form already. The writer is our own, after Microsoft's public pages on the format, and a case of the harness imports the result with Wine's `reg import`.
-- **Three more places:** `C:\users\Public`, `C:\ProgramData` and `.ini`, `.sav` and `.dat` files directly in `C:\windows`, without what the template put there and without what installers of runtimes keep in `C:\ProgramData`.
-- The sentences on the registry go from the texts. That saves in other places are not copied stays.
+From each prefix an export also takes the registry entries of programs, and what programs wrote in three more places of drive C. Many games keep their progress in the registry. It is lost when a title is removed together with its own Windows files, and when the app is removed. This section is the design; sections 2, 3 and 9.5 follow when it is built.
+
+**In the folder of a prefix,** beside what the user folder holds, lie:
+
+| Name | What it is |
+|---|---|
+| `registry.reg` | The registry entries, in one file that Windows can import |
+| `drive_c/` | `users/Public/`, `ProgramData/` and `windows/`, each at its place of drive C, with the files that are taken and the folders above them. An empty folder does not come along |
+
+Each is there only when it has something in it. Where the user folder itself has something of that name, in any case of its letters, it becomes `registry-2.reg` or `drive_c-2`, and so on. An export of one title takes those of its own prefix and never those of the shared one.
+
+**What came with the prefix.** The app's bundle holds the template from which prefixes are made ([runtime-ios.md](runtime-ios.md) section 7), and the export compares with that one. It needs no record of its own.
+
+- A file of the three places came with the prefix when the template has a file at the same path with the same content. So a `win.ini` that a program changed is taken.
+- A registry value came with the prefix when the template has the same value with the same data in the same key. So of a key that the template has, only the values that a program added or changed are taken. A key without a value, and without a key below it, is taken when the template does not have that key.
+- A prefix that an older template made can hold something that the newer one no longer has or has in another form. It is taken then. Where it is not clear, the export takes too much and not too little. The same holds for a template that cannot be read.
+- What a program deleted from the registry is not in the export.
+
+**What stays out although the template does not have it.** The names of the registry stand below `Software` and below `Software\Wow6432Node`, in `user.reg` and in `system.reg` alike. A row covers everything below its name, in any case of the letters. The code has this table in one place, `PrefixSaveRules`.
+
+| Stays in the app | Why |
+|---|---|
+| `Classes` | File types and components that installers register |
+| `Clients`, `Policies`, `RegisteredApplications`, `Registered Applications` | Lists and rules of Windows |
+| `Wine` | Wine's own settings |
+| `Valve\Steam` | Names the account (C-0007 section 3). Everything else below `Valve` is taken |
+| `dotnet`, and below `Microsoft`: `.NETFramework`, `NET Framework Setup`, `ASP.NET`, `Fusion`, `VisualStudio`, `DevDiv`, `DirectX`, `Updates` | What the installers of .NET, Visual C++ and DirectX write |
+| Below `Microsoft`: `Windows`, `Windows NT`, and each name that stands directly below `Microsoft` in the template, in either file and either view | Windows' own branches, with the lists of installed programs and the data of installers. Any other name below `Microsoft` is taken, because games of Microsoft keep their keys there |
+| `C:\ProgramData\Steam`, and the data folders of Valve's client below `C:\users\Public` | They can hold a sign-in (C-0007 section 3). The file manager hides them too |
+| `C:\ProgramData\Package Cache`, `C:\ProgramData\Microsoft\Windows`, `C:\ProgramData\Microsoft\NetFramework` | Copies of installers, the Start menu and data of .NET |
+| In `C:\windows`, every file but `.ini`, `.sav` and `.dat` directly in it, and every folder | Windows' own files |
+
+Outside `Software` no key is taken.
+
+**The form of `registry.reg`.** The first line is `Windows Registry Editor Version 5.00`. The text is UTF-16LE with a byte order mark and ends its lines with CR and LF. The user's part stands below `HKEY_CURRENT_USER` and the machine's below `HKEY_LOCAL_MACHINE`; the keys below `Wow6432Node` keep their path. Wine keeps the two parts as text, which `RegistryAdditions.TryRead` reads already.
+
+| Data | Written as |
+|---|---|
+| A string (`REG_SZ`) that ends with one zero and holds no control character | `"text"`, with a backslash before each quote and each backslash |
+| A number of 32 bits (`REG_DWORD`) with four bytes | `dword:` and eight digits |
+| Bytes (`REG_BINARY`) | `hex:` and the bytes |
+| Everything else, also a string with a line end or a zero in it, a number of another length and a type without a name | `hex(<type>):` and the bytes, with the type in hexadecimal |
+
+The default value is `@`. Bytes are written 24 to a line. A string with a line end goes out as bytes because Microsoft's pages define no escape for it. Symbolic link keys stay out: Windows and Wine make them, and a `.reg` file has no form for one. So do the class names of keys.
+
+**What cannot be read.** A registry file that cannot be opened, is a link or is not in Wine's form, a key or a value that cannot be read, and a name with a control character, which a `.reg` file cannot hold, are left out and counted. The rest still comes along, the log has the number, and the result says "Some registry entries could not be read and were not copied." (注册表里有些内容读不出来，没有拷贝。) A missing registry file counts as an empty one. A file of the three places that cannot be read fails the export, as one of the user folder does.
+
+**A prefix with nothing new** gives neither `registry.reg` nor `drive_c/`. In the export of one title such a prefix has no folder at all, as before. That needs one repair: the template keeps its empty folders with hidden files named `.paneport-keep`, so on the iPhone every user folder holds a file. For one title, a user folder therefore counts only when it holds a file that the template does not have with the same content. The words of a result stay as they are: where nothing of the title's own folder was copied, it still says so.
+
+**While a game runs.** The wineserver writes each registry file through a temporary file and a rename, every 30 seconds and at the end of the session (section 3.1), so the export never reads half a file, and the last half minute of a running game can be missing. The result says already that a game ran during the export and that its newest saves may be missing. That sentence covers this too.
+
+**The texts.**
+
+| Text | English | Chinese |
+|---|---|---|
+| `SaveTexts.ExportExplained` | Export copies what your games saved, in the Windows user folder, in their own folders, in the registry and in the shared folders of Windows, to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places are not copied. Saves that were already in a game's folder when you added it are not copied either. | 导出会把游戏存在 Windows 用户文件夹、自己的文件夹、注册表和 Windows 公用文件夹里的内容拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档不会拷贝。添加游戏时就在游戏文件夹里的存档也不会拷贝。 |
+| `HelpTexts.SavesAnswer`, its sentence on other places | Saves in other places are not copied. | 其他地方的存档不会拷贝。 |
+| `TitlePageTexts.OtherSavesNotExported` | Saves in other places of its Windows files are not exported. | 系统环境里其他地方的存档不会导出。 |
+| `SaveTexts.RegistryNotRead` (new) | Some registry entries could not be read and were not copied. | 注册表里有些内容读不出来，没有拷贝。 |
+
+**The checks.** Unit tests hold the rules above. A Core test writes one sample and compares it byte for byte with a file of the repository, `tests/win32/programs/registry_import.reg`. The harness cases `registry_import` and `x86_registry_import` import that same file with Wine's `reg.exe` and read each value back with its type and its bytes.
+
+**Limits.**
+
+- Progress that a game keeps in a branch of the table, such as a value below `Software\Microsoft\Windows`, stays in the app.
+- A file in `C:\windows` that a program changed goes back to the template's when an update of the app brings a new template, as before. Only an export from before it has the change.
+- Nothing puts an export back. On a computer a double click on `registry.reg` adds its entries to the registry of that computer.
+- Programs that are no games write to the registry and to these folders too, and that comes along.
+
+Not built: a setting for any of this, a list of what was left out, and a new folder in `Documents`.
 
 ### 9.7 Tests
 

@@ -215,14 +215,18 @@ public sealed partial class FileManager
         // The folders down to where the walk is, and how many of them the entries hold already.
         var above = new List<string>();
         var listed = 0;
-        visit(root, [], besideRenPy: false);
+        visit(root, [], besideRenPy: false, way: []);
         return entries;
 
-        void visit(string folder, string[] keys, bool besideRenPy)
+        // way names the only folders that are gone into from here on, one below the other, where it holds any.
+        void visit(string folder, string[] keys, bool besideRenPy, string[] way)
         {
             var found = DiskEntry.Read(folder);
-            var isClient = WrittenRules.IsValveClient(
-                [.. found.Where(entry => !entry.IsFolder).Select(entry => PlaceRules.Key(entry.Name))]);
+            if (way.Length == 0 && WrittenRules.IsValveClient(
+                [.. found.Where(entry => !entry.IsFolder).Select(entry => PlaceRules.Key(entry.Name))]))
+            {
+                way = WrittenRules.WayToClientGames;
+            }
 
             // It stands beside the folders of this one.
             var holdsRenPy = found.Any(entry => entry.IsFolder && !rules.IsLink(entry)
@@ -231,7 +235,7 @@ public sealed partial class FileManager
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string[] path = [.. keys, PlaceRules.Key(entry.Name)];
-                if (isClient && !(entry.IsFolder && !rules.IsLink(entry) && WrittenRules.IsClientGamesFolder(path[^1])))
+                if (way.Length > 0 && !(entry.IsFolder && !rules.IsLink(entry) && path[^1] == way[0]))
                 {
                     continue;
                 }
@@ -252,7 +256,7 @@ public sealed partial class FileManager
                     above.Add(relative);
                     try
                     {
-                        visit(entry.FullPath, path, holdsRenPy);
+                        visit(entry.FullPath, path, holdsRenPy, way.Length > 0 ? way[1..] : way);
                     }
                     catch (DirectoryNotFoundException) when (!Directory.Exists(entry.FullPath))
                     {

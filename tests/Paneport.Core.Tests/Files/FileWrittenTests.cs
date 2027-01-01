@@ -433,6 +433,8 @@ public sealed class FileWrittenTests : IDisposable
         [
             "config/htmlcache/Cookies", "config/libraryfolders.vdf", "userdata/12345678/config/localconfig.vdf",
             "logs/connection_log.txt", "registry.vdf", "appcache/appinfo.vdf",
+            "SteamApps/appmanifest_4100000100.acf", "SteamApps/libraryfolders.vdf",
+            "SteamApps/workshop/appworkshop_4100000100.acf", "SteamApps/downloading/state.bin", "common/note.txt",
         ];
         foreach (var path in kept)
         {

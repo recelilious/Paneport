@@ -15,7 +15,7 @@ internal static class WrittenRules
     private static readonly string s_clientProgram = PlaceRules.Key("steam.exe");
     private static readonly string[] s_clientLibraries =
         [PlaceRules.Key("steamclient.dll"), PlaceRules.Key("steamclient64.dll")];
-    private static readonly string s_clientGames = PlaceRules.Key("steamapps");
+    private static readonly string[] s_wayToClientGames = Keys("steamapps/common");
 
     // Ren'Py keeps compiled code in game/cache, beside its folder renpy. Other games may keep saves there.
     private static readonly string[] s_renPyCache = Keys("game/cache");
@@ -46,8 +46,9 @@ internal static class WrittenRules
     internal static bool IsValveClient(IReadOnlyCollection<string> files) =>
         files.Contains(s_clientProgram) && s_clientLibraries.Any(files.Contains);
 
-    // Whether a folder of the client's with this key holds its games, into which the walk still goes.
-    internal static bool IsClientGamesFolder(string name) => name == s_clientGames;
+    // The folders that lead from the client's own folder to its games, into which the walk still goes. The
+    // client keeps files of its own beside them too, among them some with the account's number.
+    internal static string[] WayToClientGames => s_wayToClientGames;
 
     // Whether a folder with this key makes the folder game beside it one of Ren'Py.
     internal static bool IsRenPyFolder(string name) => name == s_renPy;

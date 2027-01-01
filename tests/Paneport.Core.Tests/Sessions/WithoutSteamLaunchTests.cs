@@ -290,6 +290,26 @@ public sealed class WithoutSteamLaunchTests : IDisposable
         Assert.Equal("也可以在游戏页面换一个程序试试。", Paneport.Core.Texts.GameEndTexts.AnotherProgram);
     }
 
+    // S8.6.6: a browser engine is the far likelier cause. A game on one that showed a picture and ended well ran,
+    // so there it is Steam again.
+    [Theory]
+    [InlineData(false, "This game runs in a web browser of its own, which Paneport most likely cannot run yet.")]
+    [InlineData(true, Sentence)]
+    public async Task OfAGameOnABrowserEngineOnlyThatIsSaidUnlessItRan(bool presented, string sentence)
+    {
+        await ChosenAsync();
+        await File.WriteAllBytesAsync(Path.Combine(_install.Path, "nw.dll"), [], Token);
+        await _controller.LaunchAsync(TitleId.Steam(AppId), Token);
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        End(0);
+
+        Assert.Equal(sentence, _controller.Guess);
+    }
+
     [Fact]
     public async Task TheSentenceStandsBehindTheWordsAboutACrash()
     {

@@ -682,7 +682,7 @@ public sealed partial class GameSessionController : ObservableObject
 
         if (dockPlan is null)
         {
-            await ReadGraphicsAsync(config, cancellationToken);
+            await ReadProgramAsync(config, cancellationToken);
         }
 
         // The session leaves out a cap that does not divide the screen's refresh rate, and one that cannot

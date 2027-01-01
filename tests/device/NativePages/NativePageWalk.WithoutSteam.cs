@@ -49,6 +49,7 @@ internal sealed partial class NativePageWalk
         await SignInFromTheGameAsync();
         await SignInForADownloadAsync();
         await WaitForTheConnectionAsync();
+        await BringWhatTheDownloadsLackAsync();
         if (_differences > 0)
         {
             throw Differs();
@@ -132,10 +133,7 @@ internal sealed partial class NativePageWalk
         steam.Requests.Clear();
         var (row, button) = ButtonOf(DownloadGroupKind.Stopped);
         button.SendActionForControlEvents(UIControlEvent.TouchUpInside);
-        var left = steam.State.Downloads.First(download => download.AppId == row.AppId);
-        await SignInAsync(
-            pages: 2,
-            SignInTexts.ThenDownloads(row.Name, LibraryText.Size(left.TotalBytes!.Value - left.WrittenBytes)));
+        await SignInAsync(pages: 2, NoteFor(row.AppId));
         await UntilAsync(
             () => PagesDiffer(1) ?? AskedTwiceDiffers($"resume {row.AppId}") ?? DownloadsDiffer(groups: 4),
             "The downloads after the sign-in");

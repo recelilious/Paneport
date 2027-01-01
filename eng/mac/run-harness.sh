@@ -6,7 +6,7 @@
 # builds what is missing, prepares a template prefix, then runs each case in a fresh harness
 # process, writes a summary, and exits non-zero on any failure.
 #
-#   eng/mac/run-harness.sh [--mode single|pool|multi] [--address-map small|small-unbounded]
+#   eng/mac/run-harness.sh [--mode single|pool|multi] [--address-map small|small-unbounded|phone]
 #                          [--template <folder>] [--planted] [--cases-of-mode] [--jobs <n>]
 #                          [--no-build] [<case> ...]
 #   eng/mac/run-harness.sh --self-test
@@ -33,6 +33,10 @@
 #                  the planted map: the small map, with a session that may reserve all of it,
 #                  as the Wine fork reserved every free range before M4.4. The session's start must refuse
 #                  it, so every case fails, which CI checks
+#   --address-map phone
+#                  pool mode only: the small map with a session that may take the 24 GiB that the
+#                  Wine fork takes by default on the phone, whose map ends at 512 GiB too. It has
+#                  the phone's end and budget, not its free addresses, of which it has fewer
 #   --template     single and pool mode: run each case from a fresh copy of this template prefix,
 #                  such as the one eng/mac/make-template-prefix.sh makes, which CI's builds job
 #                  makes once, the runtime job checks and runs the cases from, and the ios job
@@ -155,7 +159,7 @@ fi
 map_options=()
 if [ -n "$address_map" ]; then
     case "$address_map" in
-        small | small-unbounded) ;;
+        small | small-unbounded | phone) ;;
         *) fail "unknown address map $address_map." ;;
     esac
     [ "$mode" = pool ] || fail "--address-map needs --mode pool."
@@ -1839,10 +1843,12 @@ show_case_details() {
             # The processor time of a program case, and for each frame that it showed where it showed any.
             sed -n "s/^paneport harness: processor time/    processor time/p" "$logs/$name/stderr.txt" 2> /dev/null || true
             # The figures of speed.exe, poll_waits.exe, compile.exe and d3d11_load.exe, which nothing
-            # judges, and what Direct3D says about the device to a program that draws.
+            # judges, what engine_addresses.exe got, and what Direct3D says about the device to a
+            # program that draws.
             case "$name" in
                 speed | speed_*) sed -n '/[nu]s$/s/^speed: /    speed: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 poll_waits_*) sed -n '/ rounds in /s/^poll_waits: /    poll_waits: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+                engine_addresses) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 d3d11_load* | x86_d3d11_load*) sed -n -E '/ (us|ms)$/s/^load: /    load: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | d3d11_rules* | x86_d3d11_rules* | d3d11_layers_pass | d3d10_* | x86_d3d10_* | direct2d* | x86_direct2d* | swap_chains* | dxgi_calls* | x86_dxgi_calls*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;

@@ -21,11 +21,13 @@ internal sealed class FolderContents
 
     public string Note { get; set; } = string.Empty;
 
+    public ShelfMenuItem? NoteButton { get; set; }
+
     public static void Register(UICollectionView list)
     {
         list.RegisterClassForCell(typeof(FileEntryCell), Cell);
         list.RegisterClassForSupplementaryView(
-            typeof(UICollectionViewListCell), UICollectionElementKindSectionKey.Footer, Footer);
+            typeof(FolderNoteView), UICollectionElementKindSectionKey.Footer, Footer);
     }
 
     public NSDiffableDataSourceSnapshot<NSString, NSString> Take(IReadOnlyList<FileEntryViewModel> entries)
@@ -65,17 +67,12 @@ internal sealed class FolderContents
     public UICollectionReusableView CreateSupplement(UICollectionView collection, string kind, NSIndexPath indexPath)
     {
         using var key = new NSString(kind);
-        var view = (UICollectionViewListCell)collection.DequeueReusableSupplementaryView(key, Footer, indexPath);
+        var view = (FolderNoteView)collection.DequeueReusableSupplementaryView(key, Footer, indexPath);
         Draw(view);
         return view;
     }
 
-    public void Draw(UICollectionViewListCell footer)
-    {
-        var content = UIListContentConfiguration.FooterConfiguration;
-        content.Text = Note;
-        footer.ContentConfiguration = content;
-    }
+    public void Draw(FolderNoteView footer) => footer.Show(Note, NoteButton);
 
     public NSCollectionLayoutSection CreateSection(nint index, INSCollectionLayoutEnvironment environment)
     {

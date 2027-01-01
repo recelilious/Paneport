@@ -13,8 +13,11 @@ internal static class FilePictures
 {
     public const string Walk = "files-walk";
 
-    public static bool Has(string name) => name is Walk or "files" or "folder" or "folder-select" or "folder-paste"
-        or "folder-menu" or "folder-question" or "folder-empty" or "folder-conflict";
+    // The folder of a title that has an unfinished download.
+    public const string Busy = "folder-busy";
+
+    public static bool Has(string name) => name is Walk or Busy or "files" or "folder" or "folder-select"
+        or "folder-paste" or "folder-menu" or "folder-question" or "folder-empty" or "folder-conflict";
 
     public static async Task OpenAsync(string name, FrameViewModel frame, FrameController controller)
     {
@@ -23,6 +26,12 @@ internal static class FilePictures
         await NativePageShow.UntilAsync(() => places.Groups.Count > 0, "The places");
         if (name == "files")
         {
+            return;
+        }
+
+        if (name == Busy)
+        {
+            await OpenTheTitleAsync(frame, places);
             return;
         }
 
@@ -69,10 +78,24 @@ internal static class FilePictures
     public static ShelfMenuItem Item(FolderPageViewModel page, string name, string text) =>
         Entry(page, name).Menu.SelectMany(section => section).First(item => item.Text == text);
 
+    private static async Task OpenTheTitleAsync(FrameViewModel frame, FilePlacesPageViewModel places)
+    {
+        Run(places, FileTexts.ProgramFolders);
+        await NativePageShow.UntilAsync(
+            () => frame.SelectedPages.Top is FileTitlesPageViewModel { Groups.Count: > 0 }, "The programs' folders");
+        await Task.Delay(700);
+        Run((FileTitlesPageViewModel)frame.SelectedPages.Top, SampleTitles.First);
+        await NativePageShow.UntilAsync(
+            () => frame.SelectedPages.Top is FolderPageViewModel { Entries.Count: > 0 }, "The title's folder");
+    }
+
+    private static void Run(RowsPageViewModel page, string name) =>
+        page.Groups[0].Rows.Cast<PlainRowViewModel>().First(row => row.Name == name).Command!.Run();
+
     private static async Task<FolderPageViewModel> OpenImportedAsync(
         FrameViewModel frame, FilePlacesPageViewModel places)
     {
-        places.Groups[0].Rows.Cast<PlainRowViewModel>().First(row => row.Name == FileTexts.Imported).Command!.Run();
+        Run(places, FileTexts.Imported);
         await NativePageShow.UntilAsync(
             () => frame.SelectedPages.Top is FolderPageViewModel { Entries.Count: > 0 }, "Imported");
         return (FolderPageViewModel)frame.SelectedPages.Top;

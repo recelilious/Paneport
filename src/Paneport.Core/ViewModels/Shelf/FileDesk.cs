@@ -78,6 +78,9 @@ public sealed partial class FileDesk : ObservableObject
 
     internal IFilePages Pages { get; }
 
+    // Opens the page of a Steam title on the tab that the player is on; null where there is none.
+    internal Func<uint, CancellationToken, Task>? OpenTitle { get; init; }
+
     // The folder that the held entries lie in.
     private FileLocation? HeldFrom { get; set; }
 

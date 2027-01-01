@@ -19,6 +19,7 @@ public sealed partial class ShelfRowViewModel : ObservableObject
     private SteamTitle? _steam;
     private bool _finishing;
     private bool _written;
+    private DownloadWait _waitsFor;
     private LastUse _use;
     private DateOnly _today;
     private string? _searchName;
@@ -127,12 +128,13 @@ public sealed partial class ShelfRowViewModel : ObservableObject
     {
         var finishing = download?.IsFinishing == true;
         var written = download is { WrittenBytes: > 0 } || title.Install.DownloadProgress > 0;
+        var waitsFor = download?.WaitsFor ?? DownloadWait.None;
         var onDevice = IsOnDevice(title);
         place = onDevice ? int.MaxValue : place;
         var coverRound = _catalog.CoverRound;
         var waits = _catalog.WaitsForSteam(title.AppId);
-        if (ReferenceEquals(title, _steam) && finishing == _finishing && written == _written && place == Place
-            && use == _use && today == _today && coverRound == _coverRound && waits == _waits)
+        if (ReferenceEquals(title, _steam) && finishing == _finishing && written == _written && waitsFor == _waitsFor
+            && place == Place && use == _use && today == _today && coverRound == _coverRound && waits == _waits)
         {
             return false;
         }
@@ -144,6 +146,7 @@ public sealed partial class ShelfRowViewModel : ObservableObject
         _steam = title;
         _finishing = finishing;
         _written = written;
+        _waitsFor = waitsFor;
         _use = use;
         _today = today;
         OnDevice = onDevice;
@@ -170,6 +173,17 @@ public sealed partial class ShelfRowViewModel : ObservableObject
                 break;
             case InstallStatus.NotInstalled:
                 Offer(title.Size is { } size ? LibraryText.Size(size) : string.Empty, ShelfAction.Download);
+                break;
+            case InstallStatus.Downloading or InstallStatus.Queued when waitsFor != DownloadWait.None:
+                Offer(
+                    download!.Note ?? string.Empty,
+                    waitsFor switch
+                    {
+                        DownloadWait.SignIn => ShelfAction.SignIn,
+                        DownloadWait.NewTry => ShelfAction.Retry,
+                        _ => written ? ShelfAction.ShowDownload : ShelfAction.None,
+                    },
+                    percent);
                 break;
             case InstallStatus.Downloading:
                 Offer(onDevice ? ShelfTexts.Updating : DownloadTexts.Downloading, ShelfAction.ShowDownload, percent);
@@ -249,7 +263,8 @@ public sealed partial class ShelfRowViewModel : ObservableObject
     private void Offer(string line, ShelfAction action, int percent = 0)
     {
         OffersUpdate = action == ShelfAction.Update;
-        if (_waits && action is ShelfAction.Download or ShelfAction.Update or ShelfAction.Resume or ShelfAction.Retry)
+        if (_waits && action is ShelfAction.Download or ShelfAction.Update or ShelfAction.Resume or ShelfAction.Retry
+            or ShelfAction.SignIn)
         {
             (line, action) = (LibraryTexts.ConnectingToSteam, ShelfAction.None);
         }
@@ -264,6 +279,7 @@ public sealed partial class ShelfRowViewModel : ObservableObject
             ShelfAction.Download => (ShelfTexts.Download, ShelfTexts.DownloadOf(Name)),
             ShelfAction.Resume => (ShelfTexts.Resume, ShelfTexts.ResumeOf(Name)),
             ShelfAction.Retry => (ShelfTexts.TryAgain, ShelfTexts.TryAgainOf(Name)),
+            ShelfAction.SignIn => (SignInTexts.SignIn, DownloadTexts.SignInFor(Name)),
             ShelfAction.ShowDownload => (string.Create(CultureInfo.InvariantCulture, $"{percent}%"), ShelfTexts.PercentOf(Name, percent)),
             _ => (string.Empty, string.Empty),
         };

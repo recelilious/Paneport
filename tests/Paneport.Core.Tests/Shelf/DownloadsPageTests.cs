@@ -128,6 +128,25 @@ public sealed class DownloadsPageTests
         Assert.Equal([footer, ""], page.Groups.Select(group => group.Footer));
     }
 
+    // It goes on neither with the app nor without it, before the player has done something.
+    [Theory]
+    [InlineData(DownloadWait.Connection, true)]
+    [InlineData(DownloadWait.NewTry, false)]
+    [InlineData(DownloadWait.SignIn, false)]
+    public async Task ADownloadThatNeedsThePlayerSaysNothingOfGoingOnWithoutTheApp(DownloadWait wait, bool says)
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Publish([], Download(InstallStatus.Downloading));
+        foreach (var runs in (bool[])[true, false])
+        {
+            var state = SteamSamples.State([], SteamSamples.Waiting(Download(InstallStatus.Downloading), wait));
+            fixture.Library.Publish(state with { RunsInBackground = runs });
+            fixture.Run();
+
+            Assert.Equal(says, Assert.Single(page.Groups).Footer.Length > 0);
+        }
+    }
+
     public static TheoryData<InstallStatus, long, long?, long, string?, bool, bool, string, ShelfAction> Lines => new()
     {
         { InstallStatus.Downloading, 100, 100, 0, null, true, false, "Checking the files", ShelfAction.None },
@@ -150,6 +169,34 @@ public sealed class DownloadsPageTests
         { InstallStatus.Failed, 40, 100, 0, "There is not enough free space.", false, false,
             "There is not enough free space.", ShelfAction.Retry },
     };
+
+    // The button brings what is missing where only the player can, and the menu pauses while no button does.
+    [Theory]
+    [InlineData(InstallStatus.Queued, DownloadWait.Connection, "", "", "Pause,Cancel download")]
+    [InlineData(InstallStatus.Queued, DownloadWait.NewTry, "Try again", "resume", "Pause,Cancel download")]
+    [InlineData(InstallStatus.Queued, DownloadWait.SignIn, "Sign in", "resume", "Pause,Cancel download")]
+    [InlineData(InstallStatus.Downloading, DownloadWait.Connection, "Pause", "pause", "Cancel download")]
+    [InlineData(InstallStatus.Downloading, DownloadWait.NewTry, "Try again", "resume", "Pause,Cancel download")]
+    [InlineData(InstallStatus.Downloading, DownloadWait.SignIn, "Sign in", "resume", "Pause,Cancel download")]
+    public async Task ADownloadThatWaitsForTheSessionSaysWhatItLacksAndOffersIt(
+        InstallStatus status, DownloadWait wait, string button, string call, string menu)
+    {
+        var (fixture, page) = await ShowAsync();
+
+        fixture.Publish([Absent], SteamSamples.Waiting(Download(status), wait));
+        var item = Item(page);
+        Assert.Equal((DownloadTexts.WaitingFor(wait), button), (item.Line, item.ActionText));
+        Assert.Equal((button.Length > 0, button.Length > 0), (item.HasAction, item.ActionLabel.Contains(Name, StringComparison.Ordinal)));
+        Assert.Equal(menu, string.Join(',', item.Menu.Select(entry => entry.Text)));
+        Assert.Equal(status == InstallStatus.Downloading, item.ShowsProgress);
+
+        await item.RunCommand.ExecuteAsync(null);
+        Assert.Equal(call.Length > 0 ? [$"{call} {Id}"] : [], fixture.Library.Calls);
+
+        // It goes on by itself once the session is there.
+        fixture.Publish([Absent], Download(InstallStatus.Downloading));
+        Assert.Equal(("Pause", "Cancel download"), (item.ActionText, Assert.Single(item.Menu).Text));
+    }
 
     [Theory]
     [MemberData(nameof(Lines))]

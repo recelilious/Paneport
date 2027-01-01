@@ -69,6 +69,31 @@ public sealed partial class SteamTitlePageTests : IDisposable
         Assert.Equal(action == TitleAction.ShowDownload ? 0.5 : null, page.Progress);
     }
 
+    // What was written still shows, and the menu keeps both ways to stop.
+    [Theory]
+    [InlineData(DownloadWait.Connection, false, TitleAction.ShowDownload, "50%", "Connecting to Steam")]
+    [InlineData(DownloadWait.NewTry, false, TitleAction.Retry, "Try again", "Not connected to Steam. Check your connection, then try again.")]
+    [InlineData(DownloadWait.SignIn, false, TitleAction.SignIn, "Sign in to Steam", "Sign in to Steam again, and the download goes on.")]
+    [InlineData(DownloadWait.SignIn, true, TitleAction.SignIn, "Sign in to Steam", "Sign in to Steam again, and the update goes on.")]
+    public async Task ADownloadThatWaitsForTheSessionOffersWhatItLacks(
+        DownloadWait wait, bool update, TitleAction action, string text, string line)
+    {
+        foreach (var status in (InstallStatus[])[InstallStatus.Queued, InstallStatus.Downloading])
+        {
+            var download = SteamSamples.Waiting(SteamSamples.Download(Id, Name, status) with { IsUpdate = update }, wait);
+            _fixture.Library.Publish(SteamSamples.State(
+                [update ? Updated : SteamSamples.Owned(Id, Name, size: 5_000_000_000)], download));
+
+            var page = await OpenAsync();
+
+            Assert.Equal(
+                (action, text, true, line, 0.5),
+                (page.Action, page.ActionText, page.CanAct, page.Line, page.Progress));
+            Assert.Equal(
+                ["Pause", update ? "Cancel update" : "Cancel download"], page.Menu[0].Select(entry => entry.Text));
+        }
+    }
+
     // docs/design/native-pages.md section 15.
     [Fact]
     public async Task TheDeveloperModeAddsHowTheTitleStarts()

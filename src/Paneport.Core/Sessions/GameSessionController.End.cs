@@ -40,7 +40,7 @@ public sealed partial class GameSessionController
     /// was not quit, and no other cause is known (start-without-steam.md section 7). It names a
     /// copy protection that was found, and Steam otherwise, and says where another program can be
     /// chosen. A crash is no such cause, so the words follow those about it. It is a part of
-    /// <see cref="Guess"/>.
+    /// <see cref="Guess"/>, except for a game on a browser engine.
     /// </summary>
     public string? MayNeedSteamNote =>
         _endedSoonWithoutSteam && _withoutSteam is { } start && NoExactCause

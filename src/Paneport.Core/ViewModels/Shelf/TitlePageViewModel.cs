@@ -279,10 +279,8 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
     {
         try
         {
-            // The page of a Steam game follows its sources by itself.
             await Task.WhenAll(
-                Settings?.LoadAsync(CancellationToken.None) ?? Task.CompletedTask,
-                Id.Source == TitleSource.Local ? _side.Model.LoadAsync(CancellationToken.None) : Task.CompletedTask);
+                Settings?.LoadAsync(CancellationToken.None) ?? Task.CompletedTask, _side.ReadAgainAsync());
         }
         catch (Exception exception)
         {

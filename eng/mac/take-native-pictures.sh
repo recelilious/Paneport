@@ -59,20 +59,24 @@ gone() {
 }
 
 # The pages by name.
-shelf_pages="shelf scrolled covers covers-end empty search nothing-found shelf-connecting"
+shelf_pages="shelf scrolled covers covers-end empty search nothing-found shelf-connecting waiting-shelf-sign-in"
 title_pages="title title-get title-busy title-added title-question title-question-own title-menu title-developer"
 title_pages="$title_pages title-advanced title-presets title-check add add-program"
 title_pages="$title_pages title-without-steam title-without-steam-question title-without-steam-on"
 title_pages="$title_pages title-protected title-older-download title-older-download-menu"
 title_pages="$title_pages title-signed-out title-out-of-reach title-connecting"
+title_pages="$title_pages waiting-title-connecting waiting-title-out-of-reach waiting-title-sign-in"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
+downloads_pages="$downloads_pages waiting-downloads-connecting waiting-downloads-out-of-reach"
+downloads_pages="$downloads_pages waiting-downloads-sign-in"
 settings_pages="settings settings-end settings-question defaults defaults-end defaults-menu licenses license developer"
 settings_pages="$settings_pages diagnostics heat heat-custom"
 start_pages="first-start first-start-helpers first-start-ready sign-in sign-in-approval sign-in-code sign-in-qr"
 start_pages="$start_pages sign-in-download input-check help"
 play_pages="prepare prepare-waits prepare-alone prepare-failed game-end game-closed last-run last-run-covers"
-play_pages="$play_pages game-end-without-steam"
+play_pages="$play_pages game-end-without-steam game-end-browser-engine"
 file_pages="files folder folder-select folder-paste folder-menu folder-question folder-empty folder-conflict"
+file_pages="$file_pages folder-busy"
 preset_pages="presets presets-menu presets-code presets-import presets-defaults"
 upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages $file_pages"
 upright_pages="$upright_pages $preset_pages"
@@ -579,8 +583,9 @@ pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-m
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
 pictures light zh -large-text shelf empty covers title title-without-steam-on title-older-download \
-    title-out-of-reach add-program downloads settings defaults heat-custom first-start sign-in sign-in-download \
-    input-check prepare game-end last-run files folder game-menu-landscape game-hot-landscape \
+    title-out-of-reach waiting-title-sign-in add-program downloads waiting-downloads-sign-in settings defaults \
+    heat-custom first-start sign-in sign-in-download \
+    input-check prepare game-end last-run files folder folder-busy game-menu-landscape game-hot-landscape \
     game-adjust-landscape game-adjust-one-landscape game-menu-presets-landscape game-menu-pasted-landscape
 
 printf '%-32s %-12s %s\n' name pixels bytes

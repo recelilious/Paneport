@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Library;
+
 namespace Paneport.Core.Downloads;
 
 // What the library needs to know of one entry, copied so that nothing changes under it.
@@ -17,4 +19,5 @@ internal sealed record EntryView(
     string? Note,
     bool Finishing,
     long DepotBytes,
-    int Waiters);
+    int Waiters,
+    DownloadWait WaitsFor);

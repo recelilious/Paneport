@@ -85,6 +85,7 @@ Rules that the types enforce:
 | Shelf view | `list` or `covers` | `list` | How the native shelf shows the titles ([native-pages.md](native-pages.md) section 4) |
 | Shelf source | `all`, `steam` or `files` | `all` | Which titles the native shelf lists |
 | Shelf shows tools | true or false | false | Whether the native shelf and its search list tools and soundtracks too |
+| Downloads on Wi-Fi only | true or false | true | Whether downloads wait for Wi-Fi while the phone uses its cellular data ([library-and-downloads.md](library-and-downloads.md) section 12) |
 | Developer mode | true or false | false | Whether the native settings show the developer mode, and a title's page says how it starts ([native-pages.md](native-pages.md) section 15) |
 | First start | `begun` or `done`; nothing before it began | nothing | Whether the native first start shows again ([native-pages.md](native-pages.md) section 18) |
 | Preparation worked | true or false | false | Whether the sheet before a game opens StikDebug by itself, without asking first ([native-pages.md](native-pages.md) section 20) |

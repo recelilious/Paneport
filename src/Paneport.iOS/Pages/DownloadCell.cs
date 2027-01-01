@@ -62,7 +62,7 @@ internal sealed class DownloadCell : FollowingCell
         _top.Alignment = largest ? UIStackViewAlignment.Leading : UIStackViewAlignment.Center;
         _headAcross!.Active = largest;
         _button!.Hidden = !row.HasAction;
-        _button.Configuration = TitleRow.Button(row.ActionText);
+        _button.Configure(TitleRow.Button(row.ActionText));
         _button.AccessibilityLabel = row.ActionLabel;
         _progress!.Hidden = !row.ShowsProgress;
         _bar.Progress = (float)row.Progress;

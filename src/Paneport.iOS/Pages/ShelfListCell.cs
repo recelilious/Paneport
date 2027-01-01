@@ -84,7 +84,7 @@ internal class ShelfListCell : UICollectionViewListCell, IShelfCell
     protected void DrawButton(ShelfRowViewModel row, UIControlContentHorizontalAlignment percentageAt)
     {
         var percentage = row.Action == ShelfAction.ShowDownload;
-        RowButton.Configuration = percentage ? Percentage(row.ActionText) : TitleRow.Button(row.ActionText);
+        RowButton.Configure(percentage ? Percentage(row.ActionText) : TitleRow.Button(row.ActionText));
         RowButton.HorizontalAlignment = percentage ? percentageAt : UIControlContentHorizontalAlignment.Center;
         RowButton.AccessibilityLabel = row.ActionLabel;
     }

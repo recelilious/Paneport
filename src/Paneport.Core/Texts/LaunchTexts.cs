@@ -223,13 +223,13 @@ public static class LaunchTexts
 
     /// <summary>The game asked for a part of Windows that is missing.</summary>
     public static string MissingFunction(string name) => UiLanguage.Pick(
-        $"The game asked for a part of Windows that Paneport does not have: {name}. No setting adds it. The export of the last session helps to report it.",
-        $"游戏用到了 Paneport 没有的 Windows 功能：{name}。改设定也补不上。反馈问题时，带上导出的上次运行记录。");
+        $"The game asked for a part of Windows that Paneport does not have: {name}. No setting adds it. You can send a problem report from Settings, under {HelpTexts.Header}.",
+        $"游戏用到了 Paneport 没有的 Windows 功能：{name}。改设定也补不上。可以在设置的“{HelpTexts.Header}”里发一份问题报告。");
 
     /// <summary>What to do after a crash.</summary>
     public static string Crashed => UiLanguage.Pick(
-        "You can close Paneport, open it again and try once more. If it happens again, the export of the last session helps to report it.",
-        "可以关掉 Paneport，再打开试一次。如果还是这样，反馈问题时带上导出的上次运行记录。");
+        $"You can close Paneport, open it again and try once more. If it happens again, send a problem report from Settings, under {HelpTexts.Header}.",
+        $"可以关掉 Paneport，再打开试一次。如果还是这样，可以在设置的“{HelpTexts.Header}”里发一份问题报告。");
 
     /// <summary>The export exists but cannot be shared.</summary>
     public static string ExportNotShared => UiLanguage.Pick(

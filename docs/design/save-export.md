@@ -28,7 +28,7 @@ Settings has a **Game saves** section between JIT and About ([app-shell.md](app-
 | Part | Shown | Text or behavior |
 |---|---|---|
 | Notice | Always | "The save files of your games are kept inside Paneport and are not backed up. If you delete Paneport or lose this device, they are lost." |
-| What the export does | Where the head has an exporter | "Export copies them to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere." |
+| What the export does | Where the head has an exporter | "Export copies them to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves that a game keeps in its own folder are not copied." |
 | Button | Where the head has an exporter | **Export saves**. It is disabled while an export runs, and a progress bar and a **Cancel** button show then. |
 | Result | After an export | "Exported 2 folders: 133 files, 4.2 MB. Open the Files app and look in Paneport, in the Saves folder." A number of links that were left out is added ("1 link was not copied."). With no user folder anywhere: "There are no game saves to export yet." After a cancel: "The export was cancelled. Nothing was added to the Saves folder." After a refusal or failure: its message, such as "There is not enough free space to export the saves." or "The saves could not be exported (IOException)." A failure of a kind that the section does not know shows "The saves could not be exported." |
 

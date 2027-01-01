@@ -36,7 +36,10 @@ public sealed class HelpPageTests
             ["Why are the helper apps needed?", "The preparation keeps failing", "A game closed by itself", "Can saved games get lost?"],
             rows.Select(answer => answer.Name));
         Assert.StartsWith("To play a Windows game", rows[0].Detail, StringComparison.Ordinal);
-        Assert.EndsWith("You can export them in Settings.", rows[3].Detail, StringComparison.Ordinal);
+        Assert.EndsWith(
+            "\"Export saves\" in Settings copies only saves outside the games' folders. To keep one from a game's folder, share it from Paneport's Files page first.",
+            rows[3].Detail,
+            StringComparison.Ordinal);
     }
 
     [Fact]

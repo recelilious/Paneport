@@ -16,10 +16,10 @@ public static class SaveTexts
         "The save files of your games are kept inside Paneport and are not backed up. If you delete Paneport or lose this device, they are lost.",
         "游戏存档保存在 Paneport 里面，不会备份。删除 Paneport 或丢了这台设备，存档就没了。");
 
-    /// <summary>What the export does.</summary>
+    /// <summary>What the export does, and which saves it leaves out.</summary>
     public static string ExportExplained => UiLanguage.Pick(
-        "Export copies them to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere.",
-        "导出会把存档拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。");
+        "Export copies them to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves that a game keeps in its own folder are not copied.",
+        "导出会把存档拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。游戏放在自己文件夹里的存档不会拷贝。");
 
     /// <summary>While the saves are copied.</summary>
     public static string Copying => UiLanguage.Pick("Copying the saves.", "正在拷贝存档。");

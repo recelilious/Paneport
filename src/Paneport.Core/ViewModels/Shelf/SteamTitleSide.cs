@@ -156,6 +156,9 @@ internal sealed class SteamTitleSide : TitleSide
     public override Task CheckOnOpenAsync() =>
         _model.CanCheckAgain ? _model.CheckAgainCommand.ExecuteAsync(null) : _model.LineCheck;
 
+    // The model follows its sources, and begins to read by itself whenever it shows.
+    public override Task ReadAgainAsync() => _model.ShownRead;
+
     public override Task SwitchAsync(bool on)
     {
         if (_model.WithoutSteam is { IsOn: true } && !on)

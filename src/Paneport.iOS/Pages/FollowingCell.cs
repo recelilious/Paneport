@@ -14,10 +14,13 @@ internal abstract class FollowingCell : UICollectionViewListCell
     private INotifyPropertyChanged? _shown;
     private bool _listening;
 
+    // Never merged. 0: as before, 1: the cell tells its list, 2: the cell asks for its own measure.
+    public static int Way { get; set; }
+
     protected FollowingCell(NativeHandle handle)
         : base(handle)
     {
-        _follower = new ModelFollower(Render);
+        _follower = new ModelFollower(Draw);
     }
 
     public void Listen()
@@ -70,9 +73,18 @@ internal abstract class FollowingCell : UICollectionViewListCell
     // the list measures it anyway.
     protected void MeasureAgain()
     {
-        if (_listening)
+        if (_listening && Way == 1)
         {
             (Superview as UICollectionView)?.CollectionViewLayout.InvalidateLayout();
+        }
+    }
+
+    private void Draw()
+    {
+        Render();
+        if (_listening && Way == 2)
+        {
+            InvalidateIntrinsicContentSize();
         }
     }
 

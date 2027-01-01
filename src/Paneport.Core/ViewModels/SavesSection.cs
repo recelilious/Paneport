@@ -21,6 +21,12 @@ public sealed partial class SavesSection : ObservableObject
     private readonly ISaveExporter? _exporter;
     private readonly ILog _log;
 
+    // Whether the message says what an export took. That gets old when a game is played; a failure does not.
+    private bool _isResult;
+
+    // Whether a game started or ended while the export ran.
+    private bool _wasPlayed;
+
     /// <summary>Creates the section.</summary>
     /// <param name="exporter">Makes the exports, or null where the head has no prefixes to export.</param>
     /// <param name="log">The log.</param>
@@ -72,12 +78,17 @@ public sealed partial class SavesSection : ObservableObject
     private bool CanExport => !IsBusy;
 
     /// <summary>
-    /// Forgets what the last export said, unless one runs. The app calls it when a game starts and ends, because
-    /// a result from before the game was played would read as the state of its saves.
+    /// Forgets what the last export took. The app calls it when a game starts and ends, because a result from before
+    /// the game was played would read as the state of its saves. An export that runs says it itself when it ends, and
+    /// a failure stays, because the player may not have seen it.
     /// </summary>
     public void Forget()
     {
-        if (!IsBusy)
+        if (IsBusy)
+        {
+            _wasPlayed = true;
+        }
+        else if (_isResult)
         {
             Message = string.Empty;
         }
@@ -94,6 +105,8 @@ public sealed partial class SavesSection : ObservableObject
         }
 
         IsBusy = true;
+        _isResult = false;
+        _wasPlayed = false;
         Title = title;
         Progress = 0;
         Message = SaveTexts.Copying;
@@ -104,7 +117,9 @@ public sealed partial class SavesSection : ObservableObject
                 Progress = step.TotalBytes > 0 ? (double)step.CopiedBytes / step.TotalBytes : 1);
             var result = await exporter.ExportAsync(title, progress, cancellationToken);
             Progress = 1;
-            Message = Describe(result, title);
+            _isResult = true;
+            Message = UiLanguage.Sentences(
+                Describe(result, title), _wasPlayed ? SaveTexts.PlayedMeanwhile : string.Empty);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

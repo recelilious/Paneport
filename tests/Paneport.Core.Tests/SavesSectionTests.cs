@@ -321,21 +321,65 @@ public sealed class SavesSectionTests
     }
 
     [Fact]
-    public async Task ForgetEmptiesTheResultButNotWhatARunningExportSays()
+    public async Task ForgetEmptiesTheResult()
     {
+        var section = new SavesSection(new FakeSaveExporter(), new RecordingLog());
+        await section.ExportCommand.ExecuteAsync(null);
+        Assert.StartsWith("Exported 1 folder", section.Message, StringComparison.Ordinal);
+
+        section.Forget();
+
+        Assert.Equal((string.Empty, string.Empty), (section.Message, section.SettingsMessage));
+    }
+
+    // The list of files was made before the game was played, so the result says what it may lack.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task AnExportDuringWhichAGameRanSaysSo(int calls)
+    {
+        const string Said = "A game was running during the export, so its newest saves may be missing.";
         var exporter = new FakeSaveExporter { Holds = true };
         var section = new SavesSection(exporter, new RecordingLog());
         var running = section.ExportCommand.ExecuteAsync(null);
 
-        section.Forget();
-        Assert.Equal("Copying the saves.", section.Message);
+        for (var call = 0; call < calls; call++)
+        {
+            section.Forget();
+            Assert.Equal("Copying the saves.", section.Message);
+        }
 
         exporter.Release();
         await running;
         Assert.StartsWith("Exported 1 folder", section.Message, StringComparison.Ordinal);
-        section.Forget();
+        Assert.EndsWith(Said, section.Message, StringComparison.Ordinal);
 
-        Assert.Equal((string.Empty, string.Empty), (section.Message, section.SettingsMessage));
+        // The next export, during which nobody plays, says nothing of it.
+        await section.ExportCommand.ExecuteAsync(null);
+        Assert.StartsWith("Exported 1 folder", section.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Said, section.Message, StringComparison.Ordinal);
+    }
+
+    // It may have come while the game was on the screen, and nothing that was played makes it untrue.
+    [Fact]
+    public async Task AFailureIsNotForgotten()
+    {
+        var failure = new SaveExportException("There is not enough free space to export the saves.");
+        var exporter = new FakeSaveExporter { Holds = true, Failure = failure };
+        var section = new SavesSection(exporter, new RecordingLog());
+        var running = section.ExportCommand.ExecuteAsync(null);
+        section.Forget();
+        exporter.Release();
+        await running;
+        Assert.Equal(failure.Message, section.Message);
+
+        section.Forget();
+        Assert.Equal(failure.Message, section.Message);
+
+        exporter.Failure = null;
+        await section.ExportCommand.ExecuteAsync(null);
+        section.Forget();
+        Assert.Equal(string.Empty, section.Message);
     }
 
     [Fact]

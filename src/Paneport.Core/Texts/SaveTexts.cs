@@ -55,6 +55,11 @@ public static class SaveTexts
         "Saves that were there when you added the game are not exported. You can share them from the Files page.",
         "添加游戏时就在里面的存档不会导出，可以在“文件”页里自己共享出来。");
 
+    /// <summary>A game started or ended while the export ran.</summary>
+    public static string PlayedMeanwhile => UiLanguage.Pick(
+        "A game was running during the export, so its newest saves may be missing.",
+        "导出时有游戏在运行，它最新的存档可能没有带上。");
+
     /// <summary>The games of whose folder nothing was taken, with their names already joined.</summary>
     /// <param name="names">The names.</param>
     /// <param name="canBeShared">Whether the Files page can share their files, which it cannot for a Steam game.</param>

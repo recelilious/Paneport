@@ -150,11 +150,9 @@ public static class FileTexts
 
     /// <summary>How many files a share leaves out.</summary>
     public static string StaysOut(int files) => UiLanguage.Pick(
-        files == 1
-            ? "One file stays out, because files that Steam installed cannot be shared."
-            : string.Create(
-                CultureInfo.InvariantCulture,
-                $"{files} files stay out, because files that Steam installed cannot be shared."),
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"{files} {(files == 1 ? "file stays" : "files stay")} out, because files that Steam installed cannot be shared."),
         string.Create(CultureInfo.InvariantCulture, $"里面有 {files} 个文件是 Steam 装的，不能共享，不会带上。"));
 
     /// <summary>One name is there already.</summary>

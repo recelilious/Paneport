@@ -1275,16 +1275,17 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         // What the last request said would stand over what this one waits for.
         AnswerText = string.Empty;
         _answerFromCheck = false;
+        if (Requests is { } requests)
+        {
+            await requests.AskAsync(
+                _appId, () => request(_steam.Library, _appId), answer => AnswerText = SteamTitleTexts.Refusal(answer));
+            return;
+        }
+
         try
         {
-            var answer = Requests is { } requests
-                ? await requests.AskAsync(
-                    _appId, () => request(_steam.Library, _appId), () => RequestAsync(request))
-                : await request(_steam.Library, _appId);
-            if (answer is { IsAccepted: false })
-            {
-                AnswerText = SteamTitleTexts.Refusal(answer);
-            }
+            var answer = await request(_steam.Library, _appId);
+            AnswerText = answer.IsAccepted ? string.Empty : SteamTitleTexts.Refusal(answer);
         }
         catch (Exception exception)
         {

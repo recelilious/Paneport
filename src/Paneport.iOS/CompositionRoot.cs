@@ -167,9 +167,10 @@ internal static partial class CompositionRoot
         // The template prefix is a folder tree in the bundle (C-0009 section 4). The install runs on a
         // worker thread and the main thread never waits for it; a bundle without a template, such as
         // today's, makes it report that and do nothing.
+        var prefixTemplate = Path.Combine(NSBundle.MainBundle.BundlePath, "wine", "prefix-template");
         var prefixes = new PrefixInstaller(
             root,
-            Path.Combine(NSBundle.MainBundle.BundlePath, "wine", "prefix-template"),
+            prefixTemplate,
             new PhysicalPrefixFiles(),
             new BackupMarks(),
             log,
@@ -305,10 +306,11 @@ internal static partial class CompositionRoot
         });
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes and the titles' folders, whose files the file manager
-        // lists for it, so it needs no wait for the prefixes' install.
+        // lists for it, so it needs no wait for the prefixes' install. The template in the bundle tells
+        // it what came with a prefix.
         var saveExporter = new SaveExporter(
             root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log, work: fileGate,
-            written: fileManager, downloads: steam.Library, copyHold: copyHold);
+            written: fileManager, downloads: steam.Library, copyHold: copyHold, templateFolder: prefixTemplate);
         // While the player wants downloads on Wi-Fi only, they wait as long as the phone uses its cellular data
         // (library-and-downloads.md section 12).
         var wifiOnly = steam.Library is { } downloads

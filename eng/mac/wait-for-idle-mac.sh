@@ -60,8 +60,20 @@ read_load() {
 }
 
 # The busiest processes. The first table of top has no figures for the processor yet, so the second counts.
+# On a Mac that stands still top may never come back, so it gets 20 seconds.
 show_busiest() {
-    top -l 2 -s 2 -n 8 -o cpu -stats pid,command,cpu,time,mem 2> /dev/null | awk '/^PID/ { tables++ } tables == 2' || true
+    local table pid passed=0
+    table=$(mktemp) || return 0
+    top -l 2 -s 2 -n 8 -o cpu -stats pid,command,cpu,time,mem > "$table" 2> /dev/null &
+    pid=$!
+    while [ "$passed" -lt 20 ] && kill -0 "$pid" 2> /dev/null; do
+        sleep 1
+        passed=$((passed + 1))
+    done
+    kill -9 "$pid" 2> /dev/null
+    wait "$pid" 2> /dev/null
+    awk '/^PID/ { tables++ } tables == 2' "$table"
+    rm -f "$table"
 }
 
 if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then

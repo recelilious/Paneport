@@ -149,6 +149,7 @@ public sealed class SaveExporterPrefixTests : IDisposable
     [InlineData("nothing")]
     [InlineData("files of Windows")]
     [InlineData("a save")]
+    [InlineData("a save among the temporary files")]
     [InlineData("a registry entry")]
     public async Task APrefixWithNothingNewIsNoSourceOfOneTitle(string what)
     {
@@ -156,6 +157,10 @@ public sealed class SaveExporterPrefixTests : IDisposable
         if (what == "a save")
         {
             _workspace.Write(Own, SaveWorkspace.User + "slot.sav", "progress");
+        }
+        else if (what == "a save among the temporary files")
+        {
+            _workspace.Write(Own, SaveWorkspace.User + "AppData/Local/Temp/Mill/slot.sav", "progress");
         }
         else if (what == "a registry entry")
         {
@@ -165,7 +170,6 @@ public sealed class SaveExporterPrefixTests : IDisposable
         {
             _workspace.Write(Own, SaveWorkspace.User + "AppData/Local/Microsoft/Windows/INetCookies/index.dat", "1");
             _workspace.Write(Own, SaveWorkspace.User + "appdata/roaming/microsoft/windows/Recent/a.lnk", "2");
-            _workspace.Write(Own, SaveWorkspace.User + "AppData/Local/Temp/a.tmp", "3");
         }
 
         using var exporter = _workspace.Exporter(withTemplate: true);
@@ -176,7 +180,7 @@ public sealed class SaveExporterPrefixTests : IDisposable
         Assert.Equal(what is "nothing" or "files of Windows" ? 0 : 1, one.Exports.Count);
 
         // An export of everything takes the user folder as it is, with the hidden file that came with it.
-        Assert.Equal(what == "files of Windows" ? 4 : what == "nothing" ? 1 : 2, all.Files);
+        Assert.Equal(what == "files of Windows" ? 3 : what == "nothing" ? 1 : 2, all.Files);
         var folder = Path.Combine(_workspace.SavesFolder, Assert.Single(all.Exports).FolderName);
         if (what == "nothing")
         {

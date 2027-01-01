@@ -68,9 +68,10 @@ internal static class PrefixSaveRules
     private static readonly string[] s_windowsKinds = [".ini", ".cfg", ".sav", ".dat"];
 
     // The folders of the user folder in which Windows keeps files by itself, such as the index of its
-    // internet cache and the list of recent documents.
+    // internet cache and the list of recent documents. The one for temporary files is not among them: some
+    // games keep all their saves there.
     private static readonly string[] s_windowsInUserFolder =
-        ["AppData/Local/Microsoft/Windows", "AppData/Roaming/Microsoft/Windows", "AppData/Local/Temp"];
+        ["AppData/Local/Microsoft/Windows", "AppData/Roaming/Microsoft/Windows"];
 
     // The names that stand directly below Microsoft in the template's registry, in every file and both
     // views. Games of Microsoft keep keys there too, under names that the template lacks.

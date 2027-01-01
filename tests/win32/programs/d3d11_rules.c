@@ -2067,8 +2067,8 @@ static const char updates_hlsl[] = "cbuffer given : register(b0) {\n"
                                    "    return color;\n"
                                    "}\n";
 
-// A square target, one pixel for each draw. DXMT puts up to 64 updates into a page once a buffer
-// had 16 pieces of memory of its own, so the draws of the steps go through several pages.
+// A square target, one pixel for each draw. DXMT puts up to 64 updates into a page once this buffer
+// had 64 pieces of memory of its own, so each step goes through such pieces and through pages.
 #define UPDATE_SIDE 64U
 #define UPDATE_PIXELS 4096U
 

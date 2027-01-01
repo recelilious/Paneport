@@ -1,0 +1,8 @@
+= edges: an x86-64 build
+= edges: depth-staging: running
+= edges: depth-staging: pass
+= edges: slices-clear: running
+= edges: slices-clear: pass
+= edges: read-only: running
+= edges: read-only: pass
+= result: pass

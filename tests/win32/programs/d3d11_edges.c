@@ -18,10 +18,13 @@
 //   texture1d         first data of 1D textures and of a dynamic 2D texture of one row of blocks,
 //                     also with a pitch that means nothing
 //   padded            first data cut out of a wider picture, which ends where the memory ends
-//   shared            textures and a fence that ask to be shared, used on their one device
+//   shared            textures and a fence that ask to be shared, used on their one device, and a
+//                     texture that is released after its device
 //   set-event         IDXGIDevice3::EnqueueSetEvent, which must set the event
 //   layout-only       draws between which only the input layout changes
-//   released-early    devices that go right after they draw, while their shaders are being compiled
+//   released-early    devices that go right after they draw, while their shaders are being
+//   compiled,
+//                     with command lists that were executed and with copies on the way
 //   no-vertex-shader  draws with no vertex shader bound, which are left out. Only by name, and on
 //                     Windows only with --warp, because a GPU may lose its device there
 //
@@ -1643,11 +1646,9 @@ static void expect_sampled(struct edges *edges, const char *part, const struct s
     expect_picture(edges, part, sampling->screen.texture, background, quad, quad != NULL ? 1U : 0U);
 }
 
-// Makes a texture that asks to be shared, draws into it and samples it.
-static void check_shared_texture(struct edges *edges, const struct sampling *sampling,
-                                 const char *part, UINT flags, ID3D11Buffer *vertices,
-                                 const struct painted *quad) {
-    const D3D11_TEXTURE2D_DESC description = {
+// A target that a shader can read and that asks to be shared in the way of the flags.
+static D3D11_TEXTURE2D_DESC shared_description(UINT flags) {
+    return (D3D11_TEXTURE2D_DESC){
         .Width = SIDE,
         .Height = SIDE,
         .MipLevels = 1U,
@@ -1658,6 +1659,13 @@ static void check_shared_texture(struct edges *edges, const struct sampling *sam
         .BindFlags = (UINT)D3D11_BIND_RENDER_TARGET | (UINT)D3D11_BIND_SHADER_RESOURCE,
         .MiscFlags = flags,
     };
+}
+
+// Makes a texture that asks to be shared, draws into it and samples it.
+static void check_shared_texture(struct edges *edges, const struct sampling *sampling,
+                                 const char *part, UINT flags, ID3D11Buffer *vertices,
+                                 const struct painted *quad) {
+    const D3D11_TEXTURE2D_DESC description = shared_description(flags);
     struct pp_quads_texture shared = {NULL, NULL, NULL};
     IDXGIKeyedMutex *mutex = NULL;
     if (pp_quads_create_texture(edges->run, &edges->gpu, &description, NULL, &shared) &&
@@ -1685,23 +1693,27 @@ static void check_shared_data(struct edges *edges, const struct sampling *sampli
     for (size_t at = 0U; at < PIXELS; at++) {
         words[at] = pack(yellow);
     }
-    const D3D11_TEXTURE2D_DESC description = {
-        .Width = SIDE,
-        .Height = SIDE,
-        .MipLevels = 1U,
-        .ArraySize = 1U,
-        .Format = DXGI_FORMAT_R8G8B8A8_UNORM,
-        .SampleDesc = {.Count = 1U, .Quality = 0U},
-        .Usage = D3D11_USAGE_DEFAULT,
-        .BindFlags = (UINT)D3D11_BIND_RENDER_TARGET | (UINT)D3D11_BIND_SHADER_RESOURCE,
-        .MiscFlags = D3D11_RESOURCE_MISC_SHARED,
-    };
+    const D3D11_TEXTURE2D_DESC description = shared_description(D3D11_RESOURCE_MISC_SHARED);
     const D3D11_SUBRESOURCE_DATA data = {words, SIDE * PP_QUADS_PIXEL_BYTES, 0U};
     struct pp_quads_texture shared = {NULL, NULL, NULL};
     if (pp_quads_create_texture(edges->run, &edges->gpu, &description, &data, &shared)) {
         expect_sampled(edges, "first data", sampling, shared.view, yellow, NULL);
     }
     pp_quads_release_texture(&shared);
+}
+
+// A texture keeps its device alive, so a program may let go of the device first. What goes wrong
+// there ends the program.
+static void release_shared_last(struct edges *edges, UINT flags) {
+    const D3D11_TEXTURE2D_DESC description = shared_description(flags);
+    struct pp_quads_gpu gpu = {NULL, NULL, D3D_FEATURE_LEVEL_11_0};
+    struct pp_quads_texture texture = {NULL, NULL, NULL};
+    if (pp_quads_create_device(edges->run, &gpu, edges->warp, 0U) &&
+        pp_quads_create_texture(edges->run, &gpu, &description, NULL, &texture)) {
+        clear_target(gpu.context, texture.target, blue);
+    }
+    pp_quads_release_device(&gpu);
+    pp_quads_release_texture(&texture);
 }
 
 // A fence that asks to be shared, signaled by the GPU and waited for on the same device.
@@ -1762,6 +1774,8 @@ static void shared(struct edges *edges) {
         }
         check_shared_data(edges, &sampling);
         check_shared_fence(edges);
+        release_shared_last(edges, D3D11_RESOURCE_MISC_SHARED);
+        release_shared_last(edges, D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX);
     }
     PP_QUADS_RELEASE(vertices);
     PP_QUADS_RELEASE(sampling.whole);
@@ -1964,59 +1978,160 @@ static void layout_only(struct edges *edges) {
 // ---- released-early -------------------------------------------------------------------------
 
 #define EARLY_DEVICES 12U
+#define EARLY_DRAWS 3U
 
-// One device: it draws a triangle with two shaders that no other device has, so that they are
-// compiled anew, and goes at once.
-static bool draw_and_release(struct edges *edges, unsigned index) {
-    struct pp_quads_gpu gpu = {NULL, NULL, D3D_FEATURE_LEVEL_11_0};
-    struct pp_quads_texture target = {NULL, NULL, NULL};
-    ID3D11VertexShader *vertex = NULL;
-    ID3D10Blob *code = NULL;
-    char source[512];
+// What a device still has to do when it goes.
+enum early_work {
+    // A draw that was sent.
+    EARLY_DRAW,
+    // A command list that was executed, and sent or not.
+    EARLY_LIST,
+    EARLY_LIST_UNSENT,
+    // Draws that were sent one by one, each with constants of its own and a copy for the CPU.
+    EARLY_COPIES,
+    EARLY_WORKS,
+};
+
+// One device with its objects.
+struct early {
+    struct pp_quads_gpu gpu;
+    ID3D11VertexShader *vertex;
+    ID3D11PixelShader *pixel;
+    ID3D11Buffer *constants;
+    ID3D11Texture2D *staging;
+    struct pp_quads_texture target;
+};
+
+// Makes a device whose shaders no other device has, so that they are compiled anew.
+static bool make_early(struct edges *edges, unsigned index, struct early *early) {
+    const float still[4] = {0.0F, 0.0F, 0.0F, 0.0F};
+    const D3D11_TEXTURE2D_DESC description = {
+        .Width = SIDE,
+        .Height = SIDE,
+        .MipLevels = 1U,
+        .ArraySize = 1U,
+        .Format = DXGI_FORMAT_R8G8B8A8_UNORM,
+        .SampleDesc = {.Count = 1U, .Quality = 0U},
+        .Usage = D3D11_USAGE_STAGING,
+        .CPUAccessFlags = D3D11_CPU_ACCESS_READ,
+    };
+    char source[640];
     (void)snprintf(source, sizeof source,
+                   "cbuffer own : register(b0) { float4 moved; };\n"
                    "float4 vs_own(uint id : SV_VertexID) : SV_POSITION {\n"
-                   "    return float4(id == 1 ? 3.0 : -1.0, id == 2 ? %u.0 : -1.0, 0.0, 1.0);\n"
+                   "    float4 corner = float4(-1.0, -1.0, 0.0, 1.0);\n"
+                   "    if (id == 1) corner.x = 3.0;\n"
+                   "    if (id == 2) corner.y = %u.0;\n"
+                   "    return corner + moved;\n"
                    "}\n"
                    "float4 ps_own(float4 at : SV_POSITION) : SV_TARGET {\n"
                    "    return sin(at.x * %u.0) * float4(0.1, 0.2, 0.3, 1.0);\n"
                    "}\n",
                    index + 3U, index + 1U);
-    if (!pp_quads_create_device(edges->run, &gpu, edges->warp, 0U)) {
+    if (!pp_quads_create_device(edges->run, &early->gpu, edges->warp, 0U)) {
         return false;
     }
-    ID3D11PixelShader *pixel = pp_quads_pixel_shader(edges->run, &gpu, source, "ps_own");
-    code = pp_quads_compile(edges->run, &gpu, source, "vs_own", "vs_4_0");
-    const bool ready =
-        (pixel != NULL && code != NULL &&
-         succeeded(edges, "CreateVertexShader",
-                   ID3D11Device_CreateVertexShader(gpu.device, ID3D10Blob_GetBufferPointer(code),
-                                                   ID3D10Blob_GetBufferSize(code), NULL,
-                                                   &vertex)) &&
-         pp_quads_target(edges->run, &gpu, SIDE, SIDE, DXGI_FORMAT_R8G8B8A8_UNORM, &target)) != 0;
-    if (ready) {
-        ID3D11DeviceContext_OMSetRenderTargets(gpu.context, 1U, &target.target, NULL);
-        ID3D11DeviceContext_IASetPrimitiveTopology(gpu.context,
-                                                   D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ID3D11DeviceContext_VSSetShader(gpu.context, vertex, NULL, 0U);
-        ID3D11DeviceContext_PSSetShader(gpu.context, pixel, NULL, 0U);
-        set_viewport(gpu.context, SIDE, SIDE);
-        ID3D11DeviceContext_Draw(gpu.context, 3U, 0U);
+    early->pixel = pp_quads_pixel_shader(edges->run, &early->gpu, source, "ps_own");
+    ID3D10Blob *code = pp_quads_compile(edges->run, &early->gpu, source, "vs_own", "vs_4_0");
+    if (code != NULL) {
+        (void)succeeded(
+            edges, "ID3D11Device::CreateVertexShader",
+            ID3D11Device_CreateVertexShader(early->gpu.device, ID3D10Blob_GetBufferPointer(code),
+                                            ID3D10Blob_GetBufferSize(code), NULL, &early->vertex));
     }
     PP_QUADS_RELEASE(code);
-    PP_QUADS_RELEASE(vertex);
-    PP_QUADS_RELEASE(pixel);
-    pp_quads_release_texture(&target);
-    // This sends the draw and does not wait for it.
-    pp_quads_release_device(&gpu);
+    early->constants = pp_quads_buffer(edges->run, &early->gpu, D3D11_USAGE_DYNAMIC,
+                                       D3D11_BIND_CONSTANT_BUFFER, sizeof still, still);
+    (void)succeeded(
+        edges, "ID3D11Device::CreateTexture2D (staging)",
+        ID3D11Device_CreateTexture2D(early->gpu.device, &description, NULL, &early->staging));
+    return (early->pixel != NULL && early->vertex != NULL && early->constants != NULL &&
+            early->staging != NULL &&
+            pp_quads_target(edges->run, &early->gpu, SIDE, SIDE, DXGI_FORMAT_R8G8B8A8_UNORM,
+                            &early->target)) != 0;
+}
+
+static void draw_early(const struct early *early, ID3D11DeviceContext *context) {
+    ID3D11DeviceContext_OMSetRenderTargets(context, 1U, &early->target.target, NULL);
+    ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_VSSetShader(context, early->vertex, NULL, 0U);
+    ID3D11DeviceContext_VSSetConstantBuffers(context, 0U, 1U, &early->constants);
+    ID3D11DeviceContext_PSSetShader(context, early->pixel, NULL, 0U);
+    set_viewport(context, SIDE, SIDE);
+    ID3D11DeviceContext_Draw(context, 3U, 0U);
+}
+
+static void draw_early_list(struct edges *edges, const struct early *early) {
+    ID3D11DeviceContext *deferred = NULL;
+    ID3D11CommandList *list = NULL;
+    if (succeeded(edges, "ID3D11Device::CreateDeferredContext",
+                  ID3D11Device_CreateDeferredContext(early->gpu.device, 0U, &deferred))) {
+        draw_early(early, deferred);
+        if (succeeded(edges, "ID3D11DeviceContext::FinishCommandList",
+                      ID3D11DeviceContext_FinishCommandList(deferred, FALSE, &list))) {
+            ID3D11DeviceContext_ExecuteCommandList(early->gpu.context, list, FALSE);
+        }
+    }
+    PP_QUADS_RELEASE(list);
+    PP_QUADS_RELEASE(deferred);
+}
+
+static void draw_early_copies(struct edges *edges, const struct early *early) {
+    ID3D11DeviceContext *context = early->gpu.context;
+    for (unsigned index = 0U; index < EARLY_DRAWS; index++) {
+        const float moved[4] = {0.25F * (float)index, 0.0F, 0.0F, 0.0F};
+        D3D11_MAPPED_SUBRESOURCE mapped = {NULL, 0U, 0U};
+        if (succeeded(edges, "ID3D11DeviceContext::Map (discard)",
+                      ID3D11DeviceContext_Map(context, (ID3D11Resource *)early->constants, 0U,
+                                              D3D11_MAP_WRITE_DISCARD, 0U, &mapped))) {
+            memcpy(mapped.pData, moved, sizeof moved);
+            ID3D11DeviceContext_Unmap(context, (ID3D11Resource *)early->constants, 0U);
+        }
+        draw_early(early, context);
+        ID3D11DeviceContext_CopyResource(context, (ID3D11Resource *)early->staging,
+                                         (ID3D11Resource *)early->target.texture);
+        ID3D11DeviceContext_Flush(context);
+    }
+}
+
+// Gives a device the work and releases it without waiting for it.
+static bool draw_and_release(struct edges *edges, unsigned index, enum early_work work) {
+    struct early early = {
+        .gpu = {NULL, NULL, D3D_FEATURE_LEVEL_11_0},
+        .target = {NULL, NULL, NULL},
+    };
+    const bool ready = make_early(edges, index, &early);
+    if (ready) {
+        if (work == EARLY_COPIES) {
+            draw_early_copies(edges, &early);
+        } else if (work == EARLY_DRAW) {
+            draw_early(&early, early.gpu.context);
+        } else {
+            draw_early_list(edges, &early);
+        }
+    }
+    PP_QUADS_RELEASE(early.vertex);
+    PP_QUADS_RELEASE(early.pixel);
+    PP_QUADS_RELEASE(early.constants);
+    PP_QUADS_RELEASE(early.staging);
+    pp_quads_release_texture(&early.target);
+    if (work == EARLY_LIST_UNSENT) {
+        PP_QUADS_RELEASE(early.gpu.context);
+        PP_QUADS_RELEASE(early.gpu.device);
+    } else {
+        // This sends what was drawn.
+        pp_quads_release_device(&early.gpu);
+    }
     return ready;
 }
 
 // The devices end while DXMT compiles their shaders, as those of a game do that ends while it
-// loads. What goes wrong there ends the program or stops it, or shows in the draw after it.
+// loads, or while command lists or the GPU still use what belongs to them. What goes wrong there
+// ends the program or stops it, or shows in the draw after it.
 static void released_early(struct edges *edges) {
     struct pp_quads_texture target = {NULL, NULL, NULL};
     for (unsigned index = 0U; index < EARLY_DEVICES; index++) {
-        if (!draw_and_release(edges, index)) {
+        if (!draw_and_release(edges, index, (enum early_work)(index % (unsigned)EARLY_WORKS))) {
             return;
         }
     }

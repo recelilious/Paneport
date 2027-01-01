@@ -1602,7 +1602,8 @@ runs_from_app() {
             d3d11_load | d3d11_load_tso_off | d3d11_triangle_old_swap_chain | \
             d3d11_scenes | d3d11_scenes_linear | d3d11_scenes_msaa | \
             d3d11_compute | d3d11_compute_refused | \
-            d3d11_stages | d3d11_stages_gaps | d3d11_layers_pass | d3d10_stream | d3d11_edges | \
+            d3d11_stages | d3d11_stages_gaps | d3d11_layers_pass | d3d10_stream | \
+            d3d11_edges | d3d11_edges_checked | \
             d3d11_rules | d3d11_rules_ask | \
             d3d10_draws | d3d10_block | d3d10_gaps | d3d10_window | \
             direct2d | direct2d_text | direct2d_gaps | \

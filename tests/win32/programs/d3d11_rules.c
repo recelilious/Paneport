@@ -4,7 +4,7 @@
 // d3d11_rules.exe: what a shader reads and writes at the edges of Direct3D 11's rules, with every
 // picture and buffer read back and compared with what Windows gives. It has no window and no swap
 // chain: it draws into textures of its own. The arguments name rows or the steps of the row ask;
-// without one the first five rows run.
+// without one the first six rows run.
 //
 //   float3        Buffer<float3> and its uint and int forms: the views, a start beyond the first
 //                 element, reads past the end, the number of elements, and what
@@ -14,6 +14,9 @@
 //   atomics-end   atomics past the end of a view, which leave the memory as it is
 //   bias-lod      the MipLODBias of a sampler with SampleGrad and CalculateLevelOfDetail
 //   clear-uav     ClearUnorderedAccessViewUint and Float on textures and buffers
+//   constants-update  a default constant buffer that UpdateSubresource fills before each of many
+//                 draws, in one pass, around a command list that runs twice and around a copy. It
+//                 prints the time of the many, which nothing judges
 //   ask           what only a run on another GPU can answer. Not run unless named, and each step
 //                 has a device of its own and a name that runs it alone: nan (NaN in min, max and
 //                 saturate), constants-end (constants past the end), gather (offsets beyond -8
@@ -37,6 +40,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define COBJMACROS
@@ -791,8 +795,10 @@ static unsigned format_numbers(DXGI_FORMAT format) {
     switch (format) {
     case DXGI_FORMAT_R32G32B32A32_FLOAT:
     case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R10G10B10A2_UINT:
         return 4U;
     case DXGI_FORMAT_R32G32B32_FLOAT:
+    case DXGI_FORMAT_B8G8R8X8_UNORM:
         return 3U;
     case DXGI_FORMAT_R32G32_FLOAT:
         return 2U;
@@ -802,7 +808,14 @@ static unsigned format_numbers(DXGI_FORMAT format) {
 }
 
 static unsigned format_bytes(DXGI_FORMAT format) {
-    return format == DXGI_FORMAT_R8G8B8A8_UNORM ? 4U : 4U * format_numbers(format);
+    switch (format) {
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R10G10B10A2_UINT:
+    case DXGI_FORMAT_B8G8R8X8_UNORM:
+        return 4U;
+    default:
+        return 4U * format_numbers(format);
+    }
 }
 
 // What vertex number of a fetch reads. Past the end, and without a buffer, the numbers that the
@@ -824,6 +837,13 @@ static void wanted_vertex(const struct points *points, const struct fetch *fetch
     for (unsigned at = 0U; at < numbers; at++) {
         if (fetch->format == DXGI_FORMAT_R8G8B8A8_UNORM) {
             wanted[at] = (float)from[at] / 255.0F;
+        } else if (fetch->format == DXGI_FORMAT_B8G8R8X8_UNORM) {
+            // Blue comes first. The fourth byte means nothing, and w keeps its default of 1.
+            wanted[at] = (float)from[2U - at] / 255.0F;
+        } else if (fetch->format == DXGI_FORMAT_R10G10B10A2_UINT) {
+            uint32_t packed = 0U;
+            memcpy(&packed, from, sizeof packed);
+            wanted[at] = (float)((packed >> (at * 10U)) & (at == 3U ? 3U : 1023U));
         } else if (fetch->format == DXGI_FORMAT_R32_UINT) {
             uint32_t value = 0U;
             memcpy(&value, from, sizeof value);
@@ -950,6 +970,8 @@ static void vertices_narrow(struct rules *rules) {
         {"FLOAT", DXGI_FORMAT_R32_FLOAT, 0U, 4U, 0U, 62U, 4U, false, false},
         {"R8G8B8A8_UNORM", DXGI_FORMAT_R8G8B8A8_UNORM, 0U, 4U, 0U, 62U, 4U, false, false},
         {"R32_UINT", DXGI_FORMAT_R32_UINT, 1U, 4U, 0U, 62U, 4U, false, false},
+        {"R10G10B10A2_UINT", DXGI_FORMAT_R10G10B10A2_UINT, 1U, 4U, 0U, 62U, 4U, false, false},
+        {"B8G8R8X8_UNORM", DXGI_FORMAT_B8G8R8X8_UNORM, 0U, 4U, 0U, 62U, 4U, false, false},
     };
     run_fetches(rules, FETCHES(fetches));
 }
@@ -2029,6 +2051,223 @@ static void clear_structured(struct rules *rules) {
     clear_buffer(rules, &clear);
 }
 
+// ---- constants-update -----------------------------------------------------------------------
+
+// Each draw fills one pixel, which its viewport holds, with the color of the constant buffer. The
+// corners are chosen and not computed, for the reason that stands at depth_hlsl.
+static const char updates_hlsl[] = "cbuffer given : register(b0) {\n"
+                                   "    float4 color;\n"
+                                   "};\n"
+                                   "float4 vs_pixel(uint id : SV_VertexID) : SV_POSITION {\n"
+                                   "    float x = (id & 1) != 0 ? 1.0 : -1.0;\n"
+                                   "    float y = (id & 2) != 0 ? -1.0 : 1.0;\n"
+                                   "    return float4(x, y, 0.5, 1.0);\n"
+                                   "}\n"
+                                   "float4 ps_given() : SV_Target {\n"
+                                   "    return color;\n"
+                                   "}\n";
+
+// A square target, one pixel for each draw. DXMT puts up to 64 updates into a page once this buffer
+// had 64 pieces of memory of its own, so each step goes through such pieces and through pages.
+#define UPDATE_SIDE 64U
+#define UPDATE_PIXELS 4096U
+
+struct updates {
+    ID3D11VertexShader *vertices;
+    ID3D11PixelShader *color;
+    ID3D11RasterizerState *solid;
+    ID3D11Buffer *constants;
+    struct floats_target target;
+};
+
+static void release_updates(struct updates *updates) {
+    release_floats_target(&updates->target);
+    RELEASE(updates->constants);
+    RELEASE(updates->solid);
+    RELEASE(updates->color);
+    RELEASE(updates->vertices);
+}
+
+static bool make_updates(struct rules *rules, struct updates *updates) {
+    const D3D11_RASTERIZER_DESC raster = {
+        .FillMode = D3D11_FILL_SOLID,
+        .CullMode = D3D11_CULL_NONE,
+        .DepthClipEnable = TRUE,
+    };
+    memset(updates, 0, sizeof *updates);
+    updates->vertices = vertex_shader(rules, updates_hlsl, "vs_pixel", NULL);
+    updates->color = pixel_shader(rules, updates_hlsl, "ps_given", false);
+    updates->constants = four_words(rules, 0U, 0U, 0U, 0U);
+    return (updates->vertices != NULL && updates->color != NULL && updates->constants != NULL &&
+            make_floats_target(rules, UPDATE_SIDE, &updates->target) &&
+            made(rules, "CreateRasterizerState",
+                 ID3D11Device_CreateRasterizerState(rules->gpu.device, &raster,
+                                                    &updates->solid))) != 0;
+}
+
+static void bind_updates(ID3D11DeviceContext *context, const struct updates *updates) {
+    ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    ID3D11DeviceContext_VSSetShader(context, updates->vertices, NULL, 0U);
+    ID3D11DeviceContext_PSSetShader(context, updates->color, NULL, 0U);
+    ID3D11DeviceContext_PSSetConstantBuffers(context, 0U, 1U, &updates->constants);
+    ID3D11DeviceContext_RSSetState(context, updates->solid);
+    ID3D11DeviceContext_OMSetRenderTargets(context, 1U, &updates->target.view, NULL);
+}
+
+static void color_of(unsigned pixel, unsigned round, float color[4]) {
+    color[0] = (float)pixel;
+    color[1] = (float)round;
+    color[2] = (float)(pixel % 7U);
+    color[3] = 1.0F;
+}
+
+static void draw_pixel(ID3D11DeviceContext *context, unsigned pixel) {
+    const unsigned row = pixel / UPDATE_SIDE;
+    const D3D11_VIEWPORT viewport = {
+        (float)(pixel % UPDATE_SIDE), (float)row, 1.0F, 1.0F, 0.0F, 1.0F,
+    };
+    ID3D11DeviceContext_RSSetViewports(context, 1U, &viewport);
+    ID3D11DeviceContext_Draw(context, 4U, 0U);
+}
+
+// Fills the constant buffer and draws, once for each pixel from first to end.
+static void update_and_draw(ID3D11DeviceContext *context, const struct updates *updates,
+                            unsigned first, unsigned end, unsigned round) {
+    for (unsigned pixel = first; pixel < end; pixel++) {
+        float color[4];
+        color_of(pixel, round, color);
+        ID3D11DeviceContext_UpdateSubresource(context, (ID3D11Resource *)updates->constants, 0U,
+                                              NULL, color, 0U, 0U);
+        draw_pixel(context, pixel);
+    }
+}
+
+// Compares the pixels from first to end with what one round of draws gives.
+static void expect_pixels(struct rules *rules, const char *part, const float *pixels,
+                          unsigned first, unsigned end, unsigned round) {
+    for (unsigned pixel = first; pixel < end; pixel++) {
+        float wanted[4];
+        color_of(pixel, round, wanted);
+        expect_floats(rules, part, &pixels[(size_t)pixel * 4U], wanted, 4U, 0.0F);
+    }
+}
+
+// The pixels of the target, which the caller frees, or NULL.
+static float *read_updates(struct rules *rules, const struct updates *updates) {
+    float *pixels = calloc(UPDATE_PIXELS, sizeof(float[4]));
+    if (pixels != NULL &&
+        read_texture(rules, updates->target.texture, sizeof(float[4]), (uint8_t *)pixels)) {
+        return pixels;
+    }
+    free(pixels);
+    return NULL;
+}
+
+// Three rounds over all pixels, with the work sent between them and nothing waited for, and a read
+// of the last. The time is that of the third round: the calls, and until the pixels are there.
+static void updates_many(struct rules *rules) {
+    struct updates updates;
+    if (make_updates(rules, &updates)) {
+        LARGE_INTEGER frequency;
+        LARGE_INTEGER start;
+        LARGE_INTEGER called;
+        LARGE_INTEGER end;
+        (void)QueryPerformanceFrequency(&frequency);
+        bind_updates(rules->gpu.context, &updates);
+        update_and_draw(rules->gpu.context, &updates, 0U, UPDATE_PIXELS, 1U);
+        ID3D11DeviceContext_Flush(rules->gpu.context);
+        update_and_draw(rules->gpu.context, &updates, 0U, UPDATE_PIXELS, 2U);
+        ID3D11DeviceContext_Flush(rules->gpu.context);
+        (void)QueryPerformanceCounter(&start);
+        update_and_draw(rules->gpu.context, &updates, 0U, UPDATE_PIXELS, 3U);
+        (void)QueryPerformanceCounter(&called);
+        float *pixels = read_updates(rules, &updates);
+        (void)QueryPerformanceCounter(&end);
+        if (pixels != NULL) {
+            const double tick = 1000.0 / (double)frequency.QuadPart;
+            pp_test_line(rules->run,
+                         "info: rules: %s: %s: %u updates and draws: %.2f ms, %.2f ms to the end",
+                         rules->row, rules->step, UPDATE_PIXELS,
+                         (double)(called.QuadPart - start.QuadPart) * tick,
+                         (double)(end.QuadPart - start.QuadPart) * tick);
+            expect_pixels(rules, "the last round", pixels, 0U, UPDATE_PIXELS, 3U);
+        }
+        free(pixels);
+    }
+    release_updates(&updates);
+}
+
+// A command list of 120 updates and draws runs twice, and the immediate context updates the same
+// buffer after each of the two. What it writes after the second must not reach the draws that it
+// made after the first, which the GPU may not have begun.
+static void updates_list(struct rules *rules) {
+    struct updates updates;
+    ID3D11DeviceContext *deferred = NULL;
+    ID3D11CommandList *list = NULL;
+    if (make_updates(rules, &updates) &&
+        made(rules, "CreateDeferredContext",
+             ID3D11Device_CreateDeferredContext(rules->gpu.device, 0U, &deferred))) {
+        bind_updates(deferred, &updates);
+        update_and_draw(deferred, &updates, 0U, 120U, 1U);
+        if (made(rules, "FinishCommandList",
+                 ID3D11DeviceContext_FinishCommandList(deferred, FALSE, &list))) {
+            ID3D11DeviceContext *context = rules->gpu.context;
+            bind_updates(context, &updates);
+            for (unsigned run = 0U; run < 2U; run++) {
+                const unsigned first = 120U + (run * 100U);
+                ID3D11DeviceContext_ExecuteCommandList(context, list, TRUE);
+                // The list leaves its last color in the buffer.
+                draw_pixel(context, 400U + run);
+                update_and_draw(context, &updates, first, first + 100U, 2U + run);
+            }
+            float *pixels = read_updates(rules, &updates);
+            if (pixels != NULL) {
+                float last[4];
+                color_of(119U, 1U, last);
+                expect_pixels(rules, "the list", pixels, 0U, 120U, 1U);
+                expect_pixels(rules, "after the first run", pixels, 120U, 220U, 2U);
+                expect_pixels(rules, "after the second run", pixels, 220U, 320U, 3U);
+                for (unsigned run = 0U; run < 2U; run++) {
+                    expect_floats(rules, "what the list leaves", &pixels[(size_t)(400U + run) * 4U],
+                                  last, 4U, 0.0F);
+                }
+            }
+            free(pixels);
+        }
+    }
+    RELEASE(list);
+    RELEASE(deferred);
+    release_updates(&updates);
+}
+
+// After every 30 updates the GPU copies another color into the buffer, which then lies anywhere in
+// its memory, and the next draw takes it.
+static void updates_copied(struct rules *rules) {
+    static const float copied[4] = {0.5F, 0.25F, 0.125F, 1.0F};
+    struct updates updates;
+    const bool ready = make_updates(rules, &updates);
+    ID3D11Buffer *source = plain_buffer(rules, D3D11_BIND_CONSTANT_BUFFER, sizeof copied, copied);
+    if (ready && source != NULL) {
+        ID3D11DeviceContext *context = rules->gpu.context;
+        bind_updates(context, &updates);
+        for (unsigned turn = 0U; turn < 8U; turn++) {
+            update_and_draw(context, &updates, turn * 31U, (turn * 31U) + 30U, 1U);
+            ID3D11DeviceContext_CopyResource(context, (ID3D11Resource *)updates.constants,
+                                             (ID3D11Resource *)source);
+            draw_pixel(context, (turn * 31U) + 30U);
+        }
+        float *pixels = read_updates(rules, &updates);
+        for (unsigned turn = 0U; pixels != NULL && turn < 8U; turn++) {
+            const unsigned last = (turn * 31U) + 30U;
+            expect_pixels(rules, "updated", pixels, turn * 31U, last, 1U);
+            expect_floats(rules, "copied", &pixels[(size_t)last * 4U], copied, 4U, 0.0F);
+        }
+        free(pixels);
+    }
+    RELEASE(source);
+    release_updates(&updates);
+}
+
 // ---- ask: NaN -------------------------------------------------------------------------------
 
 // min and max give the other operand when one is NaN, and saturate(NaN) is 0. The NaN and k come
@@ -2155,18 +2394,20 @@ static void numbered_rows(float *rows, unsigned count) {
     }
 }
 
-// Reads a[15], a[16] and a[40], once with constant and once with computed indices, from a bound
-// part of 16 rows whose first row holds first.
+// Reads a[15], a[16] and a[40] with constant indices, and a[15], a[16] and a row far outside with
+// computed ones, from a bound part whose first row holds first. With whole, 16 rows are bound, and
+// without it none of these.
 static void read_constants(struct rules *rules, const char *part, ID3D11ComputeShader *shader,
-                           float first) {
-    ID3D11Buffer *picks = four_words(rules, 15U, 16U, 40U, 0U);
+                           float first, bool whole) {
+    ID3D11Buffer *picks = four_words(rules, 15U, 16U, 0xFFFFFFFFU, 0U);
     struct results results = {NULL, NULL};
     if (picks != NULL && make_results(rules, &results)) {
         ID3D11DeviceContext_CSSetConstantBuffers(rules->gpu.context, 1U, 1U, &picks);
         set_uav(rules, 0U, results.view);
         dispatch(rules, shader, 1U);
         float is[6] = {0.0F};
-        const float wanted[6] = {first + 15.0F, 0.0F, 0.0F, first + 15.0F, 0.0F, 0.0F};
+        const float last = whole ? first + 15.0F : 0.0F;
+        const float wanted[6] = {last, 0.0F, 0.0F, last, 0.0F, 0.0F};
         if (read_buffer(rules, results.buffer, is, sizeof is)) {
             say_floats(rules, part, is, 6U);
             expect_floats(rules, part, is, wanted, 6U, 0.0F);
@@ -2185,17 +2426,32 @@ static void constants_range(struct rules *rules, ID3D11ComputeShader *shader) {
         made(rules, "QueryInterface (ID3D11DeviceContext1)",
              ID3D11DeviceContext_QueryInterface(rules->gpu.context, &IID_ID3D11DeviceContext1,
                                                 (void **)&context1))) {
-        const UINT first = 16U;
-        const UINT count = 16U;
-        ID3D11DeviceContext1_CSSetConstantBuffers1(context1, 0U, 1U, &buffer, &first, &count);
-        read_constants(rules, "range of 16", shader, 17.0F);
+        // The buffer stays bound while its range changes: first to 16 rows from another start, then
+        // to the same start with more rows and back, and then to a start behind the end.
+        static const struct {
+            const char *part;
+            UINT first;
+            UINT count;
+            bool whole;
+        } ranges[3] = {
+            {"range of 16", 16U, 16U, true},
+            {"range of 16 again", 16U, 16U, true},
+            {"range past the end", 64U, 16U, false},
+        };
+        for (unsigned index = 0U; index < 3U; index++) {
+            const UINT more = 32U;
+            ID3D11DeviceContext1_CSSetConstantBuffers1(context1, 0U, 1U, &buffer,
+                                                       &ranges[index].first, &more);
+            ID3D11DeviceContext1_CSSetConstantBuffers1(context1, 0U, 1U, &buffer,
+                                                       &ranges[index].first, &ranges[index].count);
+            read_constants(rules, ranges[index].part, shader, 17.0F, ranges[index].whole);
+        }
     }
     RELEASE(context1);
     RELEASE(buffer);
 }
 
-// DXMT gives a shader the address of a constant buffer and no length. Until that is repaired, both
-// parts read what lies behind: the markers of the small buffer and the later rows of the large one.
+// What lies behind: the markers of the small buffer and the later rows of the large one.
 static void ask_constants_end(struct rules *rules) {
     ID3D11ComputeShader *shader = compute_shader(rules, constants_hlsl, "cs_constants", false);
     float rows[16U * 4U];
@@ -2204,7 +2460,7 @@ static void ask_constants_end(struct rules *rules) {
         shader != NULL ? marked_buffer(rules, D3D11_BIND_CONSTANT_BUFFER, sizeof rows, rows) : NULL;
     if (buffer != NULL) {
         ID3D11DeviceContext_CSSetConstantBuffers(rules->gpu.context, 0U, 1U, &buffer);
-        read_constants(rules, "buffer of 16", shader, 1.0F);
+        read_constants(rules, "buffer of 16", shader, 1.0F, true);
         constants_range(rules, shader);
     }
     RELEASE(buffer);
@@ -2422,8 +2678,12 @@ struct depth_case {
     const char *part;
     INT bias;
     float clamp;
-    // What the viewport makes of a depth of 1.
+    float slope;
+    // What the viewport makes of a depth of 0 and of 1.
+    float nearest;
     float deepest;
+    // False for what is only printed.
+    bool judged;
     // What the three quads move away, on D24 and on D32.
     float moved_fine[DEPTH_COLUMNS];
     float moved_float[DEPTH_COLUMNS];
@@ -2437,14 +2697,17 @@ static const float depth_places[DEPTH_COLUMNS] = {0.75F, 0.3F, 0.05F};
 #define MOVED_HALF (100000.0F / 33554432.0F)
 #define MOVED_FAR (100000.0F / 268435456.0F)
 
-#define DEPTH_CASES 4U
+#define DEPTH_CASES 7U
 
 static const struct depth_case depth_cases[DEPTH_CASES] = {
     {
         "no bias",
         0,
         0.0F,
+        0.0F,
+        0.0F,
         1.0F,
+        true,
         {0.0F, 0.0F, 0.0F},
         {0.0F, 0.0F, 0.0F},
     },
@@ -2452,7 +2715,10 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         "no clamp",
         DEPTH_BIAS,
         0.0F,
+        0.0F,
+        0.0F,
         1.0F,
+        true,
         {MOVED_FINE, MOVED_FINE, MOVED_FINE},
         {MOVED_FINE, MOVED_HALF, MOVED_FAR},
     },
@@ -2460,7 +2726,10 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         "clamp 0.001",
         DEPTH_BIAS,
         0.001F,
+        0.0F,
+        0.0F,
         1.0F,
+        true,
         {0.001F, 0.001F, 0.001F},
         {0.001F, 0.001F, MOVED_FAR},
     },
@@ -2469,9 +2738,51 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         "MaxDepth 0.5",
         DEPTH_BIAS,
         0.0F,
+        0.0F,
+        0.0F,
         0.5F,
+        true,
         {MOVED_FINE, MOVED_FINE, MOVED_FINE},
         {MOVED_HALF, 100000.0F / 67108864.0F, 100000.0F / 536870912.0F},
+    },
+    {
+        // The clamp has the other sign and so does nothing.
+        "nearer, clamp 0.001",
+        -DEPTH_BIAS,
+        0.001F,
+        0.0F,
+        0.0F,
+        1.0F,
+        true,
+        {-MOVED_FINE, -MOVED_FINE, -MOVED_FINE},
+        {-MOVED_FINE, -MOVED_HALF, -MOVED_FAR},
+    },
+    {
+        // The quads are flat, so the slope adds nothing. DXMT keeps the float rule on D24 when a
+        // state has a slope.
+        "slope 1, not judged",
+        DEPTH_BIAS,
+        0.0F,
+        1.0F,
+        0.0F,
+        1.0F,
+        false,
+        {MOVED_FINE, MOVED_FINE, MOVED_FINE},
+        {MOVED_FINE, MOVED_HALF, MOVED_FAR},
+    },
+    {
+        // Not allowed in Direct3D. Under DXMT it says whether Metal takes depths of a viewport
+        // outside 0 to 1, which could carry the bias of a state with a slope: 0.85 0.4 0.15 if it
+        // does.
+        "viewport 0.1 to 1.1, not judged",
+        0,
+        0.0F,
+        0.0F,
+        0.1F,
+        1.1F,
+        false,
+        {0.0F, 0.0F, 0.0F},
+        {0.0F, 0.0F, 0.0F},
     },
 };
 
@@ -2480,6 +2791,32 @@ struct depth_scene {
     ID3D11Buffer *constants;
     ID3D11DepthStencilState *always;
 };
+
+// Compares the depths of the three quads and prints them.
+static void judge_depths(struct rules *rules, ID3D11Texture2D *texture,
+                         const struct depth_case *depth, bool fine) {
+    uint32_t words[DEPTH_COLUMNS * DEPTH_ROWS] = {0U};
+    if (!read_texture(rules, texture, 4U, (uint8_t *)words)) {
+        return;
+    }
+    const float *moved = fine ? depth->moved_fine : depth->moved_float;
+    float is[DEPTH_COLUMNS];
+    float wanted[DEPTH_COLUMNS];
+    for (unsigned column = 0U; column < DEPTH_COLUMNS; column++) {
+        if (fine) {
+            is[column] = (float)(words[column] & 0xFFFFFFU) / 16777215.0F;
+        } else {
+            memcpy(&is[column], &words[column], sizeof is[column]);
+        }
+        wanted[column] = (depth_places[column] * depth->deepest) + moved[column];
+    }
+    char part[64];
+    (void)snprintf(part, sizeof part, "%s, %s", fine ? "D24" : "D32", depth->part);
+    say_floats(rules, part, is, DEPTH_COLUMNS);
+    if (depth->judged) {
+        expect_floats(rules, part, is, wanted, DEPTH_COLUMNS, 0.000002F);
+    }
+}
 
 // Draws the three quads with one case into a depth texture of one format and compares it.
 static void draw_depths(struct rules *rules, const struct depth_scene *scene,
@@ -2504,6 +2841,7 @@ static void draw_depths(struct rules *rules, const struct depth_scene *scene,
         .CullMode = D3D11_CULL_NONE,
         .DepthBias = depth->bias,
         .DepthBiasClamp = depth->clamp,
+        .SlopeScaledDepthBias = depth->slope,
         .DepthClipEnable = TRUE,
     };
     ID3D11Texture2D *texture = NULL;
@@ -2526,7 +2864,7 @@ static void draw_depths(struct rules *rules, const struct depth_scene *scene,
         for (unsigned column = 0U; column < DEPTH_COLUMNS; column++) {
             const float values[4] = {depth_places[column], 0.0F, 0.0F, 0.0F};
             const D3D11_VIEWPORT viewport = {
-                (float)column, 0.0F, 1.0F, (float)DEPTH_ROWS, 0.0F, depth->deepest,
+                (float)column, 0.0F, 1.0F, (float)DEPTH_ROWS, depth->nearest, depth->deepest,
             };
             ID3D11DeviceContext_UpdateSubresource(context, (ID3D11Resource *)scene->constants, 0U,
                                                   NULL, values, 0U, 0U);
@@ -2534,24 +2872,7 @@ static void draw_depths(struct rules *rules, const struct depth_scene *scene,
             ID3D11DeviceContext_Draw(context, 4U, 0U);
         }
         ID3D11DeviceContext_OMSetRenderTargets(context, 0U, NULL, NULL);
-        uint32_t words[DEPTH_COLUMNS * DEPTH_ROWS] = {0U};
-        if (read_texture(rules, texture, 4U, (uint8_t *)words)) {
-            float is[DEPTH_COLUMNS];
-            float wanted[DEPTH_COLUMNS];
-            for (unsigned column = 0U; column < DEPTH_COLUMNS; column++) {
-                if (fine) {
-                    is[column] = (float)(words[column] & 0xFFFFFFU) / 16777215.0F;
-                } else {
-                    memcpy(&is[column], &words[column], sizeof is[column]);
-                }
-                wanted[column] = (depth_places[column] * depth->deepest) +
-                                 (fine ? depth->moved_fine[column] : depth->moved_float[column]);
-            }
-            char part[64];
-            (void)snprintf(part, sizeof part, "%s, %s", fine ? "D24" : "D32", depth->part);
-            say_floats(rules, part, is, DEPTH_COLUMNS);
-            expect_floats(rules, part, is, wanted, DEPTH_COLUMNS, 0.000002F);
-        }
+        judge_depths(rules, texture, depth, fine);
     }
     RELEASE(biased);
     RELEASE(view);
@@ -2774,13 +3095,24 @@ static void ask_atomics_unbound(struct rules *rules) {
 
 // ---- Steps and rows -------------------------------------------------------------------------
 
-enum row { ROW_FLOAT3, ROW_VERTICES, ROW_ATOMICS, ROW_BIAS, ROW_CLEAR, ROW_ASK, ROW_STAGES, ROWS };
+enum row {
+    ROW_FLOAT3,
+    ROW_VERTICES,
+    ROW_ATOMICS,
+    ROW_BIAS,
+    ROW_CLEAR,
+    ROW_UPDATE,
+    ROW_ASK,
+    ROW_STAGES,
+    ROWS,
+};
 
 // The rows before this one run without an argument.
 #define DEFAULT_ROWS ROW_ASK
 
 static const char *const row_names[ROWS] = {
-    "float3", "vertices-end", "atomics-end", "bias-lod", "clear-uav", "ask", "vertices-stages",
+    "float3",    "vertices-end",     "atomics-end", "bias-lod",
+    "clear-uav", "constants-update", "ask",         "vertices-stages",
 };
 
 struct step {
@@ -2815,6 +3147,9 @@ static const struct step steps[] = {
     {ROW_CLEAR, "typed-buffer", clear_typed},
     {ROW_CLEAR, "raw-buffer", clear_raw},
     {ROW_CLEAR, "structured-buffer", clear_structured},
+    {ROW_UPDATE, "many", updates_many},
+    {ROW_UPDATE, "list", updates_list},
+    {ROW_UPDATE, "copied", updates_copied},
     {ROW_ASK, "nan", ask_nan},
     {ROW_ASK, "constants-end", ask_constants_end},
     {ROW_ASK, "gather", ask_gather},

@@ -67,4 +67,13 @@
 = rules: clear-uav: structured-buffer: drawing
 = rules: clear-uav: structured-buffer: pass
 = rules: clear-uav: pass
+= rules: constants-update: drawing
+= rules: constants-update: many: drawing
+~ info: rules: constants-update: many: 4096 updates and draws: .*
+= rules: constants-update: many: pass
+= rules: constants-update: list: drawing
+= rules: constants-update: list: pass
+= rules: constants-update: copied: drawing
+= rules: constants-update: copied: pass
+= rules: constants-update: pass
 = result: pass

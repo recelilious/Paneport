@@ -14,7 +14,8 @@
 //                     depth texture, and first data
 //   constants-offset  the same constant buffer bound with and without an offset
 //   slices-clear      clears of one slice of a 3D texture
-//   read-only         draws with read-only depth and stencil views and writing left on
+//   read-only         draws with read-only depth and stencil views and writing left on, and with a
+//                     view that is made without a description and writes both
 //   texture1d         first data of 1D textures and of a dynamic 2D texture of one row of blocks,
 //                     also with a pitch that means nothing
 //   padded            first data cut out of a wider picture, which ends where the memory ends
@@ -1163,24 +1164,31 @@ static void release_bound_depth(struct bound_depth *bound) {
     pp_quads_release_texture(&bound->color);
 }
 
-// With stencil, D24S8 and all four views; without, D32_FLOAT and the views for flags 0 and 1.
-static bool make_bound_depth(struct edges *edges, bool stencil, struct bound_depth *bound) {
+// The color target and the depth texture, which has no view yet.
+static bool make_bound_textures(struct edges *edges, DXGI_FORMAT format,
+                                struct bound_depth *bound) {
     const D3D11_TEXTURE2D_DESC description = {
         .Width = TARGET_SIDE,
         .Height = TARGET_SIDE,
         .MipLevels = 1U,
         .ArraySize = 1U,
-        .Format = stencil ? DXGI_FORMAT_R24G8_TYPELESS : DXGI_FORMAT_R32_TYPELESS,
+        .Format = format,
         .SampleDesc = {.Count = 1U, .Quality = 0U},
         .Usage = D3D11_USAGE_DEFAULT,
         .BindFlags = D3D11_BIND_DEPTH_STENCIL,
     };
+    return (pp_quads_target(edges->run, &edges->gpu, TARGET_SIDE, TARGET_SIDE,
+                            DXGI_FORMAT_R8G8B8A8_UNORM, &bound->color) &&
+            succeeded(edges, "ID3D11Device::CreateTexture2D (depth)",
+                      ID3D11Device_CreateTexture2D(edges->gpu.device, &description, NULL,
+                                                   &bound->depth))) != 0;
+}
+
+// With stencil, D24S8 and all four views; without, D32_FLOAT and the views for flags 0 and 1.
+static bool make_bound_depth(struct edges *edges, bool stencil, struct bound_depth *bound) {
     bound->format = stencil ? DXGI_FORMAT_D24_UNORM_S8_UINT : DXGI_FORMAT_D32_FLOAT;
-    bool ready = (pp_quads_target(edges->run, &edges->gpu, TARGET_SIDE, TARGET_SIDE,
-                                  DXGI_FORMAT_R8G8B8A8_UNORM, &bound->color) &&
-                  succeeded(edges, "ID3D11Device::CreateTexture2D (depth)",
-                            ID3D11Device_CreateTexture2D(edges->gpu.device, &description, NULL,
-                                                         &bound->depth))) != 0;
+    bool ready = make_bound_textures(
+        edges, stencil ? DXGI_FORMAT_R24G8_TYPELESS : DXGI_FORMAT_R32_TYPELESS, bound);
     for (unsigned flags = 0U; ready && flags < (stencil ? 4U : 2U); flags++) {
         const D3D11_DEPTH_STENCIL_VIEW_DESC view = {
             .Format = bound->format,
@@ -1349,6 +1357,46 @@ static void read_only_tested(struct edges *edges, const struct read_only_objects
     expect_bands(edges, "the depth test", bound, tested);
 }
 
+// Fills the stack below the caller with ones. A value that the next call forgets to set is then not
+// zero by luck.
+static __attribute__((noinline)) void fill_stack(void) {
+    volatile uint8_t ones[16384];
+    for (size_t at = 0U; at < sizeof ones; at++) {
+        ones[at] = 0xFFU;
+    }
+}
+
+// A view that is made without a description shows the whole texture and is not read-only. Most
+// games make theirs so.
+static void read_only_undescribed(struct edges *edges, const struct read_only_objects *objects) {
+    static const char part[] = "a view without a description";
+    static const struct band written = {TARGET_SIDE, true, 0.25F, 9U};
+    struct bound_depth bound = {
+        {NULL, NULL, NULL},
+        NULL,
+        {NULL},
+        DXGI_FORMAT_D24_UNORM_S8_UINT,
+    };
+    if (make_bound_textures(edges, bound.format, &bound)) {
+        fill_stack();
+        const HRESULT result = ID3D11Device_CreateDepthStencilView(
+            edges->gpu.device, (ID3D11Resource *)bound.depth, NULL, &bound.view[0]);
+        if (succeeded(edges, "ID3D11Device::CreateDepthStencilView", result)) {
+            D3D11_DEPTH_STENCIL_VIEW_DESC is;
+            ID3D11DepthStencilView_GetDesc(bound.view[0], &is);
+            if (is.Flags != 0U) {
+                wrong(edges, part, "it says that it is read-only");
+            }
+            clear_bound(edges, &bound);
+            ID3D11DeviceContext_OMSetDepthStencilState(edges->gpu.context, objects->always, 9U);
+            bind_bound(edges, &bound, 0U);
+            draw_quad(edges->gpu.context, objects->quads[QUAD_ALL]);
+            expect_bands(edges, part, &bound, &written);
+        }
+    }
+    release_bound_depth(&bound);
+}
+
 static void read_only(struct edges *edges) {
     struct read_only_objects objects = {{NULL}, NULL, NULL};
     struct bound_depth bound = {{NULL, NULL, NULL}, NULL, {NULL}, DXGI_FORMAT_UNKNOWN};
@@ -1365,6 +1413,7 @@ static void read_only(struct edges *edges) {
         bind_bound(edges, &wide, 1U);
         draw_quad(edges->gpu.context, objects.quads[QUAD_ALL]);
         expect_bands(edges, "D32_FLOAT, read-only depth", &wide, &kept);
+        read_only_undescribed(edges, &objects);
     }
     release_bound_depth(&wide);
     release_bound_depth(&bound);

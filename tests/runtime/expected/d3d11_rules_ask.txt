@@ -24,6 +24,8 @@
 ~ info: rules: ask: gather: computed -33: .*
 = rules: ask: gather: pass
 = rules: ask: bias-depth: drawing
+~ info: rules: ask: bias-depth: D24, no bias: .*
+~ info: rules: ask: bias-depth: D32, no bias: .*
 ~ info: rules: ask: bias-depth: D24, no clamp: .*
 ~ info: rules: ask: bias-depth: D32, no clamp: .*
 ~ info: rules: ask: bias-depth: D24, clamp 0.001: .*

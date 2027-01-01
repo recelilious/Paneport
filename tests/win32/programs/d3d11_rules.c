@@ -2417,6 +2417,7 @@ static const char depth_hlsl[] =
 
 struct depth_case {
     const char *part;
+    INT bias;
     float clamp;
     // What the viewport makes of a depth of 1.
     float deepest;
@@ -2433,9 +2434,20 @@ static const float depth_places[DEPTH_COLUMNS] = {0.75F, 0.3F, 0.05F};
 #define MOVED_HALF (100000.0F / 33554432.0F)
 #define MOVED_FAR (100000.0F / 268435456.0F)
 
-static const struct depth_case depth_cases[3] = {
+#define DEPTH_CASES 4U
+
+static const struct depth_case depth_cases[DEPTH_CASES] = {
+    {
+        "no bias",
+        0,
+        0.0F,
+        1.0F,
+        {0.0F, 0.0F, 0.0F},
+        {0.0F, 0.0F, 0.0F},
+    },
     {
         "no clamp",
+        DEPTH_BIAS,
         0.0F,
         1.0F,
         {MOVED_FINE, MOVED_FINE, MOVED_FINE},
@@ -2443,6 +2455,7 @@ static const struct depth_case depth_cases[3] = {
     },
     {
         "clamp 0.001",
+        DEPTH_BIAS,
         0.001F,
         1.0F,
         {0.001F, 0.001F, 0.001F},
@@ -2451,6 +2464,7 @@ static const struct depth_case depth_cases[3] = {
     {
         // The depths are 0.375, 0.15 and 0.025 then; the bias is not scaled with them.
         "MaxDepth 0.5",
+        DEPTH_BIAS,
         0.0F,
         0.5F,
         {MOVED_FINE, MOVED_FINE, MOVED_FINE},
@@ -2485,7 +2499,7 @@ static void draw_depths(struct rules *rules, const struct depth_scene *scene,
     const D3D11_RASTERIZER_DESC raster = {
         .FillMode = D3D11_FILL_SOLID,
         .CullMode = D3D11_CULL_NONE,
-        .DepthBias = DEPTH_BIAS,
+        .DepthBias = depth->bias,
         .DepthBiasClamp = depth->clamp,
         .DepthClipEnable = TRUE,
     };
@@ -2553,7 +2567,7 @@ static void ask_bias_depth(struct rules *rules) {
     if (scene.vertices != NULL && scene.constants != NULL &&
         made(rules, "CreateDepthStencilState",
              ID3D11Device_CreateDepthStencilState(rules->gpu.device, &always, &scene.always))) {
-        for (unsigned index = 0U; index < 3U; index++) {
+        for (unsigned index = 0U; index < DEPTH_CASES; index++) {
             draw_depths(rules, &scene, &depth_cases[index], true);
             draw_depths(rules, &scene, &depth_cases[index], false);
         }

@@ -37,7 +37,7 @@ public sealed class HelpPageTests
             rows.Select(answer => answer.Name));
         Assert.StartsWith("To play a Windows game", rows[0].Detail, StringComparison.Ordinal);
         Assert.EndsWith(
-            "\"Export saves\" in Settings copies only saves outside the games' folders. To keep one from a game's folder, share it from Paneport's Files page first.",
+            "\"Export saves\" in Settings copies only saves in the Windows user folder. To keep one from a game's folder, share it from Paneport's Files page first. Files that Steam installed cannot be shared.",
             rows[3].Detail,
             StringComparison.Ordinal);
     }

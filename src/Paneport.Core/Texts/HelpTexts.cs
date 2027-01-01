@@ -46,10 +46,10 @@ public static class HelpTexts
     /// <summary>The answer on saved games. The export holds the user's folder of the Windows files and nothing else.</summary>
     public static string SavesAnswer => UiLanguage.Pick(
         "When you remove a game, the saves in its folder go with it. Nothing backs them up by itself. "
-        + $"\"{SaveTexts.Export}\" in Settings copies only saves outside the games' folders. "
-        + $"To keep one from a game's folder, share it from Paneport's {FileTexts.Header} page first.",
+        + $"\"{SaveTexts.Export}\" in Settings copies only saves in the Windows user folder. "
+        + $"To keep one from a game's folder, share it from Paneport's {FileTexts.Header} page first. Files that Steam installed cannot be shared.",
         "删除游戏时，放在游戏文件夹里的存档会一起删掉。存档没有自动备份。"
-        + $"设置里的“{SaveTexts.Export}”只拷贝游戏文件夹以外的存档，文件夹里的要先在 Paneport 的“{FileTexts.Header}”页里{FileTexts.Share}出来。");
+        + $"设置里的“{SaveTexts.Export}”只拷贝 Windows 用户文件夹里的存档。游戏文件夹里的要先在 Paneport 的“{FileTexts.Header}”页里{FileTexts.Share}出来，Steam 装的文件{FileTexts.Share}不了。");
 
     /// <summary>The button that shares the record of the last session.</summary>
     public static string SendReport => UiLanguage.Pick("Send a problem report", "发一份问题报告");

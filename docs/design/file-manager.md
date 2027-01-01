@@ -73,7 +73,7 @@ A **run** takes the plan and the answer and checks everything again. It refuses 
 | New folder | The name that the user types, which nothing in the folder has; offered is "New folder", then " 2", " 3" |
 | Rename | A name of Windows that nothing else in the folder has; the case of its own name may change |
 | Copy | Entries of one folder into a folder. Into its own folder, and for two entries of one name, the next free name, "name 2.ext" |
-| Move | Renames only. A folder cannot go into itself, nor be joined into a folder that holds it. Out of Imported and Exported, the names have to be names of Windows, no two of them one, as for a copy. Into them, a folder with a link in it is refused, because a move would take the link along. What comes into an added title from another place gets the time of the move, so that the export of the saves does not take it for what the title came with ([save-export.md](save-export.md) section 9.2) |
+| Move | Renames only. A folder cannot go into itself, nor be joined into a folder that holds it. Out of Imported and Exported, the names have to be names of Windows, no two of them one, as for a copy. Into them, a folder with a link in it is refused, because a move would take the link along. What comes into an added title from another place gets the time of the move, after the last rename and before the run is marked as done, so that the export of the saves does not take it for what the title came with ([save-export.md](save-export.md) section 9.2) |
 | Delete | Final. The plan gives the files and the bytes |
 | Import | Full paths from outside the container are copied. A path that leads into the container, also through a link, is refused, and so is a file that is only in the cloud, in whose place iOS keeps `.name.icloud` |
 | Share | Gives paths. Where a folder holds a link, something of Valve's or a file that a manifest names, the path is that of a copy without it, which stays until `ReleaseShareAsync`. The plan says how many files that a manifest names stay out (`StaysOut`) |
@@ -90,7 +90,7 @@ A copy, an import, an unzip and a share that makes a copy need the bytes and 256
 | File | What it means | What is left to do |
 |---|---|---|
 | none, or `draft` | Nothing was renamed, or everything is back | The folder goes |
-| `journal` | The renames are under way | What was done is taken back |
+| `journal` | The renames are under way, and after them the times of a move into an added title are set (section 4) | What was done is taken back |
 | `done` | All renames are done | The emptied folders go, then `old/`, then the rest, and `done` last |
 
 So one rename of that file makes a work count, and nothing that was moved aside is deleted before it.
@@ -134,7 +134,7 @@ The whole archive is refused before anything is written for: an absolute path, a
 | What comes after the last look at the files, and a plan that is wrong | `FileRunTests` |
 | Game runs, title at work | `WhileAGameRunsOrATitleIsUpdatedNoWorkRuns`, `AGameThatStartsWhileFilesAreCopiedStopsTheCopy`, `CopyingOutOfATitleThatIsUpdatedStillWorks`, `FilePlacesTests.ATitleWithADownloadOnTheDiskIsAtWorkBeforeTheLibraryHasReadIt`, `AnAddedTitleThatIsBeingRemovedIsAtWork`, `TheDriveOfATitleWhoseWindowsFilesAreBeingDeletedIsAtWork`, `AnotherUserOfTheOneSessionCountsAsAGame`, `WindowsFilesRemovalTests.TheFilesGoOnceTheFileManagerRenamesNothing`, `WindowsFilesRemovalTests.FilesThatAreBeingReadStayAndWhatComesDuringTheDeletionWaits`, `FileRecoveryTests.NoWindowsFilesAreDeletedUnderACopy`, `SaveExporterTests.NoWindowsFilesAreDeletedUnderAnExport`, `RemovalUnderTheGateTests.NoTitleIsRemovedWhileFilesAreRead` |
 | What the games wrote, for the export of the saves | `FileWrittenTests` |
-| The time of what a move brings into an added title | `FileMoveTimeTests` |
+| The time of what a move brings into an added title, and an end of the app while it is set | `FileMoveTimeTests`, `FileRunEndTests.AMoveThatTheSystemEndsWhileItDatesTheFilesIsTakenBack` |
 | An unfinished update | `FilePlacesTests.AnUnfinishedUpdateLeavesThePlayersFilesToThePlayer`, `OfAnUpdateThatCannotBeReadNothingIsKnown` |
 | Space, afterwards, log | `ACopyNeedsItsBytesAndTheMargin`, `AChangedTitleIsClassifiedAgainAndItsFolderMarkedAgain`, `AFailedWorkClassifiesOnlyWhenSomethingMoved`, `TheLogHoldsNoName` |
 | Import and share | `FileImportShareTests` |
@@ -147,7 +147,7 @@ The tests use a container in a temporary folder with invented names. Tests that 
 ## 7. Limits
 
 - A file that Steam installed is known by its path. A copy of it elsewhere in the app, what comes out of an archive that Steam installed, or a named file that is not a program file and that the user renamed, is the user's from then on and can be shared and exported. C-0004 allows these steps.
-- Two Steam apps can have one install folder. When the app manifest of one of them is damaged, nothing says that it is there, and its program files count as the user's.
+- Two Steam apps can have one install folder. When the app manifest of one of them is damaged, nothing says that its files lie there, and its program files count as the user's.
 - The preview of iOS can let the user select a text or lift the subject of a picture, also in a file that Steam installed. What it offers there is not known (section 8).
 - Between the end of the app in the middle of a run and its next start, another app can change files in `Documents/`. What the ended run had brought there goes away again with such a change.
 - When a rename fails and what the run had brought cannot be taken away either, that stays at its place until the app's next start. Then it goes, with whatever a game wrote into it since, and the old file comes back.

@@ -18,7 +18,7 @@
 //   srgb      pictures from and into sRGB formats, and the sRGB flags of the filters
 //   slices    a DDS file with three slices, whose view shows the first one
 //   blocks    DDS files in the formats of BC6H and BC7, which D3DX 10 refuses
-//   filter    FilterTexture
+//   filter    FilterTexture, and with D3DX 10 a copy of a part of a texture into another one
 //   compile   shaders from files, and a resource that is missing
 //   pump      a load through a thread pump
 //
@@ -1373,6 +1373,49 @@ static void filter_compressed(struct check *check, any_function function) {
     release(texture);
 }
 
+// D3DX10_TEXTURE_LOAD_INFO, which the headers of llvm-mingw do not have.
+struct copy_info {
+    D3D10_BOX *source;
+    D3D10_BOX *destination;
+    UINT source_level, first_level, levels;
+    UINT source_slice, first_slice, slices;
+    UINT filter, mip_filter;
+};
+typedef HRESULT(WINAPI *copy_texture10)(ID3D10Resource *source, struct copy_info *info,
+                                        ID3D10Resource *destination);
+
+// The first square of the ramp goes into the last square of another texture, as a program does that
+// puts small pictures together in a large one. The rest stays as it was.
+static void copy_part(struct check *check, const struct picture *ramp) {
+    copy_texture10 function = (copy_texture10)function_of(check, "LoadTextureFromTexture");
+    static struct picture empty;
+    memset(&empty, 0, sizeof empty);
+    ID3D10Resource *source = ramp_texture10(check, ramp, DXGI_FORMAT_R8G8B8A8_UNORM);
+    ID3D10Resource *destination = ramp_texture10(check, &empty, DXGI_FORMAT_R8G8B8A8_UNORM);
+    if (function != NULL && source != NULL && destination != NULL) {
+        D3D10_BOX from = {0U, 0U, 0U, 2U, 2U, 1U};
+        D3D10_BOX into = {2U, 2U, 0U, 4U, 4U, 1U};
+        struct copy_info info = {
+            &from, &into, 0U, 0U, 1U, 0U, 0U, 1U, FILTER_NONE, FILTER_NONE,
+        };
+        expect(check, "a part", "what it returned", (uint32_t)function(source, &info, destination),
+               (uint32_t)S_OK);
+        struct seen seen;
+        memset(&seen, 0, sizeof seen);
+        if (read_texture10(check, destination, &seen)) {
+            for (unsigned index = 0U; index < TEXELS; index++) {
+                const unsigned x = index % SIDE;
+                const unsigned y = index / SIDE;
+                const bool inside = (x >= 2U && y >= 2U) != 0;
+                expect(check, "a part", "a texel", seen.texels[0][index],
+                       inside ? ramp->texels[0][index - (2U * SIDE) - 2U] : 0U);
+            }
+        }
+    }
+    release(source);
+    release(destination);
+}
+
 // FilterTexture, which fills the levels of a texture from one of them.
 static void filter_textures(struct check *check) {
     static const struct {
@@ -1422,6 +1465,9 @@ static void filter_textures(struct check *check) {
     }
     if (function != NULL) {
         filter_compressed(check, function);
+    }
+    if (!check->library->eleven) {
+        copy_part(check, &ramp);
     }
 }
 
@@ -1554,6 +1600,10 @@ static void compile_shaders(struct check *check) {
             file_w(NULL, NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL, &code, &errors, &result);
         judge_compile(check, "no file name", returned, E_FAIL, result, OLD_RESULT, code, BLOB_KEPT,
                       errors, BLOB_KEPT);
+        returned =
+            file_a(NULL, NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL, &code, &errors, &result);
+        judge_compile(check, "no narrow file name", returned, E_FAIL, result, OLD_RESULT, code,
+                      BLOB_KEPT, errors, BLOB_KEPT);
         returned = resource_a(NULL, "ABSENT", NULL, NULL, NULL, "main", "ps_4_0", 0U, 0U, NULL,
                               &code, &errors, &result);
         judge_compile(check, "a missing resource", returned, NO_SUCH_RESOURCE, result, OLD_RESULT,

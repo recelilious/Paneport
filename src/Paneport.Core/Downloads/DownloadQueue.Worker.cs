@@ -48,8 +48,8 @@ internal sealed partial class DownloadQueue
     }
 
     // Must be called with the lock held. The first entry that may run: the user's before the
-    // others, a commit without a connection or in the background, and the others only in the
-    // foreground.
+    // others, a commit without a connection, without Wi-Fi, with the gate closed or in the background,
+    // and the others only in the foreground.
     private QueueEntry? PickNext()
     {
         if (_disposed || _suspended || _holdReasons.Count > 0)
@@ -57,10 +57,10 @@ internal sealed partial class DownloadQueue
             return null;
         }
 
-        var loggedOn = _env.Steam.Status.State == SteamSessionState.LoggedOn;
+        var mayFetch = !_closed && !_waitsForWifi && _env.Steam.Status.State == SteamSessionState.LoggedOn;
         foreach (var entry in InRunOrder(_entries.Where(static e => e.Status == EntryStatus.Queued && !e.Reserved)))
         {
-            if (entry.Record.Phase != DownloadPhase.Committing && !loggedOn)
+            if (entry.Record.Phase != DownloadPhase.Committing && !mayFetch)
             {
                 continue;
             }

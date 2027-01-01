@@ -23,6 +23,9 @@ internal interface IRunSink
     // Every chunk is written and the files are being checked and moved.
     void Finishing();
 
+    // The check found chunks that have to be fetched again, so the run is finishing no more.
+    void FetchingAgain();
+
     // Claims the commit. False when a stop was requested before: the run then ends as cancelled.
     // After true, nothing cancels the run.
     bool TryBeginCommit();

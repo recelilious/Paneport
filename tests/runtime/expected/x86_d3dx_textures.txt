@@ -1,0 +1,38 @@
+= textures: an i686 build
+= textures: d3dx11: start
+= textures: d3dx11: file: loading
+~ info: textures: d3dx11: file: bmp: the last level is 0x[0-9A-F]+
+~ info: textures: d3dx11: file: png: the last level is 0x[0-9A-F]+
+= textures: d3dx11: file: pass
+= textures: d3dx11: memory: loading
+~ info: textures: d3dx11: memory: bmp: the last level is 0x[0-9A-F]+
+~ info: textures: d3dx11: memory: png: the last level is 0x[0-9A-F]+
+= textures: d3dx11: memory: pass
+= textures: d3dx11: resource: loading
+= textures: d3dx11: resource: pass
+= textures: d3dx11: options: loading
+= textures: d3dx11: options: pass
+= textures: d3dx11: errors: loading
+= textures: d3dx11: errors: pass
+= textures: d3dx11: texture: loading
+= textures: d3dx11: texture: pass
+= textures: d3dx11: pass
+= textures: d3dx10: start
+= textures: d3dx10: file: loading
+~ info: textures: d3dx10: file: bmp: the last level is 0x[0-9A-F]+
+~ info: textures: d3dx10: file: png: the last level is 0x[0-9A-F]+
+= textures: d3dx10: file: pass
+= textures: d3dx10: memory: loading
+~ info: textures: d3dx10: memory: bmp: the last level is 0x[0-9A-F]+
+~ info: textures: d3dx10: memory: png: the last level is 0x[0-9A-F]+
+= textures: d3dx10: memory: pass
+= textures: d3dx10: resource: loading
+= textures: d3dx10: resource: pass
+= textures: d3dx10: options: loading
+= textures: d3dx10: options: pass
+= textures: d3dx10: errors: loading
+= textures: d3dx10: errors: pass
+= textures: d3dx10: texture: loading
+= textures: d3dx10: texture: pass
+= textures: d3dx10: pass
+= result: pass

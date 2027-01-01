@@ -1,0 +1,1 @@
+{"program": "constant_rows.exe", "modes": ["single", "pool"], "children": {"started": 6, "ended": 6}, "timeout_seconds": 300, "exit_code": 0, "expected": "constant_rows.txt"}

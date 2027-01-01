@@ -89,18 +89,30 @@ internal static class SampleTitles
         };
     }
 
-    // The same while what runs and waits lacks this of the session, as the queue says it.
+    // The same while what runs and waits lacks this, as the queue says it. Without Wi-Fi nothing runs.
     public static SteamLibraryState Lacking(SteamLibraryState state, DownloadWait wait) =>
         wait == DownloadWait.None ? state : state with
         {
+            Titles = wait == DownloadWait.Wifi ? [.. state.Titles.Select(BackInTheQueue)] : state.Titles,
             Downloads =
             [
                 .. state.Downloads.Select(download =>
                     download.Status is InstallStatus.Downloading or InstallStatus.Queued
-                        ? download with { WaitsFor = wait, Note = DownloadTexts.WaitingFor(wait), BytesPerSecond = 0 }
+                        ? download with
+                        {
+                            Status = wait == DownloadWait.Wifi ? InstallStatus.Queued : download.Status,
+                            WaitsFor = wait,
+                            Note = DownloadTexts.WaitingFor(wait),
+                            BytesPerSecond = 0,
+                        }
                         : download),
             ],
         };
+
+    private static SteamTitle BackInTheQueue(SteamTitle title) =>
+        title.Install is { Status: InstallStatus.Downloading, DownloadProgress: { } part }
+            ? title with { Install = InstallState.Queued(part) }
+            : title;
 
     // The same while an update of the first title is paused.
     public static SteamLibraryState WithAPausedUpdate(SteamLibraryState state)

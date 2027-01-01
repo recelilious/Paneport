@@ -50,6 +50,9 @@ public sealed record AppSettings
     /// <summary>Gets whether the shelf and the search list tools and soundtracks too.</summary>
     public bool ShelfShowsTools { get; init; }
 
+    /// <summary>Gets whether downloads wait for Wi-Fi while the phone uses its cellular data.</summary>
+    public bool DownloadsOnWifiOnly { get; init; } = true;
+
     /// <summary>Gets whether the developer mode is on.</summary>
     public bool DeveloperMode { get; init; }
 

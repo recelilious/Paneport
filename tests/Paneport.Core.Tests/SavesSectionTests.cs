@@ -27,6 +27,7 @@ public sealed class SavesSectionTests
         Assert.Contains("are not backed up", without.NoticeText, StringComparison.Ordinal);
         Assert.Equal(without.NoticeText, with.NoticeText);
         Assert.Contains("Saves folder", with.ExportText, StringComparison.Ordinal);
+        Assert.EndsWith("such as those in a game's own folder or in the registry.", with.ExportText, StringComparison.Ordinal);
         Assert.False(without.OffersExport);
         Assert.True(with.OffersExport);
         Assert.Equal(string.Empty, without.Message);

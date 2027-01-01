@@ -221,7 +221,7 @@ internal sealed partial class NativePageWalk
             : !busy ? (note is null ? null : "a note still shows")
             : note is null ? "no note shows"
             : ButtonsIn(note).Count() != 1 ? "the note has no button"
-            : TextsDiffer(note, [page.Note, page.NoteButton!.Text]) ?? ButtonsDiffer(note) ?? CellHeights.WrongIn(note);
+            : TextsDiffer(note, [page.Note, page.NoteButton!.Text]) ?? ButtonsDiffer(note) ?? CellSizes.WrongIn(note);
     }
 
     private string? Has(string name) =>

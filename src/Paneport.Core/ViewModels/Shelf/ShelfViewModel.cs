@@ -354,7 +354,9 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
                 ? new(ShelfTexts.NothingHere, ShelfTexts.NothingHereSignIn, [new(LibraryTexts.SignInToSteam, SignInCommand), .. add])
                 : new(
                     ShelfTexts.NothingHere,
-                    status.State == SteamSessionState.Offline ? LibraryTexts.CannotReachSteam : LibraryTexts.ConnectingToSteam,
+                    status.State == SteamSessionState.Offline ? LibraryTexts.CannotReachSteam
+                        : status.IsAtRest ? DownloadTexts.NotConnected
+                        : LibraryTexts.ConnectingToSteam,
                     add);
         }
 

@@ -64,7 +64,8 @@ internal static partial class CompositionRoot
     // The hold that keeps the downloads waiting while a game runs; it lives as long as the app.
     private static GameDownloadHold? s_gameHold;
 
-    // What writes the changes of the phone's network into the log; it lives as long as the app.
+    // What writes the changes of the phone's network into the log and tells the Steam session and the downloads of
+    // them; it lives as long as the app.
     private static NetworkWatch? s_networkWatch;
 
     public static AppComposition Compose()
@@ -305,6 +306,16 @@ internal static partial class CompositionRoot
             FreeBytes = DeviceFreeSpace.Of,
             Log = log,
         });
+        // While the player wants downloads on Wi-Fi only, they wait as long as the phone uses its cellular data
+        // (library-and-downloads.md section 12).
+        var wifiOnly = steam.Library is { } downloads
+            ? new WifiOnlyDownloads(downloads, settings, () => s_networkWatch is { UsesCellularData: true }, log)
+            : null;
+        if (wifiOnly is not null && s_networkWatch is { } watch)
+        {
+            watch.CellularDataChanged += (_, _) => wifiOnly.NetworkChanged();
+        }
+
         var services = new AppServices(
             host: host,
             library: imported,
@@ -340,6 +351,7 @@ internal static partial class CompositionRoot
                     ClassificationFailed = classifier is null,
                     Games = games,
                     Covers = covers,
+                    WifiOnly = wifiOnly,
                 }
                 : null,
         };
@@ -355,16 +367,38 @@ internal static partial class CompositionRoot
         lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();
         lifecycle.EnteredForeground += (_, _) => copyHold.EnteredForeground();
 
-        // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3).
-        // What a work on files left when the app ended in the middle of it is put right before any download goes on.
+        // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3), and the
+        // service the changes of the network, except while a game starts or runs (steam-service.md section 4).
+        // Before any download goes on, the choice of the network counts, and what a work on files left when the app ended
+        // in the middle of it is put right.
         var steamLifecycle = steam.Services is { } steamServices
             ? new SteamAppLifecycle(
-                steam.Library, steamServices.Service, steamServices.Service.NotifyForegroundReturned, log, fileManager.RecoverAsync)
+                steam.Library, steamServices.Service, steamServices.Service.NotifyForegroundReturned, log, async () =>
+                {
+                    await (wifiOnly?.LoadAsync(CancellationToken.None) ?? Task.CompletedTask).ConfigureAwait(false);
+                    await fileManager.RecoverAsync().ConfigureAwait(false);
+                })
+            {
+                TellOfNetworkChange = steamServices.Service.NotifyNetworkChanged,
+                GameRuns = gameRuns,
+            }
             : null;
         if (steamLifecycle is { } followed)
         {
             lifecycle.EnteredForeground += (_, _) => followed.EnteredForeground();
             lifecycle.EnteredBackground += (_, _) => followed.EnteredBackground();
+            if (s_networkWatch is { } network)
+            {
+                network.Changed += (_, _) => followed.NetworkChanged();
+                games.Controller.LaunchSession.Changed += (_, _) => followed.GameChanged();
+                games.Controller.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName is nameof(GameSessionController.Phase))
+                    {
+                        followed.GameChanged();
+                    }
+                };
+            }
         }
 
         var context = new DeveloperContext(

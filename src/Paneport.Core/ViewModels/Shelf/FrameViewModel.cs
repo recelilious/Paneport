@@ -79,6 +79,7 @@ public sealed partial class FrameViewModel : ObservableObject
         settings = new PageStack(
             new SettingsPageViewModel(
                 settingsPage,
+                services.SteamLibrary?.WifiOnly,
                 developer,
                 services.About.Notices,
                 () => new DeveloperPageViewModel(developer, services, settingsNavigator, developerPage),

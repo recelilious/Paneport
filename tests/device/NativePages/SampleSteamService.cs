@@ -37,7 +37,7 @@ internal sealed class SampleSteamService(SteamSessionStatus status) : ISteamServ
     public static SteamSessionStatus OutOfReach { get; } =
         new(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
 
-    // The session that a download lacks this of. One that lacks nothing is logged on.
+    // The session that a download lacks this of. One that lacks nothing of it is logged on.
     public static SteamSessionStatus Lacking(DownloadWait wait) => wait switch
     {
         DownloadWait.Connection => OutOfReach with { State = SteamSessionState.Connecting, Problem = null },

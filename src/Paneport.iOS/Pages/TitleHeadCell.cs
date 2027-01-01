@@ -159,7 +159,7 @@ internal sealed class TitleHeadCell : FollowingCell
             configuration.BaseForegroundColor = Styles.OnTheColorOfTexts;
         }
 
-        button.Configuration = configuration;
+        button.Configure(configuration);
     }
 
     private void Build()

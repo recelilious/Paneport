@@ -74,7 +74,7 @@ internal sealed class SettingCell : FollowingCell
         configuration.TitleAlignment = largest
             ? UIButtonConfigurationTitleAlignment.Leading
             : UIButtonConfigurationTitleAlignment.Trailing;
-        button.Configuration = configuration;
+        button.Configure(configuration);
         if (!ReferenceEquals(row.Menu, _menu))
         {
             _menu = row.Menu;

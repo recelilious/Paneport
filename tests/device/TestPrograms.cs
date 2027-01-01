@@ -51,8 +51,8 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("jit.exe", [], "Code that the program generates, patches and faults in at run time, as a game's JIT compiler does: 18 checks.", false),
         ("memory.exe", [], "The physical memory that each Windows call reports, which the app derives from its memory limit.", false),
         ("tier.exe", [], "256 MiB committed, filled, read back and freed in blocks of 16 MiB.", false),
-        ("in_turn.exe", ["graphics"], "The graphics checks that need no display in turn, each as a process of its own: 17 runs of the programs of Direct3D 10 and 11 and Direct2D, from harmless to risky, with a table of the verdicts at the end. It takes some minutes. A run that hangs is ended after five, and the next one goes on. A fault of the graphics layer may end the app. It shows nothing.", false),
-        ("in_turn.exe", ["graphics32"], "The same 17 runs with the 32-bit programs. It shows nothing.", false),
+        ("in_turn.exe", ["graphics"], "The graphics checks that need no display in turn, each as a process of its own: 18 runs of the programs of Direct3D 10 and 11, D3DX and Direct2D, from harmless to risky, with a table of the verdicts at the end. It takes some minutes. A run that hangs is ended after five, and the next one goes on. A fault of the graphics layer may end the app. It shows nothing.", false),
+        ("in_turn.exe", ["graphics32"], "The same 18 runs with the 32-bit programs. It shows nothing.", false),
         ("window.exe", [], "A borderless window over the whole game screen, filled with one color and then another, five seconds each. The console shows the game screen for it.", true),
         ("d3d11_triangle.exe", [], "A Direct3D 11 triangle in a window over the game screen for 10 seconds, with the frame rate at the end.", true),
         ("d3d11_triangle.exe", ["--seconds", "60"], "The same triangle for 60 seconds, with a heartbeat every 10 seconds, for a short check of the display.", true),
@@ -69,6 +69,8 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("d3d11_rules.exe", [], "What a shader reads and writes at the edges of Direct3D 11's rules, such as past the end of a buffer. It reads everything back and shows nothing.", false),
         ("d3d11_rules.exe", ["--survive", "ask"], "Questions about the same rules that only a run can answer. The graphics work may be lost at the last two, which reach far past a buffer.", false),
         ("d3d11_rules.exe", ["--survive", "vertices-stages"], "Vertices past the end of their buffer in geometry shaders and tessellation, which only a phone can draw.", false),
+        ("d3dx_textures.exe", [], "Textures that the D3DX libraries of Direct3D 10 and 11 load from BMP, PNG and DDS pictures, as small games do. It reads everything back and shows nothing.", false),
+        ("constant_rows.exe", [], "Times three scenes with and without the check that gives 0 for a constant past the end of its buffer, in six processes of its own; it shows nothing and judges no time.", false),
         ("d3d10_stream.exe", [], "What a game of Direct3D 10 does with stream output, which draws as well there, with predicates and with render target views. It reads everything back and shows nothing.", false),
         ("d3d11_edges.exe", [], "Direct3D 11 calls that Windows forgives or answers in its own way, such as clearing nothing or a read-only depth view, and textures that games make in ways that are easy to get wrong. It compares what comes back and shows nothing. The program may end at one of them.", false),
         ("d3d11_edges.exe", ["no-vertex-shader"], "Draws without a vertex shader, which should be left out. The program may end there.", false),
@@ -134,6 +136,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("x86_d3d11_edges.exe", [], "The forgiven calls of d3d11_edges.exe in a 32-bit program. The program may end at one of them.", false),
         ("x86_d3d11_rules.exe", [], "The edges of Direct3D 11's rules of d3d11_rules.exe in a 32-bit program.", false),
         ("x86_d3d11_stages.exe", [], "The geometry shaders, tessellation and stream output of d3d11_stages.exe in a 32-bit program.", false),
+        ("x86_d3dx_textures.exe", [], "The textures of d3dx_textures.exe in a 32-bit program.", false),
         ("x86_smoke.exe", [], "The smoke program as a 32-bit program, for 60 seconds: a turning triangle, a steady tone and the controller.", true),
     ];
 

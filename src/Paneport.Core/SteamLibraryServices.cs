@@ -48,6 +48,9 @@ public sealed class SteamLibraryServices
     /// <summary>Gets the covers of the titles, or null in a head that shows none.</summary>
     public CoverStore? Covers { get; init; }
 
+    /// <summary>Gets the switch that keeps downloads to Wi-Fi, or null in a head that has none.</summary>
+    public WifiOnlyDownloads? WifiOnly { get; init; }
+
     /// <summary>
     /// Gets the classifier of Steam titles (stage M7.2), or null in a head that does not classify
     /// them, such as the desktop's. A title's page then says so and offers no launch.

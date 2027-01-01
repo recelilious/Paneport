@@ -75,7 +75,8 @@ public sealed partial class SteamTitlePageTests : IDisposable
     [InlineData(DownloadWait.NewTry, false, TitleAction.Retry, "Try again", "Not connected to Steam. Check your connection, then try again.")]
     [InlineData(DownloadWait.SignIn, false, TitleAction.SignIn, "Sign in to Steam", "Sign in to Steam again, and the download goes on.")]
     [InlineData(DownloadWait.SignIn, true, TitleAction.SignIn, "Sign in to Steam", "Sign in to Steam again, and the update goes on.")]
-    public async Task ADownloadThatWaitsForTheSessionOffersWhatItLacks(
+    [InlineData(DownloadWait.Wifi, false, TitleAction.ShowDownload, "50%", "Waiting for Wi-Fi")]
+    public async Task ADownloadThatWaitsOffersWhatItLacks(
         DownloadWait wait, bool update, TitleAction action, string text, string line)
     {
         foreach (var status in (InstallStatus[])[InstallStatus.Queued, InstallStatus.Downloading])

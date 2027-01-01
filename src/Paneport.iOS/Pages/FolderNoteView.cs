@@ -39,7 +39,7 @@ internal sealed class FolderNoteView : UICollectionViewListCell
         _note!.Configuration = content;
         _shown.Value = button;
         _button!.Hidden = button is null;
-        _button.Configuration = TitleRow.Button(button?.Text ?? string.Empty);
+        _button.Configure(TitleRow.Button(button?.Text ?? string.Empty));
     }
 
     private void Build(UIListContentConfiguration content)

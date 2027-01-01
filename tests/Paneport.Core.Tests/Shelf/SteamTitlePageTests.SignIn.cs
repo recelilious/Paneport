@@ -28,7 +28,7 @@ public sealed partial class SteamTitlePageTests
     {
         await TriableAsync();
         _fixture.Library.Publish(WithoutAList);
-        _fixture.Steam.Status = SteamSessionStatus.Initial with { State = state, SignInSaved = saved };
+        _fixture.Steam.Status = SteamSessionStatus.Initial with { State = state, SignInSaved = saved, SignOutFailed = saved };
 
         var page = await OpenAsync();
 
@@ -60,15 +60,16 @@ public sealed partial class SteamTitlePageTests
             (page.Action, page.CanAct, page.IsBusy, page.Line));
     }
 
-    // Without a network, and after another client took the session.
+    // Without a network, after another client took the session, and after the player opened a new sign-in and left it.
     [Theory]
-    [InlineData(SteamSessionState.Offline)]
-    [InlineData(SteamSessionState.SignedOut)]
-    public async Task AKeptSignInThatIsCutOffOffersAnotherTryAndNoNewSignIn(SteamSessionState state)
+    [InlineData(SteamSessionState.Offline, "Made up.")]
+    [InlineData(SteamSessionState.SignedOut, "Made up.")]
+    [InlineData(SteamSessionState.SignedOut, null)]
+    public async Task AKeptSignInThatIsCutOffOffersAnotherTryAndNoNewSignIn(SteamSessionState state, string? problem)
     {
         await TriableAsync();
         _fixture.Library.Publish(WithoutAList);
-        _fixture.Steam.Status = new(state, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
+        _fixture.Steam.Status = new(state, SignInSaved: true, SteamTransport.None, problem);
 
         var page = await OpenAsync();
 

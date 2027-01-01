@@ -22,6 +22,8 @@
 = dxgi: displays: a mode of the float format is found: pass
 ~ info: 30 refreshes of a display with [0-9]+ in a second took [0-9.]+ ms
 = dxgi: displays: WaitForVBlank waits for one refresh: pass
+~ info: a new object waited [0-9.]+ ms from the middle of a refresh
+= dxgi: displays: a new object of the display waits for the same refreshes: pass
 = dxgi: memory: the card describes its memory and its budgets: pass
 = info: physical memory: 5632 MiB
 ~ info: the card: [0-9]+ MiB of its own, [0-9]+ MiB shared, budgets [0-9]+ MiB local and [0-9]+ MiB other

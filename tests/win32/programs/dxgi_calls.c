@@ -14,7 +14,8 @@
 //               and data that a program leaves with it
 //   window      the window that DXGI is told to leave alone, as nearly every engine does
 //   displays    the modes of the first display, which are the same for the 8-bit format and for the
-//               float one, and WaitForVBlank, by which some programs pace themselves
+//               float one, and WaitForVBlank, by which some programs pace themselves, also with a
+//               new object of the display in every frame
 //   memory      the memory of the first card, which games choose their textures by, and its budget,
 //               which they stay below. A phone has one memory for everything, so DXMT must say what
 //               Windows says for a GPU without memory of its own: half of the computer's memory at
@@ -57,6 +58,9 @@
 #define REFRESHES_TIME_MAX 2.0
 // A lower rate is none: 0 and 1 stand for a default rate.
 #define REFRESH_RATE_MIN 24U
+// How often a new object of the display is asked to wait in the middle of a refresh. The shortest
+// wait counts, because any of them can be late.
+#define NEW_OBJECTS 10U
 
 // The least memory that a game of the last fifteen years takes for a card at all.
 #define CARD_MEMORY_MIN (256ULL << 20U)
@@ -380,6 +384,33 @@ static void check_refreshes(struct pp_test_run *run, IDXGIOutput *display) {
            "displays: WaitForVBlank waits for one refresh");
 }
 
+// Many programs ask for the display in every frame and wait with the new object. It waits for the
+// display's next refresh as the old one does, and not for a whole refresh from its own beginning.
+static void check_new_objects(struct pp_test_run *run, IDXGIFactory1 *factory,
+                              IDXGIOutput *display) {
+    const unsigned rate = refresh_rate(display);
+    const double refresh = rate >= REFRESH_RATE_MIN ? 1.0 / (double)rate : 0.0;
+    double least = REFRESHES_TIME_MAX;
+    for (unsigned index = 0U; index < NEW_OBJECTS; index++) {
+        (void)IDXGIOutput_WaitForVBlank(display);
+        const double middle = seconds() + (0.5 * refresh);
+        while (seconds() < middle) {
+            YieldProcessor();
+        }
+        IDXGIOutput *again = first_display(factory);
+        const double start = seconds();
+        if (again != NULL && SUCCEEDED(IDXGIOutput_WaitForVBlank(again))) {
+            const double time = seconds() - start;
+            least = time < least ? time : least;
+        }
+        RELEASE(again);
+    }
+    pp_test_line(run, "info: a new object waited %.1f ms from the middle of a refresh",
+                 least * 1000.0);
+    report(run, (least < REFRESHES_TIME_MAX && (refresh == 0.0 || least < 0.8 * refresh)) != 0,
+           "displays: a new object of the display waits for the same refreshes");
+}
+
 static void check_displays(struct pp_test_run *run, IDXGIFactory1 *factory) {
     IDXGIOutput *display = first_display(factory);
     if (display == NULL) {
@@ -388,6 +419,7 @@ static void check_displays(struct pp_test_run *run, IDXGIFactory1 *factory) {
     }
     check_modes(run, display);
     check_refreshes(run, display);
+    check_new_objects(run, factory, display);
     RELEASE(display);
 }
 

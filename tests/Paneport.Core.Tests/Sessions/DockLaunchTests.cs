@@ -874,6 +874,7 @@ public sealed class DockLaunchTests : IDisposable
         _time.Advance(TimeSpan.FromMinutes(2));
         monitor.Tick();
         Assert.False(monitor.IsPictureMissing);
+        Assert.False(monitor.IsAwaitingPicture);
         if (starts)
         {
             Exit(Title, 0);

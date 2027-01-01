@@ -318,6 +318,30 @@ public sealed class WithoutSteamLaunchTests : IDisposable
         Assert.Null(_controller.MayNeedSteamNote);
     }
 
+    // A player who reads a message box before they tap it away takes longer than a minute. That counts only where
+    // no picture came and the code is not 0.
+    [Theory]
+    [InlineData(1, 60, false, true)]
+    [InlineData(0xC0000135, 299, false, true)]
+    [InlineData(1, 300, false, false)]
+    [InlineData(1, 60, true, false)]
+    [InlineData(0, 60, false, false)]
+    public async Task WithoutAPictureAnEndWithAnotherCodeThanZeroIsSoonForFiveMinutes(
+        long code, int seconds, bool presented, bool told)
+    {
+        await RunAsync();
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+
+        End(code);
+
+        Assert.Equal(told ? Sentence : null, _controller.MayNeedSteamNote);
+    }
+
     [Fact]
     public async Task AGameThatThePlayerQuitGetsNoSentence()
     {
@@ -407,7 +431,9 @@ public sealed class WithoutSteamLaunchTests : IDisposable
     [InlineData(1, 5, false, true)]
     [InlineData(0, 5, false, true)]
     [InlineData(0, 5, true, false)]
-    [InlineData(1, 60, false, false)]
+    [InlineData(1, 60, false, true)]
+    [InlineData(1, 300, false, false)]
+    [InlineData(1, 60, true, false)]
     public async Task ACleanGameWithAChosenProgramThatEndedSoonNamesThatChoice(
         long code, int seconds, bool presented, bool told)
     {

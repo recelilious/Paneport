@@ -109,17 +109,19 @@ The rules beyond the ranges:
 
 The merged settings (`EffectiveControlPresets`, [compat-db.md](compat-db.md) section 4) hold, for each kind, the names that the layers give, the highest layer first, and `touchMouse`. `TitleControlPresets.FindAsync` takes the first name that has a preset for this title: a shipped one, one of its own or a shared one, of the right kind. A name without one counts as not set (C-0008 section 7): its preset is missing or damaged, belongs to another title or is of the other kind. After the last name comes `full-screen` or `direct`. So there is always one of each kind, and nothing about a preset stops a launch.
 
-`UsedControlPreset.TouchIsMouse` says whether a touch on the picture is the mouse: always, except where the preset turns the mouse off, or where it sends a gamepad alone and `touchMouse` is off. The app's keyboard and controls that are turned off bring the mouse back.
+`UsedControlPreset.TouchIsMouse` says whether a touch on the picture is the mouse: always, except where the preset turns the mouse off, or where it sends a gamepad alone and `touchMouse` is off. The app's keyboard and controls that are turned off bring the mouse back, and before the game's first picture it is not away yet.
 
 **In a game.** `GameSessionController` finds both presets last of all, right before the game's screen comes, so that a launch has what was set until then (`GameSessionConfig.Presets`). `GameControlsViewModel` takes the one of the kind in use and says what a finger on the picture is:
 
 | While the game runs | A finger on the picture |
 |---|---|
-| The app's keyboard is open, or the user has turned the controls off | The mouse, as the preset says (section 14), whatever `touchMouse` says (C-0008 section 7). A preset whose mouse is off counts as one that points, with tap and hold |
+| The app's keyboard is open, or the user has turned the controls off, or the game has shown no picture yet (S8.6.7) | The mouse, as the preset says (section 14), whatever `touchMouse` says (C-0008 section 7; the case of the picture waits for C-0008 1.12). A preset whose mouse is off counts as one that points, with tap and hold. One that only buttons click is clicked by tap and hold, because these buttons are away then, or send a gamepad |
 | Else, the preset sends a gamepad alone, and `touchMouse` is off | Nothing. The first time that this happens to a player, a notice says where the switch is, and never again (`touchMouseExplained` in the app's settings) |
 | Else | The mouse, as the preset says, which can be none for a preset that sends more than a gamepad. Where the menu offers the switch, none counts as pointing, with tap and hold |
 
 While a real controller is connected, the preset of that table is the one that the controller works by (section 16).
+
+The case of the picture is for a game that fails at its start and says so in a message box of Windows ([input.md](input.md) section 9, which also says where nobody can know of a picture). The notice about the switch does not come meanwhile and is not used up, and the switch in the menu and on the panel keeps showing the player's own choice.
 
 ## 6. When a title is removed
 
@@ -327,7 +329,7 @@ A preset says what a finger on the picture does as the mouse (`PresetMouse`, S8.
 | Tap and hold (轻点和长按) | A tap clicks left. A finger that stays for 0.3 s holds left until it lifts, or, where the player chose that, clicks right after 0.5 s. With the pointer at the finger, a finger that moves drags at once |
 | By fingers (按手指数) | A tap of one finger clicks left, of two right, of three in the middle |
 | By halves (左右分区) | The left half of the screen is the left button, the right half the right one, both together the middle one, wherever a smaller picture stands. One finger rests and holds its button, and another one moves: that drags |
-| Buttons only (只用按钮) | Neither sliding nor tapping clicks |
+| Buttons only (只用按钮) | Neither sliding nor tapping clicks, except where a finger has to be the mouse (section 5) |
 
 - **A tap** lasts 0.25 s at most and stays within 10 points; one of several fingers has 0.35 s. On the trackpad a tap and a touch within 0.3 s after it hold the left button while the touch lasts, as on a laptop. The button goes down once that finger has gone 2 points or has rested for 0.08 s: when a second one comes before, the two click or turn the wheel as they always do.
 - **The wheel**: two fingers that move up or down together, one notch for each 30 points, except with "Turn the view" and "Buttons only". It follows the fingers, or goes against them, for these and for a wheel on the screen.

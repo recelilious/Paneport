@@ -10,8 +10,8 @@
 // asks for an aligned block, it asks as Chromium 113 does: at three random aligned addresses of 47
 // bits first, then for the block and its alignment anywhere, which it frees and asks for again at
 // the aligned address inside. The random addresses come from a generator with a fixed seed, so that
-// every run asks for the same ones. The second process has a seed of its own, as it would otherwise
-// ask where the first one already is.
+// every run asks for the same ones. The second process has a seed of its own, as no two processes
+// of an engine draw the same addresses.
 //
 //   pools-113  two blocks of 16 GiB aligned to 16 GiB, the second with 64 KiB before it: the pools
 //              of Chromium's allocator, PartitionAlloc, in versions 113, 125 and 126
@@ -77,8 +77,10 @@
 #define PP_SEED_FIRST 0x9E3779B97F4A7C15ULL
 #define PP_SEED_SECOND 0xD1B54A32D192ED03ULL
 
-// How long the child's steps may take, in milliseconds. A refused search can take long.
-#define PP_CHILD_RUN_BOUND_MS 300000U
+// How long the child's steps may take, in milliseconds. A refused search can take long. The bound
+// is well below the 300 s of the harness's case, so that a child that hangs is named by this
+// program.
+#define PP_CHILD_RUN_BOUND_MS 120000U
 
 // A reservation that the process holds.
 struct block {

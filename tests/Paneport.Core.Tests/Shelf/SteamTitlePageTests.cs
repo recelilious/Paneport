@@ -59,6 +59,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
             "not offered" => (absent with { Size = null, InstallProblem = "Not offered." }, null, "Not offered."),
             _ => ((SteamTitle?)Updated, (SteamDownload?)null, TitleTexts.UpdateNeeded),
         };
+        _fixture.SignedIn();
         _fixture.Library.Publish(SteamSamples.State(title is null ? [] : [title], running is null ? [] : [running]));
 
         var page = await OpenAsync(starts: false);

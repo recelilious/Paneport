@@ -258,9 +258,10 @@ internal sealed partial class NativePageWalk
     private string? StripDiffers(bool shows) =>
         controller.BottomAccessory is null == shows ? "the strip is not as it should be" : null;
 
+    // The heights are looked at before the texts, for which the list scrolls.
     private string? TitleDiffers()
     {
-        if ((PagesDiffer(2) ?? StripDiffers(false)) is { } difference)
+        if ((PagesDiffer(2) ?? StripDiffers(false) ?? CellHeights.WrongIn(Page()!.View!)) is { } difference)
         {
             return difference;
         }

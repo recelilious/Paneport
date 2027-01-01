@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Library;
+using Paneport.Core.Steam;
+using Paneport.Core.Texts;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// A Steam library that changes only when it is told to: every request gets the same answer and is written down, and
-// nothing happens.
-internal sealed class SampleSteamLibrary(SteamLibraryState state) : ISteamLibrary
+// A Steam library that changes only when it is told to: every request is written down and gets the same answer, or
+// what the app's own library says while the session is not logged on, and nothing happens.
+internal sealed class SampleSteamLibrary(SteamLibraryState state, SampleSteamService session) : ISteamLibrary
 {
     public event EventHandler? Changed;
 
@@ -59,7 +61,12 @@ internal sealed class SampleSteamLibrary(SteamLibraryState state) : ISteamLibrar
     private Task<InstallAnswer> Asked(string request, uint appId)
     {
         Requests.Add($"{request} {appId}");
-        return Task.FromResult(Answer);
+        return Task.FromResult(session.Status switch
+        {
+            { State: SteamSessionState.LoggedOn } => Answer,
+            { SignInSaved: false } => InstallAnswer.Refused(LibraryTexts.NotSignedIn) with { Needs = SteamNeed.SignIn },
+            _ => InstallAnswer.Refused(LibraryTexts.SteamNotReached) with { Needs = SteamNeed.Connection },
+        });
     }
 
     private sealed class Hold : IAsyncDisposable

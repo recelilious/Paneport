@@ -69,7 +69,8 @@ internal sealed partial class NativePageWalk
             : $"a row of {kind} has a menu";
     }
 
-    // The bar moves, a download stops and the next one runs, one is ready, and all of it comes back.
+    // The bar moves, and goes while the files are checked, a download stops and the next one runs, one is ready, and
+    // all of it comes back.
     private async Task MoveTheDownloadsAsync()
     {
         var start = steam.State;
@@ -81,6 +82,11 @@ internal sealed partial class NativePageWalk
         }
 
         await UntilAsync(() => BarDiffers(0.89) ?? DownloadsDiffer(groups: 4), "The downloads after the progress");
+        steam.Publish(start with { Downloads = [running with { IsFinishing = true }, .. waiting] });
+        await UntilAsync(
+            () => GroupOf(DownloadGroupKind.Running).Rows[0].ShowsProgress ? "the bar is still there"
+                : DownloadsDiffer(groups: 4),
+            "The downloads while files are checked");
         steam.Publish(start with
         {
             Downloads =
@@ -228,6 +234,7 @@ internal sealed partial class NativePageWalk
         return wanted.Count != groups
             ? $"there are {wanted.Count} groups"
             : PlacesDiffer(view, [.. wanted.Select(group => group.Rows.Select(row => row.Name).ToList())])
+                ?? CellHeights.WrongIn(view)
                 ?? TextsDiffer(view, wanted.SelectMany(TextsOf))
                 ?? ButtonsDiffer(view);
     }

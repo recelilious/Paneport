@@ -80,7 +80,7 @@ internal static class NativePageShow
 
     private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
         || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name)) || FilePictures.Has(Upright(name))
-        || GamePictures.Has(Upright(name)) || PresetPictures.Has(Upright(name))
+        || GamePictures.Has(Upright(name)) || PresetPictures.Has(Upright(name)) || DownloadPictures.Has(Upright(name))
         || Upright(name) is "shelf" or "scrolled" or "covers" or "covers-end" or "empty" or "search" or "nothing-found"
             or "walk";
 
@@ -203,6 +203,11 @@ internal static class NativePageShow
             await TitlePictures.OpenAsync(name, frame, controller);
         }
 
+        if (DownloadPictures.Has(name))
+        {
+            await DownloadPictures.OpenAsync(name, frame, controller);
+        }
+
         if (SettingsPictures.Has(name))
         {
             await SettingsPictures.OpenAsync(name, services, frame, controller);
@@ -257,7 +262,7 @@ internal static class NativePageShow
         }
 
         await UntilAsync(() => !SampleCovers.AreComing, "The covers");
-        await SayReadyAsync(fullName, root.TraitCollection);
+        await SayReadyAsync(fullName, root);
     }
 
     // For the walk as well.
@@ -293,16 +298,21 @@ internal static class NativePageShow
         }
     }
 
-    private static async Task SayReadyAsync(string name, UITraitCollection traits)
+    private static async Task SayReadyAsync(string name, UIViewController root)
     {
         await Task.Delay(1500);
         var language = NSBundle.MainBundle.PreferredLocalizations[0];
-        var dark = traits.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
+        var dark = root.TraitCollection.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
         var version = UIDevice.CurrentDevice.SystemVersion;
         var culture = CultureInfo.CurrentUICulture.Name;
         if (UiLanguage.IsChinese != language.StartsWith("zh", StringComparison.Ordinal))
         {
             throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
+        }
+
+        if (CellHeights.WrongIn(root.View!) is { } wrong)
+        {
+            throw new InvalidOperationException($"On the page {wrong}.");
         }
 
         Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");

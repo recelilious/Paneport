@@ -12,6 +12,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
+using Paneport.Core.ViewModels.Shelf;
 
 namespace Paneport.Core.ViewModels;
 
@@ -372,6 +373,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     // while no other property does is observable, so that the page hears of it.
     internal uint AppId => _appId;
 
+    // What brings Steam when a download needs it. Without it the page only says what is missing.
+    internal DownloadRequests? Requests { get; init; }
+
     internal SteamTitle? HeldTitle => _title;
 
     internal SteamDownload? HeldDownload => _download;
@@ -411,6 +415,15 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     internal partial DockRefusal? DockRefused { get; private set; }
 
+    // What could bring a title back that is neither on the phone nor in the list, as after a sign-out; null for one
+    // that is known.
+    [ObservableProperty]
+    internal partial ListAnswer? MissingFrom { get; private set; }
+
+    // Whether a download that the player tapped waits until Steam is there.
+    [ObservableProperty]
+    internal partial bool WaitsForSteam { get; private set; }
+
     /// <inheritdoc/>
     protected override Task OnLoadAsync(CancellationToken cancellationToken) => LoadCompatAsync(cancellationToken);
 
@@ -425,6 +438,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         if (_session is { } session)
         {
             session.StatusChanged += _follower.Handler;
+        }
+
+        if (Requests is { } requests)
+        {
+            requests.Changed += _follower.Handler;
         }
 
         if (_steam.Classification is { } classification)
@@ -460,6 +478,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         if (_session is { } session)
         {
             session.StatusChanged -= _follower.Handler;
+        }
+
+        if (Requests is { } requests)
+        {
+            requests.Changed -= _follower.Handler;
         }
 
         if (_steam.Classification is { } classification)
@@ -1249,11 +1272,20 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     // Asks the library for an install, an update or a resume, and shows why it refuses one.
     private async Task RequestAsync(Func<ISteamLibrary, uint, Task<InstallAnswer>> request)
     {
+        // What the last request said would stand over what this one waits for.
+        AnswerText = string.Empty;
+        _answerFromCheck = false;
+        if (Requests is { } requests)
+        {
+            await requests.AskAsync(
+                _appId, () => request(_steam.Library, _appId), answer => AnswerText = SteamTitleTexts.Refusal(answer));
+            return;
+        }
+
         try
         {
             var answer = await request(_steam.Library, _appId);
             AnswerText = answer.IsAccepted ? string.Empty : SteamTitleTexts.Refusal(answer);
-            _answerFromCheck = false;
         }
         catch (Exception exception)
         {
@@ -1276,6 +1308,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         _download = state.Downloads.FirstOrDefault(download => download.AppId == _appId);
         IsKnown = _title is not null || _download is not null;
         MissingText = IsKnown ? string.Empty : TitleTexts.NotInLibrary;
+        MissingFrom = IsKnown ? null : AskTheList();
+        WaitsForSteam = Requests?.IsWaiting(_appId) == true;
 
         var status = _download?.Status ?? _title?.Install.Status ?? InstallStatus.NotInstalled;
         var installed = _title is { IsInstalled: true } || status is InstallStatus.Installed or InstallStatus.UpdatePending;

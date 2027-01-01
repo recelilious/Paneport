@@ -179,7 +179,7 @@ public sealed partial class DownloadsPageViewModel : PageViewModel, IRefusalSour
 
         var downloading = state.Downloads.Select(download => download.AppId).ToHashSet();
         var updates = _catalog.Rows
-            .Where(row => row.Action == ShelfAction.Update
+            .Where(row => row.OffersUpdate
                 && row.Id.SteamAppId is { } appId && !downloading.Contains(appId))
             .ToList();
         updates.Sort(ShelfViewModel.ByName);

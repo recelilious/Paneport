@@ -13,9 +13,9 @@ namespace Paneport.Steam.Session;
 // refresh token, and keeping both up (steam-service.md section 4). After a connection ends or an
 // attempt fails it connects again with backoff, and gives up at the policy's limit; when Steam
 // asks, it moves to another server; after a return to the foreground it connects and logs on
-// again, because iOS may have closed the socket of the suspended app, and so it does after it gave
-// up when the phone's network comes back; and it signs off on request without connecting again. It
-// drops the saved sign-in when Steam refuses its token.
+// again, because iOS may have closed the socket of the suspended app; when the phone's network came
+// back or became another one it tries again at once; and it signs off on request without connecting
+// again. It drops the saved sign-in when Steam refuses its token.
 //
 // Requests come from any thread and callbacks from the adapter's thread. Every change of state
 // runs on the serial queue, so the fields below need no lock; Status is published for any thread.
@@ -27,6 +27,7 @@ internal sealed class SteamSession : IConnectionListener
     private readonly TokenKeeper _tokens;
     private readonly IDelays _delays;
     private readonly ReconnectPolicy _policy;
+    private readonly TimeProvider _time;
     private readonly ILog _log;
     private readonly SerialQueue _queue;
     private readonly List<TaskCompletionSource> _connectWaiters = [];
@@ -57,25 +58,34 @@ internal sealed class SteamSession : IConnectionListener
     private string? _englishProblem;
     private CancellationTokenSource? _wait;
 
-    // Whether the phone's network came back since the latest attempt began.
-    private bool _networkReturned;
+    // Whether the phone's network changed and that has not counted yet, and when such a change last did.
+    private bool _networkChanged;
+    private long? _networkCountedAt;
 
     // Published for any thread.
     private SteamSessionStatus _status = SteamSessionStatus.Initial;
     private TaskCompletionSource<SteamLicenseList> _licenses = NewLicenses();
     private SteamLicenseList? _lastLicenses;
 
-    public SteamSession(ISteamConnection connection, TokenKeeper tokens, IDelays delays, ReconnectPolicy policy, ILog log)
+    public SteamSession(
+        ISteamConnection connection,
+        TokenKeeper tokens,
+        IDelays delays,
+        ReconnectPolicy policy,
+        TimeProvider time,
+        ILog log)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(delays);
         ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(log);
         _connection = connection;
         _tokens = tokens;
         _delays = delays;
         _policy = policy;
+        _time = time;
         _log = log;
         _queue = new SerialQueue(exception =>
             _log.Write(LogLevel.Error, LogSource, $"A session step failed with {exception.GetType().Name}."));
@@ -172,7 +182,7 @@ internal sealed class SteamSession : IConnectionListener
             _signIn = signIn;
             _offline = false;
             SetProblem(null);
-            _failedAttempts = 0;
+            CountAnew();
             _logOffs = 0;
             _serverSwitches = 0;
             _logOnWaiters.Add(waiter);
@@ -252,19 +262,23 @@ internal sealed class SteamSession : IConnectionListener
             return;
         }
 
+        _logOffs = 0;
         StartAnew("The app returned to the foreground, so the session connects and logs on again.");
     });
 
-    // The phone's network came back. A session that should be logged on and has given up connects and logs on again,
-    // as after a return to the foreground, but not while a sign-in runs. One whose attempts still run goes on with them
-    // and their waits, so that a network that comes and goes brings no more of them than one that is away.
-    public void OnNetworkReturned() => _queue.Post(() =>
+    // The phone's network came back or became another one. A session that waits before its next attempt or has given up
+    // tries at once, and an attempt that is on its way goes on. One that is logged on keeps its connection: whether it
+    // lived through the change is for SteamKit2 to find out, and to end a live one would stop the downloads. One that
+    // works towards nothing stays so, as after a sign-off or when another client took the account's session.
+    public void OnNetworkChanged() => _queue.Post(() =>
     {
-        _networkReturned = true;
-        if (_goal == Goal.LoggedOn && _offline && _signIns == 0)
+        if (_goal == Goal.None || _loggedOn)
         {
-            StartAnew("The network came back, so the session connects and logs on again.");
+            return;
         }
+
+        _networkChanged = true;
+        FollowNetworkChange();
     });
 
     // Counts a sign-in as running, so that the session keeps a connection for it. Each call is
@@ -293,6 +307,7 @@ internal sealed class SteamSession : IConnectionListener
             CancelWait();
         }
 
+        FollowNetworkChange();
         Publish();
     });
 
@@ -372,7 +387,7 @@ internal sealed class SteamSession : IConnectionListener
             // A connection is what a sign-in needs. A logon counts as reached only when Steam
             // accepts it, so that a server that drops each connection before the logon's result
             // still ends at the policy's limit.
-            _failedAttempts = 0;
+            CountAnew();
         }
 
         foreach (var waiter in _connectWaiters)
@@ -456,9 +471,9 @@ internal sealed class SteamSession : IConnectionListener
         // The connection ended on its own, or an attempt failed.
         _reconnecting |= wasLoggedOn || _goal == Goal.LoggedOn;
         _failedAttempts++;
-        if (_failedAttempts > _policy.MaxAttempts && _networkReturned && _signIns == 0)
+        if (TakeNetworkChange(givesUp: _failedAttempts > _policy.MaxAttempts))
         {
-            // The network came back during the last attempt, and nobody tells of that again. So the attempts start over.
+            // What failed before the change does not count, and this attempt may have begun before it too.
             _failedAttempts = 1;
         }
 
@@ -517,7 +532,7 @@ internal sealed class SteamSession : IConnectionListener
             _reconnecting = false;
             _offline = false;
             SetProblem(null);
-            _failedAttempts = 0;
+            CountAnew();
             _serverSwitches = 0;
             CompleteLogOns(SteamResult.OK);
             _log.Write(LogLevel.Information, LogSource, "Logged on.");
@@ -591,8 +606,8 @@ internal sealed class SteamSession : IConnectionListener
         {
             // Each logoff counts, with the policy's wait before the next logon, so that a session
             // that Steam logs off after every logon ends at the limit. Only a new sign-in, a resume
-            // or a return to the foreground starts the count again, and the network's return once the
-            // session has given up.
+            // or a return to the foreground starts the count again, and a change of the network once
+            // the session has given up.
             _reconnecting = true;
             _logOffs++;
             if (_logOffs > _policy.MaxAttempts)
@@ -674,7 +689,6 @@ internal sealed class SteamSession : IConnectionListener
         }
 
         _connecting = true;
-        _networkReturned = false;
         _connection.Connect();
     }
 
@@ -694,17 +708,49 @@ internal sealed class SteamSession : IConnectionListener
         _connection.LogOn(signIn.AccountName, signIn.RefreshToken);
     }
 
-    // Connects and logs on again at once, with a fresh count of everything.
+    // Connects at once, with a fresh count of attempts, and logs on again when the session should be logged on.
     private void StartAnew(string why)
     {
         _log.Write(LogLevel.Information, LogSource, why);
-        _failedAttempts = 0;
-        _logOffs = 0;
+        CountAnew();
         _serverSwitches = 0;
         _offline = false;
-        _reconnecting = true;
+        _reconnecting |= _goal == Goal.LoggedOn;
         Restart();
         Publish();
+    }
+
+    // The attempts count from the beginning, so a change of the network that came before has nothing left to add.
+    private void CountAnew()
+    {
+        _failedAttempts = 0;
+        _networkChanged = false;
+    }
+
+    // Tries at once after a change of the network where the session waits or has given up. While a sign-in runs, one that
+    // has given up stays so, because the kept sign-in must not log on beside it; the sign-in's end calls this again.
+    private void FollowNetworkChange()
+    {
+        if ((_wait is not null || (_offline && _signIns == 0)) && TakeNetworkChange(givesUp: _offline))
+        {
+            StartAnew("The network changed, so the session connects at once.");
+        }
+    }
+
+    // Whether a change of the network counts now, which lets the attempts start over. A network that comes and goes must
+    // not lead to one attempt after another, so that is so at most once in the policy's longest wait. A change that came
+    // sooner is kept for the next attempt that fails later than that, or for the moment when the session gives up.
+    private bool TakeNetworkChange(bool givesUp)
+    {
+        var tooSoon = _networkCountedAt is { } last && _time.GetElapsedTime(last) < _policy.MaxDelay;
+        if (!_networkChanged || (tooSoon && !givesUp))
+        {
+            return false;
+        }
+
+        _networkChanged = false;
+        _networkCountedAt = _time.GetTimestamp();
+        return true;
     }
 
     // Ends the current connection to connect again, at once or after a wait, or connects when there
@@ -812,12 +858,12 @@ internal sealed class SteamSession : IConnectionListener
         var text = problem ?? (() => SteamTexts.Unreachable(_policy.MaxAttempts));
         SetProblem(text);
         _log.Write(LogLevel.Warning, LogSource, _englishProblem!);
-        _failedAttempts = 0;
+        CountAnew();
         _logOffs = 0;
         _restartDelay = null;
         if (_goal == Goal.LoggedOn)
         {
-            // The goal stays, so that a return to the foreground, the network's return or a resume tries again.
+            // The goal stays, so that a return to the foreground, another network or a resume tries again.
             _offline = true;
         }
         else

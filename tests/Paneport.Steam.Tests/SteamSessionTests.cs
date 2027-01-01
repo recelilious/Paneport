@@ -11,8 +11,8 @@ namespace Paneport.Steam.Tests;
 
 // S2.3.1: the connection reconnects after a drop, honors a sign-off request, logs on with the
 // token after a foreground return, stops retrying at the documented limit, and moves to another
-// server when Steam asks (steam-service.md section 4). S8.6.6: once it has given up it tries again
-// when the phone's network comes back.
+// server when Steam asks (steam-service.md section 4). S8.6.6: it tries again at once when the
+// phone's network came back or became another one.
 public sealed class SteamSessionTests : IDisposable
 {
     private static readonly TimeSpan s_second = TimeSpan.FromSeconds(1);
@@ -161,14 +161,14 @@ public sealed class SteamSessionTests : IDisposable
 
     // The failures before it do not count any more, so the next one waits as the first one does.
     [Fact]
-    public async Task TheReturnOfTheNetworkTriesAgainAfterGivingUp()
+    public async Task AnotherNetworkTriesAgainAfterGivingUp()
     {
         await _kit.LogOnAsync();
         FailAttempts(ReconnectPolicy.Default.MaxAttempts + 1);
         Assert.Equal(SteamSessionState.Offline, _kit.Service.Status.State);
         var connects = _kit.Connection.Count(FakeConnection.Connect);
 
-        _kit.Service.NotifyNetworkReturned();
+        _kit.Service.NotifyNetworkChanged();
         Assert.Equal(connects + 1, _kit.Connection.Count(FakeConnection.Connect));
         Assert.Equal(SteamSessionState.Reconnecting, _kit.Service.Status.State);
         _kit.Connection.Listener.OnDisconnected(userInitiated: false);
@@ -181,36 +181,27 @@ public sealed class SteamSessionTests : IDisposable
         Assert.Null(_kit.Service.Status.Problem);
     }
 
-    // A network that comes and goes asks Steam for no more than one that stays away.
     [Fact]
-    public async Task AReturnDuringTheAttemptsChangesNeitherThemNorTheirWaits()
+    public async Task AnotherNetworkEndsTheWaitBeforeTheNextAttempt()
     {
         await _kit.LogOnAsync();
         FailAttempts(3);
-        var requests = _kit.Connection.Requests.Count;
-
-        _kit.Service.NotifyNetworkReturned();
-        _kit.Service.NotifyNetworkReturned();
-
         Assert.Equal([TimeSpan.FromSeconds(4)], _kit.Delays.Pending);
-        Assert.Equal(requests, _kit.Connection.Requests.Count);
-        foreach (var seconds in (double[])[4, 8, 16])
-        {
-            _kit.Delays.Release(TimeSpan.FromSeconds(seconds));
-            _kit.Connection.Listener.OnDisconnected(userInitiated: false);
-        }
+        var connects = _kit.Connection.Count(FakeConnection.Connect);
 
-        Assert.Equal(SteamSessionState.Offline, _kit.Service.Status.State);
-        Assert.Equal(1 + ReconnectPolicy.Default.MaxAttempts, _kit.Connection.Count(FakeConnection.Connect));
+        _kit.Service.NotifyNetworkChanged();
+
+        Assert.Empty(_kit.Delays.Pending);
+        Assert.Equal(connects + 1, _kit.Connection.Count(FakeConnection.Connect));
+        _kit.Connection.Listener.OnDisconnected(userInitiated: false);
+        Assert.Equal([s_second], _kit.Delays.Pending);
     }
 
-    // The network comes back while the last attempt or its logon is on its way, which may still fail. Nobody tells of
-    // that again, so the attempts start over, once however often it came back.
+    // The network changes while the last attempt or its logon is on its way, which may still end with the one that is gone.
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 1)]
-    [InlineData(false, 3)]
-    public async Task AReturnDuringTheLastAttemptGivesOneMoreRound(bool connected, int returns)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAttemptOnItsWayGoesOnOverAnotherNetworkAndIsNotTheLastOne(bool connected)
     {
         var policy = ReconnectPolicy.Default;
         await _kit.LogOnAsync();
@@ -221,47 +212,138 @@ public sealed class SteamSessionTests : IDisposable
             _kit.Connection.Listener.OnConnected();
         }
 
-        for (var count = 0; count < returns; count++)
-        {
-            _kit.Service.NotifyNetworkReturned();
-        }
+        var requests = _kit.Connection.Requests.Count;
 
+        _kit.Service.NotifyNetworkChanged();
+        Assert.Equal(requests, _kit.Connection.Requests.Count);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: false);
+
+        Assert.Equal(SteamSessionState.Reconnecting, _kit.Service.Status.State);
+        Assert.Equal([s_second], _kit.Delays.Pending);
+    }
+
+    // The second change comes too soon after the first one. It counts at the first failure after half a minute.
+    [Fact]
+    public async Task AChangeSoonAfterOneThatCountedLeavesTheWaitAndTheCount()
+    {
+        await _kit.LogOnAsync();
+        FailAttempts(3);
+        _kit.Service.NotifyNetworkChanged();
         FailAttempts(1);
+        var requests = _kit.Connection.Requests.Count;
+
+        _kit.Time.Advance(ReconnectPolicy.Default.MaxDelay - s_second);
+        _kit.Service.NotifyNetworkChanged();
+        Assert.Equal(requests, _kit.Connection.Requests.Count);
+        Assert.Equal([s_second], _kit.Delays.Pending);
+        _kit.Delays.Release(s_second);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: false);
+        Assert.Equal([TimeSpan.FromSeconds(2)], _kit.Delays.Pending);
+
+        _kit.Time.Advance(s_second);
+        _kit.Delays.Release(TimeSpan.FromSeconds(2));
+        _kit.Connection.Listener.OnDisconnected(userInitiated: false);
+        Assert.Equal([s_second], _kit.Delays.Pending);
+    }
+
+    // Nobody tells of the same change again, so the session does not give up before it has counted, once.
+    [Fact]
+    public async Task AChangeThatCameTooSoonCountsWhereTheSessionWouldGiveUp()
+    {
+        await _kit.LogOnAsync();
+        FailAttempts(1);
+        _kit.Service.NotifyNetworkChanged();
+        FailAttempts(1);
+        _kit.Service.NotifyNetworkChanged();
+        _kit.Service.NotifyNetworkChanged();
+
+        FailTheWaitingAttempts();
         Assert.Equal(SteamSessionState.Reconnecting, _kit.Service.Status.State);
         Assert.Equal([s_second], _kit.Delays.Pending);
 
-        for (var attempt = 1; attempt <= policy.MaxAttempts; attempt++)
-        {
-            _kit.Delays.Release(policy.DelayBefore(attempt));
-            _kit.Connection.Listener.OnDisconnected(userInitiated: false);
-        }
-
+        FailTheWaitingAttempts();
         Assert.Equal(SteamSessionState.Offline, _kit.Service.Status.State);
         Assert.Empty(_kit.Delays.Pending);
-        Assert.Equal(1 + policy.MaxAttempts + policy.MaxAttempts, _kit.Connection.Count(FakeConnection.Connect));
     }
 
-    // The kept sign-in stays out of the way of one that runs, during its own last attempt and after it has given up.
+    // A network that comes and goes every second, over which no attempt gets anywhere.
     [Fact]
-    public async Task AReturnChangesNothingWhileASignInRuns()
+    public async Task ChangeAfterChangeBringsNoMoreAttemptsThanOneRoundInHalfAMinute()
+    {
+        var policy = ReconnectPolicy.Default;
+        await _kit.LogOnAsync();
+        _kit.Connection.Listener.OnDisconnected(userInitiated: false);
+        List<int> attempts = [];
+        var (connects, waits, over) = (_kit.Connection.Count(FakeConnection.Connect), 0, 0);
+        for (var second = 1; second <= 300; second++)
+        {
+            _kit.Time.Advance(s_second);
+            _kit.Service.NotifyNetworkChanged();
+            if (_kit.Delays.Pending is [var wait] && _kit.Delays.Requested.Count == waits && second >= over)
+            {
+                _kit.Delays.Release(wait);
+            }
+
+            while (_kit.Connection.Count(FakeConnection.Connect) > connects)
+            {
+                connects++;
+                attempts.Add(second);
+                _kit.Connection.Listener.OnDisconnected(userInitiated: false);
+            }
+
+            if (_kit.Delays.Requested.Count != waits)
+            {
+                waits = _kit.Delays.Requested.Count;
+                over = second + (int)_kit.Delays.Requested[^1].TotalSeconds;
+            }
+        }
+
+        Assert.InRange(attempts.Count, 10 * (policy.MaxAttempts - 1), 10 * (policy.MaxAttempts + 1));
+        Assert.All(attempts, from => Assert.InRange(attempts.Count(at => at >= from && at < from + 30), 1, policy.MaxAttempts + 1));
+    }
+
+    [Fact]
+    public async Task ASignInThatWaitsForItsConnectionGetsItAtOnceOverAnotherNetwork()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _kit.Session.BeginSignIn();
+        var connected = _kit.Session.ConnectAsync(token);
+        FailAttempts(2);
+        Assert.Equal([TimeSpan.FromSeconds(2)], _kit.Delays.Pending);
+        var connects = _kit.Connection.Count(FakeConnection.Connect);
+
+        _kit.Service.NotifyNetworkChanged();
+
+        Assert.Empty(_kit.Delays.Pending);
+        Assert.Equal(connects + 1, _kit.Connection.Count(FakeConnection.Connect));
+        Assert.Equal(SteamSessionState.SigningIn, _kit.Service.Status.State);
+        _kit.Connection.Listener.OnConnected();
+        await connected.WaitAsync(SteamTestKit.Patience, token);
+        Assert.Equal(0, _kit.Connection.Count(FakeConnection.LogOn));
+        _kit.Session.EndSignIn();
+    }
+
+    // The session with the kept sign-in has given up. It stays out of the way of a sign-in that runs, and nobody tells
+    // of the same change again after that one.
+    [Fact]
+    public async Task AChangeWhileASignInRunsBringsTheKeptOneBackOnlyAfterIt()
     {
         var policy = ReconnectPolicy.Default;
         await _kit.LogOnAsync();
         FailAttempts(policy.MaxAttempts);
         _kit.Session.BeginSignIn();
         _kit.Delays.Release(policy.DelayBefore(policy.MaxAttempts));
-        _kit.Service.NotifyNetworkReturned();
         _kit.Connection.Listener.OnDisconnected(userInitiated: false);
         Assert.Equal(SteamSessionState.Offline, _kit.Service.Status.State);
         var requests = _kit.Connection.Requests.Count;
 
-        _kit.Service.NotifyNetworkReturned();
+        _kit.Service.NotifyNetworkChanged();
         Assert.Equal(requests, _kit.Connection.Requests.Count);
-        Assert.Empty(_kit.Delays.Pending);
+        Assert.Equal(SteamSessionState.Offline, _kit.Service.Status.State);
 
         _kit.Session.EndSignIn();
-        _kit.Service.NotifyNetworkReturned();
         Assert.Equal(requests + 1, _kit.Connection.Requests.Count);
+        Assert.Equal(SteamSessionState.Reconnecting, _kit.Service.Status.State);
     }
 
     // A session with a connection keeps it, and one that works towards nothing asks for none. Above all it does not
@@ -273,7 +355,7 @@ public sealed class SteamSessionTests : IDisposable
     [InlineData("signed off", SteamSessionState.SignedOut)]
     [InlineData("refused", SteamSessionState.SignedOut)]
     [InlineData("taken by another client", SteamSessionState.SignedOut)]
-    public async Task AReturnChangesNothingWhereNoConnectionIsMissing(string session, SteamSessionState state)
+    public async Task AnotherNetworkChangesNothingWhereNoConnectionIsMissing(string session, SteamSessionState state)
     {
         var token = TestContext.Current.CancellationToken;
         switch (session)
@@ -307,7 +389,7 @@ public sealed class SteamSessionTests : IDisposable
 
         var requests = _kit.Connection.Requests.Count;
 
-        _kit.Service.NotifyNetworkReturned();
+        _kit.Service.NotifyNetworkChanged();
 
         Assert.Equal(state, _kit.Service.Status.State);
         Assert.Equal(requests, _kit.Connection.Requests.Count);
@@ -632,6 +714,16 @@ public sealed class SteamSessionTests : IDisposable
                 _kit.Delays.Release(ReconnectPolicy.Default.DelayBefore(failure - 1));
             }
 
+            _kit.Connection.Listener.OnDisconnected(userInitiated: false);
+        }
+    }
+
+    // Ends each wait of a round that has just begun, and fails the attempt after it.
+    private void FailTheWaitingAttempts()
+    {
+        for (var attempt = 1; attempt <= ReconnectPolicy.Default.MaxAttempts; attempt++)
+        {
+            _kit.Delays.Release(ReconnectPolicy.Default.DelayBefore(attempt));
             _kit.Connection.Listener.OnDisconnected(userInitiated: false);
         }
     }

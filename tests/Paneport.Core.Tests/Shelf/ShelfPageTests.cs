@@ -148,6 +148,11 @@ public sealed class ShelfPageTests
         fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { State = SteamSessionState.SignedOut };
         fixture.Run();
         Assert.Equal("Not connected to Steam", fixture.Shelf.Empty.Detail);
+
+        // One that a sign-out could not delete is used for nothing, so the player signs in.
+        fixture.Fakes.Steam.Status = fixture.Fakes.Steam.Status with { SignOutFailed = true };
+        fixture.Run();
+        Assert.Equal(["Sign in to Steam", "Show everything"], fixture.Shelf.Empty.Buttons.Select(button => button.Text));
     }
 
     [Theory]

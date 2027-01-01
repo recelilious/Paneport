@@ -64,8 +64,8 @@ internal static partial class CompositionRoot
     // The hold that keeps the downloads waiting while a game runs; it lives as long as the app.
     private static GameDownloadHold? s_gameHold;
 
-    // What writes the changes of the phone's network into the log and tells when it came back; it lives as long as
-    // the app.
+    // What writes the changes of the phone's network into the log and tells the Steam session of them; it lives as
+    // long as the app.
     private static NetworkWatch? s_networkWatch;
 
     public static AppComposition Compose()
@@ -357,13 +357,13 @@ internal static partial class CompositionRoot
         lifecycle.EnteredForeground += (_, _) => copyHold.EnteredForeground();
 
         // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3), and the
-        // service hears when the network came back (steam-service.md section 4).
+        // service the changes of the network, except while a game starts or runs (steam-service.md section 4).
         // What a work on files left when the app ended in the middle of it is put right before any download goes on.
         var steamLifecycle = steam.Services is { } steamServices
             ? new SteamAppLifecycle(
                 steam.Library, steamServices.Service, steamServices.Service.NotifyForegroundReturned, log, fileManager.RecoverAsync)
             {
-                NetworkReturned = steamServices.Service.NotifyNetworkReturned,
+                TellOfNetworkChange = steamServices.Service.NotifyNetworkChanged,
                 GameRuns = gameRuns,
             }
             : null;
@@ -373,7 +373,15 @@ internal static partial class CompositionRoot
             lifecycle.EnteredBackground += (_, _) => followed.EnteredBackground();
             if (s_networkWatch is { } network)
             {
-                network.Returned += (_, _) => followed.NetworkCameBack();
+                network.Changed += (_, _) => followed.NetworkChanged();
+                games.Controller.LaunchSession.Changed += (_, _) => followed.GameChanged();
+                games.Controller.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName is nameof(GameSessionController.Phase))
+                    {
+                        followed.GameChanged();
+                    }
+                };
             }
         }
 

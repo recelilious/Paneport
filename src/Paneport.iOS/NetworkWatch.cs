@@ -11,8 +11,8 @@ namespace Paneport.IOS;
 // Follows the system's network path (NWPathMonitor) and writes what it is into the log, when it
 // starts and at each change of what the line says, so that a connection that fails can be told from
 // a network that was away (steam-service.md section 8). The line names no interface and no address.
-// It also says when the network came back, so that a Steam session that has given up tries again
-// (section 4). It asks for no permission.
+// It also says when the network came back or became another one, so that the Steam session tries
+// again at once (section 4). It asks for no permission.
 // Not yet verified on device.
 internal sealed class NetworkWatch : IDisposable
 {
@@ -22,8 +22,7 @@ internal sealed class NetworkWatch : IDisposable
     private readonly DispatchQueue _queue = new("paneport.network-watch");
     private readonly NWPathMonitor _monitor = new();
 
-    // Both read and written on the queue only.
-    private readonly NetworkReturn _return = new();
+    // Read and written on the queue only.
     private string? _last;
 
     public NetworkWatch(ILog log)
@@ -34,8 +33,8 @@ internal sealed class NetworkWatch : IDisposable
         _monitor.Start();
     }
 
-    // The network came back. Raised on the queue.
-    public event EventHandler? Returned;
+    // The network came back, or became another one. Raised on the queue.
+    public event EventHandler? Changed;
 
     public void Dispose()
     {
@@ -64,13 +63,13 @@ internal sealed class NetworkWatch : IDisposable
                 constrained: path.IsConstrained);
             if (line != _last)
             {
+                var worthATry = NetworkPathText.IsWorthATry(_last, line, status);
                 _last = line;
                 _log.Write(LogLevel.Information, LogSource, line);
-            }
-
-            if (_return.Note(status))
-            {
-                Returned?.Invoke(this, EventArgs.Empty);
+                if (worthATry)
+                {
+                    Changed?.Invoke(this, EventArgs.Empty);
+                }
             }
         }
         catch (Exception exception)

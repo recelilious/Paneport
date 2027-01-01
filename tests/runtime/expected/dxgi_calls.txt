@@ -17,6 +17,11 @@
 = dxgi: it supports devices: pass
 = dxgi: it keeps an object that a program leaves with it: pass
 = dxgi: the factory is told which window to leave alone: pass
+~ info: modes: [0-9]+ of the 8-bit format, [0-9]+ of the float format
+= dxgi: displays: the float format has the modes of the 8-bit one: pass
+= dxgi: displays: a mode of the float format is found: pass
+~ info: 30 refreshes of a display with [0-9]+ in a second took [0-9.]+ ms
+= dxgi: displays: WaitForVBlank waits for one refresh: pass
 = dxgi: memory: the card describes its memory and its budgets: pass
 ~ info: physical memory: [0-9]+ MiB
 ~ info: the card: [0-9]+ MiB of its own, [0-9]+ MiB shared, budgets [0-9]+ MiB local and [0-9]+ MiB other

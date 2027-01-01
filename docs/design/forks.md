@@ -104,6 +104,16 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 | `ee782eb` | perf(airconv): read a row of zeros for a computed row past the end |
 | `d07fef5` | fix(d3d11): keep copies between buffers inside of them |
 
+**The Wine fork for its shader compiler and picture loaders (S8.4.12).** Five commits on `paneport/S8.4.12`, on `e5506753`, change ten files, 360 lines added and 17 removed; why, [graphics-dxmt.md](graphics-dxmt.md) section 7 says. The pointer `external/Paneport-wine` moves to `0da3d93d`, the branch's tip.
+
+| Commit | Subject |
+|---|---|
+| `8bae23f7` | vkd3d-shader: Keep casts to different types apart. |
+| `38bb3aa5` | vkd3d-shader: Keep a modifier with the type of its mov. |
+| `8ab4cd38` | vkd3d-shader: Take the common type before a subtraction's negation. |
+| `5a8a9746` | d3dx11_43, d3dx10_43: Create shader resource views from pictures. |
+| `0da3d93d` | vkd3d-shader: Keep a modifier out of typed stores too. |
+
 ## 4. Branches, pointers and rebases
 
 ### 4.1 Branches in a fork

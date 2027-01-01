@@ -40,7 +40,8 @@ public sealed class InstallPlanUpdateTests
     }
 
     // A game may write its progress over a file that it came with. Where both versions give the file alike, the
-    // update leaves it, whatever its size. A missing one, and a program of another size, are written again.
+    // update leaves it, whatever its size. A missing one, and with another size a program and steam_appid.txt,
+    // which a start without Steam compares, are written again.
     [Theory]
     [InlineData("profile.sav", 3100, false)]
     [InlineData("profile.sav", 2900, false)]
@@ -50,6 +51,9 @@ public sealed class InstallPlanUpdateTests
     [InlineData("game.exe", 3100, true)]
     [InlineData("bin\\Engine.DLL", 2900, true)]
     [InlineData("filter.Sys", 0, true)]
+    [InlineData("steam_appid.txt", 3, true)]
+    [InlineData("bin\\Steam_AppId.TXT", 3100, true)]
+    [InlineData("bin\\my_steam_appid.txt", 3100, false)]
     public void AFileThatBothVersionsGiveAlikeIsLeftAloneWhateverItsSize(string name, int? size, bool written)
     {
         using var folder = new TemporaryFolder();

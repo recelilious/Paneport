@@ -11,6 +11,8 @@ namespace Paneport.DeviceTest.NativePages;
 // what the app's own library says while the session is not logged on, and nothing happens.
 internal sealed class SampleSteamLibrary(SteamLibraryState state, SampleSteamService session) : ISteamLibrary
 {
+    private const string Resume = "resume";
+
     public event EventHandler? Changed;
 
     public SteamLibraryState State { get; private set; } = state;
@@ -35,7 +37,7 @@ internal sealed class SampleSteamLibrary(SteamLibraryState state, SampleSteamSer
 
     public Task PauseAsync(uint appId) => Asked("pause", appId);
 
-    public Task<InstallAnswer> ResumeAsync(uint appId, CancellationToken cancellationToken) => Asked("resume", appId);
+    public Task<InstallAnswer> ResumeAsync(uint appId, CancellationToken cancellationToken) => Asked(Resume, appId);
 
     public Task MoveToFrontAsync(uint appId) => Asked("front", appId);
 
@@ -65,6 +67,9 @@ internal sealed class SampleSteamLibrary(SteamLibraryState state, SampleSteamSer
         {
             { State: SteamSessionState.LoggedOn } => Answer,
             { SignInSaved: false } => InstallAnswer.Refused(LibraryTexts.NotSignedIn) with { Needs = SteamNeed.SignIn },
+
+            // A download that is there goes on by itself with the connection.
+            _ when request == Resume => InstallAnswer.Accepted with { Needs = SteamNeed.Connection },
             _ => InstallAnswer.Refused(LibraryTexts.SteamNotReached) with { Needs = SteamNeed.Connection },
         });
     }

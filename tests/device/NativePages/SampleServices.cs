@@ -30,7 +30,8 @@ internal static class SampleServices
             empty ? SteamLibraryState.Empty
             : page == "downloads-empty" ? SampleTitles.NothingToDownload(now)
             : TitlePictures.HasNoList(page) ? SampleTitles.WithoutAList(SampleTitles.Steam(now))
-            : SampleTitles.Steam(now),
+            : page == FilePictures.Busy ? SampleTitles.WithAPausedUpdate(SampleTitles.Steam(now))
+            : SampleTitles.Lacking(SampleTitles.Steam(now), DownloadPictures.LackOf(page)),
             session);
         var settings = new SampleSettingsStore(AppSettings.Default with
         {
@@ -101,5 +102,5 @@ internal static class SampleServices
         : page is TitlePictures.SignedOut or DownloadPictures.SignIn || (empty && !StartPictures.IsSignedIn(page))
             ? SampleSteamService.SignedOut
         : page == TitlePictures.OutOfReach || DownloadPictures.Waits(page) ? SampleSteamService.OutOfReach
-        : SampleSteamService.LoggedOn;
+        : SampleSteamService.Lacking(DownloadPictures.LackOf(page));
 }

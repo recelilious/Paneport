@@ -291,10 +291,11 @@ public sealed partial class FileManager : IDisposable
         (place.Title is { } title && _options.IsBeingRemoved?.Invoke(title) == true)
         || (place.Kind == FilePlaceKind.DriveC && TitleId.TryParse(place.Id[DriveId.Length..], out var owner)
             && _options.IsDriveBeingDeleted?.Invoke(owner) == true)
-        || place.AppIds.Any(appId =>
-            _options.SteamLibrary?.State.Downloads.Any(download => download.AppId == appId) == true
-            || File.Exists(Path.Combine(_library.DownloadOf(appId), DownloadFolder.RecordName))
-            || File.Exists(_library.RemovalMarkOf(appId)));
+        || place.AppIds.Any(appId => HasDownload(appId) || File.Exists(_library.RemovalMarkOf(appId)));
+
+    private bool HasDownload(uint appId) =>
+        _options.SteamLibrary?.State.Downloads.Any(download => download.AppId == appId) == true
+        || File.Exists(Path.Combine(_library.DownloadOf(appId), DownloadFolder.RecordName));
 
     private FileRefusal? Unchangeable(FilePlace place)
     {
@@ -303,7 +304,12 @@ public sealed partial class FileManager : IDisposable
             return new FileRefusal(FileProblem.GameRuns);
         }
 
-        return IsBusy(place) ? new FileRefusal(FileProblem.TitleBusy) : null;
+        return IsBusy(place)
+            ? new FileRefusal(FileProblem.TitleBusy)
+            {
+                AppId = place.AppIds.Where(HasDownload).Select(static appId => (uint?)appId).FirstOrDefault(),
+            }
+            : null;
     }
 
     // The rules of a place, read now: for a Steam title, what its installed manifests name and those of an

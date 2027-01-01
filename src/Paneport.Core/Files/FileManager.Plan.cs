@@ -98,8 +98,8 @@ public sealed partial class FileManager
     {
         ArgumentNullException.ThrowIfNull(archive);
 
-        // The programs' language is English until the user chooses another, which says nothing about where an
-        // archive comes from.
+        // A language of the programs that has no code page of its own, such as an English that the user chose
+        // on a Chinese phone, says nothing about where an archive comes from.
         var language = ZipContents.CodePageOf(programLanguage) is null ? _options.PhoneLanguage : programLanguage;
         return PlanAsync(new FileRequest(FileWork.Unzip, [archive], null, null) { Language = language }, cancellationToken);
     }

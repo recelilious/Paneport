@@ -420,7 +420,7 @@ Each of these goes through the contract process (C-0012 section 2) when its stag
 Not yet broken into stages:
 
 - Vulkan, then Direct3D 9, OpenGL and Direct3D 12, once Direct3D 11 is finished (D11). C-0003 allows MoltenVK for Vulkan. Vulkan alone does not bring Direct3D 9: DXVK's Direct3D 9 cannot start on MoltenVK. On KosmicKrisp, Mesa's Vulkan driver for Metal 4, it lacks one feature, and nobody has run that driver on an iPhone yet. [graphics_apis_2026-12.md](../research/graphics_apis_2026-12.md) compares the ways to all four and names the first tests.
-- An input check page for players, in Settings and without Windows. It shows what the app receives from a controller, a keyboard, a mouse and touches. Asked for by recelilious on 2026-12-23; it starts once the package for the first real game is built.
+- An input check page for players, in Settings and without Windows. It shows what the app receives from a controller, a keyboard, a mouse and touches. Asked for by recelilious on 2026-12-23. The app has it ([input.md](input.md) section 11, [native-pages.md](native-pages.md) section 17).
 - A check program inside Windows, in the library from the start. It shows whether the same input arrives there, and checks picture, sound and frame rate. Asked for by recelilious on 2026-12-23. It is now two stages of M8.5: S8.5.22 builds the program ([game-check.md](game-check.md)), and S8.5.23 puts it into the library. recelilious accepted the contract changes for it on 2026-12-31.
 - Wine Mono for .NET games, downloaded on the device (C-0003 section 8).
 - Microsoft's redistributable runtimes on the device.

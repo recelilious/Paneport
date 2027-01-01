@@ -12,19 +12,20 @@
 //                 The argument layers-pass runs the one step of a geometry shader that only passes
 //                 its triangles on to a layer
 //   tessellation  triangle and quad domains with every partitioning, culled patches, factors from a
-//                 buffer, displacement, every kind of draw call and patches of one point
-//   stream        stream output of vertex shader code into a buffer, which is then drawn from and
-//                 fed to itself
+//                 buffer, displacement, every kind of draw call, patches of one point, and draws
+//                 between which only the index format or only the input layout changes
+//   stream        stream output of vertex shader code: into buffers that are then drawn from and
+//                 fed to itself, with several buffers and layouts, draws that follow each other or
+//                 a command list, buffers that are too small, passes without a target, DrawAuto
+//                 and the queries that count
 //   mixed         normal, geometry and tessellation draws in turn in one pass, with depth, in a
 //                 command list and before a stream output draw
 //   gaps          what games use and DXMT gets wrong, leaves out or refuses. Not run
 //                 unless named. Each step has a device of its own and a name that runs it alone:
 //                 gap-wire, gap-cascades, gap-fine, gap-tess-geometry, gap-primitive-id,
-//                 gap-instances, gap-large, gap-points, gap-so-geometry, gap-so-buffers,
-//                 gap-so-packed, gap-so-strides, gap-so-strip, gap-so-auto, gap-so-loop,
-//                 gap-so-query, gap-so-untargeted, gap-so-append and gap-so-raster.
-//                 gap-short, a patch draw with too few points, runs by its name alone,
-//                 because it may hang the GPU
+//                 gap-instances, gap-large, gap-points, gap-so-geometry, gap-so-strip and
+//                 gap-so-loop. gap-short, a patch draw with too few points, runs by its name
+//                 alone, because a DXMT before its repair may hang the GPU with it
 //
 // Each step ends in one of three words. pass: everything judged is right. left out: nothing of the
 // step was drawn or written, and the normal draws around it are right. fail, in the row gaps
@@ -442,6 +443,12 @@ static const char tess_hlsl[] =
     "    result.mark = 0.0;\n"
     "    return result;\n"
     "}\n"
+    "control vs_marked(float2 at : PLACE, float mark : MARK) {\n"
+    "    control result;\n"
+    "    result.at = at;\n"
+    "    result.mark = mark;\n"
+    "    return result;\n"
+    "}\n"
     "control vs_copies(float2 at : PLACE, float3 instance : INSTANCE) {\n"
     "    control result;\n"
     "    result.at = at + instance.xy;\n"
@@ -598,7 +605,8 @@ static const char stream_hlsl[] =
     "    float2 position : POSITION;\n"
     "    float2 speed : SPEED;\n"
     "};\n"
-    // Each output has a register of its own. Two that share one are the step gap-so-packed.
+    // Each output has a register of its own. Two that share one are the step outputs of one
+    // register.
     "struct moved {\n"
     "    float4 position : POSITION;\n"
     "    float4 speed : SPEED;\n"
@@ -608,6 +616,33 @@ static const char stream_hlsl[] =
     "    result.position = float4(input.position + input.speed, 0.0, 0.0);\n"
     "    result.speed = float4(input.speed + float2(0.0, 1.0), 0.0, 0.0);\n"
     "    return result;\n"
+    "}\n"
+    "struct folded {\n"
+    "    float2 first : FIRST;\n"
+    "    float2 second : SECOND;\n"
+    "};\n"
+    "folded vs_folded(uint number : NUMBER) {\n"
+    "    folded result;\n"
+    "    result.first = float2(10 + number, 20 + number);\n"
+    "    result.second = float2(100 + number, 200 + number);\n"
+    "    return result;\n"
+    "}\n"
+    "struct marked {\n"
+    "    float4 position : SV_POSITION;\n"
+    "    float4 color : COLOR0;\n"
+    "    float2 data : DATA;\n"
+    "};\n"
+    "marked vs_marked(uint vertex : NUMBER) {\n"
+    "    uint quad = vertex / 6;\n"
+    "    float2 at = float2(8 + 4 * quad, 12 + 4 * quad) + corner_of(list_corner(vertex % 6));\n"
+    "    marked result;\n"
+    "    result.position = to_clip(at, 0.0);\n"
+    "    result.data = float2(40 + 16 * quad, 200.0 - 16.0 * quad);\n"
+    "    result.color = float4(result.data / 255.0, 128.0 / 255.0, 1.0);\n"
+    "    return result;\n"
+    "}\n"
+    "float4 ps_marked(marked input) : SV_TARGET {\n"
+    "    return input.color;\n"
     "}\n";
 
 // Each draw of the mixed row reads its own texture and constants. The shift of b1 is set once.
@@ -687,33 +722,6 @@ static const char gap_hlsl[] =
     "    stream.Append(result);\n"
     "    result.both = float2(10 * which + 2, 200 + which);\n"
     "    stream.Append(result);\n"
-    "}\n"
-    "struct folded {\n"
-    "    float2 first : FIRST;\n"
-    "    float2 second : SECOND;\n"
-    "};\n"
-    "folded vs_folded(uint number : NUMBER) {\n"
-    "    folded result;\n"
-    "    result.first = float2(10 + number, 20 + number);\n"
-    "    result.second = float2(100 + number, 200 + number);\n"
-    "    return result;\n"
-    "}\n"
-    "struct marked {\n"
-    "    float4 position : SV_POSITION;\n"
-    "    float4 color : COLOR0;\n"
-    "    float2 data : DATA;\n"
-    "};\n"
-    "marked vs_marked(uint vertex : NUMBER) {\n"
-    "    uint quad = vertex / 6;\n"
-    "    float2 at = float2(8 + 4 * quad, 12 + 4 * quad) + corner_of(list_corner(vertex % 6));\n"
-    "    marked result;\n"
-    "    result.position = to_clip(at, 0.0);\n"
-    "    result.data = float2(40 + 16 * quad, 200.0 - 16.0 * quad);\n"
-    "    result.color = float4(result.data / 255.0, 128.0 / 255.0, 1.0);\n"
-    "    return result;\n"
-    "}\n"
-    "float4 ps_marked(marked input) : SV_TARGET {\n"
-    "    return input.color;\n"
     "}\n";
 
 // The particles of the Direct3D 10 era: an emitter of kind 1 stays and adds a particle each round.
@@ -2837,6 +2845,146 @@ static void one_point_becomes_a_patch(struct stages *stages) {
     release_pipeline(&pipeline);
 }
 
+// A control point with a mark of its own, which turns into the green of its square.
+struct marked {
+    float x;
+    float y;
+    float mark;
+};
+
+#define SQUARES 3U
+#define SQUARE_VERTICES 6U
+#define MARKED_VERTICES (SQUARES * SQUARE_VERTICES)
+
+// Where square of the row is. The second row lies below the first.
+static struct box marked_box(unsigned row, unsigned square) {
+    const unsigned left = 4U + (20U * square);
+    const unsigned top = 12U + (24U * row);
+    return (struct box){left, top, left + 16U, top + 16U};
+}
+
+static unsigned mark_of(unsigned row, unsigned square) {
+    return (60U * (square + 1U)) + (20U * row);
+}
+
+// Three squares as two triangle patches each, in a row.
+static ID3D11Buffer *make_marked(struct stages *stages, unsigned row) {
+    struct marked vertices[MARKED_VERTICES];
+    for (unsigned vertex = 0U; vertex < MARKED_VERTICES; vertex++) {
+        const unsigned square = vertex / SQUARE_VERTICES;
+        const struct box box = marked_box(row, square);
+        const unsigned corner = vertex % SQUARE_VERTICES;
+        const bool right = (corner == 1U || corner == 2U || corner == 4U) != 0;
+        const bool bottom = (corner == 2U || corner == 4U || corner == 5U) != 0;
+        vertices[vertex] = (struct marked){
+            (float)(right ? box.right : box.left),
+            (float)(bottom ? box.bottom : box.top),
+            (float)mark_of(row, square),
+        };
+    }
+    return make_buffer(stages, D3D11_BIND_VERTEX_BUFFER, sizeof vertices, vertices);
+}
+
+// The triangle patches whose places and marks come from the slot.
+static bool make_marked_pipeline(struct stages *stages, UINT slot, struct pipeline *pipeline) {
+    const D3D11_INPUT_ELEMENT_DESC elements[2] = {
+        {"PLACE", 0U, DXGI_FORMAT_R32G32_FLOAT, slot, 0U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
+        {"MARK", 0U, DXGI_FORMAT_R32_FLOAT, slot, 8U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
+    };
+    const struct recipe recipe = {
+        .parts = {tess_hlsl, domains_hlsl},
+        .vs = "vs_marked",
+        .hs = "hs_triangle",
+        .ds = "ds_triangle",
+        .ps = "ps_color",
+        .elements = elements,
+        .element_count = 2U,
+    };
+    return make_pipeline(stages, &recipe, pipeline);
+}
+
+// Starts a frame of the counts for patches of the pipeline with the buffers in slots 0 and 1.
+static void start_marked(struct stages *stages, const struct pipeline *pipeline,
+                         ID3D11Buffer *const buffers[2]) {
+    static const float edges[4] = {4.0F, 4.0F, 4.0F, 4.0F};
+    static const float inside[2] = {4.0F, 4.0F};
+    const UINT strides[2] = {sizeof(struct marked), sizeof(struct marked)};
+    const UINT offsets[2] = {0U, 0U};
+    start_frame(stages, &stages->counts, nothing, NULL);
+    set_factors(stages, edges, inside);
+    bind_patches(stages, pipeline, buffers[0], 3U);
+    ID3D11DeviceContext_IASetVertexBuffers(stages->gpu.context, 0U, 2U, buffers, strides, offsets);
+}
+
+// The frame holds the three squares, each drawn once, from the row that each names.
+static void judge_marked(struct stages *stages, const char *part, const unsigned rows[SQUARES]) {
+    finish_frame(stages);
+    picture_frame(nothing);
+    for (unsigned square = 0U; square < SQUARES; square++) {
+        picture_rect(marked_box(rows[square], square),
+                     color_of(COUNT_UNIT, mark_of(rows[square], square), 0U, 0U));
+    }
+    judge_target(stages, part, &stages->counts, COUNT_TOLERANCE);
+}
+
+// A layer that keeps the index format of the draw before reads the wrong points: an indexed draw
+// of 16 bits, one of 32 bits after nothing but the new buffer, and a draw without indices, and
+// the same three the other way round.
+static void index_formats(struct stages *stages) {
+    static const uint16_t first[SQUARE_VERTICES] = {0U, 1U, 2U, 3U, 4U, 5U};
+    static const uint32_t second[SQUARE_VERTICES] = {6U, 7U, 8U, 9U, 10U, 11U};
+    static const unsigned rows[SQUARES] = {0U, 0U, 0U};
+    struct pipeline pipeline;
+    const bool ready = make_marked_pipeline(stages, 0U, &pipeline);
+    ID3D11Buffer *const buffers[2] = {make_marked(stages, 0U), NULL};
+    ID3D11Buffer *narrow = make_buffer(stages, D3D11_BIND_INDEX_BUFFER, sizeof first, first);
+    ID3D11Buffer *wide = make_buffer(stages, D3D11_BIND_INDEX_BUFFER, sizeof second, second);
+    if (ready && buffers[0] != NULL && narrow != NULL && wide != NULL) {
+        ID3D11DeviceContext *context = stages->gpu.context;
+        start_marked(stages, &pipeline, buffers);
+        ID3D11DeviceContext_IASetIndexBuffer(context, narrow, DXGI_FORMAT_R16_UINT, 0U);
+        ID3D11DeviceContext_DrawIndexed(context, SQUARE_VERTICES, 0U, 0);
+        ID3D11DeviceContext_IASetIndexBuffer(context, wide, DXGI_FORMAT_R32_UINT, 0U);
+        ID3D11DeviceContext_DrawIndexed(context, SQUARE_VERTICES, 0U, 0);
+        ID3D11DeviceContext_Draw(context, SQUARE_VERTICES, 2U * SQUARE_VERTICES);
+        judge_marked(stages, "16 bits, 32 bits, none", rows);
+        start_marked(stages, &pipeline, buffers);
+        ID3D11DeviceContext_Draw(context, SQUARE_VERTICES, 2U * SQUARE_VERTICES);
+        ID3D11DeviceContext_IASetIndexBuffer(context, wide, DXGI_FORMAT_R32_UINT, 0U);
+        ID3D11DeviceContext_DrawIndexed(context, SQUARE_VERTICES, 0U, 0);
+        ID3D11DeviceContext_IASetIndexBuffer(context, narrow, DXGI_FORMAT_R16_UINT, 0U);
+        ID3D11DeviceContext_DrawIndexed(context, SQUARE_VERTICES, 0U, 0);
+        judge_marked(stages, "none, 32 bits, 16 bits", rows);
+    }
+    PP_QUADS_RELEASE(wide);
+    PP_QUADS_RELEASE(narrow);
+    ID3D11Buffer *places = buffers[0];
+    PP_QUADS_RELEASE(places);
+    release_pipeline(&pipeline);
+}
+
+// Both buffers stay bound, and between the three draws only the input layout changes.
+static void layouts_only(struct stages *stages) {
+    static const unsigned rows[SQUARES] = {0U, 1U, 0U};
+    struct pipeline pipelines[2];
+    bool ready = make_marked_pipeline(stages, 0U, &pipelines[0]);
+    ready = (make_marked_pipeline(stages, 1U, &pipelines[1]) && ready) != 0;
+    ID3D11Buffer *buffers[2] = {make_marked(stages, 0U), make_marked(stages, 1U)};
+    if (ready && buffers[0] != NULL && buffers[1] != NULL) {
+        ID3D11DeviceContext *context = stages->gpu.context;
+        start_marked(stages, &pipelines[0], buffers);
+        for (unsigned square = 0U; square < SQUARES; square++) {
+            ID3D11DeviceContext_IASetInputLayout(context, pipelines[rows[square]].layout);
+            ID3D11DeviceContext_Draw(context, SQUARE_VERTICES, square * SQUARE_VERTICES);
+        }
+        judge_marked(stages, "two slots", rows);
+    }
+    for (unsigned index = 0U; index < 2U; index++) {
+        PP_QUADS_RELEASE(buffers[index]);
+        release_pipeline(&pipelines[index]);
+    }
+}
+
 static void row_tessellation(struct stages *stages) {
     run_step(stages, "triangles", triangles);
     run_step(stages, "quads", quads);
@@ -2845,6 +2993,8 @@ static void row_tessellation(struct stages *stages) {
     run_step(stages, "displacement", displacement);
     run_step(stages, "all draw calls", patch_draw_calls);
     run_step(stages, "one point becomes a patch", one_point_becomes_a_patch);
+    run_step(stages, "index formats", index_formats);
+    run_step(stages, "only the layout changes", layouts_only);
 }
 
 // ---- stream ---------------------------------------------------------------------------------
@@ -2949,13 +3099,16 @@ static void no_target_buffer(struct stages *stages) {
 }
 
 // Binds the writer with its numbers, for a draw of points.
-static void bind_writer(struct stages *stages, const struct writer *writer) {
-    ID3D11DeviceContext *context = stages->gpu.context;
+static void bind_writer_on(ID3D11DeviceContext *context, const struct writer *writer) {
     const UINT stride = sizeof(uint32_t);
     const UINT offset = 0U;
     bind_pipeline(context, &writer->pipeline);
     ID3D11DeviceContext_IASetVertexBuffers(context, 0U, 1U, &writer->numbers, &stride, &offset);
     ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
+}
+
+static void bind_writer(struct stages *stages, const struct writer *writer) {
+    bind_writer_on(stages->gpu.context, writer);
 }
 
 // One stream output draw of the vertices first to first + count - 1 into the buffer at offset.
@@ -3068,15 +3221,21 @@ static void picture_records(unsigned first, unsigned count) {
 }
 
 // The records are data of instances and each is drawn as a quad, so that the step needs no
-// more than stream output.
-static void as_vertices(struct stages *stages) {
+// more than stream output. Without targeted, the pass that writes them has no target at all.
+static void draw_as_vertices(struct stages *stages, bool targeted) {
     struct writer writer;
     struct pipeline reader;
     ID3D11Buffer *buffer = make_stream_buffer(stages, 512U);
     const bool writes = make_stream_writer(stages, &writer);
     if (make_reader(stages, D3D11_INPUT_PER_INSTANCE_DATA, &reader) && writes && buffer != NULL) {
         start_screen(stages);
+        if (!targeted) {
+            use_target(stages, NULL, NULL, SIDE);
+        }
         write_points(stages, &writer, buffer, 0U, 8U, 4U);
+        if (!targeted) {
+            back_to_screen(stages);
+        }
         bind_records(stages, &reader, buffer, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         ID3D11DeviceContext_DrawInstanced(stages->gpu.context, PP_QUADS_STRIP_VERTICES, 8U, 0U, 0U);
         finish_frame(stages);
@@ -3089,6 +3248,8 @@ static void as_vertices(struct stages *stages) {
     release_writer(&writer);
 }
 
+static void as_vertices(struct stages *stages) { draw_as_vertices(stages, true); }
+
 #define PARTICLES 32U
 #define PARTICLE_WORDS (4U * PARTICLES)
 #define ROUNDS 8U
@@ -3099,14 +3260,20 @@ struct moving {
 };
 
 // Feeds the particles of one buffer through the vertex shader into the other, round after round.
+// With a view to clear, each round starts with a clear of it.
 static void run_rounds(struct stages *stages, const struct writer *writer,
-                       ID3D11Buffer *const buffers[2]) {
+                       ID3D11Buffer *const buffers[2], ID3D11RenderTargetView *cleared) {
     ID3D11DeviceContext *context = stages->gpu.context;
     const UINT stride = sizeof(struct moving);
     const UINT offset = 0U;
     bind_pipeline(context, &writer->pipeline);
     ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
     for (unsigned round = 0U; round < ROUNDS; round++) {
+        if (cleared != NULL) {
+            float floats[4];
+            color_floats(nothing, floats);
+            ID3D11DeviceContext_ClearRenderTargetView(context, cleared, floats);
+        }
         no_target_buffer(stages);
         ID3D11DeviceContext_IASetVertexBuffers(context, 0U, 1U, &buffers[round % 2U], &stride,
                                                &offset);
@@ -3141,7 +3308,8 @@ static void expect_particles(struct stages *stages, ID3D11Buffer *const buffers[
     expect_buffer(stages, "32 particles after 8 rounds", buffers[0], wanted, PARTICLE_WORDS, false);
 }
 
-static void feeding_itself(struct stages *stages) {
+// Without targeted, the passes of the rounds have no target.
+static void feed_particles(struct stages *stages, bool targeted) {
     static const D3D11_INPUT_ELEMENT_DESC elements[2] = {
         {"POSITION", 0U, DXGI_FORMAT_R32G32_FLOAT, 0U, 0U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
         {"SPEED", 0U, DXGI_FORMAT_R32G32_FLOAT, 0U, 8U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
@@ -3174,7 +3342,13 @@ static void feeding_itself(struct stages *stages) {
     if (make_writer(stages, recipe, NULL, &output, &writer) && buffers[0] != NULL &&
         buffers[1] != NULL) {
         start_screen(stages);
-        run_rounds(stages, &writer, buffers);
+        if (!targeted) {
+            use_target(stages, NULL, NULL, SIDE);
+        }
+        run_rounds(stages, &writer, buffers, targeted ? NULL : stages->counts.target);
+        if (!targeted) {
+            back_to_screen(stages);
+        }
         finish_frame(stages);
         judge_untouched_screen(stages);
         expect_particles(stages, buffers);
@@ -3184,10 +3358,641 @@ static void feeding_itself(struct stages *stages) {
     release_writer(&writer);
 }
 
+static void feeding_itself(struct stages *stages) { feed_particles(stages, true); }
+
+#define OUTPUT_WORDS 64U
+#define OUTPUT_BYTES (OUTPUT_WORDS * 4U)
+
+static const D3D11_SO_DECLARATION_ENTRY position_entries[1] = {
+    {0U, "SV_POSITION", 0U, 0U, 2U, 0U},
+};
+static const UINT position_stride[1] = {8U};
+static const struct output position_output = {
+    position_entries, 1U, position_stride, 1U, D3D11_SO_NO_RASTERIZED_STREAM,
+};
+
+static void expect_positions(uint32_t *wanted, unsigned count, unsigned words) {
+    for (unsigned number = 0U; number < count; number++) {
+        uint32_t *record = &wanted[(size_t)number * words];
+        record[0] = bits_of(stream_x(number));
+        record[1] = bits_of(stream_y(number));
+    }
+}
+
+// What a buffer of positions should hold: those of the numbers, in this order, and the fill value
+// behind them.
+static void put_positions(uint32_t *wanted, const unsigned *numbers, unsigned count) {
+    fill_words(wanted, OUTPUT_WORDS);
+    for (unsigned index = 0U; index < count; index++) {
+        wanted[(size_t)index * 2U] = bits_of(stream_x(numbers[index]));
+        wanted[((size_t)index * 2U) + 1U] = bits_of(stream_y(numbers[index]));
+    }
+}
+
+static void expect_numbers(struct stages *stages, const char *part, ID3D11Buffer *buffer,
+                           const unsigned *numbers, unsigned count, unsigned words) {
+    uint32_t wanted[OUTPUT_WORDS];
+    put_positions(wanted, numbers, count);
+    expect_buffer(stages, part, buffer, wanted, words, false);
+}
+
+// A writer of positions and a buffer for them.
+struct positions {
+    struct writer writer;
+    ID3D11Buffer *buffer;
+};
+
+static void release_positions(struct positions *positions) {
+    PP_QUADS_RELEASE(positions->buffer);
+    release_writer(&positions->writer);
+}
+
+static bool make_positions(struct stages *stages, struct positions *positions, UINT bytes) {
+    positions->buffer = make_stream_buffer(stages, bytes);
+    return (make_writer(stages, stream_recipe, NULL, &position_output, &positions->writer) &&
+            positions->buffer != NULL) != 0;
+}
+
+// Starts a frame with the writer bound for points and the buffer as the target from its start.
+static void start_positions(struct stages *stages, const struct positions *positions) {
+    start_screen(stages);
+    bind_writer(stages, &positions->writer);
+    set_target_buffer(stages, positions->buffer, 0U);
+}
+
+// Ends that frame. The step draws nothing into the picture.
+static void end_positions(struct stages *stages) {
+    no_target_buffer(stages);
+    finish_frame(stages);
+    judge_untouched_screen(stages);
+}
+
+// Position and color into a buffer each.
+static void into_two_buffers(struct stages *stages) {
+    static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
+        {0U, "SV_POSITION", 0U, 0U, 4U, 0U},
+        {0U, "COLOR", 0U, 0U, 2U, 1U},
+    };
+    static const UINT strides[2] = {24U, 16U};
+    const struct output output = {entries, 2U, strides, 2U, D3D11_SO_NO_RASTERIZED_STREAM};
+    struct writer writer;
+    ID3D11Buffer *buffers[2] = {
+        make_stream_buffer(stages, OUTPUT_BYTES),
+        make_stream_buffer(stages, OUTPUT_BYTES),
+    };
+    if (make_writer(stages, stream_recipe, NULL, &output, &writer) && buffers[0] != NULL &&
+        buffers[1] != NULL) {
+        static const UINT offsets[2] = {0U, 0U};
+        start_screen(stages);
+        bind_writer(stages, &writer);
+        ID3D11DeviceContext_SOSetTargets(stages->gpu.context, 2U, buffers, offsets);
+        ID3D11DeviceContext_Draw(stages->gpu.context, 8U, 0U);
+        end_positions(stages);
+        uint32_t first[OUTPUT_WORDS];
+        uint32_t second[OUTPUT_WORDS];
+        fill_words(first, OUTPUT_WORDS);
+        fill_words(second, OUTPUT_WORDS);
+        expect_positions(first, 8U, 6U);
+        for (unsigned number = 0U; number < 8U; number++) {
+            uint32_t *position = &first[(size_t)number * 6U];
+            uint32_t *color = &second[(size_t)number * 4U];
+            position[2] = bits_of(0.0F);
+            position[3] = bits_of(1.0F);
+            color[0] = bits_of((float)(40U + (16U * number)));
+            color[1] = bits_of(200.0F - (16.0F * (float)number));
+        }
+        expect_buffer(stages, "positions in buffer 0", buffers[0], first, OUTPUT_WORDS, false);
+        expect_buffer(stages, "colors in buffer 1", buffers[1], second, OUTPUT_WORDS, false);
+    }
+    PP_QUADS_RELEASE(buffers[1]);
+    PP_QUADS_RELEASE(buffers[0]);
+    release_writer(&writer);
+}
+
+// A stream output draw of count points from number 0 with a writer, and its words.
+static void expect_written(struct stages *stages, struct writer *writer, ID3D11Buffer *buffer,
+                           UINT count, const uint32_t *wanted) {
+    start_screen(stages);
+    write_points(stages, writer, buffer, 0U, count, 0U);
+    finish_frame(stages);
+    judge_untouched_screen(stages);
+    expect_buffer(stages, "the buffer", buffer, wanted, OUTPUT_WORDS, false);
+}
+
+// Two outputs that share a register, and an entry of one component from the second on.
+static void outputs_of_one_register(struct stages *stages) {
+    static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
+        {0U, "SECOND", 0U, 0U, 2U, 0U},
+        {0U, "FIRST", 0U, 1U, 1U, 0U},
+    };
+    static const UINT stride[1] = {12U};
+    const struct output output = {entries, 2U, stride, 1U, D3D11_SO_NO_RASTERIZED_STREAM};
+    const struct recipe recipe = {
+        .parts = {stream_hlsl},
+        .vs = "vs_folded",
+        .elements = number_elements,
+        .element_count = 1U,
+    };
+    struct writer writer;
+    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
+    if (make_writer(stages, recipe, NULL, &output, &writer) && buffer != NULL) {
+        uint32_t wanted[OUTPUT_WORDS];
+        fill_words(wanted, OUTPUT_WORDS);
+        for (unsigned number = 0U; number < 8U; number++) {
+            uint32_t *record = &wanted[(size_t)number * 3U];
+            record[0] = bits_of((float)(100U + number));
+            record[1] = bits_of((float)(200U + number));
+            record[2] = bits_of((float)(20U + number));
+        }
+        expect_written(stages, &writer, buffer, 8U, wanted);
+    }
+    PP_QUADS_RELEASE(buffer);
+    release_writer(&writer);
+}
+
+// No strides: the entries follow each other.
+static void without_strides(struct stages *stages) {
+    static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
+        {0U, "SV_POSITION", 0U, 0U, 3U, 0U},
+        {0U, "COLOR", 0U, 0U, 2U, 0U},
+    };
+    const struct output output = {entries, 2U, NULL, 0U, D3D11_SO_NO_RASTERIZED_STREAM};
+    struct writer writer;
+    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
+    if (make_writer(stages, stream_recipe, NULL, &output, &writer) && buffer != NULL) {
+        uint32_t wanted[OUTPUT_WORDS];
+        fill_words(wanted, OUTPUT_WORDS);
+        expect_positions(wanted, 8U, 5U);
+        for (unsigned number = 0U; number < 8U; number++) {
+            uint32_t *record = &wanted[(size_t)number * 5U];
+            record[2] = bits_of(0.0F);
+            record[3] = bits_of((float)(40U + (16U * number)));
+            record[4] = bits_of(200.0F - (16.0F * (float)number));
+        }
+        expect_written(stages, &writer, buffer, 8U, wanted);
+    }
+    PP_QUADS_RELEASE(buffer);
+    release_writer(&writer);
+}
+
+// A second draw goes on behind the first. The same binding set again starts at its offset again,
+// though the buffer was never unbound.
+static void two_draws_in_one_binding(struct stages *stages) {
+    static const unsigned first[5] = {0U, 1U, 2U, 8U, 9U};
+    static const unsigned again[5] = {5U, 1U, 2U, 8U, 9U};
+    struct positions positions;
+    if (make_positions(stages, &positions, OUTPUT_BYTES)) {
+        ID3D11DeviceContext *context = stages->gpu.context;
+        start_positions(stages, &positions);
+        ID3D11DeviceContext_Draw(context, 3U, 0U);
+        ID3D11DeviceContext_Draw(context, 2U, 8U);
+        uint32_t before[OUTPUT_WORDS];
+        read_words(stages, positions.buffer, before, OUTPUT_WORDS);
+        set_target_buffer(stages, positions.buffer, 0U);
+        ID3D11DeviceContext_Draw(context, 1U, 5U);
+        end_positions(stages);
+        uint32_t wanted[OUTPUT_WORDS];
+        put_positions(wanted, first, 5U);
+        expect_words(stages, "two draws",
+                     (struct words){before, wanted, OUTPUT_WORDS, FILL, false});
+        expect_numbers(stages, "the same binding set again", positions.buffer, again, 5U,
+                       OUTPUT_WORDS);
+    }
+    release_positions(&positions);
+}
+
+// The instances follow each other, each with its whole triangles alone, and the first instance of
+// the draw does not move them.
+static void instances_behind_each_other(struct stages *stages) {
+    static const unsigned numbers[9] = {0U, 1U, 2U, 0U, 1U, 2U, 0U, 1U, 2U};
+    struct positions positions;
+    if (make_positions(stages, &positions, OUTPUT_BYTES)) {
+        start_positions(stages, &positions);
+        ID3D11DeviceContext_IASetPrimitiveTopology(stages->gpu.context,
+                                                   D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_DrawInstanced(stages->gpu.context, 4U, 3U, 0U, 5U);
+        end_positions(stages);
+        expect_numbers(stages, "3 instances of 4 vertices", positions.buffer, numbers, 9U,
+                       OUTPUT_WORDS);
+    }
+    release_positions(&positions);
+}
+
+// The vertices that make no whole triangle are not written, and the next draw goes on behind the
+// triangles.
+static void an_incomplete_triangle(struct stages *stages) {
+    static const unsigned numbers[4] = {0U, 1U, 2U, 9U};
+    struct positions positions;
+    if (make_positions(stages, &positions, OUTPUT_BYTES)) {
+        ID3D11DeviceContext *context = stages->gpu.context;
+        start_positions(stages, &positions);
+        ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_Draw(context, 5U, 0U);
+        ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_POINTLIST);
+        ID3D11DeviceContext_Draw(context, 1U, 9U);
+        end_positions(stages);
+        expect_numbers(stages, "5 vertices and a point", positions.buffer, numbers, 4U,
+                       OUTPUT_WORDS);
+    }
+    release_positions(&positions);
+}
+
+#define SMALL_WORDS 10U
+
+// Only whole triangles go in, and only records whose whole stride fits: the third record of the
+// second buffer would fit, its stride does not. No draw follows in either binding, because Windows'
+// devices differ there.
+static void a_buffer_too_small(struct stages *stages) {
+    static const unsigned triangle[3] = {0U, 1U, 2U};
+    static const UINT wide_stride[1] = {16U};
+    const struct output wide = {
+        position_entries, 1U, wide_stride, 1U, D3D11_SO_NO_RASTERIZED_STREAM,
+    };
+    struct positions narrow;
+    struct writer writer;
+    const bool made_narrow = make_positions(stages, &narrow, SMALL_WORDS * 4U);
+    const bool made_wide = make_writer(stages, stream_recipe, NULL, &wide, &writer);
+    ID3D11Buffer *buffer = make_stream_buffer(stages, SMALL_WORDS * 4U);
+    if (made_narrow && made_wide && buffer != NULL) {
+        start_positions(stages, &narrow);
+        ID3D11DeviceContext_IASetPrimitiveTopology(stages->gpu.context,
+                                                   D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_Draw(stages->gpu.context, 6U, 0U);
+        bind_writer(stages, &writer);
+        set_target_buffer(stages, buffer, 0U);
+        ID3D11DeviceContext_Draw(stages->gpu.context, 4U, 0U);
+        end_positions(stages);
+        expect_numbers(stages, "6 vertices of triangles into 40 bytes", narrow.buffer, triangle, 3U,
+                       SMALL_WORDS);
+        uint32_t wanted[SMALL_WORDS];
+        fill_words(wanted, SMALL_WORDS);
+        for (unsigned number = 0U; number < 2U; number++) {
+            wanted[(size_t)number * 4U] = bits_of(stream_x(number));
+            wanted[((size_t)number * 4U) + 1U] = bits_of(stream_y(number));
+        }
+        expect_buffer(stages, "4 points of stride 16 into 40 bytes", buffer, wanted, SMALL_WORDS,
+                      false);
+    }
+    PP_QUADS_RELEASE(buffer);
+    release_writer(&writer);
+    release_positions(&narrow);
+}
+
+// A primitive is written only when it fits into all buffers, so the buffer with room for more stops
+// as well.
+static void two_buffers_one_too_small(struct stages *stages) {
+    static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
+        {0U, "SV_POSITION", 0U, 0U, 2U, 0U},
+        {0U, "COLOR", 0U, 0U, 2U, 1U},
+    };
+    static const UINT strides[2] = {8U, 8U};
+    const struct output output = {entries, 2U, strides, 2U, D3D11_SO_NO_RASTERIZED_STREAM};
+    struct writer writer;
+    ID3D11Buffer *buffers[2] = {
+        make_stream_buffer(stages, 8U * 8U),
+        make_stream_buffer(stages, 8U),
+    };
+    if (make_writer(stages, stream_recipe, NULL, &output, &writer) && buffers[0] != NULL &&
+        buffers[1] != NULL) {
+        static const UINT offsets[2] = {0U, 0U};
+        static const unsigned point[1] = {0U};
+        start_screen(stages);
+        bind_writer(stages, &writer);
+        ID3D11DeviceContext_SOSetTargets(stages->gpu.context, 2U, buffers, offsets);
+        ID3D11DeviceContext_Draw(stages->gpu.context, 3U, 0U);
+        end_positions(stages);
+        expect_numbers(stages, "the buffer with room for 8", buffers[0], point, 1U, 16U);
+        const uint32_t color[2] = {bits_of(40.0F), bits_of(200.0F)};
+        expect_buffer(stages, "the buffer with room for 1", buffers[1], color, 2U, false);
+    }
+    PP_QUADS_RELEASE(buffers[1]);
+    PP_QUADS_RELEASE(buffers[0]);
+    release_writer(&writer);
+}
+
+// The same vertex shader code with two declarations: each writes what it names.
+static void two_layouts_of_one_shader(struct stages *stages) {
+    static const D3D11_SO_DECLARATION_ENTRY color_entries[1] = {
+        {0U, "COLOR", 0U, 0U, 2U, 0U},
+    };
+    const struct output colors = {
+        color_entries, 1U, position_stride, 1U, D3D11_SO_NO_RASTERIZED_STREAM,
+    };
+    struct positions positions;
+    ID3D11GeometryShader *layout = NULL;
+    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
+    if (make_positions(stages, &positions, OUTPUT_BYTES) &&
+        make_output(stages, &stream_recipe, stream_recipe.vs, "vs_5_0", &colors, &layout) &&
+        buffer != NULL) {
+        static const unsigned numbers[8] = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U};
+        ID3D11DeviceContext *context = stages->gpu.context;
+        start_positions(stages, &positions);
+        ID3D11DeviceContext_Draw(context, 8U, 0U);
+        ID3D11DeviceContext_GSSetShader(context, layout, NULL, 0U);
+        set_target_buffer(stages, buffer, 0U);
+        ID3D11DeviceContext_Draw(context, 8U, 0U);
+        end_positions(stages);
+        expect_numbers(stages, "the positions", positions.buffer, numbers, 8U, OUTPUT_WORDS);
+        uint32_t wanted[OUTPUT_WORDS];
+        fill_words(wanted, OUTPUT_WORDS);
+        for (unsigned number = 0U; number < 8U; number++) {
+            wanted[(size_t)number * 2U] = bits_of((float)(40U + (16U * number)));
+            wanted[((size_t)number * 2U) + 1U] = bits_of(200.0F - (16.0F * (float)number));
+        }
+        expect_buffer(stages, "the colors", buffer, wanted, OUTPUT_WORDS, false);
+    }
+    PP_QUADS_RELEASE(buffer);
+    PP_QUADS_RELEASE(layout);
+    release_positions(&positions);
+}
+
+// Two points behind the four that were written before, with the offset -1.
+static void behind_the_last_write(struct stages *stages) {
+    struct writer writer;
+    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
+    if (make_writer(stages, stream_recipe, NULL, &position_output, &writer) && buffer != NULL) {
+        start_screen(stages);
+        write_points(stages, &writer, buffer, 0U, 4U, 0U);
+        write_points(stages, &writer, buffer, ~0U, 2U, 4U);
+        finish_frame(stages);
+        judge_untouched_screen(stages);
+        uint32_t wanted[OUTPUT_WORDS];
+        fill_words(wanted, OUTPUT_WORDS);
+        expect_positions(wanted, 6U, 2U);
+        expect_buffer(stages, "6 points", buffer, wanted, OUTPUT_WORDS, false);
+    }
+    PP_QUADS_RELEASE(buffer);
+    release_writer(&writer);
+}
+
+// Records two draws that go on behind what the buffer holds. The list sets all that it needs.
+static ID3D11CommandList *record_appending(struct stages *stages,
+                                           const struct positions *positions) {
+    ID3D11DeviceContext *deferred = NULL;
+    ID3D11CommandList *list = NULL;
+    if (!made(stages, "ID3D11Device::CreateDeferredContext",
+              ID3D11Device_CreateDeferredContext(stages->gpu.device, 0U, &deferred))) {
+        return NULL;
+    }
+    const UINT offset = ~0U;
+    ID3D11DeviceContext_OMSetRenderTargets(deferred, 1U, &stages->screen.target, NULL);
+    set_viewport(deferred, SIDE);
+    bind_writer_on(deferred, &positions->writer);
+    ID3D11DeviceContext_SOSetTargets(deferred, 1U, &positions->buffer, &offset);
+    ID3D11DeviceContext_Draw(deferred, 2U, 4U);
+    ID3D11DeviceContext_Draw(deferred, 1U, 6U);
+    (void)made(stages, "ID3D11DeviceContext::FinishCommandList",
+               ID3D11DeviceContext_FinishCommandList(deferred, FALSE, &list));
+    PP_QUADS_RELEASE(deferred);
+    return list;
+}
+
+// A list runs twice, with the state of the immediate context kept around it. Each run and the draw
+// after them go on where the draw before ended.
+static void from_a_command_list(struct stages *stages) {
+    static const unsigned numbers[12] = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 4U, 5U, 6U, 8U, 9U};
+    struct positions positions;
+    ID3D11CommandList *list = NULL;
+    if (make_positions(stages, &positions, OUTPUT_BYTES)) {
+        list = record_appending(stages, &positions);
+    }
+    if (list != NULL) {
+        ID3D11DeviceContext *context = stages->gpu.context;
+        start_positions(stages, &positions);
+        ID3D11DeviceContext_Draw(context, 4U, 0U);
+        ID3D11DeviceContext_ExecuteCommandList(context, list, TRUE);
+        ID3D11DeviceContext_ExecuteCommandList(context, list, TRUE);
+        ID3D11DeviceContext_Draw(context, 2U, 8U);
+        end_positions(stages);
+        expect_numbers(stages, "the draws around and in the list", positions.buffer, numbers, 12U,
+                       OUTPUT_WORDS);
+    }
+    PP_QUADS_RELEASE(list);
+    release_positions(&positions);
+}
+
+// The stream output of a pass that has no target at all.
+static void without_a_target(struct stages *stages) {
+    struct writer writer;
+    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
+    if (make_stream_writer(stages, &writer) && buffer != NULL) {
+        start_screen(stages);
+        use_target(stages, NULL, NULL, SIDE);
+        write_points(stages, &writer, buffer, 0U, 8U, 0U);
+        back_to_screen(stages);
+        finish_frame(stages);
+        judge_untouched_screen(stages);
+        uint32_t wanted[OUTPUT_WORDS];
+        fill_words(wanted, OUTPUT_WORDS);
+        expected_stream(wanted, 0U, 8U);
+        expect_buffer(stages, "8 vertices", buffer, wanted, OUTPUT_WORDS, false);
+    }
+    PP_QUADS_RELEASE(buffer);
+    release_writer(&writer);
+}
+
+// Vertices as games skin them: written with no target at all and read as vertex data in the same
+// frame.
+static void skinned_without_a_target(struct stages *stages) { draw_as_vertices(stages, false); }
+
+// The pass that has no target ends before each round, and the next one reads what this one wrote.
+static void feeding_itself_without_a_target(struct stages *stages) {
+    feed_particles(stages, false);
+}
+
+// Stream output of vertex shader code whose triangles are drawn as well: two quads of one
+// pixel.
+static void into_a_buffer_and_the_picture(struct stages *stages) {
+    static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
+        {0U, "SV_POSITION", 0U, 0U, 2U, 0U},
+        {0U, "DATA", 0U, 0U, 2U, 0U},
+    };
+    static const UINT stride[1] = {16U};
+    const struct output output = {entries, 2U, stride, 1U, 0U};
+    const struct recipe recipe = {
+        .parts = {stream_hlsl},
+        .vs = "vs_marked",
+        .ps = "ps_marked",
+        .elements = number_elements,
+        .element_count = 1U,
+    };
+    struct writer writer;
+    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
+    if (make_writer(stages, recipe, NULL, &output, &writer) && buffer != NULL) {
+        start_screen(stages);
+        bind_writer(stages, &writer);
+        ID3D11DeviceContext_IASetPrimitiveTopology(stages->gpu.context,
+                                                   D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        set_target_buffer(stages, buffer, 0U);
+        ID3D11DeviceContext_Draw(stages->gpu.context, 12U, 0U);
+        no_target_buffer(stages);
+        finish_frame(stages);
+        picture_frame(background);
+        picture_records(0U, 2U);
+        judge_screen(stages, "the drawn triangles");
+        static const unsigned corners[6] = {0U, 1U, 2U, 2U, 1U, 3U};
+        uint32_t wanted[OUTPUT_WORDS];
+        fill_words(wanted, OUTPUT_WORDS);
+        for (unsigned vertex = 0U; vertex < 12U; vertex++) {
+            const unsigned quad = vertex / 6U;
+            const unsigned corner = corners[vertex % 6U];
+            uint32_t *record = &wanted[(size_t)vertex * 4U];
+            record[0] = bits_of(((float)(8U + (4U * quad) + (corner & 1U)) / 32.0F) - 1.0F);
+            record[1] = bits_of(1.0F - ((float)(12U + (4U * quad) + (corner >> 1U)) / 32.0F));
+            record[2] = bits_of((float)(40U + (16U * quad)));
+            record[3] = bits_of(200.0F - (16.0F * (float)quad));
+        }
+        expect_buffer(stages, "the buffer", buffer, wanted, OUTPUT_WORDS, false);
+    }
+    PP_QUADS_RELEASE(buffer);
+    release_writer(&writer);
+}
+
+// DrawAuto draws as many vertices as the stream output wrote last: 30, which make five quads
+// of two triangles. A sixth quad is still in the buffer from the write before.
+static void as_many_as_were_written(struct stages *stages) {
+    const struct recipe recipe = {.parts = {stream_hlsl}, .vs = "vs_corners"};
+    struct writer writer;
+    struct pipeline reader;
+    ID3D11Buffer *buffer = make_stream_buffer(stages, 36U * STREAM_STRIDE);
+    const bool writes = make_writer(stages, recipe, NULL, &stream_output, &writer);
+    if (make_reader(stages, D3D11_INPUT_PER_VERTEX_DATA, &reader) && writes && buffer != NULL) {
+        start_screen(stages);
+        write_points(stages, &writer, buffer, 0U, 36U, 0U);
+        write_points(stages, &writer, buffer, 0U, 30U, 0U);
+        bind_records(stages, &reader, buffer, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_DrawAuto(stages->gpu.context);
+        finish_frame(stages);
+        picture_frame(background);
+        picture_records(0U, 5U);
+        judge_screen(stages, "the 5 quads that were written");
+    }
+    PP_QUADS_RELEASE(buffer);
+    release_pipeline(&reader);
+    release_writer(&writer);
+}
+
+// Waits for a query for no longer than its limit.
+static bool query_data(struct stages *stages, void *query, void *data, UINT size) {
+    const ULONGLONG start = GetTickCount64();
+    HRESULT result = S_FALSE;
+    for (;;) {
+        result = ID3D11DeviceContext_GetData(stages->gpu.context, (ID3D11Asynchronous *)query, data,
+                                             size, 0U);
+        if (result != S_FALSE || GetTickCount64() - start >= QUERY_LIMIT_MS) {
+            break;
+        }
+        (void)SwitchToThread();
+    }
+    if (result == S_FALSE) {
+        return pp_test_check(stages->run, false, "a query does not end within 10 seconds");
+    }
+    return succeeded(stages, "ID3D11DeviceContext::GetData", result);
+}
+
+// Four points between Begin and End of a query for the statistics and of a predicate.
+static void counted_points(struct stages *stages, const struct writer *writer, ID3D11Buffer *buffer,
+                           ID3D11Query *query, ID3D11Predicate *overflow) {
+    ID3D11DeviceContext_Begin(stages->gpu.context, (ID3D11Asynchronous *)query);
+    ID3D11DeviceContext_Begin(stages->gpu.context, (ID3D11Asynchronous *)overflow);
+    write_points(stages, writer, buffer, 0U, 4U, 0U);
+    ID3D11DeviceContext_End(stages->gpu.context, (ID3D11Asynchronous *)overflow);
+    ID3D11DeviceContext_End(stages->gpu.context, (ID3D11Asynchronous *)query);
+}
+
+static void expect_statistics(struct stages *stages, const char *part, ID3D11Query *query,
+                              uint32_t written) {
+    D3D11_QUERY_DATA_SO_STATISTICS statistics = {0U, 0U};
+    if (query_data(stages, query, &statistics, sizeof statistics)) {
+        const uint32_t is[2] = {
+            (uint32_t)statistics.NumPrimitivesWritten,
+            (uint32_t)statistics.PrimitivesStorageNeeded,
+        };
+        const uint32_t wanted[2] = {written, 4U};
+        expect_words(stages, part, (struct words){is, wanted, 2U, FILL, false});
+    }
+}
+
+static void expect_overflow(struct stages *stages, const char *part, ID3D11Predicate *predicate,
+                            uint32_t wanted) {
+    BOOL overflowed = FALSE;
+    if (query_data(stages, predicate, &overflowed, sizeof overflowed)) {
+        const uint32_t is = (uint32_t)overflowed;
+        expect_words(stages, part, (struct words){&is, &wanted, 1U, FILL, false});
+    }
+}
+
+// Makes the queries and predicates of the two draws. A refusal leaves the step out.
+static bool make_counters(struct stages *stages, ID3D11Query *queries[2],
+                          ID3D11Predicate *predicates[2]) {
+    const D3D11_QUERY_DESC statistics = {D3D11_QUERY_SO_STATISTICS, 0U};
+    const D3D11_QUERY_DESC overflow = {D3D11_QUERY_SO_OVERFLOW_PREDICATE, 0U};
+    for (unsigned index = 0U; index < 2U; index++) {
+        if (FAILED(ID3D11Device_CreateQuery(stages->gpu.device, &statistics, &queries[index])) ||
+            FAILED(
+                ID3D11Device_CreatePredicate(stages->gpu.device, &overflow, &predicates[index]))) {
+            say(stages, "the query or the predicate is refused");
+            stages->cannot++;
+            return false;
+        }
+    }
+    return true;
+}
+
+// The statistics and the overflow predicate of 4 points, into a buffer for them and into one for 2.
+static void what_a_query_counts(struct stages *stages) {
+    ID3D11Query *queries[2] = {NULL, NULL};
+    ID3D11Predicate *predicates[2] = {NULL, NULL};
+    const bool counters = make_counters(stages, queries, predicates);
+    struct writer writer;
+    ID3D11Buffer *buffers[2] = {
+        make_stream_buffer(stages, 4U * 8U),
+        make_stream_buffer(stages, 2U * 8U),
+    };
+    if (make_writer(stages, stream_recipe, NULL, &position_output, &writer) && counters &&
+        buffers[0] != NULL && buffers[1] != NULL) {
+        start_screen(stages);
+        counted_points(stages, &writer, buffers[0], queries[0], predicates[0]);
+        counted_points(stages, &writer, buffers[1], queries[1], predicates[1]);
+        finish_frame(stages);
+        judge_untouched_screen(stages);
+        expect_statistics(stages, "a buffer for all points", queries[0], 4U);
+        expect_statistics(stages, "a buffer for two points", queries[1], 2U);
+        expect_overflow(stages, "no overflow of the buffer for all points", predicates[0], 0U);
+        expect_overflow(stages, "overflow of the buffer for two points", predicates[1], 1U);
+    }
+    PP_QUADS_RELEASE(buffers[1]);
+    PP_QUADS_RELEASE(buffers[0]);
+    release_writer(&writer);
+    PP_QUADS_RELEASE(predicates[1]);
+    PP_QUADS_RELEASE(predicates[0]);
+    PP_QUADS_RELEASE(queries[1]);
+    PP_QUADS_RELEASE(queries[0]);
+}
+
+// The steps whose vertex shader also gives a position, and those that the old DXMT could end the
+// program in, come late.
 static void row_stream(struct stages *stages) {
     run_step(stages, "into a buffer", into_a_buffer);
     run_step(stages, "as vertices", as_vertices);
     run_step(stages, "feeding itself", feeding_itself);
+    run_step(stages, "into two buffers", into_two_buffers);
+    run_step(stages, "outputs of one register", outputs_of_one_register);
+    run_step(stages, "without strides", without_strides);
+    run_step(stages, "two draws in one binding", two_draws_in_one_binding);
+    run_step(stages, "instances", instances_behind_each_other);
+    run_step(stages, "an incomplete triangle", an_incomplete_triangle);
+    run_step(stages, "a buffer that is too small", a_buffer_too_small);
+    run_step(stages, "two buffers, one too small", two_buffers_one_too_small);
+    run_step(stages, "two layouts of one shader", two_layouts_of_one_shader);
+    run_step(stages, "behind the last write", behind_the_last_write);
+    run_step(stages, "from a command list", from_a_command_list);
+    run_step(stages, "without a target", without_a_target);
+    run_step(stages, "skinned without a target", skinned_without_a_target);
+    run_step(stages, "feeding itself without a target", feeding_itself_without_a_target);
+    run_step(stages, "as many as were written", as_many_as_were_written);
+    run_step(stages, "what a query counts", what_a_query_counts);
+    run_step(stages, "into a buffer and the picture", into_a_buffer_and_the_picture);
 }
 
 // ---- mixed ----------------------------------------------------------------------------------
@@ -3592,10 +4397,10 @@ static void gap_wire(struct stages *stages) {
     release_pipeline(&pipeline);
 }
 
-// The three depths of the row layers, written in the shader's own code. DXMT's check for a
-// geometry shader that only passes its triangles on would take this one too: it has no bindings,
-// only moves values and writes no more outputs than it reads, in the same registers. At the pin
-// that check takes no shader at all.
+// The three depths of the row layers, written in the shader's own code. A check for a geometry
+// shader that only passes its triangles on must not take this one: it has no bindings, only moves
+// values and writes into the registers that it reads, but it copies each triangle three times,
+// each with a depth of its own. gap-wire shows the same for the lines of a triangle.
 static void gap_cascades(struct stages *stages) { draw_cascades(stages, "gs_fixed_cascades"); }
 
 // One quad patch with factors of 64. Each pixel center lies midway between two of its points,
@@ -3825,9 +4630,6 @@ static void gap_points(struct stages *stages) {
     release_pipeline(&reader);
 }
 
-#define OUTPUT_WORDS 64U
-#define OUTPUT_BYTES (OUTPUT_WORDS * 4U)
-
 // A geometry shader that writes two points for each point.
 static void gap_so_geometry(struct stages *stages) {
     static const D3D11_SO_DECLARATION_ENTRY entries[1] = {{0U, "VALUE", 0U, 0U, 2U, 0U}};
@@ -3857,133 +4659,8 @@ static void gap_so_geometry(struct stages *stages) {
 }
 
 // Records of the position of the numbers 0 to count - 1 in wanted, at a distance of words.
-static void expect_positions(uint32_t *wanted, unsigned count, unsigned words) {
-    for (unsigned number = 0U; number < count; number++) {
-        uint32_t *record = &wanted[(size_t)number * words];
-        record[0] = bits_of(stream_x(number));
-        record[1] = bits_of(stream_y(number));
-    }
-}
-
-// Position and color into a buffer each.
-static void gap_so_buffers(struct stages *stages) {
-    static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
-        {0U, "SV_POSITION", 0U, 0U, 4U, 0U},
-        {0U, "COLOR", 0U, 0U, 2U, 1U},
-    };
-    static const UINT strides[2] = {24U, 16U};
-    const struct output output = {entries, 2U, strides, 2U, D3D11_SO_NO_RASTERIZED_STREAM};
-    struct writer writer;
-    ID3D11Buffer *buffers[2] = {
-        make_stream_buffer(stages, OUTPUT_BYTES),
-        make_stream_buffer(stages, OUTPUT_BYTES),
-    };
-    if (make_writer(stages, stream_recipe, NULL, &output, &writer) && buffers[0] != NULL &&
-        buffers[1] != NULL) {
-        static const UINT offsets[2] = {0U, 0U};
-        start_screen(stages);
-        bind_writer(stages, &writer);
-        ID3D11DeviceContext_SOSetTargets(stages->gpu.context, 2U, buffers, offsets);
-        ID3D11DeviceContext_Draw(stages->gpu.context, 8U, 0U);
-        no_target_buffer(stages);
-        finish_frame(stages);
-        judge_untouched_screen(stages);
-        uint32_t first[OUTPUT_WORDS];
-        uint32_t second[OUTPUT_WORDS];
-        fill_words(first, OUTPUT_WORDS);
-        fill_words(second, OUTPUT_WORDS);
-        expect_positions(first, 8U, 6U);
-        for (unsigned number = 0U; number < 8U; number++) {
-            uint32_t *position = &first[(size_t)number * 6U];
-            uint32_t *color = &second[(size_t)number * 4U];
-            position[2] = bits_of(0.0F);
-            position[3] = bits_of(1.0F);
-            color[0] = bits_of((float)(40U + (16U * number)));
-            color[1] = bits_of(200.0F - (16.0F * (float)number));
-        }
-        expect_buffer(stages, "positions in buffer 0", buffers[0], first, OUTPUT_WORDS, false);
-        expect_buffer(stages, "colors in buffer 1", buffers[1], second, OUTPUT_WORDS, false);
-    }
-    PP_QUADS_RELEASE(buffers[1]);
-    PP_QUADS_RELEASE(buffers[0]);
-    release_writer(&writer);
-}
-
-// A stream output draw of count points from number 0 with a writer, and its words.
-static void expect_written(struct stages *stages, struct writer *writer, ID3D11Buffer *buffer,
-                           UINT count, const uint32_t *wanted) {
-    start_screen(stages);
-    write_points(stages, writer, buffer, 0U, count, 0U);
-    finish_frame(stages);
-    judge_untouched_screen(stages);
-    expect_buffer(stages, "the buffer", buffer, wanted, OUTPUT_WORDS, false);
-}
-
-// Two outputs that share a register, and an entry of one component from the second on.
-static void gap_so_packed(struct stages *stages) {
-    static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
-        {0U, "SECOND", 0U, 0U, 2U, 0U},
-        {0U, "FIRST", 0U, 1U, 1U, 0U},
-    };
-    static const UINT stride[1] = {12U};
-    const struct output output = {entries, 2U, stride, 1U, D3D11_SO_NO_RASTERIZED_STREAM};
-    const struct recipe recipe = {
-        .parts = {gap_hlsl},
-        .vs = "vs_folded",
-        .elements = number_elements,
-        .element_count = 1U,
-    };
-    struct writer writer;
-    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
-    if (make_writer(stages, recipe, NULL, &output, &writer) && buffer != NULL) {
-        uint32_t wanted[OUTPUT_WORDS];
-        fill_words(wanted, OUTPUT_WORDS);
-        for (unsigned number = 0U; number < 8U; number++) {
-            uint32_t *record = &wanted[(size_t)number * 3U];
-            record[0] = bits_of((float)(100U + number));
-            record[1] = bits_of((float)(200U + number));
-            record[2] = bits_of((float)(20U + number));
-        }
-        expect_written(stages, &writer, buffer, 8U, wanted);
-    }
-    PP_QUADS_RELEASE(buffer);
-    release_writer(&writer);
-}
-
-// No strides: the entries follow each other.
-static void gap_so_strides(struct stages *stages) {
-    static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
-        {0U, "SV_POSITION", 0U, 0U, 3U, 0U},
-        {0U, "COLOR", 0U, 0U, 2U, 0U},
-    };
-    const struct output output = {entries, 2U, NULL, 0U, D3D11_SO_NO_RASTERIZED_STREAM};
-    struct writer writer;
-    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
-    if (make_writer(stages, stream_recipe, NULL, &output, &writer) && buffer != NULL) {
-        uint32_t wanted[OUTPUT_WORDS];
-        fill_words(wanted, OUTPUT_WORDS);
-        expect_positions(wanted, 8U, 5U);
-        for (unsigned number = 0U; number < 8U; number++) {
-            uint32_t *record = &wanted[(size_t)number * 5U];
-            record[2] = bits_of(0.0F);
-            record[3] = bits_of((float)(40U + (16U * number)));
-            record[4] = bits_of(200.0F - (16.0F * (float)number));
-        }
-        expect_written(stages, &writer, buffer, 8U, wanted);
-    }
-    PP_QUADS_RELEASE(buffer);
-    release_writer(&writer);
-}
-
-static const D3D11_SO_DECLARATION_ENTRY position_entries[1] = {
-    {0U, "SV_POSITION", 0U, 0U, 2U, 0U},
-};
-static const UINT position_stride[1] = {8U};
-static const struct output position_output = {
-    position_entries, 1U, position_stride, 1U, D3D11_SO_NO_RASTERIZED_STREAM,
-};
-
-// A triangle strip is written as its triangles, each in the order that keeps its winding.
+// A triangle strip is written as its triangles, each in the order that keeps its winding. DXMT
+// writes each vertex once.
 static void gap_so_strip(struct stages *stages) {
     static const unsigned order[6] = {0U, 1U, 2U, 1U, 3U, 2U};
     struct writer writer;
@@ -4008,30 +4685,6 @@ static void gap_so_strip(struct stages *stages) {
         expect_buffer(stages, "two triangles", buffer, wanted, OUTPUT_WORDS, false);
     }
     PP_QUADS_RELEASE(buffer);
-    release_writer(&writer);
-}
-
-// DrawAuto draws as many vertices as the stream output wrote last: 30, which make five quads
-// of two triangles. A sixth quad is still in the buffer from the write before.
-static void gap_so_auto(struct stages *stages) {
-    const struct recipe recipe = {.parts = {stream_hlsl}, .vs = "vs_corners"};
-    struct writer writer;
-    struct pipeline reader;
-    ID3D11Buffer *buffer = make_stream_buffer(stages, 36U * STREAM_STRIDE);
-    const bool writes = make_writer(stages, recipe, NULL, &stream_output, &writer);
-    if (make_reader(stages, D3D11_INPUT_PER_VERTEX_DATA, &reader) && writes && buffer != NULL) {
-        start_screen(stages);
-        write_points(stages, &writer, buffer, 0U, 36U, 0U);
-        write_points(stages, &writer, buffer, 0U, 30U, 0U);
-        bind_records(stages, &reader, buffer, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ID3D11DeviceContext_DrawAuto(stages->gpu.context);
-        finish_frame(stages);
-        picture_frame(background);
-        picture_records(0U, 5U);
-        judge_screen(stages, "the 5 quads that were written");
-    }
-    PP_QUADS_RELEASE(buffer);
-    release_pipeline(&reader);
     release_writer(&writer);
 }
 
@@ -4140,164 +4793,6 @@ static void gap_so_loop(struct stages *stages) {
     release_sparks(&sparks);
 }
 
-// Waits for a query for no longer than its limit.
-static bool query_data(struct stages *stages, void *query, void *data, UINT size) {
-    const ULONGLONG start = GetTickCount64();
-    HRESULT result = S_FALSE;
-    for (;;) {
-        result = ID3D11DeviceContext_GetData(stages->gpu.context, (ID3D11Asynchronous *)query, data,
-                                             size, 0U);
-        if (result != S_FALSE || GetTickCount64() - start >= QUERY_LIMIT_MS) {
-            break;
-        }
-        (void)SwitchToThread();
-    }
-    if (result == S_FALSE) {
-        return pp_test_check(stages->run, false, "a query does not end within 10 seconds");
-    }
-    return succeeded(stages, "ID3D11DeviceContext::GetData", result);
-}
-
-static void counted_points(struct stages *stages, const struct writer *writer, ID3D11Buffer *buffer,
-                           ID3D11Query *query) {
-    ID3D11DeviceContext_Begin(stages->gpu.context, (ID3D11Asynchronous *)query);
-    write_points(stages, writer, buffer, 0U, 4U, 0U);
-    ID3D11DeviceContext_End(stages->gpu.context, (ID3D11Asynchronous *)query);
-}
-
-static void expect_statistics(struct stages *stages, const char *part, ID3D11Query *query,
-                              uint32_t written) {
-    D3D11_QUERY_DATA_SO_STATISTICS statistics = {0U, 0U};
-    if (query_data(stages, query, &statistics, sizeof statistics)) {
-        const uint32_t is[2] = {
-            (uint32_t)statistics.NumPrimitivesWritten,
-            (uint32_t)statistics.PrimitivesStorageNeeded,
-        };
-        const uint32_t wanted[2] = {written, 4U};
-        expect_words(stages, part, (struct words){is, wanted, 2U, FILL, false});
-    }
-}
-
-// The statistics of 4 points, into a buffer for them and into one for 2.
-static void gap_so_query(struct stages *stages) {
-    const D3D11_QUERY_DESC description = {D3D11_QUERY_SO_STATISTICS, 0U};
-    ID3D11Query *queries[2] = {NULL, NULL};
-    for (unsigned index = 0U; index < 2U; index++) {
-        if (FAILED(ID3D11Device_CreateQuery(stages->gpu.device, &description, &queries[index]))) {
-            say(stages, "the query is refused");
-            stages->cannot++;
-            break;
-        }
-    }
-    struct writer writer;
-    ID3D11Buffer *buffers[2] = {
-        make_stream_buffer(stages, 4U * 8U),
-        make_stream_buffer(stages, 2U * 8U),
-    };
-    if (make_writer(stages, stream_recipe, NULL, &position_output, &writer) && queries[0] != NULL &&
-        queries[1] != NULL && buffers[0] != NULL && buffers[1] != NULL) {
-        start_screen(stages);
-        counted_points(stages, &writer, buffers[0], queries[0]);
-        counted_points(stages, &writer, buffers[1], queries[1]);
-        finish_frame(stages);
-        judge_untouched_screen(stages);
-        expect_statistics(stages, "a buffer for all points", queries[0], 4U);
-        expect_statistics(stages, "a buffer for two points", queries[1], 2U);
-    }
-    PP_QUADS_RELEASE(buffers[1]);
-    PP_QUADS_RELEASE(buffers[0]);
-    release_writer(&writer);
-    PP_QUADS_RELEASE(queries[1]);
-    PP_QUADS_RELEASE(queries[0]);
-}
-
-// The stream output of a pass that has no target at all.
-static void gap_so_untargeted(struct stages *stages) {
-    struct writer writer;
-    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
-    if (make_stream_writer(stages, &writer) && buffer != NULL) {
-        start_screen(stages);
-        use_target(stages, NULL, NULL, SIDE);
-        write_points(stages, &writer, buffer, 0U, 8U, 0U);
-        back_to_screen(stages);
-        finish_frame(stages);
-        judge_untouched_screen(stages);
-        uint32_t wanted[OUTPUT_WORDS];
-        fill_words(wanted, OUTPUT_WORDS);
-        expected_stream(wanted, 0U, 8U);
-        expect_buffer(stages, "8 vertices", buffer, wanted, OUTPUT_WORDS, false);
-    }
-    PP_QUADS_RELEASE(buffer);
-    release_writer(&writer);
-}
-
-// Two points behind the four that were written before, with the offset -1.
-static void gap_so_append(struct stages *stages) {
-    struct writer writer;
-    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
-    if (make_writer(stages, stream_recipe, NULL, &position_output, &writer) && buffer != NULL) {
-        start_screen(stages);
-        write_points(stages, &writer, buffer, 0U, 4U, 0U);
-        write_points(stages, &writer, buffer, ~0U, 2U, 4U);
-        finish_frame(stages);
-        judge_untouched_screen(stages);
-        uint32_t wanted[OUTPUT_WORDS];
-        fill_words(wanted, OUTPUT_WORDS);
-        expect_positions(wanted, 6U, 2U);
-        expect_buffer(stages, "6 points", buffer, wanted, OUTPUT_WORDS, false);
-    }
-    PP_QUADS_RELEASE(buffer);
-    release_writer(&writer);
-}
-
-// Stream output of vertex shader code whose triangles are drawn as well: two quads of one
-// pixel.
-static void gap_so_raster(struct stages *stages) {
-    static const D3D11_SO_DECLARATION_ENTRY entries[2] = {
-        {0U, "SV_POSITION", 0U, 0U, 2U, 0U},
-        {0U, "DATA", 0U, 0U, 2U, 0U},
-    };
-    static const UINT stride[1] = {16U};
-    const struct output output = {entries, 2U, stride, 1U, 0U};
-    const struct recipe recipe = {
-        .parts = {gap_hlsl},
-        .vs = "vs_marked",
-        .ps = "ps_marked",
-        .elements = number_elements,
-        .element_count = 1U,
-    };
-    struct writer writer;
-    ID3D11Buffer *buffer = make_stream_buffer(stages, OUTPUT_BYTES);
-    if (make_writer(stages, recipe, NULL, &output, &writer) && buffer != NULL) {
-        start_screen(stages);
-        bind_writer(stages, &writer);
-        ID3D11DeviceContext_IASetPrimitiveTopology(stages->gpu.context,
-                                                   D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        set_target_buffer(stages, buffer, 0U);
-        ID3D11DeviceContext_Draw(stages->gpu.context, 12U, 0U);
-        no_target_buffer(stages);
-        finish_frame(stages);
-        picture_frame(background);
-        picture_records(0U, 2U);
-        judge_screen(stages, "the drawn triangles");
-        static const unsigned corners[6] = {0U, 1U, 2U, 2U, 1U, 3U};
-        uint32_t wanted[OUTPUT_WORDS];
-        fill_words(wanted, OUTPUT_WORDS);
-        for (unsigned vertex = 0U; vertex < 12U; vertex++) {
-            const unsigned quad = vertex / 6U;
-            const unsigned corner = corners[vertex % 6U];
-            uint32_t *record = &wanted[(size_t)vertex * 4U];
-            record[0] = bits_of(((float)(8U + (4U * quad) + (corner & 1U)) / 32.0F) - 1.0F);
-            record[1] = bits_of(1.0F - ((float)(12U + (4U * quad) + (corner >> 1U)) / 32.0F));
-            record[2] = bits_of((float)(40U + (16U * quad)));
-            record[3] = bits_of(200.0F - (16.0F * (float)quad));
-        }
-        expect_buffer(stages, "the buffer", buffer, wanted, OUTPUT_WORDS, false);
-    }
-    PP_QUADS_RELEASE(buffer);
-    release_writer(&writer);
-}
-
 // Three vertices make no patch of four control points, so nothing is drawn.
 static void gap_short(struct stages *stages) {
     struct pipeline pipeline;
@@ -4322,8 +4817,8 @@ struct gap {
     void (*try_it)(struct stages *stages);
 };
 
-// gap-so-append and gap-so-raster come late, because they may lose a command buffer or end the
-// program, and gap-short, which may hang the GPU, comes last and runs by its name alone.
+// gap-short comes last and runs by its name alone, because a DXMT before its repair may hang
+// the GPU with it.
 static const struct gap gaps[] = {
     {"gap-wire", gap_wire},
     {"gap-cascades", gap_cascades},
@@ -4334,16 +4829,8 @@ static const struct gap gaps[] = {
     {"gap-large", gap_large},
     {"gap-points", gap_points},
     {"gap-so-geometry", gap_so_geometry},
-    {"gap-so-buffers", gap_so_buffers},
-    {"gap-so-packed", gap_so_packed},
-    {"gap-so-strides", gap_so_strides},
     {"gap-so-strip", gap_so_strip},
-    {"gap-so-auto", gap_so_auto},
     {"gap-so-loop", gap_so_loop},
-    {"gap-so-query", gap_so_query},
-    {"gap-so-untargeted", gap_so_untargeted},
-    {"gap-so-append", gap_so_append},
-    {"gap-so-raster", gap_so_raster},
     {"gap-short", gap_short},
 };
 

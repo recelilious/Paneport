@@ -125,7 +125,7 @@ internal sealed class DownloadRequests(
     }
 
     // A download goes on by itself only where its size is known, which the sign-in then says: the phone may be on a
-    // mobile connection. Without the size the player taps once more.
+    // mobile connection. Without the size the player taps once more, unless it waits in the queue already.
     private (string Note, bool GoesOn) AfterTheSignIn(uint appId)
     {
         var state = services.SteamLibrary!.Library.State;
@@ -134,11 +134,14 @@ internal sealed class DownloadRequests(
         var name = title?.Name ?? download?.Name;
         name = string.IsNullOrWhiteSpace(name) ? LibraryTexts.SteamApp(appId) : name;
         var isUpdate = download?.IsUpdate ?? (title is not null && ShelfRowViewModel.IsOnDevice(title));
-        var bytes = download is not null ? download.TotalBytes - download.WrittenBytes : isUpdate ? null : title?.Size;
-        return bytes is { } left
-            ? (isUpdate
-                ? SignInTexts.ThenUpdates(name, LibraryText.Size(Math.Max(0, left)))
-                : SignInTexts.ThenDownloads(name, LibraryText.Size(Math.Max(0, left))), true)
+        if ((download?.TotalBytes - download?.WrittenBytes ?? (isUpdate ? null : title?.Size)) is { } left)
+        {
+            var size = LibraryText.Size(Math.Max(0, left));
+            return (isUpdate ? SignInTexts.ThenUpdates(name, size) : SignInTexts.ThenDownloads(name, size), true);
+        }
+
+        return download is { Status: InstallStatus.Queued or InstallStatus.Downloading }
+            ? (isUpdate ? SignInTexts.ThenUpdates(name) : SignInTexts.ThenDownloads(name), true)
             : (isUpdate ? SignInTexts.ToUpdate(name) : SignInTexts.ToDownload(name), false);
     }
 

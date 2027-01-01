@@ -211,12 +211,15 @@
 //                      after each; with "drawable" every picture has that size, in the place of
 //                      the sizes of the script. "close", with "display", presses Alt+F4 for
 //                      closing.exe, which then ends by itself; it goes with none of "resize",
-//                      "image" and "audio". "gamecheck", with "display", plays the script of the
-//                      check program into gamecheck_test.exe --lit and ends it as "sequence" does.
-//                      "gamecheck_product" and "gamecheck_quit", with "display" and "audio" as
-//                      "unchecked", play into gamecheck.exe as it ships, whose lines beginning
-//                      with "gamecheck: " the steps wait for: a key, a button, a move and Alt+F4,
-//                      or Alt+F4 alone
+//                      "image" and "audio". "screen_sizes", with "display", plays touches into
+//                      screen_sizes.exe, which switches the monitor to other sizes, and compares
+//                      the picture as "window" does; its script is for a monitor of 2622x1206
+//                      pixels, and it goes with no "drawable". "gamecheck", with "display", plays
+//                      the script of the check program into gamecheck_test.exe --lit and ends it as
+//                      "sequence" does. "gamecheck_product" and "gamecheck_quit", with "display"
+//                      and "audio" as "unchecked", play into gamecheck.exe as it ships, whose lines
+//                      beginning with "gamecheck: " the steps wait for: a key, a button, a move and
+//                      Alt+F4, or Alt+F4 alone
 //   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and
 //                      "runs" of 2 or more, and without "environment": "captured" or "dev_null"
 //                      makes every run start the program as the app on a device does, so far as the
@@ -455,6 +458,9 @@ typedef enum pp_case_input_t {
     // "window": the touches of input_script.h into small_window.exe, whose window covers a part of
     // the monitor, with a check of the picture in the layer after each.
     PP_CASE_INPUT_WINDOW,
+    // "screen_sizes": the touches of input_script.h into screen_sizes.exe, which switches the
+    // monitor to other sizes, with a check of the picture in the layer after each.
+    PP_CASE_INPUT_SCREEN_SIZES,
     // "close": the Alt+F4 of input_script.h into closing.exe, which ends by itself after it.
     PP_CASE_INPUT_CLOSE,
     // "gamecheck": the script of the check program, for gamecheck_test.exe --lit.

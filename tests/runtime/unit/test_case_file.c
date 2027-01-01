@@ -956,9 +956,10 @@ static void input_member(void) {
                    "\"height\": 6, \"scale\": 1, \"refresh_rate\": 60}, " PP_TAIL_PROGRAM,
                    display);
     refused(text, "does not go with \"resize\"");
-    refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
-            "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\", \"window\", "
-            "\"close\", \"gamecheck\", \"gamecheck_product\" or \"gamecheck_quit\"");
+    refused(
+        "{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
+        "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\", \"window\", "
+        "\"screen_sizes\", \"close\", \"gamecheck\", \"gamecheck_product\" or \"gamecheck_quit\"");
     // The scripts of the check program need the display. Those for the program as it ships wait
     // for its line about the sound, so they need the capture back end and check nothing of it.
     static const struct {
@@ -998,6 +999,16 @@ static void input_member(void) {
     PP_CHECK_EQUAL(result.drawable_width, 1024U);
     pp_case_free(&result);
     refused("{\"program\": \"a.exe\", \"input\": \"window\", " PP_TAIL_PROGRAM,
+            "needs \"display\"");
+
+    // The touches of screen_sizes.exe go with the display too.
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"screen_sizes\", %s" PP_TAIL_PROGRAM,
+                   display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_SCREEN_SIZES);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"input\": \"screen_sizes\", " PP_TAIL_PROGRAM,
             "needs \"display\"");
 
     // The close of closing.exe goes with the display alone.

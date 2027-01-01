@@ -4,6 +4,7 @@
 using System.Globalization;
 
 using Paneport.Core.Downloads;
+using Paneport.Core.Library;
 
 namespace Paneport.Core.Texts;
 
@@ -52,8 +53,29 @@ public static class DownloadTexts
         string.Create(CultureInfo.InvariantCulture, $"{percent}%, {count} more waiting"),
         string.Create(CultureInfo.InvariantCulture, $"{percent}%，还有 {count} 个在排队"));
 
-    /// <summary>The download waits for Steam.</summary>
+    /// <summary>The download waits for Steam's servers, which do not answer.</summary>
     public static string WaitingForSteam => UiLanguage.Pick("Waiting for Steam", "正在等 Steam");
+
+    /// <summary>The download waits for a sign-in, because none is kept any more.</summary>
+    public static string SignInAgain => UiLanguage.Pick("Sign in to Steam again", "要重新登录 Steam");
+
+    /// <summary>The same on the title's page, whose button opens the sign-in.</summary>
+    public static string SignInToGoOn => UiLanguage.Pick(
+        "Sign in to Steam again, and the download goes on.",
+        "要重新登录 Steam，登录后会接着下载。");
+
+    /// <summary>The same for an update.</summary>
+    public static string SignInToGoOnUpdating => UiLanguage.Pick(
+        "Sign in to Steam again, and the update goes on.",
+        "要重新登录 Steam，登录后会接着更新。");
+
+    /// <summary>The download waits for a connection, and nothing tries to connect any more.</summary>
+    public static string SteamOutOfReach => UiLanguage.Pick("Cannot reach Steam", "连不上 Steam");
+
+    /// <summary>What a screen reader says for the button that opens the sign-in for a download.</summary>
+    public static string SignInFor(string name) => UiLanguage.Pick(
+        $"Sign in to Steam for the download of {name}",
+        $"登录 Steam，接着下载 {name}");
 
     /// <summary>Nobody is signed in.</summary>
     public static string SignedOut => UiLanguage.Pick("Signed out of Steam", "已退出 Steam 登录");
@@ -191,6 +213,15 @@ public static class DownloadTexts
 
     /// <summary>The heading of the alert after a download could not be paused, moved or cancelled.</summary>
     public static string NotChangedTitle => UiLanguage.Pick("The download was not changed", "没能改动这个下载");
+
+    /// <summary>What a download says while it waits for the session, or an empty text where it waits for nothing of it.</summary>
+    public static string WaitingFor(DownloadWait wait) => wait switch
+    {
+        DownloadWait.Connection => LibraryTexts.ConnectingToSteam,
+        DownloadWait.NewTry => SteamOutOfReach,
+        DownloadWait.SignIn => SignInAgain,
+        _ => string.Empty,
+    };
 
     /// <summary>
     /// What a stopped download says after a restart, from the reason that its folder keeps. The

@@ -52,4 +52,42 @@ public sealed record LocaleOption
     /// <returns>The supported locale with that tag, or null when there is none.</returns>
     public static LocaleOption? Find(string? tag) =>
         Supported.FirstOrDefault(option => string.Equals(option.Tag, tag, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Finds the supported locale that stands for a language tag of the phone, such as <c>zh-Hans-AU</c> or
+    /// <c>es-419</c>.
+    /// </summary>
+    /// <param name="phoneTag">The tag as iOS writes it; case does not matter.</param>
+    /// <returns>The supported locale, or null where the app offers none in that language.</returns>
+    public static LocaleOption? ForPhone(string? phoneTag)
+    {
+        if (string.IsNullOrWhiteSpace(phoneTag))
+        {
+            return null;
+        }
+
+        var parts = phoneTag.Trim().Replace('_', '-').Split('-');
+        var language = parts[0].ToUpperInvariant();
+        bool has(string wanted) => parts.Skip(1).Contains(wanted, StringComparer.OrdinalIgnoreCase);
+
+        // The script says which Chinese it is before the region does: an iPhone in Hong Kong can have
+        // simplified Chinese. Cantonese is not in the list, but is written as Chinese is, and a zip archive's
+        // names are read that way too.
+        if (language is "ZH" or "YUE")
+        {
+            var traditional = has("Hant") || (!has("Hans") && (has("TW") || has("HK") || has("MO")));
+            return Find(traditional ? "zh-TW" : "zh-CN");
+        }
+
+        // Every English has the same code page, so an English that the list does not name would gain nothing by
+        // another region.
+        if (language == "EN")
+        {
+            return Find(has("GB") ? "en-GB" : "en-US");
+        }
+
+        // Of every other language the list has one region at most, which stands for all of them.
+        return Supported.FirstOrDefault(
+            option => option.Tag.StartsWith(parts[0] + "-", StringComparison.OrdinalIgnoreCase));
+    }
 }

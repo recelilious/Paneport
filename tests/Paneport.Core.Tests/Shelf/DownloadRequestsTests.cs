@@ -93,6 +93,83 @@ public sealed class DownloadRequestsTests
         Assert.Equal([$"install {Id}"], Library.Calls);
     }
 
+    // The download waits in the queue, and Steam refused the sign-in that was kept. It goes on however much is known of
+    // its size: the player asked for it before.
+    [Theory]
+    [InlineData(FrameTabKind.Library, false, true, "Once you are signed in, Paneport downloads Harbor Lights (4.9 GB).")]
+    [InlineData(FrameTabKind.Downloads, false, true, "Once you are signed in, Paneport downloads Harbor Lights (4.9 GB).")]
+    [InlineData(FrameTabKind.Downloads, true, true, "Once you are signed in, Paneport updates Harbor Lights (4.9 GB).")]
+    [InlineData(FrameTabKind.Downloads, false, false, "Once you are signed in, Paneport downloads Harbor Lights (8.1 GB).")]
+    [InlineData(FrameTabKind.Downloads, true, false, "Once you are signed in, Paneport updates Harbor Lights.")]
+    public void ADownloadInTheQueueThatNeedsASignInLeadsToItAndGoesOn(
+        FrameTabKind tab, bool update, bool isPlanned, string note)
+    {
+        Library.InstallAnswer = Lacks(SteamNeed.SignIn);
+        Run(() => _fixture.SelectAsync(tab));
+        PublishWaiting(DownloadWait.SignIn, update, isPlanned);
+
+        End(Begin(tab == FrameTabKind.Downloads ? Item.RunCommand : Row.RunCommand));
+        Assert.Equal(note, Assert.IsType<SignInViewModel>(Top).Note);
+        SignIn(InstallAnswer.Accepted);
+
+        Assert.Equal((tab, 1), (_fixture.Frame.SelectedTab, _fixture.Frame.SelectedPages.Pages.Count));
+        Assert.Equal([$"resume {Id}", $"resume {Id}"], Library.Calls);
+        Assert.Equal("", Alert.Sentence);
+    }
+
+    // Its list may be forgotten as well, so that nothing tells the size.
+    [Fact]
+    public void ADownloadInTheQueueOfNoKnownSizeStillGoesOnAfterTheSignIn()
+    {
+        Library.InstallAnswer = Lacks(SteamNeed.SignIn);
+        Run(() => _fixture.SelectAsync(FrameTabKind.Downloads));
+        _fixture.Publish(
+            [],
+            SteamSamples.Waiting(
+                SteamSamples.Download(Id, Name, InstallStatus.Queued, 0) with { TotalBytes = null }, DownloadWait.SignIn));
+
+        End(Begin(Item.RunCommand));
+        Assert.Equal("Once you are signed in, Paneport downloads Harbor Lights.", Assert.IsType<SignInViewModel>(Top).Note);
+        SignIn(InstallAnswer.Accepted);
+
+        Assert.Equal([$"resume {Id}", $"resume {Id}"], Library.Calls);
+    }
+
+    // Nothing else connects again while the app is open.
+    [Theory]
+    [InlineData(FrameTabKind.Library)]
+    [InlineData(FrameTabKind.Downloads)]
+    public void ADownloadInTheQueueThatCannotReachSteamHasItConnectedAgain(FrameTabKind tab)
+    {
+        Steam.Status = new(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
+        Library.InstallAnswer = InstallAnswer.Accepted with { Needs = SteamNeed.Connection };
+        Run(() => _fixture.SelectAsync(tab));
+        PublishWaiting(DownloadWait.NewTry);
+
+        End(Begin(tab == FrameTabKind.Downloads ? Item.RunCommand : Row.RunCommand));
+
+        Assert.Equal((1, "", 1), (Steam.ResumeCalls, Alert.Sentence, _fixture.Frame.SelectedPages.Pages.Count));
+        Assert.Equal([$"resume {Id}"], Library.Calls);
+    }
+
+    [Fact]
+    public void ThePageOfADownloadInTheQueueLeadsToTheSignInAndBack()
+    {
+        Library.InstallAnswer = Lacks(SteamNeed.SignIn);
+        PublishWaiting(DownloadWait.SignIn);
+        End(Begin(Row.OpenCommand));
+        var page = Assert.IsType<TitlePageViewModel>(Top);
+
+        End(Begin(page.ActCommand));
+        Assert.Equal(
+            "Once you are signed in, Paneport downloads Harbor Lights (4.9 GB).",
+            Assert.IsType<SignInViewModel>(Top).Note);
+        SignIn(InstallAnswer.Accepted);
+
+        Assert.Same(page, Top);
+        Assert.Equal([$"resume {Id}", $"resume {Id}"], Library.Calls);
+    }
+
     // The attempt can still end well after the player turned away from it.
     [Fact]
     public void ASignInThatIsLeftTakesTheTapWithIt()
@@ -320,6 +397,18 @@ public sealed class DownloadRequestsTests
     }
 
     private static InstallAnswer Lacks(SteamNeed need) => InstallAnswer.Refused("Made-up refusal.") with { Needs = need };
+
+    // The title has a download in the queue that waits for this. The size of one is known once it was planned.
+    private void PublishWaiting(DownloadWait wait, bool update = false, bool isPlanned = true)
+    {
+        var title = update ? SteamSamples.Installed(Id, Name) with { IsUpdatePending = true } : Absent;
+        var progress = isPlanned ? 0.4 : 0;
+        var download = SteamSamples.Download(Id, Name, InstallStatus.Queued, progress);
+        _fixture.Publish(
+            [title with { Install = InstallState.Queued(progress) }],
+            SteamSamples.Waiting(
+                download with { IsUpdate = update, TotalBytes = isPlanned ? download.TotalBytes : null }, wait));
+    }
 
     // Begins a tap in this tab on a title that offers this.
     private Task Tap(FrameTabKind tab, ShelfAction action)

@@ -98,6 +98,13 @@ internal sealed class GameFixture : IDisposable
         return id;
     }
 
+    // The game that runs presents its first frame, and the monitor reads it.
+    public void ShowPicture()
+    {
+        Frames.Present(10);
+        Monitor.Tick();
+    }
+
     // Makes the Steam side answer Direct for the title, whose entries the test wrote.
     public Task PrepareSteamDirectAsync(uint appId) => Steam.SetDirectAsync(appId, Workspace.Compat, InstallFolderOf(appId));
 

@@ -58,6 +58,26 @@ public sealed class TitleControlPresetsTests : IDisposable
         }
     }
 
+    // Buttons on the screen are away, or send a gamepad, where a finger always has to be the mouse, so that it has to
+    // click by itself there and only there.
+    [Theory]
+    [InlineData(MouseMovement.Direct, true, MouseClicks.TapAndHold)]
+    [InlineData(MouseMovement.Trackpad, true, MouseClicks.TapAndHold)]
+    [InlineData(MouseMovement.Look, true, MouseClicks.TapAndHold)]
+    [InlineData(MouseMovement.Look, false, MouseClicks.ControlsOnly)]
+    public void AMouseThatOnlyButtonsClickIsClickedByTapsWhereAFingerHasToBeIt(
+        MouseMovement movement, bool isAlwaysMouse, MouseClicks expected)
+    {
+        var preset = ShippedPresets.Find(ShippedPresets.Shooter)! with
+        {
+            Mouse = new PresetMouse { Movement = movement, Clicks = MouseClicks.ControlsOnly },
+        };
+
+        var mouse = preset.TouchMouseFor(hasSwitch: false, isDisabled: false, isAlwaysMouse);
+
+        Assert.Equal((movement, expected, true), (mouse.Movement, mouse.Clicks, mouse.ClicksFit));
+    }
+
     [Fact]
     public async Task WithoutASettingTheShippedOnesApply()
     {

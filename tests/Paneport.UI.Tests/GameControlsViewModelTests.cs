@@ -288,6 +288,7 @@ public sealed class GameControlsViewModelTests
         var (router, keyboard) = Keyboard(game);
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard, Kept(game));
         await game.Controller.LaunchAsync(id, Token);
+        game.ShowPicture();
         Assert.Equal(MouseMovement.Off, router.TouchMouse.Movement);
 
         keyboard.Open();
@@ -326,6 +327,7 @@ public sealed class GameControlsViewModelTests
         var (router, keyboard) = Keyboard(game);
         using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard, Kept(game));
         await game.Controller.LaunchAsync(id, Token);
+        game.ShowPicture();
         (MouseMovement, MouseClicks) reaching() => (router.TouchMouse.Movement, router.TouchMouse.Clicks);
         var (none, mouse) = ((MouseMovement.Off, MouseClicks.ControlsOnly), (MouseMovement.Direct, MouseClicks.TapAndHold));
         Assert.Equal(none, reaching());
@@ -337,6 +339,94 @@ public sealed class GameControlsViewModelTests
 
         router.ShowsOnScreenGamepad = false;
         Assert.Equal(mouse, reaching());
+    }
+
+    // A game that fails at its start shows a message box, which a finger has to be able to answer. The switch is
+    // the player's all along, and the one notice of it is not used up meanwhile.
+    [AvaloniaFact]
+    public async Task UntilTheFirstPictureAFingerIsTheMouseWhateverTheSwitchSays()
+    {
+        using var game = new GameFixture();
+        using var overlay = Overlay(game);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+        (MouseMovement, MouseClicks) reaching() => (game.Input.TouchMouse.Movement, game.Input.TouchMouse.Clicks);
+        Tick(game, 120);
+        Assert.Equal((MouseMovement.Direct, MouseClicks.TapAndHold), reaching());
+        overlay.OpenMenuCommand.Execute(null);
+        Assert.True(overlay.Menu.NoMouse().IsOn);
+        overlay.Menu.Resume.Command.Execute(null);
+
+        game.Input.TouchThePictureWithoutEffect();
+
+        Assert.Empty(overlay.NoticeText);
+        Assert.NotEqual(true, game.Fakes.Settings.Saved?.TouchMouseExplained);
+
+        game.ShowPicture();
+
+        Assert.Equal((MouseMovement.Off, MouseClicks.ControlsOnly), reaching());
+        game.Input.TouchThePictureWithoutEffect();
+        Assert.Equal(Explained, overlay.NoticeText);
+    }
+
+    // Where the presents cannot be read, nobody knows whether there was a picture, and the switch counts as it
+    // does after one.
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhereNobodyCanTellWhetherAPictureCameTheSwitchCounts(bool fromTheStart)
+    {
+        using var game = new GameFixture();
+        using var overlay = Overlay(game);
+        game.Frames.Failure = fromTheStart ? "SystemFailure" : null;
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+        Assert.Equal(fromTheStart ? MouseMovement.Off : MouseMovement.Direct, game.Input.TouchMouse.Movement);
+
+        game.Frames.Failure = "SystemFailure";
+        Tick(game, 1);
+
+        Assert.Equal(MouseMovement.Off, game.Input.TouchMouse.Movement);
+    }
+
+    // The press of a finger that is down when the first picture comes: its next report, however it reads, finds the
+    // picture's mouse off and lets the button go.
+    [AvaloniaTheory]
+    [InlineData(TouchPhase.Moved)]
+    [InlineData(TouchPhase.Ended)]
+    [InlineData(TouchPhase.Cancelled)]
+    public async Task AButtonThatAFingerHoldsAsTheFirstPictureComesIsNotLeftDown(TouchPhase next)
+    {
+        using var game = new GameFixture();
+        var sink = new Sink();
+        var (router, keyboard) = Keyboard(game, sink);
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, router, keyboard, Kept(game));
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+        var view = new PadRect(0, 0, 800, 400);
+        var touches = new TouchToMouse(
+            router, view, view, router.TouchMouse, game.Fakes.Time, (_, _) => new GameOverlayKeyboardTests.NoTimer());
+
+        // As the head does it: each report is taken with what the router has then.
+        void touch(long finger, TouchPhase phase, double x)
+        {
+            touches.Mouse = router.TouchMouse;
+            touches.OnTouch(new TouchSample(finger, TouchOwner.GameView, phase, x, 200, 0));
+        }
+
+        uint[] buttons() =>
+            [.. sink.Events.Where(one => one.Kind == InputEventKind.MouseButton).Select(one => one.State)];
+
+        // A drag, which holds the left button.
+        touch(1, TouchPhase.Began, 100);
+        touch(1, TouchPhase.Moved, 200);
+        Assert.Equal([1u], buttons());
+
+        game.ShowPicture();
+        touch(1, next, 220);
+
+        Assert.Equal([1u, 0u], buttons());
+        touch(1, TouchPhase.Ended, 220);
+        touch(2, TouchPhase.Began, 300);
+        touch(2, TouchPhase.Ended, 300);
+        Assert.Equal([1u, 0u], buttons());
     }
 
     // What the controls send says whether there is the switch, and not their kind.
@@ -392,6 +482,7 @@ public sealed class GameControlsViewModelTests
             Token);
         using var overlay = Overlay(game);
         await game.Controller.LaunchAsync(id, Token);
+        game.ShowPicture();
         Assert.Equal(MouseMovement.Direct, game.Input.TouchMouse.Movement);
         overlay.OpenMenuCommand.Execute(null);
         Assert.False(overlay.Menu.NoMouse().IsOn);
@@ -468,6 +559,7 @@ public sealed class GameControlsViewModelTests
         using var game = new GameFixture();
         using var overlay = Overlay(game);
         await game.Controller.LaunchAsync(await game.PlayableAsync(), Token);
+        game.ShowPicture();
 
         game.Input.TouchThePictureWithoutEffect();
 
@@ -587,6 +679,7 @@ public sealed class GameControlsViewModelTests
         await UseKeysAsync(game, id);
         using var overlay = Overlay(game);
         await game.Controller.LaunchAsync(id, Token);
+        game.ShowPicture();
         overlay.OpenMenuCommand.Execute(null);
         Assert.DoesNotContain(overlay.Menu.Rows, row => row.Name == "Disable the touch mouse");
         Assert.Equal(MouseMovement.Direct, game.Input.TouchMouse.Movement);
@@ -776,10 +869,11 @@ public sealed class GameControlsViewModelTests
         new(game.Controller, game.Monitor, game.Input, kept: Kept(game));
 
     // The app's keyboard needs the router, which then is the overlay's input too.
-    private static (GameInputRouter Router, GameKeyboard Keyboard) Keyboard(GameFixture game)
+    private static (GameInputRouter Router, GameKeyboard Keyboard) Keyboard(GameFixture game, IInputSink? sink = null)
     {
         static IDisposable never(TimeSpan delay, Action action) => new GameOverlayKeyboardTests.NoTimer();
-        var router = new GameInputRouter(new GameOverlayKeyboardTests.NoSink(), game.Fakes.Time, never) { IsActive = true };
+        sink ??= new GameOverlayKeyboardTests.NoSink();
+        var router = new GameInputRouter(sink, game.Fakes.Time, never) { IsActive = true };
         return (router, new GameKeyboard(router, game.Fakes.Time, never));
     }
 
@@ -830,5 +924,12 @@ public sealed class GameControlsViewModelTests
             Assert.True(tries < 3000, "The change never arrived.");
             await Task.Delay(10, Token);
         }
+    }
+
+    private sealed class Sink : IInputSink
+    {
+        public List<InputEvent> Events { get; } = [];
+
+        public void Submit(ReadOnlySpan<InputEvent> events) => Events.AddRange(events.ToArray());
     }
 }

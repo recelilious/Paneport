@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.11 |
-| Date | 2026-12-31 |
+| Version | 1.12 |
+| Date | 2027-01-01 |
 | Owner | recelilious |
 
 This contract defines where per-title settings and test results live, their format, and the rules for changing them.
@@ -131,7 +131,7 @@ A control preset says what stands on the screen while a title runs, what each co
 - **Limits.** A preset has at most 40 controls and 8 macros. A macro has at most 32 steps, and one run of it takes at most 10 seconds. Every number has a range, and the name and every label a greatest length. The app checks all of this whenever it reads a preset.
 - **The shortest press.** A key or button that a preset presses stays down for at least 50 ms, unless everything is let go. A repeat and a macro also keep it up for at least 50 ms before the next press. So a game that looks at its input 24 times a second sees every press and every pause.
 - **Macros and online games.** Where the user makes a macro, the app says that some online games do not allow them.
-- **The mouse by touch.** While a preset sends gamepad input alone, the user can turn the touch mouse off and on (`touchMouse`). Until something else is set, it is off for the kind `gamepad` and on for the kind `keyboardMouse`. While the app's keyboard is open, or while the user has turned the on-screen controls off, a touch on the picture is the mouse whatever `touchMouse` says.
+- **The mouse by touch.** While a preset sends gamepad input alone, the user can turn the touch mouse off and on (`touchMouse`). Until something else is set, it is off for the kind `gamepad` and on for the kind `keyboardMouse`. While the app's keyboard is open, while the user has turned the on-screen controls off, or as long as the title has shown no picture yet, a touch on the picture is the mouse whatever `touchMouse` says.
 - **A preset as text.** The user can copy a preset as one text and paste it on another device. The text begins with the version of its form and holds a check sum, and the same preset always gives the same text. It is scrambled so that it is copied as one piece. That is no encryption, and the app never calls it one.
 - **A pasted text is untrusted.** The app reads at most 4,000 characters. It takes a preset in only when it knows the version, the check sum is right, it knows every part, and every number lies in its range. Otherwise it refuses the whole text and changes nothing. Before the user decides, the app shows how the preset looks and what its macros press.
 - **Privacy.** A preset leaves the device only in a text that the user copies, or in the user's own backup. No log holds a key that was pressed, a text that was typed, or the name that the user gave a preset.
@@ -154,3 +154,4 @@ A control preset says what stands on the screen while a title runs, what each co
 | 1.9 | 2026-12-31 | Accepted by recelilious, together with C-0007 1.8. Comes from recelilious's decision of 2026-12-31 that a game from Steam with the Steam API in its files may be tried on the phone without Steam. Section 1: where the values from Steam's data lie, that a reviewed `ceg` of `no` never wins over the file flag of an installed manifest, and what holds when the device runs another program than the reviewed one, now that a computed `ceg` can be `no`. Section 2: the field `withoutSteam`. Section 5: which program starts a Steam title without a bundled entry, the start without Steam, and that what the app takes from Steam's data never enters `compat/`. The launch rule does not change. |
 | 1.10 | 2026-12-31 | Accepted by recelilious. Comes from recelilious's wishes of 2026-12-31 for the controls in a game. Section 7: the size, the place and the shape of the picture beside the controls, and the button of the menu, which a preset can move but not take away. |
 | 1.11 | 2026-12-31 | Accepted by recelilious, together with C-0007 1.9. Comes from recelilious's request of 2026-12-31 to let the player start a game and look at the error afterwards, instead of refusing the start. Section 5: a Steam title may be started without Steam whatever sends it to the Dock path; the user may choose its program; on the device a `local-` title is refused only when `steamApi` is true. The user's `ceg` declaration (1.2) goes away, in sections 1, 2 and 5. The rule for the reviewed files in `compat/titles/` stays as it was. |
+| 1.12 | 2027-01-01 | Accepted by recelilious. A title that fails at its start shows a message box of Windows, which a touch could not answer beside the controls of a gamepad. Section 7: as long as the title has shown no picture yet, a touch on the picture is the mouse. |

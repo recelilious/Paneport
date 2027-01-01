@@ -9,7 +9,6 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
-using Paneport.Core.Settings;
 
 namespace Paneport.Core.ViewModels.Shelf;
 
@@ -78,6 +77,9 @@ public sealed partial class FileDesk : ObservableObject
     internal FileManager Manager { get; }
 
     internal IFilePages Pages { get; }
+
+    // Opens the page of a Steam title on the tab that the player is on; null where there is none.
+    internal Func<uint, CancellationToken, Task>? OpenTitle { get; init; }
 
     // The folder that the held entries lie in.
     private FileLocation? HeldFrom { get; set; }
@@ -305,9 +307,11 @@ public sealed partial class FileDesk : ObservableObject
         }
     }
 
-    // The language of the user's programs, whose code page reads the old names of an archive, if it has one.
-    internal async Task<string> ProgramLanguageAsync() =>
-        (await _defaults.LoadAsync(CancellationToken.None)).Play?.Locale ?? AppSettings.Default.Locale;
+    // The language that the user chose for the programs, whose code page reads the old names of an archive,
+    // if it has one. With none chosen the programs take the phone's, by which the file manager reads them
+    // anyway.
+    internal async Task<string?> ProgramLanguageAsync() =>
+        (await _defaults.LoadAsync(CancellationToken.None)).Play?.Locale;
 
     // What is not where it was leaves the desk.
     internal async Task PruneAsync()

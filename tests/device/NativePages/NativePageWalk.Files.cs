@@ -12,7 +12,8 @@ namespace Paneport.DeviceTest.NativePages;
 
 // The walk of the file manager: folders are opened, one is made and renamed, a file is copied into it with both
 // answers about its name, moved back, deleted with no and with yes, an archive is unpacked, and two entries are
-// ticked, with which the tab bar goes and comes back.
+// ticked, with which the tab bar goes and comes back. Then the folder of a title whose update is not finished leads
+// to the title's page and back.
 internal sealed partial class NativePageWalk
 {
     private const string MadeName = "Walk box";
@@ -73,10 +74,43 @@ internal sealed partial class NativePageWalk
         Run(SampleFiles.Archive, FileTexts.UnzipHere);
         await UntilAsync(() => Count(before + 1) ?? FolderDiffers(), "The unpacked archive");
         await TickAndBackAsync();
+        await OpenThePageOfABusyTitleAsync();
         if (_differences > 0)
         {
             throw Differs();
         }
+    }
+
+    // The button stands below the rows while the update is there. It opens the title's page in this tab, and the way
+    // back reads the folder again.
+    private async Task OpenThePageOfABusyTitleAsync()
+    {
+        Navigation().PopViewController(true);
+        await UntilAsync(() => PagesDiffer(1) ?? PlacesDiffer(), "The places after Imported");
+        TapPlace(FileTexts.ProgramFolders);
+        await UntilAsync(
+            () => PagesDiffer(2)
+                ?? (frame.SelectedPages.Top is FileTitlesPageViewModel { Groups.Count: > 0 }
+                    ? null
+                    : "no program shows"),
+            "The folders of the programs");
+        TapPlace(SampleTitles.First);
+        await UntilAsync(() => PagesDiffer(3) ?? NoteDiffers(busy: false) ?? FolderDiffers(), "The folder of a title");
+        var start = steam.State;
+        steam.Publish(SampleTitles.WithAPausedUpdate(start));
+        await UntilAsync(
+            () => NoteDiffers(busy: true) ?? FolderDiffers(), "The folder of a title whose update is not finished");
+        ButtonsIn(Note()!).First().SendActionForControlEvents(UIControlEvent.TouchUpInside);
+        await UntilAsync(
+            () => PagesDiffer(4)
+                ?? (TitlePage() is { Action: TitleAction.Resume } page && page.Header == SampleTitles.First
+                    ? TextsDiffer(Page()!.View!, [page.Header, page.ActionText, page.Line])
+                    : "another page opened"),
+            "The title's page from its folder");
+        steam.Publish(start);
+        await GoBackAsync();
+        await UntilAsync(
+            () => PagesDiffer(3) ?? NoteDiffers(busy: false) ?? FolderDiffers(), "The folder without a note");
     }
 
     private async Task TickAndBackAsync()
@@ -164,6 +198,24 @@ internal sealed partial class NativePageWalk
         return null;
     }
 
+    private FolderNoteView? Note()
+    {
+        using var first = NSIndexPath.FromItemSection(0, 0);
+        return ListOf(Page()!.View!)!.GetSupplementaryView(UICollectionElementKindSectionKey.Footer, first)
+            as FolderNoteView;
+    }
+
+    // What stands below the rows while the title has a download, and nothing without one.
+    private string? NoteDiffers(bool busy)
+    {
+        var (page, note) = (Folder(), Note());
+        return page.NoteButton is not null != busy ? $"the folder says \"{page.Note}\""
+            : !busy ? (note is null ? null : "a note still shows")
+            : note is null ? "no note shows"
+            : ButtonsIn(note).Count() != 1 ? "the note has no button"
+            : TextsDiffer(note, [page.Note, page.NoteButton!.Text]) ?? ButtonsDiffer(note) ?? CellHeights.WrongIn(note);
+    }
+
     private string? Has(string name) =>
         Folder().Entries.Any(entry => entry.Name == name) ? null : $"there is no {name}";
 
@@ -174,7 +226,7 @@ internal sealed partial class NativePageWalk
 
     private void TapPlace(string name)
     {
-        var places = (FilePlacesPageViewModel)frame.SelectedPages.Top;
+        var places = (RowsPageViewModel)frame.SelectedPages.Top;
         var row = places.Groups[0].Rows.Select((found, index) => (found, index))
             .First(pair => pair.found.Name == name).index;
         var list = ListOf(Page()!.View!)!;

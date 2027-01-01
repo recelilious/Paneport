@@ -81,6 +81,15 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 | `4f9a81a1` | win32u: Keep two Latin letters as wide as a Chinese one under a requested width. |
 | `14de3239` | win32u: Report the own charset of a font that lacks the session's code page. |
 
+**The Wine fork for the usual full-screen sizes (S8.4.9).** Two commits on `paneport/S8.4.9`, on `14de3239`, change the display driver `dlls/wineios.drv` alone; why, [display-driver.md](display-driver.md) sections 3 and 6 say. The pointer `external/Paneport-wine` moves to `e5506753`, the branch's tip.
+
+| Commit | Subject |
+|---|---|
+| `18fc52b5` | wineios.drv: Offer the usual full-screen sizes. |
+| `e5506753` | wineios.drv: Set win32u's depth right after a process's end. |
+
+**The DXMT fork for Direct3D 10 and 11 as Windows answers them (S8.4.10).** 40 commits and three joins on `paneport/S8.4.10`, on `81b60996`, change 50 files, 1,593 lines added and 389 removed; what they do, [graphics-dxmt.md](graphics-dxmt.md) section 4 says. They were written in three parts, for stream output, for calls and states and for shaders, and a fourth one for the end of a device. The last four commits are what the first runs on a Mac asked for. The fork's log names each change. The pointer `external/Paneport-dxmt` moves to `e6323fea`, the branch's tip.
+
 ## 4. Branches, pointers and rebases
 
 ### 4.1 Branches in a fork

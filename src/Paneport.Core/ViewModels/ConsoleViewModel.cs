@@ -36,8 +36,11 @@ namespace Paneport.Core.ViewModels;
 /// </remarks>
 public sealed partial class ConsoleViewModel : PageViewModel
 {
-    /// <summary>The most lines that the output keeps; older ones go first.</summary>
+    /// <summary>The most lines that the page shows, the newest ones.</summary>
     public const int MaxLines = 500;
+
+    /// <summary>The most lines that are kept for the export, so that it holds a long run whole; older ones go first.</summary>
+    public const int MaxKeptLines = 4000;
 
     /// <summary>How long a kept line grows by the pieces that continue it; the next piece starts a new one.</summary>
     public const int MaxLineLength = 4096;
@@ -73,7 +76,6 @@ public sealed partial class ConsoleViewModel : PageViewModel
     private Run? _run;
     private bool _starting;
     private bool _sessionRan;
-    private bool _sessionRunning;
     private bool _stopping;
     private ulong? _process;
     private bool _jitOffered;
@@ -156,6 +158,13 @@ public sealed partial class ConsoleViewModel : PageViewModel
     [ObservableProperty]
     public partial string Status { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Gets a value indicating whether this launch's session runs, from its start until it has ended. The head keeps
+    /// the screen on meanwhile.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsSessionRunning { get; private set; }
+
     /// <summary>Gets what became of the template prefix, or that it is being installed.</summary>
     [ObservableProperty]
     public partial string PrefixText { get; private set; } = PrefixBeingInstalled;
@@ -191,12 +200,12 @@ public sealed partial class ConsoleViewModel : PageViewModel
     public partial string? ExportText { get; private set; }
 
     /// <summary>
-    /// Gets the lines that the output keeps, with the time prefix they got, oldest first, for the
-    /// diagnostics export. A line that a continuation grew is one entry.
+    /// Gets the lines that are kept, with the time prefix they got, oldest first, for the diagnostics
+    /// export. They are more than the page shows. A line that a continuation grew is one entry.
     /// </summary>
     public IReadOnlyList<string> KeptLines => [.. _lines.Select(line => line.Text)];
 
-    /// <summary>Gets how many older lines the output no longer keeps.</summary>
+    /// <summary>Gets how many older lines are no longer kept.</summary>
     public int RemovedLines => _removed;
 
     /// <summary>Runs the sample program, <c>console.exe</c>.</summary>
@@ -297,7 +306,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
         }
     }
 
-    private bool CanRun() => _session.Unavailable is null && !_starting && !_sessionRunning && !IsSessionTaken;
+    private bool CanRun() => _session.Unavailable is null && !_starting && !IsSessionRunning && !IsSessionTaken;
 
     private bool IsSessionTaken => _launchSession.IsTakenFor(SessionUser.Console);
 
@@ -320,7 +329,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
 
     private bool CanTerminate() => _process is not null;
 
-    private bool CanStop() => _sessionRunning && !_stopping;
+    private bool CanStop() => IsSessionRunning && !_stopping;
 
     // Observes the installer's run once, so that its end is never an unobserved exception.
     private async Task ObservePrefixAsync()
@@ -457,7 +466,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
 
         _sessionRan = true;
         _launchSession.MarkUsed(SessionUser.Console);
-        _sessionRunning = true;
+        IsSessionRunning = true;
         _process = null;
         _run = run;
         _jitOffered = false;
@@ -535,7 +544,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
 
     private void OnSampled(object? sender, EventArgs e)
     {
-        if (_run is { Frozen: false } run && _sessionRunning)
+        if (_run is { Frozen: false } run && IsSessionRunning)
         {
             TakeReading(run);
             UpdateSummary();
@@ -591,7 +600,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
                         $"Processes left behind: {hostEvent.LeftBehind}. Restarting Paneport frees their memory."));
                 }
 
-                _sessionRunning = false;
+                IsSessionRunning = false;
                 _process = null;
                 HideScreen();
                 NotifyRunCommands();
@@ -744,9 +753,9 @@ public sealed partial class ConsoleViewModel : PageViewModel
 
     private void Trim()
     {
-        if (_lines.Count > MaxLines)
+        if (_lines.Count > MaxKeptLines)
         {
-            var excess = _lines.Count - MaxLines;
+            var excess = _lines.Count - MaxKeptLines;
             _lines.RemoveRange(0, excess);
             _removed += excess;
         }
@@ -755,9 +764,10 @@ public sealed partial class ConsoleViewModel : PageViewModel
     // Sets the output once, however many lines were added.
     private void Show()
     {
-        var text = string.Join('\n', _lines.Select(line => line.Text));
-        Output = _removed > 0
-            ? string.Create(CultureInfo.InvariantCulture, $"[{_removed} earlier lines removed]\n") + text
+        var text = string.Join('\n', _lines.TakeLast(MaxLines).Select(line => line.Text));
+        var hidden = _removed + Math.Max(0, _lines.Count - MaxLines);
+        Output = hidden > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"[{hidden} earlier lines not shown]\n") + text
             : text;
     }
 

@@ -56,6 +56,40 @@ public sealed class ShelfRowTests
         Assert.Equal([Name], installed ? fixture.OnDevice : fixture.NotDownloaded);
     }
 
+    // The same as among the downloads, but for the percentage, which leads there.
+    [Theory]
+    [InlineData(InstallStatus.Queued, 0, DownloadWait.Connection, "Connecting to Steam", ShelfAction.None, "")]
+    [InlineData(InstallStatus.Queued, 0.4, DownloadWait.Connection, "Connecting to Steam", ShelfAction.ShowDownload, "40%")]
+    [InlineData(InstallStatus.Downloading, 0.4, DownloadWait.Connection, "Connecting to Steam", ShelfAction.ShowDownload, "40%")]
+    [InlineData(InstallStatus.Queued, 0, DownloadWait.NewTry, "Cannot reach Steam", ShelfAction.Retry, "Try again")]
+    [InlineData(InstallStatus.Downloading, 0.4, DownloadWait.NewTry, "Cannot reach Steam", ShelfAction.Retry, "Try again")]
+    [InlineData(InstallStatus.Queued, 0, DownloadWait.SignIn, "Sign in to Steam again", ShelfAction.SignIn, "Sign in")]
+    [InlineData(InstallStatus.Downloading, 0.4, DownloadWait.SignIn, "Sign in to Steam again", ShelfAction.SignIn, "Sign in")]
+    public async Task ADownloadThatWaitsForTheSessionSaysWhatItLacks(
+        InstallStatus status, double progress, DownloadWait wait, string line, ShelfAction action, string button)
+    {
+        var fixture = new ShelfFixture();
+        await fixture.ShowAsync();
+        var title = Absent with
+        {
+            Install = status == InstallStatus.Queued ? InstallState.Queued(progress) : InstallState.Downloading(progress),
+        };
+        var download = SteamSamples.Download(Id, Name, status, progress);
+        fixture.Publish([title], download);
+        var row = fixture.Row(Name);
+
+        // The title is the same one, as after a change that is not its own.
+        fixture.Publish([title], SteamSamples.Waiting(download, wait));
+        Assert.Equal((line, action, button), (row.Line, row.Action, row.ActionText));
+        Assert.Equal(line, fixture.Frame.Strip.Line);
+        Assert.Equal(action != ShelfAction.None, row.ActionLabel.Contains(Name, StringComparison.Ordinal));
+
+        fixture.Publish([title], download);
+        Assert.Equal(
+            status == InstallStatus.Queued ? ("Queued", "Queued") : ("Downloading", "7 minutes left"),
+            (row.Line, fixture.Frame.Strip.Line));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Downloads;
 using Paneport.Core.Library;
 using Paneport.Core.Steam;
 using Paneport.Tests.Fakes;
@@ -31,6 +32,9 @@ public sealed class SteamLibrarySignInTests
         hold.Release();
         return (library, watcher);
     }
+
+    private static async Task<SteamDownload> WaitingAsync(StateWatcher watcher, DownloadWait waitsFor) =>
+        (await watcher.WhenAsync(state => state.DownloadOf(OtherAppId)?.WaitsFor == waitsFor)).DownloadOf(OtherAppId)!;
 
     // As the library source of Paneport.Steam does without a session.
     private static void CutOff(LibraryWorkspace workspace, SteamSessionState state, bool? saved)
@@ -77,6 +81,130 @@ public sealed class SteamLibrarySignInTests
         Assert.Equal((false, SteamNeed.Connection, LibraryTexts.SteamNotReached), (install.IsAccepted, install.Needs, install.Message));
         Assert.Equal(InstallAnswer.Accepted with { Needs = SteamNeed.Connection }, resume);
         Assert.Equal(InstallStatus.Queued, library.State.DownloadOf(OtherAppId)!.Status);
+    }
+
+    public static TheoryData<SteamSessionState, bool?, string?, DownloadWait, string> Waits => new()
+    {
+        // The app has yet to look for a kept sign-in, or connects with it.
+        { SteamSessionState.SignedOut, null, null, DownloadWait.Connection, "Connecting to Steam" },
+        { SteamSessionState.Connecting, true, null, DownloadWait.Connection, "Connecting to Steam" },
+        { SteamSessionState.LoggingOn, true, null, DownloadWait.Connection, "Connecting to Steam" },
+        { SteamSessionState.Reconnecting, true, "Made up.", DownloadWait.Connection, "Connecting to Steam" },
+
+        // The player signs in anew already.
+        { SteamSessionState.SigningIn, true, null, DownloadWait.Connection, "Connecting to Steam" },
+
+        // It gave up, or another client took the session.
+        { SteamSessionState.Offline, true, "Made up.", DownloadWait.NewTry, "Cannot reach Steam" },
+        { SteamSessionState.SignedOut, true, "Made up.", DownloadWait.NewTry, "Cannot reach Steam" },
+
+        // Steam refused the sign-in that was kept, or it could not be read.
+        { SteamSessionState.SignedOut, false, "Made up.", DownloadWait.SignIn, "Sign in to Steam again" },
+        { SteamSessionState.Offline, false, "Made up.", DownloadWait.SignIn, "Sign in to Steam again" },
+        { SteamSessionState.SigningIn, false, null, DownloadWait.SignIn, "Sign in to Steam again" },
+
+        // A sign-out is under way, or it left a sign-in that nothing uses.
+        { SteamSessionState.SigningOut, true, null, DownloadWait.SignIn, "Sign in to Steam again" },
+        { SteamSessionState.SignedOut, true, null, DownloadWait.SignIn, "Sign in to Steam again" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Waits))]
+    public async Task ADownloadInTheQueueSaysWhatOfTheSessionItWaitsFor(
+        SteamSessionState state, bool? saved, string? problem, DownloadWait waitsFor, string note)
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (library, watcher) = await WithAPausedDownloadAsync(workspace);
+        using var _ = watcher;
+        workspace.SetSession(SteamSessionState.Connecting);
+        await library.ResumeAsync(OtherAppId, Token);
+
+        workspace.Steam.Status = new(state, saved, SteamTransport.None, problem);
+        var waiting = await WaitingAsync(watcher, waitsFor);
+        Assert.Equal((InstallStatus.Queued, note), (waiting.Status, waiting.Note));
+
+        // A game that runs is the nearer reason.
+        await using (await library.HoldAsync("Made up.", Token))
+        {
+            Assert.Equal("Made up.", (await WaitingAsync(watcher, DownloadWait.None)).Note);
+        }
+
+        await WaitingAsync(watcher, waitsFor);
+    }
+
+    // What Steam granted the download before still arrives.
+    [Theory]
+    [InlineData(SteamSessionState.Reconnecting, true, DownloadWait.Connection)]
+    [InlineData(SteamSessionState.Offline, true, DownloadWait.NewTry)]
+    [InlineData(SteamSessionState.SignedOut, false, DownloadWait.SignIn)]
+    public async Task ARunningDownloadWaitsForTheSessionOnceAFetchNeedsIt(
+        SteamSessionState state, bool saved, DownloadWait waitsFor)
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+        var hold = workspace.Server.HoldFrom(1);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await hold.WhenEnteredAsync(ChunkFetcher.Workers, Token);
+
+        workspace.Steam.Status = new(state, saved, SteamTransport.None, "Made up.");
+        var before = (await watcher.WhenQueueAsync(static views => views.Count == 1))[0];
+        workspace.Server.GoOffline();
+        hold.Release();
+
+        // All of them: one that fails only after the logon waits for the clock instead.
+        await watcher.WhenQueueAsync(static views => views[0].Waiters == ChunkFetcher.Workers);
+        var waiting = (await watcher.WhenAsync(state => state.DownloadOf(AppId)?.WaitsFor == waitsFor)).DownloadOf(AppId)!;
+        workspace.Server.ComeBack();
+        workspace.LogOn();
+        await watcher.WhenAsync(static state => state.IsFinished(AppId), "the end after the logon");
+
+        Assert.Equal((DownloadWait.None, null), (before.WaitsFor, before.Note));
+        Assert.Equal(
+            (InstallStatus.Downloading, DownloadTexts.WaitingFor(waitsFor)), (waiting.Status, waiting.Note));
+    }
+
+    // Steam refused the sign-in that was kept while two downloads waited, and the player signs in for one of them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AfterTheSignInAllOfTheAccountGoOnAndOfAnotherAccountOnlyTheOneThatWasTapped(bool another)
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (library, watcher) = await WithAPausedDownloadAsync(workspace);
+        using var _ = watcher;
+        var hold = workspace.Server.HoldFrom(1);
+        await library.InstallAsync(AppId, Token);
+        await hold.WhenEnteredAsync(1, Token);
+        await library.PauseAsync(AppId);
+        hold.Release();
+        workspace.SetSession(SteamSessionState.Connecting);
+        await library.ResumeAsync(AppId, Token);
+        await library.ResumeAsync(OtherAppId, Token);
+        workspace.Steam.Status = new(SteamSessionState.SignedOut, SignInSaved: false, SteamTransport.None, "Made up.");
+
+        Assert.Equal(SteamNeed.SignIn, (await library.ResumeAsync(AppId, Token)).Needs);
+        workspace.SetSession(SteamSessionState.LoggingOn);
+        if (another)
+        {
+            workspace.Steam.RaiseAccountChanged();
+        }
+
+        workspace.LogOn();
+        Assert.Equal(InstallAnswer.Accepted, await library.ResumeAsync(AppId, Token));
+
+        await watcher.WhenAsync(static state => state.IsFinished(AppId));
+        if (another)
+        {
+            var left = library.State.DownloadOf(OtherAppId)!;
+            Assert.Equal((InstallStatus.Paused, "Signed out of Steam"), (left.Status, left.Note));
+        }
+        else
+        {
+            await watcher.WhenAsync(static state => state.IsFinished(OtherAppId));
+        }
     }
 
     [Fact]

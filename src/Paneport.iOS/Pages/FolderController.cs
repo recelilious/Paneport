@@ -26,7 +26,6 @@ internal sealed class FolderController : UIViewController, IAskingPage
     private IReadOnlyList<ShelfMenuItem>? _addItems;
     private string? _selectText;
     private string? _emptyText;
-    private string _note = string.Empty;
 
     public FolderController(FolderPageViewModel model)
     {
@@ -146,8 +145,8 @@ internal sealed class FolderController : UIViewController, IAskingPage
             return;
         }
 
-        var noted = _model.Note != _note;
-        _contents.Note = _note = _model.Note;
+        var noted = (_model.Note, _model.NoteButton) != (_contents.Note, _contents.NoteButton);
+        (_contents.Note, _contents.NoteButton) = (_model.Note, _model.NoteButton);
         if (!ReferenceEquals(_model.Entries, _entries))
         {
             _entries = _model.Entries;
@@ -158,12 +157,7 @@ internal sealed class FolderController : UIViewController, IAskingPage
         if (noted)
         {
             _list.CollectionViewLayout.InvalidateLayout();
-            using var first = NSIndexPath.FromItemSection(0, 0);
-            if (_list.GetSupplementaryView(UICollectionElementKindSectionKey.Footer, first)
-                is UICollectionViewListCell footer)
-            {
-                _contents.Draw(footer);
-            }
+            DrawNote();
         }
 
         if (_model.EmptyText != _emptyText)
@@ -181,6 +175,15 @@ internal sealed class FolderController : UIViewController, IAskingPage
         }
 
         SyncTicks();
+    }
+
+    private void DrawNote()
+    {
+        using var first = NSIndexPath.FromItemSection(0, 0);
+        if (_list?.GetSupplementaryView(UICollectionElementKindSectionKey.Footer, first) is FolderNoteView note)
+        {
+            _contents.Draw(note);
+        }
     }
 
     // UIKit's ticks are its selection, which follows the view model. Selecting from code calls no delegate.
@@ -244,6 +247,7 @@ internal sealed class FolderController : UIViewController, IAskingPage
     private void TextSizeChanged()
     {
         _cells?.Redraw();
+        DrawNote();
         _list?.CollectionViewLayout.InvalidateLayout();
         _bar?.Show(_model.Bar, _model.SelectionActions);
     }

@@ -89,6 +89,32 @@ internal static class SampleTitles
         };
     }
 
+    // The same while what runs and waits lacks this of the session, as the queue says it.
+    public static SteamLibraryState Lacking(SteamLibraryState state, DownloadWait wait) =>
+        wait == DownloadWait.None ? state : state with
+        {
+            Downloads =
+            [
+                .. state.Downloads.Select(download =>
+                    download.Status is InstallStatus.Downloading or InstallStatus.Queued
+                        ? download with { WaitsFor = wait, Note = DownloadTexts.WaitingFor(wait), BytesPerSecond = 0 }
+                        : download),
+            ],
+        };
+
+    // The same while an update of the first title is paused.
+    public static SteamLibraryState WithAPausedUpdate(SteamLibraryState state)
+    {
+        const double Done = 0.4;
+        var first = state.Titles[0] with { Install = InstallState.Paused(Done), IsUpdatePending = true };
+        var update = Download(first, InstallStatus.Paused, (long)(Gigabyte * Done), Gigabyte, 0);
+        return state with
+        {
+            Titles = [first, .. state.Titles.Skip(1)],
+            Downloads = [.. state.Downloads, update with { IsUpdate = true }],
+        };
+    }
+
     // What is left without the account's list, as after a sign-out: the games on the phone, without what only the
     // list says of them.
     public static SteamLibraryState WithoutAList(SteamLibraryState state) => new(

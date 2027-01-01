@@ -1,0 +1,45 @@
+= sizes: an x86-64 build
+= sizes: list: checking
+= sizes: list: the monitor is 2622x1206
+= sizes: list: pass
+= sizes: windows: switching
+= input: ready
+= input: button left down x=320 y=240
+= input: button left up x=320 y=240
+= input: button left down x=3 y=2
+= input: button left up x=3 y=2
+= input: button left down x=636 y=477
+= input: button left up x=636 y=477
+= input: button left down x=0 y=120
+= input: button left up x=0 y=120
+= input: button left down x=639 y=360
+= input: button left up x=639 y=360
+= sizes: windows: pass
+= sizes: depths: switching
+= input: shown depths
+= sizes: depths: pass
+= sizes: swapchain: switching
+= input: shown swapchain
+= input: button left down x=640 y=360
+= input: button left up x=640 y=360
+= input: button left down x=3 y=2
+= input: button left up x=3 y=2
+= input: button left down x=0 y=180
+= input: button left up x=0 y=180
+= sizes: swapchain: pass
+= sizes: ddraw: switching
+= input: shown ddraw 16
+= input: button left down x=320 y=240
+= input: button left up x=320 y=240
+= input: button left down x=639 y=360
+= input: button left up x=639 y=360
+= input: shown ddraw 8
+= sizes: ddraw: pass
+= sizes: back: switching
+= input: shown back
+= input: button left down x=40 y=302
+= input: button left up x=40 y=302
+= input: button left down x=1311 y=603
+= input: button left up x=1311 y=603
+= sizes: back: pass
+= result: pass

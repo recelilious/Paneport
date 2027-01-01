@@ -379,6 +379,7 @@ public sealed class FilePlacesTests
         var imported = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.Imported), Token);
 
         Assert.Equal(game ? FileProblem.GameRuns : FileProblem.TitleBusy, title.Unchangeable?.Problem);
+        Assert.Equal(game ? null : App, title.Unchangeable?.AppId);
         Assert.All(title.Items, item => Assert.Equal(FileActions.None, item.Allowed & Changes));
         Assert.All(title.Items, item => Assert.True(item.Allowed.HasFlag(FileActions.Copy)));
         Assert.Equal(game ? FileProblem.GameRuns : null, imported.Unchangeable?.Problem);
@@ -396,7 +397,8 @@ public sealed class FilePlacesTests
 
         var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.SteamTitle), Token);
 
-        Assert.Equal(FileProblem.TitleBusy, listing.Unchangeable?.Problem);
+        // Its page has nothing that would end it.
+        Assert.Equal((FileProblem.TitleBusy, null), (listing.Unchangeable?.Problem, listing.Unchangeable?.AppId));
     }
 
     [Fact]
@@ -409,7 +411,7 @@ public sealed class FilePlacesTests
 
         var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.SteamTitle), Token);
 
-        Assert.Equal(FileProblem.TitleBusy, listing.Unchangeable?.Problem);
+        Assert.Equal((FileProblem.TitleBusy, App), (listing.Unchangeable?.Problem, listing.Unchangeable?.AppId));
     }
 
     [Fact]

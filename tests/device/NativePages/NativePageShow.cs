@@ -310,7 +310,7 @@ internal static class NativePageShow
             throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
         }
 
-        if (CellHeights.WrongIn(root.View!) is { } wrong)
+        if (CellSizes.WrongIn(root.View!) is { } wrong)
         {
             throw new InvalidOperationException($"On the page {wrong}.");
         }

@@ -90,4 +90,12 @@ internal static class Styles
 
     public static NSAttributedString ButtonTitle(string title, UIFont font) =>
         new(title, new UIStringAttributes { Font = font });
+
+    // Gives a button in a list its words. iOS can miss that they need another width, and never catches up: a button
+    // whose word went and came back stayed as wide as it was without one (docs/design/native-pages.md section 6).
+    public static void Configure(this UIButton button, UIButtonConfiguration configuration)
+    {
+        button.Configuration = configuration;
+        button.InvalidateIntrinsicContentSize();
+    }
 }

@@ -234,7 +234,7 @@ internal sealed partial class NativePageWalk
         return wanted.Count != groups
             ? $"there are {wanted.Count} groups"
             : PlacesDiffer(view, [.. wanted.Select(group => group.Rows.Select(row => row.Name).ToList())])
-                ?? CellHeights.WrongIn(view)
+                ?? CellSizes.WrongIn(view)
                 ?? TextsDiffer(view, wanted.SelectMany(TextsOf))
                 ?? ButtonsDiffer(view);
     }

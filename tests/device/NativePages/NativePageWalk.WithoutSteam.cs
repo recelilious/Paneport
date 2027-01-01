@@ -167,7 +167,7 @@ internal sealed partial class NativePageWalk
     }
 
     // The page of the title waits in the same way. It is tapped while it still comes in: iOS then misses now and then
-    // that the line makes the head higher, unless the cell says so itself (CellHeights).
+    // that the line makes the head higher, unless the cell says so itself (CellSizes).
     private async Task WaitOnThePageAsync(ShelfRowViewModel row)
     {
         Session.Say(SampleSteamService.OutOfReach);

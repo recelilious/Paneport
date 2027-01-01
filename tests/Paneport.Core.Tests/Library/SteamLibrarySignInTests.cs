@@ -94,18 +94,18 @@ public sealed class SteamLibrarySignInTests
         // The player signs in anew already.
         { SteamSessionState.SigningIn, true, null, DownloadWait.Connection, "Connecting to Steam" },
 
-        // It gave up, or another client took the session.
-        { SteamSessionState.Offline, true, "Made up.", DownloadWait.NewTry, "Cannot reach Steam" },
-        { SteamSessionState.SignedOut, true, "Made up.", DownloadWait.NewTry, "Cannot reach Steam" },
+        // It gave up, another client took the session, or the player left a new sign-in.
+        { SteamSessionState.Offline, true, "Made up.", DownloadWait.NewTry, "Not connected to Steam" },
+        { SteamSessionState.SignedOut, true, "Made up.", DownloadWait.NewTry, "Not connected to Steam" },
+        { SteamSessionState.SignedOut, true, null, DownloadWait.NewTry, "Not connected to Steam" },
 
         // Steam refused the sign-in that was kept, or it could not be read.
         { SteamSessionState.SignedOut, false, "Made up.", DownloadWait.SignIn, "Sign in to Steam again" },
         { SteamSessionState.Offline, false, "Made up.", DownloadWait.SignIn, "Sign in to Steam again" },
         { SteamSessionState.SigningIn, false, null, DownloadWait.SignIn, "Sign in to Steam again" },
 
-        // A sign-out is under way, or it left a sign-in that nothing uses.
+        // A sign-out is under way.
         { SteamSessionState.SigningOut, true, null, DownloadWait.SignIn, "Sign in to Steam again" },
-        { SteamSessionState.SignedOut, true, null, DownloadWait.SignIn, "Sign in to Steam again" },
     };
 
     [Theory]

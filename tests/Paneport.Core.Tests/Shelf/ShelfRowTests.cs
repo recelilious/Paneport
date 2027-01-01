@@ -61,8 +61,8 @@ public sealed class ShelfRowTests
     [InlineData(InstallStatus.Queued, 0, DownloadWait.Connection, "Connecting to Steam", ShelfAction.None, "")]
     [InlineData(InstallStatus.Queued, 0.4, DownloadWait.Connection, "Connecting to Steam", ShelfAction.ShowDownload, "40%")]
     [InlineData(InstallStatus.Downloading, 0.4, DownloadWait.Connection, "Connecting to Steam", ShelfAction.ShowDownload, "40%")]
-    [InlineData(InstallStatus.Queued, 0, DownloadWait.NewTry, "Cannot reach Steam", ShelfAction.Retry, "Try again")]
-    [InlineData(InstallStatus.Downloading, 0.4, DownloadWait.NewTry, "Cannot reach Steam", ShelfAction.Retry, "Try again")]
+    [InlineData(InstallStatus.Queued, 0, DownloadWait.NewTry, "Not connected to Steam", ShelfAction.Retry, "Try again")]
+    [InlineData(InstallStatus.Downloading, 0.4, DownloadWait.NewTry, "Not connected to Steam", ShelfAction.Retry, "Try again")]
     [InlineData(InstallStatus.Queued, 0, DownloadWait.SignIn, "Sign in to Steam again", ShelfAction.SignIn, "Sign in")]
     [InlineData(InstallStatus.Downloading, 0.4, DownloadWait.SignIn, "Sign in to Steam again", ShelfAction.SignIn, "Sign in")]
     public async Task ADownloadThatWaitsForTheSessionSaysWhatItLacks(

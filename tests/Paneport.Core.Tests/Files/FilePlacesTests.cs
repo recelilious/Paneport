@@ -385,14 +385,22 @@ public sealed class FilePlacesTests
         Assert.Equal(game ? FileProblem.GameRuns : null, imported.Unchangeable?.Problem);
     }
 
-    [Fact]
-    public async Task ATitleWithTheMarkOfARemovalIsAtWork()
+    // The removal takes an unfinished download of the title along.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATitleWithTheMarkOfARemovalIsAtWork(bool downloads)
     {
         using var workspace = new FileWorkspace();
         workspace.AddSteamTitle();
         var mark = workspace.Folders.RemovalMarkOf(App);
         Directory.CreateDirectory(Path.GetDirectoryName(mark)!);
         File.WriteAllText(mark, SteamFolder);
+        if (downloads)
+        {
+            workspace.Steam.Publish(Downloading(InstallStatus.Paused));
+        }
+
         var manager = workspace.Manager();
 
         var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.SteamTitle), Token);

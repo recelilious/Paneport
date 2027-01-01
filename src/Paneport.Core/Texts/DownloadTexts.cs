@@ -70,7 +70,7 @@ public static class DownloadTexts
         "要重新登录 Steam，登录后会接着更新。");
 
     /// <summary>The download waits for a connection, and nothing tries to connect any more.</summary>
-    public static string SteamOutOfReach => UiLanguage.Pick("Cannot reach Steam", "连不上 Steam");
+    public static string NotConnected => UiLanguage.Pick("Not connected to Steam", "没连上 Steam");
 
     /// <summary>What a screen reader says for the button that opens the sign-in for a download.</summary>
     public static string SignInFor(string name) => UiLanguage.Pick(
@@ -218,7 +218,7 @@ public static class DownloadTexts
     public static string WaitingFor(DownloadWait wait) => wait switch
     {
         DownloadWait.Connection => LibraryTexts.ConnectingToSteam,
-        DownloadWait.NewTry => SteamOutOfReach,
+        DownloadWait.NewTry => NotConnected,
         DownloadWait.SignIn => SignInAgain,
         _ => string.Empty,
     };

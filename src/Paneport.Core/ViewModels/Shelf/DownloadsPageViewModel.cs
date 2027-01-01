@@ -191,8 +191,12 @@ public sealed partial class DownloadsPageViewModel : PageViewModel, IRefusalSour
             known.Add(item);
         }
 
+        // Neither sentence is true of a download that goes on only once the player has done something.
+        var needsThePlayer = running.Any(
+            static item => item.Download is { WaitsFor: DownloadWait.SignIn or DownloadWait.NewTry });
         var footer = state.RunsInBackground switch
         {
+            _ when needsThePlayer => string.Empty,
             true => DownloadTexts.RunsWithoutTheApp,
             false => DownloadTexts.NoBackground,
             null => string.Empty,

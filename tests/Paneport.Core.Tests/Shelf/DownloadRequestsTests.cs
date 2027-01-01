@@ -135,13 +135,17 @@ public sealed class DownloadRequestsTests
         Assert.Equal([$"resume {Id}", $"resume {Id}"], Library.Calls);
     }
 
-    // Nothing else connects again while the app is open.
+    // Nothing else connects again while the app is open. A sign-in that the player opened and left takes the problem
+    // away.
     [Theory]
-    [InlineData(FrameTabKind.Library)]
-    [InlineData(FrameTabKind.Downloads)]
-    public void ADownloadInTheQueueThatCannotReachSteamHasItConnectedAgain(FrameTabKind tab)
+    [InlineData(FrameTabKind.Library, SteamSessionState.Offline, "Made up.")]
+    [InlineData(FrameTabKind.Downloads, SteamSessionState.Offline, "Made up.")]
+    [InlineData(FrameTabKind.Downloads, SteamSessionState.SignedOut, "Made up.")]
+    [InlineData(FrameTabKind.Downloads, SteamSessionState.SignedOut, null)]
+    public void ADownloadInTheQueueThatNothingConnectsHasItConnectedAgain(
+        FrameTabKind tab, SteamSessionState state, string? problem)
     {
-        Steam.Status = new(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
+        Steam.Status = new(state, SignInSaved: true, SteamTransport.None, problem);
         Library.InstallAnswer = InstallAnswer.Accepted with { Needs = SteamNeed.Connection };
         Run(() => _fixture.SelectAsync(tab));
         PublishWaiting(DownloadWait.NewTry);

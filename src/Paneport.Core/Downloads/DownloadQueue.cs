@@ -395,8 +395,8 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
             _ => false,
         };
         return !waits || steam.State == SteamSessionState.LoggedOn ? DownloadWait.None
+            : steam.IsAtRest ? DownloadWait.NewTry
             : steam.NeedsSignIn ? DownloadWait.SignIn
-            : steam.HasGivenUp ? DownloadWait.NewTry
             : DownloadWait.Connection;
     }
 

@@ -291,11 +291,18 @@ public sealed partial class FileManager : IDisposable
         (place.Title is { } title && _options.IsBeingRemoved?.Invoke(title) == true)
         || (place.Kind == FilePlaceKind.DriveC && TitleId.TryParse(place.Id[DriveId.Length..], out var owner)
             && _options.IsDriveBeingDeleted?.Invoke(owner) == true)
-        || place.AppIds.Any(appId => HasDownload(appId) || File.Exists(_library.RemovalMarkOf(appId)));
+        || place.AppIds.Any(appId => HasDownload(appId) || IsMarkedForRemoval(appId));
 
     private bool HasDownload(uint appId) =>
         _options.SteamLibrary?.State.Downloads.Any(download => download.AppId == appId) == true
         || File.Exists(Path.Combine(_library.DownloadOf(appId), DownloadFolder.RecordName));
+
+    private bool IsMarkedForRemoval(uint appId) => File.Exists(_library.RemovalMarkOf(appId));
+
+    // The title of the place whose page settles why nothing can be changed. A removal takes the download along.
+    private uint? DownloadingIn(FilePlace place) => place.AppIds.Any(IsMarkedForRemoval)
+        ? null
+        : place.AppIds.Where(HasDownload).Select(static appId => (uint?)appId).FirstOrDefault();
 
     private FileRefusal? Unchangeable(FilePlace place)
     {
@@ -304,12 +311,7 @@ public sealed partial class FileManager : IDisposable
             return new FileRefusal(FileProblem.GameRuns);
         }
 
-        return IsBusy(place)
-            ? new FileRefusal(FileProblem.TitleBusy)
-            {
-                AppId = place.AppIds.Where(HasDownload).Select(static appId => (uint?)appId).FirstOrDefault(),
-            }
-            : null;
+        return IsBusy(place) ? new FileRefusal(FileProblem.TitleBusy) { AppId = DownloadingIn(place) } : null;
     }
 
     // The rules of a place, read now: for a Steam title, what its installed manifests name and those of an

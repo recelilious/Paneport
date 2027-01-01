@@ -128,6 +128,25 @@ public sealed class DownloadsPageTests
         Assert.Equal([footer, ""], page.Groups.Select(group => group.Footer));
     }
 
+    // It goes on neither with the app nor without it, before the player has done something.
+    [Theory]
+    [InlineData(DownloadWait.Connection, true)]
+    [InlineData(DownloadWait.NewTry, false)]
+    [InlineData(DownloadWait.SignIn, false)]
+    public async Task ADownloadThatNeedsThePlayerSaysNothingOfGoingOnWithoutTheApp(DownloadWait wait, bool says)
+    {
+        var (fixture, page) = await ShowAsync();
+        fixture.Publish([], Download(InstallStatus.Downloading));
+        foreach (var runs in (bool[])[true, false])
+        {
+            var state = SteamSamples.State([], SteamSamples.Waiting(Download(InstallStatus.Downloading), wait));
+            fixture.Library.Publish(state with { RunsInBackground = runs });
+            fixture.Run();
+
+            Assert.Equal(says, Assert.Single(page.Groups).Footer.Length > 0);
+        }
+    }
+
     public static TheoryData<InstallStatus, long, long?, long, string?, bool, bool, string, ShelfAction> Lines => new()
     {
         { InstallStatus.Downloading, 100, 100, 0, null, true, false, "Checking the files", ShelfAction.None },

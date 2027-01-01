@@ -106,7 +106,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
           perl -e 'alarm 60; exec @ARGV' xcrun simctl shutdown all || true
-          eng/mac/take-native-pictures.sh --budget 1300 --pages shelf \
+          eng/mac/take-native-pictures.sh --budget 1300 --pages waiting-shelf-sign-in,waiting-title-connecting,waiting-title-out-of-reach,waiting-title-sign-in,waiting-downloads-connecting,waiting-downloads-out-of-reach,waiting-downloads-sign-in,folder-busy,folder,downloads,sign-in-download,without-steam-walk,files-walk,walk \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 

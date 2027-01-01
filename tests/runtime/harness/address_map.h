@@ -45,9 +45,10 @@
 #define PP_ADDRESS_MAP_MIN_FREE (UINT64_C(16) * 1024U * 1024U * 1024U)
 
 // The same for the phone's map: 8 GiB. Its window takes 16 GiB more than the small map's, whose
-// sessions left 28.8 to 29.3 GiB free (run 46508337987), so about 13 GiB are left: the small map's
-// 16 GiB would fail every healthy session. 8 GiB leaves 5 GiB for what differs from run to run and
-// is twice the 4 GiB that the fork itself keeps free for the host.
+// sessions left 28.8 to 29.3 GiB free (run 46508337987), so about 13 GiB are left, and its first
+// run left 12.8 (run 53103810801): the small map's 16 GiB would fail every healthy session. 8 GiB
+// leaves 5 GiB for what differs from run to run and is twice the 4 GiB that the fork itself keeps
+// free for the host.
 #define PP_ADDRESS_MAP_PHONE_MIN_FREE (UINT64_C(8) * 1024U * 1024U * 1024U)
 
 // The maps that "--address-map" names.

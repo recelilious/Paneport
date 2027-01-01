@@ -9,6 +9,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Saves;
 using Paneport.Core.Storage;
+using Paneport.Core.Texts;
 using Paneport.Core.Tests.Downloads;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -271,6 +272,35 @@ public sealed class FileWrittenTests : IDisposable
             listed.Select(written => (written.Title, written.IsUnknown)));
         Assert.Equal((0, 0), (listed[1].Entries.Count, listed[1].LargeFilesChanged));
         Assert.Equal(["slot.sav"], Files(listed[0]));
+    }
+
+    // Such a title is no place of the file manager's, so nothing of its folder is taken. It is named all the same.
+    [Theory]
+    [InlineData("no manifest")]
+    [InlineData("\"AppState\" { \"appid\" \"4100000999\" }")]
+    [InlineData("")]
+    public async Task AnAppManifestThatCannotBeReadNamesItsTitle(string content)
+    {
+        Install(Depot1().AddFile("data/pack.dat", 10));
+        Write(_workspace.Folders.SteamApps, Path.GetFileName(_workspace.Folders.AppManifestOf(App + 10)), content);
+        Save(_workspace.AddAddedTitle(), "slot.sav");
+        var manager = _workspace.Manager();
+
+        var all = await manager.ListWrittenAsync(null, Token);
+        var one = await manager.ListWrittenAsync(TitleId.Steam(App + 10), Token);
+
+        Assert.Equal(
+            [(TitleId.Local("lantern"), false), (TitleId.Steam(App + 10), true)],
+            all.Select(written => (written.Title, written.IsUnknown)));
+        var named = Assert.Single(one);
+        Assert.Equal(
+            (TitleId.Steam(App + 10), LibraryTexts.UnnamedApp(App + 10), true, 0, 0),
+            (named.Title, named.Name, named.IsUnknown, named.Entries.Count, named.LargeFilesChanged));
+        Assert.Equal(named.Name, all[1].Name);
+
+        // Another title's export says nothing of it.
+        Assert.Single(await manager.ListWrittenAsync(TitleId.Local("lantern"), Token), written => !written.IsUnknown);
+        Assert.Empty(await manager.ListWrittenAsync(TitleId.Steam(App), Token));
     }
 
     [Fact]

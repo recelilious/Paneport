@@ -15,7 +15,10 @@ public interface IWrittenFiles
     /// <summary>Lists the files that did not come with a title and those that changed since it came.</summary>
     /// <param name="title">The one title to look at, or null for every title on the device.</param>
     /// <param name="cancellationToken">Cancels the listing, also within one title.</param>
-    /// <returns>The titles of which there is something to say, by name. The others are left out.</returns>
+    /// <returns>
+    /// The titles of which there is something to say, by name, and after them those whose app manifest cannot be read.
+    /// The others are left out.
+    /// </returns>
     /// <exception cref="IOException">The titles could not be listed. Its message names no path.</exception>
     Task<IReadOnlyList<WrittenFiles>> ListWrittenAsync(TitleId? title, CancellationToken cancellationToken);
 }
@@ -23,7 +26,7 @@ public interface IWrittenFiles
 /// <summary>What a game wrote into its own folder.</summary>
 /// <param name="Title">The title. Of several Steam apps in one folder, it is the one that was asked for, or the first.</param>
 /// <param name="Name">Its name in the library, which can hold what no file name may.</param>
-/// <param name="Folder">The full path of its folder.</param>
+/// <param name="Folder">The full path of its folder, or an empty text where nothing says which folder is its own.</param>
 /// <param name="Entries">
 /// The files to copy with the folders above them, each folder before what it holds, and the links, which are
 /// only counted. The paths are relative to <paramref name="Folder"/>, with forward slashes.

@@ -41,7 +41,15 @@ internal sealed class InstalledTitles
     /// <summary>Reads every app manifest in the library.</summary>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The manifests that could be read, in the order of their app IDs.</returns>
-    public async Task<IReadOnlyList<AppManifest>> LoadAllAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<AppManifest>> LoadAllAsync(CancellationToken cancellationToken) =>
+        LoadAllAsync(null, cancellationToken);
+
+    /// <summary>Reads every app manifest in the library, and says which could not be read.</summary>
+    /// <param name="unreadable">Receives the app ID of each manifest that cannot be used, or null where nothing asks.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The manifests that could be read, in the order of their app IDs.</returns>
+    public async Task<IReadOnlyList<AppManifest>> LoadAllAsync(
+        ICollection<uint>? unreadable, CancellationToken cancellationToken)
     {
         var found = new SortedDictionary<uint, string>();
         try
@@ -69,6 +77,10 @@ internal sealed class InstalledTitles
             if (await TryLoadAsync(appId, path, cancellationToken).ConfigureAwait(false) is { } manifest)
             {
                 manifests.Add(manifest);
+            }
+            else
+            {
+                unreadable?.Add(appId);
             }
         }
 

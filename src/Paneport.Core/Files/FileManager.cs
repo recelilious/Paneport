@@ -205,12 +205,17 @@ public sealed partial class FileManager : IDisposable, IWrittenFiles
         return Directory.Exists(path) && !SafeTree.RunsThroughLink(_container, relative, includeLast: true);
     }
 
-    private async Task<IReadOnlyList<FilePlace>> ReadPlacesAsync(CancellationToken cancellationToken)
+    private Task<IReadOnlyList<FilePlace>> ReadPlacesAsync(CancellationToken cancellationToken) =>
+        ReadPlacesAsync(null, cancellationToken);
+
+    // unreadable receives the app of each app manifest that cannot be read, which has no place.
+    private async Task<IReadOnlyList<FilePlace>> ReadPlacesAsync(
+        ICollection<uint>? unreadable, CancellationToken cancellationToken)
     {
         var titles = new List<FilePlace>();
         var titleNames = new Dictionary<string, string>(StringComparer.Ordinal);
         var steam = IsOwnFolder(_library.SteamApps)
-            ? await _installed.LoadAllAsync(cancellationToken).ConfigureAwait(false)
+            ? await _installed.LoadAllAsync(unreadable, cancellationToken).ConfigureAwait(false)
             : [];
 
         // Two app manifests can name one folder, which is then one place with the files of both.

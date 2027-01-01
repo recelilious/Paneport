@@ -7,6 +7,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Saves;
+using Paneport.Core.Texts;
 
 namespace Paneport.Core.Files;
 
@@ -33,7 +34,8 @@ public sealed partial class FileManager
     private async Task<IReadOnlyList<WrittenFiles>> ReadWrittenAsync(
         TitleId? title, CancellationToken cancellationToken)
     {
-        var places = await ReadPlacesAsync(cancellationToken).ConfigureAwait(false);
+        var unreadable = new List<uint>();
+        var places = await ReadPlacesAsync(unreadable, cancellationToken).ConfigureAwait(false);
         var found = new List<WrittenFiles>();
         foreach (var place in places.Where(place =>
             place.Kind is FilePlaceKind.SteamTitle or FilePlaceKind.AddedTitle && IsOf(place, title)))
@@ -65,6 +67,13 @@ public sealed partial class FileManager
             }
         }
 
+        // Nothing says which folder such a title has, so nothing of one is taken for it, and it is named.
+        found.AddRange(unreadable
+            .Where(appId => title is null || title.SteamAppId == appId)
+            .Select(appId => new WrittenFiles(TitleId.Steam(appId), LibraryTexts.UnnamedApp(appId), string.Empty, [])
+            {
+                IsUnknown = true,
+            }));
         return found;
     }
 

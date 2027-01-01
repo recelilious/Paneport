@@ -2155,18 +2155,20 @@ static void numbered_rows(float *rows, unsigned count) {
     }
 }
 
-// Reads a[15], a[16] and a[40], once with constant and once with computed indices, from a bound
-// part of 16 rows whose first row holds first.
+// Reads a[15], a[16] and a[40] with constant indices, and a[15], a[16] and a row far outside with
+// computed ones, from a bound part whose first row holds first. With whole, 16 rows are bound, and
+// without it none of these.
 static void read_constants(struct rules *rules, const char *part, ID3D11ComputeShader *shader,
-                           float first) {
-    ID3D11Buffer *picks = four_words(rules, 15U, 16U, 40U, 0U);
+                           float first, bool whole) {
+    ID3D11Buffer *picks = four_words(rules, 15U, 16U, 0xFFFFFFFFU, 0U);
     struct results results = {NULL, NULL};
     if (picks != NULL && make_results(rules, &results)) {
         ID3D11DeviceContext_CSSetConstantBuffers(rules->gpu.context, 1U, 1U, &picks);
         set_uav(rules, 0U, results.view);
         dispatch(rules, shader, 1U);
         float is[6] = {0.0F};
-        const float wanted[6] = {first + 15.0F, 0.0F, 0.0F, first + 15.0F, 0.0F, 0.0F};
+        const float last = whole ? first + 15.0F : 0.0F;
+        const float wanted[6] = {last, 0.0F, 0.0F, last, 0.0F, 0.0F};
         if (read_buffer(rules, results.buffer, is, sizeof is)) {
             say_floats(rules, part, is, 6U);
             expect_floats(rules, part, is, wanted, 6U, 0.0F);
@@ -2185,17 +2187,32 @@ static void constants_range(struct rules *rules, ID3D11ComputeShader *shader) {
         made(rules, "QueryInterface (ID3D11DeviceContext1)",
              ID3D11DeviceContext_QueryInterface(rules->gpu.context, &IID_ID3D11DeviceContext1,
                                                 (void **)&context1))) {
-        const UINT first = 16U;
-        const UINT count = 16U;
-        ID3D11DeviceContext1_CSSetConstantBuffers1(context1, 0U, 1U, &buffer, &first, &count);
-        read_constants(rules, "range of 16", shader, 17.0F);
+        // The buffer stays bound while its range changes: first to 16 rows from another start, then
+        // to the same start with more rows and back, and then to a start behind the end.
+        static const struct {
+            const char *part;
+            UINT first;
+            UINT count;
+            bool whole;
+        } ranges[3] = {
+            {"range of 16", 16U, 16U, true},
+            {"range of 16 again", 16U, 16U, true},
+            {"range past the end", 64U, 16U, false},
+        };
+        for (unsigned index = 0U; index < 3U; index++) {
+            const UINT more = 32U;
+            ID3D11DeviceContext1_CSSetConstantBuffers1(context1, 0U, 1U, &buffer,
+                                                       &ranges[index].first, &more);
+            ID3D11DeviceContext1_CSSetConstantBuffers1(context1, 0U, 1U, &buffer,
+                                                       &ranges[index].first, &ranges[index].count);
+            read_constants(rules, ranges[index].part, shader, 17.0F, ranges[index].whole);
+        }
     }
     RELEASE(context1);
     RELEASE(buffer);
 }
 
-// DXMT gives a shader the address of a constant buffer and no length. Until that is repaired, both
-// parts read what lies behind: the markers of the small buffer and the later rows of the large one.
+// What lies behind: the markers of the small buffer and the later rows of the large one.
 static void ask_constants_end(struct rules *rules) {
     ID3D11ComputeShader *shader = compute_shader(rules, constants_hlsl, "cs_constants", false);
     float rows[16U * 4U];
@@ -2204,7 +2221,7 @@ static void ask_constants_end(struct rules *rules) {
         shader != NULL ? marked_buffer(rules, D3D11_BIND_CONSTANT_BUFFER, sizeof rows, rows) : NULL;
     if (buffer != NULL) {
         ID3D11DeviceContext_CSSetConstantBuffers(rules->gpu.context, 0U, 1U, &buffer);
-        read_constants(rules, "buffer of 16", shader, 1.0F);
+        read_constants(rules, "buffer of 16", shader, 1.0F, true);
         constants_range(rules, shader);
     }
     RELEASE(buffer);

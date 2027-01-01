@@ -90,6 +90,20 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 
 **The DXMT fork for Direct3D 10 and 11 as Windows answers them (S8.4.10).** 40 commits and three joins on `paneport/S8.4.10`, on `81b60996`, change 50 files, 1,593 lines added and 389 removed; what they do, [graphics-dxmt.md](graphics-dxmt.md) section 4 says. They were written in three parts, for stream output, for calls and states and for shaders, and a fourth one for the end of a device. The last four commits are what the first runs on a Mac asked for. The fork's log names each change. The pointer `external/Paneport-dxmt` moves to `e6323fea`, the branch's tip.
 
+**The DXMT fork for more of Direct3D 11 (S8.4.11).** Nine commits on `paneport/S8.4.11`, on `e6323fea`, change 26 files, 302 lines added and 58 removed; what they do, [graphics-dxmt.md](graphics-dxmt.md) section 4 says. The pointer `external/Paneport-dxmt` moves to `d07fef5`, the branch's tip.
+
+| Commit | Subject |
+|---|---|
+| `dfb4001` | fix(d3d11): keep the depth bias of D24 the same at every depth |
+| `abfb25b` | fix(airconv): read 0 past the end of a constant buffer |
+| `27f9a9f` | perf(d3d11): let many updates of a constant buffer share pages |
+| `8b58347` | feat(d3d11): take two more formats for vertices |
+| `d341f82` | perf(d3d11): keep small use of constant buffers off the pages |
+| `63ece75` | feat(d3d11): let a program leave out the check of constant reads |
+| `cf78173` | perf(d3d11): take no lock for the next part of a dynamic buffer |
+| `ee782eb` | perf(airconv): read a row of zeros for a computed row past the end |
+| `d07fef5` | fix(d3d11): keep copies between buffers inside of them |
+
 ## 4. Branches, pointers and rebases
 
 ### 4.1 Branches in a fork

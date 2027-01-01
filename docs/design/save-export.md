@@ -6,7 +6,7 @@
 
 Back to the [design index](README.md).
 
-This document records the notice that saves are not backed up and the export of them to the Files app (stage S7.0.2, built ahead of the L7 session; see the [L7 brief](stages/L7-steam-library.md)). It applies recelilious's decision D10 and the rules of C-0004 1.5 and 1.6. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+This document records the notice that saves are not backed up and the export of them to the Files app (stage S7.0.2, built ahead of the L7 session; see the [L7 brief](stages/L7-steam-library.md)). Section 9 adds what the games wrote into their own folders (stage S8.5.30; see the [L8 brief](stages/L8-dock-alpha.md)). It applies recelilious's decision D10 and the rules of C-0004 1.5 and 1.6. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
 ## 1. The decision and the rule
 
@@ -137,7 +137,91 @@ The Core tests use a container in a temporary folder whose `Documents/Saves/` st
 - A button that opens the Files app, an export on a schedule, and a check of the saves' size before the user taps.
 - Cloud saves (C-0007 section 7). When they work, the notice and the export are revisited.
 
-## 9. Sources
+## 9. What the games wrote into their own folders (S8.5.30)
+
+C-0004 1.15 lets the export take more than the user folder. recelilious was asked on 2027-01-01 whether it should take along the files that a game wrote itself, answered "要，先起草" ("yes, draft it first"), read the Chinese text of the change and accepted it on the same day. Two larger drafts came before this one: the first had a rule for every rare case, the second counted files before a removal and changed the folders of the export. This one keeps the export and the question of today and adds to them. Putting an export back is not part of it.
+
+### 9.1 What the player gets
+
+1. "Export saves" in Settings also copies what the games wrote into their own folders, where RPG Maker, Ren'Py and many small games keep their saves.
+2. The question before a game is removed has one button more, "Export saves first". It exports that one game.
+
+A second step adds the registry and three more places of drive C (section 9.6).
+
+### 9.2 What a game wrote
+
+The file manager knows already which titles there are and which files of a title the installed manifests name, also those of an unfinished update (`FileManager.ReadPlacesAsync`, `RulesOfAsync`). So the rule is a new part of the file manager, `FileManager.Written.cs`, which gives the exporter a list, and the two cannot disagree on whose a file is.
+
+| Title | A file of its folder is in the export when |
+|---|---|
+| From Steam | no manifest names it; or one does, the file is not larger than 1 MiB and is no program file, and its content is not what the manifest gives |
+| Added from a file | its time of change is later than the arrival of the title (`LastUse.Arrived` in `last-used.json`, kept since 2026-12-25 and set after the import has put the files in their place) |
+
+- **The comparison reads small files only.** Another size than the manifest's is a change, and nothing is read. Otherwise the file is held against the checksums of its chunks, as `ProgramFilesCheck.CompareContent` does. Of a file that two manifests name, as during an update, either content counts as Steam's, so each manifest gets a plan of its own.
+- **Larger files of Steam's** stay in the app. The result counts those that look changed, by another size or a time after the last update.
+- **Where the app cannot tell** which files came with a title: manifests that are missing or damaged, an unfinished download that cannot be read, or an added title without `Arrived`. Nothing of that folder is taken, and the result names the games and the way out, which is to share the files from the Files page.
+- **A file that the file manager moves** into an added title's folder from elsewhere keeps its old time, so the file manager gives it the time of the move. What it copies, imports or unzips has a new time already.
+- **Left out, by one table that is compared without case:** every file that begins with `MZ`; logs (`*.log`, `log.txt`, `traceback.txt`, `errors.txt`, `output_log.txt`, `*.dmp`, the folders `Crashes` and `Crashpad`); caches (`GPUCache`, `Code Cache`, `DawnCache`, `GrShaderCache`, `ShaderCache`, `shader_cache`, `Service Worker/CacheStorage`, `com.unity.addressables`, `*.upipelinecache`, `game/cache`); and everything that `ValveCacheTable` names, plus `steam_autocloud.vdf`, in case a folder holds Valve's client.
+- **Links** are neither followed nor copied.
+- **Nothing is left out by its size**, and what the player added to a game, such as a mod, comes along without its program files. The check of the free space and Cancel are there as today.
+- **No update ends while the export runs.** The export holds the downloads as the start of a game does (`ISteamLibrary.HoldAsync`), from before the list is made until the last file is copied. An update that has begun to put its files in place ends first. The other downloads wait with a line that says why, and go on by themselves.
+
+The user's folder of each prefix is copied as today, whole but for the data folders of Valve's client.
+
+### 9.3 The folders
+
+The exporter works as today: each source gets a new folder in `Documents/Saves/`, named for it and the time, is copied into the staging folder first and renamed in one step. Until now each source is a prefix (`shared-20270102T152030Z`). Now each title with something to copy is one too, under the name that the library shows (`My Game-20270102T152030Z`), made valid for Windows and at most 200 bytes of UTF-8, or under its identity when nothing of the name is left. Two titles of one name get a number, also within one export: today only the folders that stand in `Documents/Saves/` are looked at, because the names of prefixes are unique.
+
+The export of one title holds its folder and, where it has Windows files of its own, their user folder.
+
+### 9.4 Before a title is removed
+
+Today's question stays word for word. It says already that the saves in the game's folder go too. It gets a button above the others, "Export saves first" (先导出存档).
+
+- It closes the question and exports this one title, on the page of the title: the line says "Copying the saves." (正在拷贝存档。) and the bar shows how far it is. The result stands in the same place, in today's words: "Exported 1 folder: 12 files, 3.4 MB. Open the Files app and look in Paneport, in the Saves folder."
+- Nothing is removed. The player taps "Remove from this iPhone" again when the export is there.
+- Where nothing was found, the line says only that: "There is nothing to export. Paneport found nothing new in this game's folder." (没有可以导出的。这个游戏的文件夹里没有找到新的文件。) For a game that was added it goes on: "Saves that were there when you added the game are not exported." (添加游戏时就在里面的存档不会导出。) Where the folder could not be told apart, or a large file looks changed, that is said in its place.
+- A title with Windows files of its own has two ways to be removed, so its question has four buttons. Its text gets one sentence: "Saves in other places of its Windows files, such as the registry, are not exported." (系统环境里其他地方的存档不会导出，比如注册表里的。) After the second step only "such as the registry" goes.
+- A removal and an export never run at the same time. Every removal takes `FileWorkGate.TryKeepOut` until the files are gone, as the one with the Windows files does today. While an export runs, the tap on "Remove from this iPhone" gives `TitleTexts.FilesAreRead` in place of the question, so the new button is never there for a second export, and that answer goes when the export ends. The export takes `ICopyHold`, so that the screen stays on.
+- The button stands on the native pages. The two Avalonia pages of the developer mode keep today's question.
+
+Classes: `SavesSection` already runs an export, shows its progress and puts the result into words. Today the settings make it. It becomes the app's one object for this, which the settings and the titles' pages share, so that a player who left the page finds the export there again. It keeps the title that its last export was for. A title's page shows the line, the bar and the result of its own export only. The settings show every export while it runs, with the Cancel that they have today, and the result of an export of everything. `ISaveExporter.ExportAsync` takes an optional title. `TitleQuestion` and `QuestionAlert` get a fourth button, and the two title sides the line and the bar.
+
+### 9.5 What the app says
+
+| Text | English | Chinese |
+|---|---|---|
+| `SaveTexts.ExportExplained` | Export copies what your games saved, in the Windows user folder and in their own folders, to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places, such as the registry, are not copied yet. | 导出会把游戏存在 Windows 用户文件夹和自己文件夹里的内容拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档现在还不会拷贝，比如注册表里的。 |
+| `SaveTexts.GamesNotRead` (new) | Nothing was copied from the folder of these games: My Game. Paneport could not tell their saves from the other files. You can share them from the Files page. | 这些游戏的文件夹没有拷贝：My Game。Paneport 分不清里面哪些是存档，可以在“文件”页里自己共享出来。 |
+| `SaveTexts.LargeFilesStay` (new) | 1 large file of a game has changed and was not copied. | 有 1 个改过的游戏大文件没有拷贝。 |
+| `DownloadTexts.WaitingForExport` (new) | Waiting until the saves are copied | 等存档拷贝完 |
+| `HelpTexts.SavesAnswer` | When you remove a game, the saves in its folder go with it. You can export them first: the question before the removal has a button for it. Nothing backs up saves by itself. "Export saves" in Settings copies what all your games saved to the Files app. Saves in other places, such as the registry, are not copied yet. What is in a game's folder can also be shared from the Files page, apart from files that Steam installed. | 删除游戏时，放在游戏文件夹里的存档会一起删掉。删除前的提问里有“先导出存档”，可以先导出来。存档没有自动备份。设置里的“导出存档”会把所有游戏存下的内容拷到“文件”应用。其他地方的存档现在还不会拷贝，比如注册表里的。游戏文件夹里的文件也可以在“文件”页里自己共享，Steam 装的除外。 |
+
+The pages of the web site on deleting Paneport and on questions change when a test build has the new export.
+
+### 9.6 The second step (S8.5.31)
+
+- **The registry.** From each prefix the keys below `Software` and `Software\Wow6432Node` in `user.reg` and `system.reg` that the template does not have, without the branches of Wine and Windows and without `Valve\Steam`, which names the account. One `registry.reg` that Windows can import. `RegistryAdditions.TryRead` reads Wine's form already. The writer is our own, after Microsoft's public pages on the format, and a case of the harness imports the result with Wine's `reg import`.
+- **Three more places:** `C:\users\Public`, `C:\ProgramData` and `.ini`, `.sav` and `.dat` files directly in `C:\windows`, without what the template put there and without what installers of runtimes keep in `C:\ProgramData`.
+- The sentences on the registry go from the texts. That saves in other places are not copied stays.
+
+### 9.7 Tests
+
+Each row of section 9.2 with invented manifests, also a file changed before an update and one that an unfinished update brought; a counting reader that shows that no larger file is read; an added title with and without its time, and a file that the file manager moved into it; one planted file for each entry of the table; the hold of the downloads, given back after a failure and a cancel too; the names of the folders, also of two titles with one name; the export of one title with and without Windows files of its own; the question with four buttons, the export on both kinds of page, cancelled, failed, without space, with nothing found, left and opened again, and a removal during it; both languages; the pictures and the walk.
+
+**Only the phone can show:** how long the list takes with a real library; that real games' saves are in the export; what iOS does with a long export when the app leaves the screen.
+
+### 9.8 Limits
+
+- Progress that a game writes over a file of its own that is larger than 1 MiB stays in the app. One that was changed before the last update and kept its size is not counted either.
+- Saves that were in an added game's folder when it came are part of what it came with, until the game writes to them. So is a file that a game copies from one of those and that keeps the old time.
+- A file that an update moved out of the game's folder, because Steam brought another one of its name, is not exported, and goes with the title as today.
+- Files of Steam's that no manifest names any more come along, as the file manager shares them today: what a failed and then cancelled update left in the folder, and what the player or a tool renamed or copied inside it. So does a settings file that Steam tells an update to leave alone, in the form of the older version.
+- A game that its own installer put on drive C, and one that saves in a folder of its own directly on drive C, are not covered. The file manager reaches them.
+- A game that unpacks or downloads data into its folder brings that into the export.
+- An export while a game runs can catch a save half written, as today.
+
+## 10. Sources
 
 - C-0004 section 4 and its change log entries 1.5 and 1.6, C-0007 section 7, C-0009 section 4 (the Info.plist keys), and plan decision D10.
 - The code of this repository: `GameImporter` for the staging and rename pattern, `PrefixInstaller` for the file operations and the naming rule. No outside code or document was consulted.

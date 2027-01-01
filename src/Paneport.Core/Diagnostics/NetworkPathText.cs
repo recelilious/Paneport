@@ -20,8 +20,8 @@ public enum NetworkPathStatus
 }
 
 /// <summary>
-/// The log line about the system's network path, and what a change of it means. The line holds yes and no answers
-/// only: no interface's name and no address.
+/// The log line about the system's network path, and what the path and a change of it mean. The line holds yes and no
+/// answers only: no interface's name and no address.
 /// </summary>
 public static class NetworkPathText
 {
@@ -73,6 +73,19 @@ public static class NetworkPathText
     /// <returns>True when a new try is worth it.</returns>
     public static bool IsWorthATry(string? before, string now, NetworkPathStatus status) =>
         before is not null && before != now && status == NetworkPathStatus.Satisfied;
+
+    /// <summary>
+    /// Says whether what the phone sends now uses its cellular data. A VPN over the cellular network shows only as an
+    /// expensive path. Another phone's hotspot is expensive too, and counts as the Wi-Fi or the cable that leads to it.
+    /// </summary>
+    /// <param name="status">Whether the path can carry data.</param>
+    /// <param name="wifi">Whether it uses Wi-Fi.</param>
+    /// <param name="cellular">Whether it uses the cellular network.</param>
+    /// <param name="wired">Whether it uses a wired network.</param>
+    /// <param name="expensive">Whether the system calls it expensive.</param>
+    /// <returns>True for cellular data, and false without a connection.</returns>
+    public static bool UsesCellularData(NetworkPathStatus status, bool wifi, bool cellular, bool wired, bool expensive) =>
+        status == NetworkPathStatus.Satisfied && !wifi && !wired && (cellular || expensive);
 
     private static string YesOrNo(bool value) => value ? "yes" : "no";
 }

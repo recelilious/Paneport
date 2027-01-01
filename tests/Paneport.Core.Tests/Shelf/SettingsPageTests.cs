@@ -52,8 +52,11 @@ public sealed class SettingsPageTests
         var page = await OpenAsync(fixture);
 
         Assert.Equal("Settings", page.Header);
-        Assert.Equal(["account", "programs", "input", "saves", "help", "about"], page.Groups.Select(group => group.Key));
+        Assert.Equal(
+            ["account", "downloads", "programs", "input", "saves", "help", "about"],
+            page.Groups.Select(group => group.Key));
         Assert.Equal(["Steam", "Sign in to Steam"], Names(page, "account"));
+        Assert.Equal(["Download on Wi-Fi only"], Names(page, "downloads"));
         Assert.Equal(["Defaults"], Names(page, "programs"));
         Assert.Equal(["Check controller and touch"], Names(page, "input"));
         Assert.Equal(["Export saves"], Names(page, "saves"));
@@ -157,6 +160,45 @@ public sealed class SettingsPageTests
 
         Assert.Equal(problem, Group(page, "account").Footer);
         Assert.Contains("Sign out of Steam", Names(page, "account"));
+    }
+
+    [Fact]
+    public async Task TheSwitchOfTheWifiCountsAtOnceAndIsSaved()
+    {
+        var fixture = new ShelfFixture();
+        fixture.Fakes.UsesCellularData = true;
+        var page = await OpenAsync(fixture);
+        var row = Row<SwitchRowViewModel>(page, "Download on Wi-Fi only");
+        Assert.True(row.IsOn);
+        Assert.Equal(
+            (string.Empty, "On cellular data, downloads stop and keep what they have. They go on once there is Wi-Fi and "
+                + "Paneport is open."),
+            (Group(page, "downloads").Header, Group(page, "downloads").Footer));
+        Assert.Equal([true], fixture.Library.WifiWaits);
+
+        row.Change(false);
+
+        Assert.False(row.IsOn);
+        Assert.Equal([true, false], fixture.Library.WifiWaits);
+        Assert.False(fixture.Fakes.Settings.Saved!.DownloadsOnWifiOnly);
+    }
+
+    [Fact]
+    public async Task ASwitchThatCouldNotBeSavedSaysSoUntilItIs()
+    {
+        var fixture = new ShelfFixture();
+        var page = await OpenAsync(fixture);
+        var row = Row<SwitchRowViewModel>(page, "Download on Wi-Fi only");
+        fixture.Fakes.Settings.SaveFailure = new IOException();
+
+        row.Change(false);
+
+        Assert.False(row.IsOn);
+        Assert.Equal("The settings could not be saved.", Group(page, "downloads").Footer);
+
+        fixture.Fakes.Settings.SaveFailure = null;
+        row.Change(false);
+        Assert.StartsWith("On cellular data", Group(page, "downloads").Footer, StringComparison.Ordinal);
     }
 
     [Fact]

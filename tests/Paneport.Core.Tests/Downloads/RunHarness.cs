@@ -122,6 +122,10 @@ internal sealed class RunHarness : IDisposable
 
         void IRunSink.Finishing() => OnFinishing?.Invoke();
 
+        void IRunSink.FetchingAgain()
+        {
+        }
+
         bool IRunSink.TryBeginCommit()
         {
             Commits++;

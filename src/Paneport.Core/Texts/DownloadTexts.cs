@@ -69,6 +69,22 @@ public static class DownloadTexts
         "Sign in to Steam again, and the update goes on.",
         "要重新登录 Steam，登录后会接着更新。");
 
+    /// <summary>The download waits for Wi-Fi, because the phone uses its cellular data.</summary>
+    public static string WaitingForWifi => UiLanguage.Pick("Waiting for Wi-Fi", "正在等 Wi-Fi");
+
+    /// <summary>The switch in the settings that lets downloads run on Wi-Fi only.</summary>
+    public static string WifiOnly => UiLanguage.Pick("Download on Wi-Fi only", "只在 Wi-Fi 下载");
+
+    /// <summary>What the switch does.</summary>
+    public static string WifiOnlyExplained => UiLanguage.Pick(
+        "On cellular data, downloads stop and keep what they have. They go on once there is Wi-Fi and Paneport is open.",
+        "用蜂窝数据时，下载会先停下，已经下好的部分会留着。连上 Wi-Fi 并打开 Paneport，就会接着下。");
+
+    /// <summary>Said under the downloads that wait for Wi-Fi: when they go on, and where the switch is.</summary>
+    public static string WaitsBecauseOfTheSwitch => UiLanguage.Pick(
+        $"They go on once there is Wi-Fi and Paneport is open. To use cellular data, turn off \"{WifiOnly}\" in the settings.",
+        $"连上 Wi-Fi 并打开 Paneport，就会接着下。想用蜂窝数据下载，可以在设置里关掉“{WifiOnly}”。");
+
     /// <summary>The download waits for a connection, and nothing tries to connect any more.</summary>
     public static string NotConnected => UiLanguage.Pick("Not connected to Steam", "没连上 Steam");
 
@@ -219,12 +235,13 @@ public static class DownloadTexts
     /// <summary>The heading of the alert after a download could not be paused, moved or cancelled.</summary>
     public static string NotChangedTitle => UiLanguage.Pick("The download was not changed", "没能改动这个下载");
 
-    /// <summary>What a download says while it waits for the session, or an empty text where it waits for nothing of it.</summary>
+    /// <summary>What a download says while it waits for the session or for Wi-Fi, or an empty text where it waits for neither.</summary>
     public static string WaitingFor(DownloadWait wait) => wait switch
     {
         DownloadWait.Connection => LibraryTexts.ConnectingToSteam,
         DownloadWait.NewTry => NotConnected,
         DownloadWait.SignIn => SignInAgain,
+        DownloadWait.Wifi => WaitingForWifi,
         _ => string.Empty,
     };
 

@@ -65,7 +65,9 @@ public sealed class ShelfRowTests
     [InlineData(InstallStatus.Downloading, 0.4, DownloadWait.NewTry, "Not connected to Steam", ShelfAction.Retry, "Try again")]
     [InlineData(InstallStatus.Queued, 0, DownloadWait.SignIn, "Sign in to Steam again", ShelfAction.SignIn, "Sign in")]
     [InlineData(InstallStatus.Downloading, 0.4, DownloadWait.SignIn, "Sign in to Steam again", ShelfAction.SignIn, "Sign in")]
-    public async Task ADownloadThatWaitsForTheSessionSaysWhatItLacks(
+    [InlineData(InstallStatus.Queued, 0, DownloadWait.Wifi, "Waiting for Wi-Fi", ShelfAction.None, "")]
+    [InlineData(InstallStatus.Queued, 0.4, DownloadWait.Wifi, "Waiting for Wi-Fi", ShelfAction.ShowDownload, "40%")]
+    public async Task ADownloadThatWaitsSaysWhatItLacks(
         InstallStatus status, double progress, DownloadWait wait, string line, ShelfAction action, string button)
     {
         var fixture = new ShelfFixture();

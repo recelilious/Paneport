@@ -23,6 +23,7 @@ internal sealed partial class NativePageWalk
     {
         TapTab(FrameTabKind.Settings);
         await UntilAsync(() => TabDiffers(FrameTabKind.Settings, strip: false) ?? RowsDiffer(pages: 1), "The settings");
+        await TurnTheSwitchOfTheWifiAsync();
         await WorkOnTheDefaultsAsync();
         await ReadTwoLicensesAsync();
         await AskToSignOutAsync();
@@ -32,6 +33,23 @@ internal sealed partial class NativePageWalk
         TapTab(FrameTabKind.Library);
         await UntilAsync(
             () => TabDiffers(FrameTabKind.Library, strip: true) ?? ShelfDiffers(), "The shelf after the settings");
+    }
+
+    // It counts at once, and the library hears of it.
+    private async Task TurnTheSwitchOfTheWifiAsync()
+    {
+        var row = (SwitchRowViewModel)Group("downloads").Rows[0];
+        foreach (var on in (bool[])[false, true])
+        {
+            var control = Find<UISwitch>(CellOf(row));
+            control.SetState(on, false);
+            control.SendActionForControlEvents(UIControlEvent.ValueChanged);
+            await UntilAsync(
+                () => (row.IsOn, control.On, steam.WaitsForWifi) == (on, on, on)
+                    ? RowsDiffer(pages: 1)
+                    : $"the row, the switch and the library say {row.IsOn}, {control.On} and {steam.WaitsForWifi}",
+                $"The settings with downloads on {(on ? "Wi-Fi only" : "any network")}");
+        }
     }
 
     // A default that is chosen shows on the page of a title that follows it, and the title's own settings are taken

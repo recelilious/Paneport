@@ -21,6 +21,9 @@ internal sealed class SampleSteamLibrary(SteamLibraryState state, SampleSteamSer
 
     public List<string> Requests { get; } = [];
 
+    // What the switch in the settings said last. The state is the walk's alone.
+    public bool WaitsForWifi { get; private set; }
+
     public bool KeptRunning => false;
 
     public void Publish(SteamLibraryState state)
@@ -59,6 +62,8 @@ internal sealed class SampleSteamLibrary(SteamLibraryState state, SampleSteamSer
     public void SetForeground(bool isForeground)
     {
     }
+
+    public void SetWaitsForWifi(bool waits) => WaitsForWifi = waits;
 
     private Task<InstallAnswer> Asked(string request, uint appId)
     {

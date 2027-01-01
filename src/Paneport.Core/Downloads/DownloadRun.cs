@@ -116,9 +116,9 @@ internal sealed class DownloadRun
             // The files are read back before anything moves, and every chunk of the plan must be
             // there: a chunk that fails the check or was never written is fetched again, a few
             // rounds at most, and then the download fails and nothing reaches the library.
-            _sink.Finishing();
             for (var round = 0; ; round++)
             {
+                _sink.Finishing();
                 await staged.VerifyAsync(null, cancellationToken).ConfigureAwait(false);
                 var missing = staged.MissingChunks();
                 if (missing.Count == 0)
@@ -134,6 +134,7 @@ internal sealed class DownloadRun
                 Interlocked.Exchange(ref _stillToWrite, plan.TotalBytes - staged.WrittenBytes);
                 CheckSpace(plan.TotalBytes - staged.WrittenBytes);
                 _sink.Written(() => staged.WrittenBytes);
+                _sink.FetchingAgain();
                 await fetcher.FetchAsync(staged, plan, missing, installed, cancellationToken).ConfigureAwait(false);
             }
 
@@ -228,6 +229,8 @@ internal sealed class DownloadRun
         public void Waiting(int change) => inner.Waiting(change);
 
         public void Finishing() => inner.Finishing();
+
+        public void FetchingAgain() => inner.FetchingAgain();
 
         public bool TryBeginCommit() => inner.TryBeginCommit();
 

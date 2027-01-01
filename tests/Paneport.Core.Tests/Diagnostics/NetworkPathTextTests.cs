@@ -75,6 +75,29 @@ public sealed class NetworkPathTextTests
         Assert.Equal(line, new PersonalDataRedactor([]).Redact(line));
     }
 
+    // S8.6.6: when downloads on Wi-Fi only wait. A VPN is an interface of another kind, and only expensive over the
+    // cellular network. The hotspot of another phone is expensive too, and is reached over Wi-Fi or a cable.
+    [Theory]
+    [InlineData(NetworkPathStatus.Satisfied, "cellular", true, true)]
+    [InlineData(NetworkPathStatus.Satisfied, "cellular", false, true)]
+    [InlineData(NetworkPathStatus.Satisfied, "VPN", true, true)]
+    [InlineData(NetworkPathStatus.Satisfied, "VPN", false, false)]
+    [InlineData(NetworkPathStatus.Satisfied, "Wi-Fi", false, false)]
+    [InlineData(NetworkPathStatus.Satisfied, "Wi-Fi", true, false)]
+    [InlineData(NetworkPathStatus.Satisfied, "Wi-Fi and cellular", true, false)]
+    [InlineData(NetworkPathStatus.Satisfied, "wired", true, false)]
+    [InlineData(NetworkPathStatus.Unsatisfied, "cellular", true, false)]
+    [InlineData(NetworkPathStatus.Satisfiable, "cellular", true, false)]
+    [InlineData(NetworkPathStatus.Unknown, "cellular", true, false)]
+    public void OnlyAConnectionOverTheCellularNetworkUsesItsData(
+        NetworkPathStatus status, string kinds, bool expensive, bool uses) =>
+        Assert.Equal(uses, NetworkPathText.UsesCellularData(
+            status,
+            wifi: kinds.Contains("Wi-Fi", StringComparison.Ordinal),
+            cellular: kinds.Contains("cellular", StringComparison.Ordinal),
+            wired: kinds.Contains("wired", StringComparison.Ordinal),
+            expensive));
+
     // S8.6.6: when the Steam session tries again. At the first path of a run it begins by itself.
     [Theory]
     [InlineData(null, "Wi-Fi", NetworkPathStatus.Satisfied, false)]

@@ -21,22 +21,55 @@ public sealed class InstallPlanUpdateTests
             .AddFile("same.bin", 3000, seed: 1)
             .AddFile("changed.bin", 3000, seed: 2)
             .AddFile("missing.bin", 3000, seed: 3)
-            .AddFile("short.bin", 3000, seed: 4);
+            .AddFile("short.dll", 3000, seed: 4);
         old.WriteTo(folder.Path);
         File.Delete(folder.FileOf("missing.bin"));
-        File.WriteAllBytes(folder.FileOf("short.bin"), new byte[10]);
+        File.WriteAllBytes(folder.FileOf("short.dll"), new byte[10]);
         var current = new SyntheticDepot(manifestId: 2)
             .AddFile("same.bin", 3000, seed: 1)
             .AddFile("changed.bin", 3000, seed: 20)
             .AddFile("missing.bin", 3000, seed: 3)
-            .AddFile("short.bin", 3000, seed: 4)
+            .AddFile("short.dll", 3000, seed: 4)
             .AddFile("new.bin", 100, seed: 5);
 
         var plan = UpdatePlan(folder.Path, [old], current);
 
-        Assert.Equal(["changed.bin", "missing.bin", "short.bin", "new.bin"], plan.Files.Select(static f => f.Path));
+        Assert.Equal(["changed.bin", "missing.bin", "short.dll", "new.bin"], plan.Files.Select(static f => f.Path));
         Assert.Equal(3000 + 3000 + 3000 + 100, plan.TotalBytes);
         Assert.Equal(0, plan.SkippedUserFiles);
+    }
+
+    // A game may write its progress over a file that it came with. Where both versions give the file alike, the
+    // update leaves it, whatever its size. A missing one, and a program of another size, are written again.
+    [Theory]
+    [InlineData("profile.sav", 3100, false)]
+    [InlineData("profile.sav", 2900, false)]
+    [InlineData("profile.sav", 0, false)]
+    [InlineData("data\\settings.ini", 3100, false)]
+    [InlineData("profile.sav", null, true)]
+    [InlineData("game.exe", 3100, true)]
+    [InlineData("bin\\Engine.DLL", 2900, true)]
+    [InlineData("filter.Sys", 0, true)]
+    public void AFileThatBothVersionsGiveAlikeIsLeftAloneWhateverItsSize(string name, int? size, bool written)
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile(name, 3000, seed: 1);
+        old.WriteTo(folder.Path);
+        if (size is { } length)
+        {
+            File.WriteAllBytes(folder.FileOf(name), new byte[length]);
+        }
+        else
+        {
+            File.Delete(folder.FileOf(name));
+        }
+
+        var current = new SyntheticDepot(manifestId: 2).AddFile(name, 3000, seed: 1).AddFile("new.bin", 100, seed: 5);
+
+        var plan = UpdatePlan(folder.Path, [old], current);
+
+        Assert.Equal(written ? 2 : 1, plan.Files.Count);
+        Assert.Equal(written ? 3100 : 100, plan.TotalBytes);
     }
 
     [Fact]

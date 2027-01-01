@@ -20,15 +20,22 @@ internal static class TitlePictures
     // The same page once the player has chosen to try it.
     public const string WithoutSteamOn = "title-without-steam-on";
 
+    // The same page while the account's list is not there: nobody is signed in, or Steam is out of reach.
+    public const string SignedOut = "title-signed-out";
+    public const string OutOfReach = "title-out-of-reach";
+
     public static bool Has(string name) => AsksAboutOwnFiles(name) || ShowsAStartWithoutSteam(name)
         || name is "title" or "title-menu" or "title-question" or "title-get" or "title-busy"
         or "title-added" or "title-check" or "title-developer" or "title-advanced" or "title-presets" or "add"
         or "add-program";
 
     // The pages of the titles that SampleSteamGames invents.
-    public static bool ShowsAStartWithoutSteam(string name) => name is WithoutSteamWalk or WithoutSteamOn
+    public static bool ShowsAStartWithoutSteam(string name) => HasNoList(name)
+        || name is WithoutSteamWalk or WithoutSteamOn
         or "title-without-steam" or "title-without-steam-question" or "title-protected" or "title-older-download"
         or "title-older-download-menu";
+
+    public static bool HasNoList(string name) => name is SignedOut or OutOfReach;
 
     // The question about a title that has Windows files of its own.
     public static bool AsksAboutOwnFiles(string name) => name == "title-question-own";
@@ -47,6 +54,7 @@ internal static class TitlePictures
         "title-question" or "title-question-own" => AskAsync(frame),
         "title-menu" => OpenTheMenuAsync(frame, controller),
         "title-without-steam" => OpenTheTriableAsync(frame),
+        SignedOut or OutOfReach => OpenAsync(frame, SampleTitles.Triable),
         WithoutSteamOn => OpenAtTheSwitchAsync(frame, controller),
         "title-without-steam-question" => AskToTryAsync(frame),
         "title-protected" => OpenAsync(frame, SampleTitles.Protected),

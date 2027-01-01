@@ -7,7 +7,10 @@ namespace Paneport.Core.Steam;
 /// The session with Steam as a page shows it. It holds no secret and no personal data.
 /// </summary>
 /// <param name="State">Where the session stands.</param>
-/// <param name="SignInSaved">Whether a sign-in is saved in the token store; null until the service has looked.</param>
+/// <param name="SignInSaved">
+/// Whether a sign-in is saved in the token store; null until the service has looked. A store that it could not read then
+/// counts as one without a sign-in.
+/// </param>
 /// <param name="Transport">How the connection to Steam's servers runs.</param>
 /// <param name="Problem">
 /// What went wrong last, in words that name no secret, such as a logon result; null when nothing did.
@@ -29,6 +32,12 @@ public sealed record SteamSessionStatus(
         get => _englishProblem ?? Problem;
         init => _englishProblem = value == Problem ? null : value;
     }
+
+    // Whether the session has given up, or ended with a problem, as after a refused logon or when another client took
+    // it, so that only a new try connects again. A sign-out leaves no problem, so a kept sign-in that could not be
+    // deleted stays unused.
+    internal bool HasGivenUp => this is { State: SteamSessionState.Offline }
+        or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: not null };
 
     /// <summary>Gets the status of a session that has not started.</summary>
     public static SteamSessionStatus Initial { get; } =

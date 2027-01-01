@@ -5,13 +5,10 @@ using Paneport.Core.Steam;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// A Steam session that is logged on, or signed out until a sample sign-in ends well. hasLooked says whether it knows
-// already that no sign-in is saved.
-internal sealed class SampleSteamService(bool signedIn, bool hasLooked) : ISteamService
+// A Steam session that stands where a picture or the walk puts it. A sample sign-in that ends well logs it on.
+internal sealed class SampleSteamService(SteamSessionStatus status) : ISteamService
 {
     private readonly SignedOutSteamService _none = new();
-    private bool _signedIn = signedIn;
-    private bool _hasLooked = hasLooked;
 
     public event EventHandler? StatusChanged;
 
@@ -27,20 +24,39 @@ internal sealed class SampleSteamService(bool signedIn, bool hasLooked) : ISteam
         }
     }
 
+    public static SteamSessionStatus LoggedOn { get; } =
+        new(SteamSessionState.LoggedOn, SignInSaved: true, SteamTransport.WebSocket, Problem: null);
+
+    // No sign-in is kept.
+    public static SteamSessionStatus SignedOut { get; } =
+        new(SteamSessionState.SignedOut, SignInSaved: false, SteamTransport.None, Problem: null);
+
+    // A sign-in is kept, and no try to connect came through.
+    public static SteamSessionStatus OutOfReach { get; } =
+        new(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
+
     // The sign-in that runs, or ran last.
     public SampleSignIn? SignIn { get; private set; }
 
-    public SteamSignInState SignInState => _signedIn ? SteamSignInState.SignedIn : SteamSignInState.SignedOut;
+    public SteamSignInState SignInState =>
+        Status.State == SteamSessionState.LoggedOn ? SteamSignInState.SignedIn : SteamSignInState.SignedOut;
 
-    public SteamSessionStatus Status => _signedIn
-        ? new SteamSessionStatus(SteamSessionState.LoggedOn, true, SteamTransport.WebSocket, null)
-        : new SteamSessionStatus(SteamSessionState.SignedOut, _hasLooked ? false : null, SteamTransport.None, null);
+    public SteamSessionStatus Status { get; private set; } = status;
 
     public bool AllowsSignIn => true;
 
     public bool TryBeginPasswordInput() => true;
 
-    public Task<SignInResult> ResumeAsync(CancellationToken cancellationToken) => _none.ResumeAsync(cancellationToken);
+    // With a sign-in that is kept it connects from then on, until the walk says how that ends.
+    public Task<SignInResult> ResumeAsync(CancellationToken cancellationToken)
+    {
+        if (Status is { SignInSaved: true, State: not SteamSessionState.LoggedOn })
+        {
+            Say(Status with { State = SteamSessionState.Connecting, Problem = null });
+        }
+
+        return _none.ResumeAsync(cancellationToken);
+    }
 
     public ISignInAttempt StartPasswordSignIn(string accountName, string password, SignInConfirmation confirmation) =>
         Begin(new SignInProgress(SignInStage.Connecting));
@@ -51,16 +67,15 @@ internal sealed class SampleSteamService(bool signedIn, bool hasLooked) : ISteam
 
     public Task SignOutAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public void FindNoSignIn()
+    public void Say(SteamSessionStatus next)
     {
-        _hasLooked = true;
+        Status = next;
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private SampleSignIn Begin(SignInProgress start) => SignIn = new SampleSignIn(start, () =>
     {
-        _signedIn = true;
-        StatusChanged?.Invoke(this, EventArgs.Empty);
+        Say(LoggedOn);
         AccountChanged?.Invoke(this, EventArgs.Empty);
     });
 }

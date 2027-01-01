@@ -89,6 +89,18 @@ internal static class SampleTitles
         };
     }
 
+    // What is left without the account's list, as after a sign-out: the games on the phone, without what only the
+    // list says of them.
+    public static SteamLibraryState WithoutAList(SteamLibraryState state) => new(
+        [
+            .. state.Titles.Where(title => title.IsInstalled)
+                .Select(title => title with { IsOwned = false, Cover = null }),
+        ],
+        [])
+    {
+        RunsInBackground = state.RunsInBackground,
+    };
+
     public static Dictionary<TitleId, LastUse> Uses(DateTimeOffset now) => new()
     {
         [TitleId.Steam(FirstAppId)] = Played(now),

@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Classification;
 using Paneport.Core.Compat;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
 using Paneport.Core.Tests.SteamLibraryPages;
+using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -90,23 +94,94 @@ public sealed class ShelfStartTests : IDisposable
     [Fact]
     public async Task StartOfASteamGameThatMayBeTriedAsksOnItsPageAndTheYesStartsIt()
     {
-        const uint AppId = SteamSamples.FirstId;
-        _fixture.Fakes.Compat = _games.Files.Database;
-        _fixture.Fakes.UseSteamClassification = true;
-        _games.Files.Bundled(AppId, CegStatus.No);
-        await _games.Files.DeviceAsync(AppId, steamApi: true, steamStub: false);
-        await _games.PrepareWithoutSteamAsync(AppId);
+        await TriableAsync();
         await _fixture.ShowAsync();
-        _fixture.Publish([SteamSamples.Installed(AppId, "Lantern Test App")]);
+        _fixture.Publish([Triable]);
 
-        await _fixture.Row("Lantern Test App").RunCommand.ExecuteAsync(null);
-        var page = Assert.IsType<TitlePageViewModel>(_fixture.Frame.SelectedPages.Top);
-        await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        var page = await StartTheTriableAsync();
 
         Assert.Equal("Try it", page.Question?.YesText);
         Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
         await ((IAsyncRelayCommand)page.Question!.Yes).ExecuteAsync(null);
         Assert.Equal(GameLaunchPhase.Running, _games.Controller.Phase);
+    }
+
+    // The same game for a player who is not signed in: its page leads to the sign-in and is there again
+    // after it, reads the list and offers the start, which only a tap begins.
+    [Fact]
+    public async Task ASignInFromTheGamesPageLeadsBackToThatPage()
+    {
+        var steam = _fixture.Fakes.Steam;
+        steam.Status = SteamSessionStatus.Initial with { SignInSaved = false };
+        await TriableAsync();
+        _fixture.Library.Publish(WithoutAList);
+        await _fixture.ShowAsync();
+        var page = await StartTheTriableAsync();
+        Assert.Equal((TitleAction.SignIn, null), (page.Action, page.Question));
+
+        await page.ActCommand.ExecuteAsync(null);
+        var signIn = Assert.IsType<SignInViewModel>(_fixture.Frame.SelectedPages.Top);
+        (signIn.AccountName, signIn.Password) = ("sample", "sample");
+        signIn.SignInCommand.Execute(null);
+        _fixture.SignedIn();
+        steam.LastAttempt!.End(new(SignInOutcome.LoggedOn, TimeSpan.Zero, TimeSpan.Zero, Problem: null));
+        Assert.True(SpinWait.SpinUntil(
+            () =>
+            {
+                _fixture.Run();
+                return _fixture.Frame.SelectedPages.Top != signIn;
+            },
+            TimeSpan.FromSeconds(10)));
+
+        Assert.Same(page, _fixture.Frame.SelectedPages.Top);
+        await page.Reload.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.Equal((TitleAction.Start, false, LibraryTexts.ReadingFromSteam), (page.Action, page.CanAct, page.Line));
+        _fixture.Publish([Triable]);
+        Assert.Equal((TitleAction.Start, true, null), (page.Action, page.CanAct, page.Question));
+        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
+    }
+
+    [Fact]
+    public async Task ThePageOfAGameWithoutAListConnectsAgain()
+    {
+        var steam = _fixture.Fakes.Steam;
+        steam.Status = new(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
+        await TriableAsync();
+        _fixture.Library.Publish(WithoutAList);
+        await _fixture.ShowAsync();
+        var page = await StartTheTriableAsync();
+        Assert.Equal((TitleAction.AskSteamAgain, 0), (page.Action, steam.ResumeCalls));
+
+        await page.ActCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, steam.ResumeCalls);
+    }
+
+    private static SteamTitle Triable => SteamSamples.Installed(SteamSamples.FirstId, "Lantern Test App");
+
+    // The game's files are on the phone, and no list was read since a sign-out.
+    private static SteamLibraryState WithoutAList =>
+        SteamSamples.State([Triable with { IsOwned = false }]) with { SyncedAt = null };
+
+    private async Task TriableAsync()
+    {
+        _fixture.Fakes.Compat = _games.Files.Database;
+        _fixture.Fakes.UseSteamClassification = true;
+        _games.Files.Bundled(SteamSamples.FirstId, CegStatus.No);
+        await _games.Files.DeviceAsync(SteamSamples.FirstId, steamApi: true, steamStub: false);
+        await _games.PrepareWithoutSteamAsync(SteamSamples.FirstId);
+        var found = new DrmClassification { SteamApi = true, SteamStub = false, Ceg = CegStatus.Unknown };
+        _fixture.Fakes.SteamClassification.SetLatest(
+            SteamSamples.FirstId, new SteamScan(SteamSamples.FirstId, "build 1", new ClassificationResult(found, [], null)));
+    }
+
+    // A tap on Start on the shelf, until the page has done with it.
+    private async Task<TitlePageViewModel> StartTheTriableAsync()
+    {
+        await _fixture.Row(Triable.Name).RunCommand.ExecuteAsync(null);
+        var page = Assert.IsType<TitlePageViewModel>(_fixture.Frame.SelectedPages.Top);
+        await page.StartFromTheShelf.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        return page;
     }
 
     private async Task<TitleId> AddAsync(string kind = "clean")

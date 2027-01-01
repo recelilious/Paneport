@@ -248,12 +248,13 @@ internal sealed class ShelfCatalog
 
         var navigator = Navigator();
         var log = _services.Log;
-        var model = new SteamTitleDetailsViewModel(appId, name, steam, log, navigator);
+        var model = new SteamTitleDetailsViewModel(appId, name, steam, log, navigator, session: _services.Steam);
         var side = new SteamTitleSide(
             model,
             steam,
             _showDownloads,
-            token => navigator.PushAsync(new SignInViewModel(_services.Steam, _dispatcher, navigator, log), token));
+            token => navigator.PushAsync(new SignInViewModel(_services.Steam, _dispatcher, navigator, log), token),
+            ReadSteamAsync);
         return PushPageAsync(
             TitleId.Steam(appId), name, side, steam.Compat, steam.Games, navigator, starts ? IsInFront : null,
             cancellationToken);
@@ -336,6 +337,7 @@ internal sealed class ShelfCatalog
         return Task.WhenAll(ReadSteamAsync(), LoadAsync(CancellationToken.None));
     }
 
+    // It never fails. The states of the session and of the library say what came of it.
     private async Task ReadSteamAsync()
     {
         if (_services.SteamLibrary is not { } steam)
@@ -345,11 +347,7 @@ internal sealed class ShelfCatalog
 
         try
         {
-            // Nothing else connects again after a session that ended with a problem, as after a refused logon or
-            // when another client took it. A sign-out leaves no problem, so a kept sign-in that could not be deleted
-            // stays unused.
-            if (_services.Steam.Status is { State: SteamSessionState.Offline }
-                or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: not null })
+            if (_services.Steam.Status.HasGivenUp)
             {
                 _ = await _services.Steam.ResumeAsync(CancellationToken.None);
             }

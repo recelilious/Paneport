@@ -29,7 +29,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("threads.exe", [], "Threads, events, clocks, and a thread suspended again and again.", false),
         ("cpu_features.exe", [], "What CPUID reports, compared with Windows, and four of the instruction sets that it names.", false),
         ("checksum.exe", [], "The checksum of a fixed 64 MiB buffer, with its throughput.", false),
-        ("speed.exe", [], "What one load, store, locked operation, comparison and call to the wineserver costs. It judges none of the figures.", false),
+        ("speed.exe", [], "What one load, store, locked operation, comparison and call to the wineserver costs, and how late a sleep ends. It judges none of the figures.", false),
         ("compile.exe", [], "How long FEX takes to compile a program: 4096 functions called in two passes, the first of which compiles them. It judges no time.", false),
         ("compile.exe", ["--copies", "8"], "The same for a program eight times as large, 18 MB of code, which fills FEX's code buffer.", false),
         ("compile.exe", ["--copies", "2", "--threads", "80"], "The same with 80 threads that start on the way and then wait, and how many addresses a thread takes.", false),

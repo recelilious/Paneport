@@ -20,6 +20,9 @@
 #define PP_SPEED_ROUND_TRIPS 2000U
 #define PP_SPEED_CALLS 5000U
 #define PP_SPEED_SLEEPS 50U
+// A program that paces itself sleeps for most of a frame, so these are the waits that it makes.
+#define PP_SPEED_LONG_SLEEPS 30U
+#define PP_SPEED_TIMER_MS 8
 
 // The calls that Wine answers with a line of its debug log and nothing else.
 #define PP_SPEED_LOGGED_CALLS 2000U
@@ -351,10 +354,20 @@ static LONGLONG time_polls(struct speed_state *state, HANDLE event) {
     return read_ticks() - start;
 }
 
-static LONGLONG time_sleeps(void) {
+static LONGLONG time_sleeps(DWORD milliseconds, unsigned calls) {
     LONGLONG start = read_ticks();
-    for (unsigned call = 0; call < PP_SPEED_SLEEPS; call++) {
-        Sleep(1);
+    for (unsigned call = 0; call < calls; call++) {
+        Sleep(milliseconds);
+    }
+    return read_ticks() - start;
+}
+
+static LONGLONG time_timers(struct speed_state *state, HANDLE timer) {
+    LARGE_INTEGER due = {.QuadPart = -10000LL * PP_SPEED_TIMER_MS};
+    LONGLONG start = read_ticks();
+    for (unsigned call = 0; call < PP_SPEED_LONG_SLEEPS; call++) {
+        expect(state, (SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE) &&
+                       WaitForSingleObject(timer, PP_SPEED_WAIT_MS) == WAIT_OBJECT_0) != 0);
     }
     return read_ticks() - start;
 }
@@ -390,11 +403,12 @@ static void report_server_line(struct pp_test_run *run, const char *area, const 
 static void report_server(struct pp_test_run *run, const char *area, struct speed_state *state) {
     HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
     HANDLE semaphore = CreateSemaphoreW(NULL, 0, 1, NULL);
+    HANDLE timer = CreateWaitableTimerW(NULL, FALSE, NULL);
     state->ping = CreateEventW(NULL, FALSE, FALSE, NULL);
     state->pong = CreateEventW(NULL, FALSE, FALSE, NULL);
-    bool made =
-        (event != NULL && semaphore != NULL && state->ping != NULL && state->pong != NULL) != 0;
-    if (pp_test_check(run, made, "three events and a semaphore are made")) {
+    bool made = (event != NULL && semaphore != NULL && timer != NULL && state->ping != NULL &&
+                 state->pong != NULL) != 0;
+    if (pp_test_check(run, made, "three events, a semaphore and a timer are made")) {
         report_server_line(run, area, "round trip of two events between two threads",
                            time_round_trips(state), PP_SPEED_ROUND_TRIPS);
         report_server_line(run, area, "wait of 0 ms for an event that is not set",
@@ -403,7 +417,13 @@ static void report_server(struct pp_test_run *run, const char *area, struct spee
                            PP_SPEED_CALLS);
         report_server_line(run, area, "semaphore released and taken",
                            time_semaphore(state, semaphore), PP_SPEED_CALLS);
-        report_server_line(run, area, "Sleep(1)", time_sleeps(), PP_SPEED_SLEEPS);
+        report_server_line(run, area, "Sleep(1)", time_sleeps(1, PP_SPEED_SLEEPS), PP_SPEED_SLEEPS);
+        report_server_line(run, area, "Sleep(8)", time_sleeps(8, PP_SPEED_LONG_SLEEPS),
+                           PP_SPEED_LONG_SLEEPS);
+        report_server_line(run, area, "Sleep(16)", time_sleeps(16, PP_SPEED_LONG_SLEEPS),
+                           PP_SPEED_LONG_SLEEPS);
+        report_server_line(run, area, "a timer of 8 ms", time_timers(state, timer),
+                           PP_SPEED_LONG_SLEEPS);
         write_string_function write_string = find_write_string();
         pp_test_check(run, write_string != NULL, "advapi32.dll has EventWriteString");
         if (write_string != NULL) {
@@ -413,7 +433,7 @@ static void report_server(struct pp_test_run *run, const char *area, struct spee
     }
     bool ended = pp_test_check(run, state->refused == 0, "every call ends as it must");
     pp_test_line(run, "%s: every call ends as it must: %s", area, pp_test_verdict(ended));
-    HANDLE handles[] = {event, semaphore, state->ping, state->pong};
+    HANDLE handles[] = {event, semaphore, timer, state->ping, state->pong};
     for (size_t index = 0; index < sizeof handles / sizeof handles[0]; index++) {
         if (handles[index] != NULL) {
             CloseHandle(handles[index]);

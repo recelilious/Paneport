@@ -1,0 +1,18 @@
+= constant_rows: an x86-64 build
+= constant_rows: 6 children, with the check and without it in turn
+= constant_rows: every child ended well: pass
+= constant_rows: bones: the same picture with and without the check: pass
+= constant_rows: lights: the same picture with and without the check: pass
+= constant_rows: fixed: the same picture with and without the check: pass
+~ info: the device is .*
+= info: past the bound range: 0 with the check, 4321 without
+~ info: bones: [0-9]+ draws a pass, picture [0-9a-f]{8}
+~ info: bones: ([0-9]+\.[0-9]{2} ms with the check, [0-9]+\.[0-9]{2} ms without, [0-9]+\.[0-9] % (more|less) \(the slowest of 3 children: [0-9]+\.[0-9]{2} and [0-9]+\.[0-9]{2} ms\)|no time from the graphics chip)
+~ info: bones by the clock: ([0-9]+\.[0-9]{2} ms with the check, [0-9]+\.[0-9]{2} ms without, [0-9]+\.[0-9] % (more|less) \(the slowest of 3 children: [0-9]+\.[0-9]{2} and [0-9]+\.[0-9]{2} ms\)|no time from the graphics chip)
+~ info: lights: [0-9]+ draws a pass, picture a4da33d0
+~ info: lights: ([0-9]+\.[0-9]{2} ms with the check, [0-9]+\.[0-9]{2} ms without, [0-9]+\.[0-9] % (more|less) \(the slowest of 3 children: [0-9]+\.[0-9]{2} and [0-9]+\.[0-9]{2} ms\)|no time from the graphics chip)
+~ info: lights by the clock: ([0-9]+\.[0-9]{2} ms with the check, [0-9]+\.[0-9]{2} ms without, [0-9]+\.[0-9] % (more|less) \(the slowest of 3 children: [0-9]+\.[0-9]{2} and [0-9]+\.[0-9]{2} ms\)|no time from the graphics chip)
+~ info: fixed: [0-9]+ draws a pass, picture 58f04327
+~ info: fixed: ([0-9]+\.[0-9]{2} ms with the check, [0-9]+\.[0-9]{2} ms without, [0-9]+\.[0-9] % (more|less) \(the slowest of 3 children: [0-9]+\.[0-9]{2} and [0-9]+\.[0-9]{2} ms\)|no time from the graphics chip)
+~ info: fixed by the clock: ([0-9]+\.[0-9]{2} ms with the check, [0-9]+\.[0-9]{2} ms without, [0-9]+\.[0-9] % (more|less) \(the slowest of 3 children: [0-9]+\.[0-9]{2} and [0-9]+\.[0-9]{2} ms\)|no time from the graphics chip)
+= result: pass

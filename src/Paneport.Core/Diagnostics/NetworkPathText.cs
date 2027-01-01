@@ -20,8 +20,8 @@ public enum NetworkPathStatus
 }
 
 /// <summary>
-/// The log line about the system's network path. It holds yes and no answers only: no
-/// interface's name and no address.
+/// The log line about the system's network path, and what a change of it means. The line holds yes and no answers
+/// only: no interface's name and no address.
 /// </summary>
 public static class NetworkPathText
 {
@@ -62,6 +62,17 @@ public static class NetworkPathText
         return $"The network path is {state}; interfaces: {(used.Length == 0 ? "none" : used)}; DNS: {YesOrNo(dns)}; "
             + $"IPv4: {YesOrNo(ipv4)}; IPv6: {YesOrNo(ipv6)}; constrained: {YesOrNo(constrained)}.";
     }
+
+    /// <summary>
+    /// Says whether what had no connection should try again: the path can carry data and is not the one from before,
+    /// because the network came back or became another one. The first path of a run is no change.
+    /// </summary>
+    /// <param name="before">The line of the path before, or null for the first one.</param>
+    /// <param name="now">The line of this path.</param>
+    /// <param name="status">Whether this path can carry data.</param>
+    /// <returns>True when a new try is worth it.</returns>
+    public static bool IsWorthATry(string? before, string now, NetworkPathStatus status) =>
+        before is not null && before != now && status == NetworkPathStatus.Satisfied;
 
     private static string YesOrNo(bool value) => value ? "yes" : "no";
 }

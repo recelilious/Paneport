@@ -11,7 +11,8 @@ namespace Paneport.IOS;
 // Follows the system's network path (NWPathMonitor) and writes what it is into the log, when it
 // starts and at each change of what the line says, so that a connection that fails can be told from
 // a network that was away (steam-service.md section 8). The line names no interface and no address.
-// It asks for no permission.
+// It also says when the network came back or became another one, so that the Steam session tries
+// again at once (section 4). It asks for no permission.
 // Not yet verified on device.
 internal sealed class NetworkWatch : IDisposable
 {
@@ -32,6 +33,9 @@ internal sealed class NetworkWatch : IDisposable
         _monitor.Start();
     }
 
+    // The network came back, or became another one. Raised on the queue.
+    public event EventHandler? Changed;
+
     public void Dispose()
     {
         _monitor.Cancel();
@@ -45,8 +49,9 @@ internal sealed class NetworkWatch : IDisposable
     {
         try
         {
+            var status = StatusOf(path.Status);
             var line = NetworkPathText.Describe(
-                StatusOf(path.Status),
+                status,
                 wifi: path.UsesInterfaceType(NWInterfaceType.Wifi),
                 cellular: path.UsesInterfaceType(NWInterfaceType.Cellular),
                 wired: path.UsesInterfaceType(NWInterfaceType.Wired),
@@ -58,8 +63,13 @@ internal sealed class NetworkWatch : IDisposable
                 constrained: path.IsConstrained);
             if (line != _last)
             {
+                var worthATry = NetworkPathText.IsWorthATry(_last, line, status);
                 _last = line;
                 _log.Write(LogLevel.Information, LogSource, line);
+                if (worthATry)
+                {
+                    Changed?.Invoke(this, EventArgs.Empty);
+                }
             }
         }
         catch (Exception exception)

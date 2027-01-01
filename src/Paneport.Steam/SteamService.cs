@@ -243,6 +243,12 @@ public sealed class SteamService : ISteamService, IDisposable
     /// </summary>
     public void NotifyForegroundReturned() => _session.OnForegroundReturned();
 
+    /// <summary>
+    /// Tells the service that the phone's network came back or became another one. A session that works towards a
+    /// connection and has none tries again at once, also after it had given up. It may be called from any thread.
+    /// </summary>
+    public void NotifyNetworkChanged() => _session.OnNetworkChanged();
+
     /// <summary>Cancels a running sign-in and releases the service's resources.</summary>
     public void Dispose()
     {

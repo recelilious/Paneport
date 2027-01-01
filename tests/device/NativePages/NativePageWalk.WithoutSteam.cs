@@ -20,6 +20,7 @@ internal sealed partial class NativePageWalk
 {
     public async Task RunWithoutSteamAsync()
     {
+        await MeasureHeadsAsync();
         await UntilAsync(ShelfDiffers, "The shelf");
 
         // Start on the shelf opens the page, which asks.

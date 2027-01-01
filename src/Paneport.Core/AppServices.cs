@@ -101,6 +101,11 @@ public sealed class AppServices
     /// </summary>
     public GameServices? Games { get; init; }
 
+    // The language of the programs where the user chose none, which the compatibility database holds, for
+    // the pages that do not get the database. Without games there is no database that the phone's language
+    // reached.
+    internal string AutomaticLocale => Games?.Compat.AutomaticLocale ?? AppSettings.Default.Locale;
+
     /// <summary>
     /// Gets what says whether the app is in front, or null where nothing says it, which counts as always
     /// active.

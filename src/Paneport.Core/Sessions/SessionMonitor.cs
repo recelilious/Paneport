@@ -248,6 +248,14 @@ public sealed class SessionMonitor : IDisposable
     /// </summary>
     public TimeSpan? PlayedFor { get; private set; }
 
+    /// <summary>
+    /// Gets whether the game of the session that runs is known to have shown no picture yet. It is false from the
+    /// first present on, and wherever nobody can tell: on the Dock path, while the presents cannot be read, and
+    /// without a session.
+    /// </summary>
+    public bool IsAwaitingPicture =>
+        IsRunning && !_controller.IsDockPath && _presentsKnown && !_lastReadFailed && !_pictureNoted;
+
     /// <summary>Gets the latest memory reading, or null.</summary>
     public MemoryStatus? Memory => _memory.Status;
 

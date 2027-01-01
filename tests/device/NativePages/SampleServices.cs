@@ -10,6 +10,7 @@ using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Settings;
+using Paneport.Core.Steam;
 using Paneport.IOS;
 
 namespace Paneport.DeviceTest.NativePages;
@@ -24,9 +25,13 @@ internal static class SampleServices
         var empty = page == "empty" || StartPictures.IsOnANewPhone(page);
         var phone = new SamplePhone(running.Host);
         var now = phone.GetUtcNow();
-        var steam = new SampleSteamLibrary(empty ? SteamLibraryState.Empty
+        var session = new SampleSteamService(SessionOf(page, empty));
+        var steam = new SampleSteamLibrary(
+            empty ? SteamLibraryState.Empty
             : page == "downloads-empty" ? SampleTitles.NothingToDownload(now)
-            : SampleTitles.Steam(now));
+            : TitlePictures.HasNoList(page) ? SampleTitles.WithoutAList(SampleTitles.Steam(now))
+            : SampleTitles.Steam(now),
+            session);
         var settings = new SampleSettingsStore(AppSettings.Default with
         {
             ShelfView = page is "covers" or "covers-end" or "last-run-covers" ? ShelfView.Covers : ShelfView.List,
@@ -58,8 +63,7 @@ internal static class SampleServices
         return new AppServices(
             host: phone,
             library: library,
-            steam: new SampleSteamService(
-                signedIn: !empty || StartPictures.IsSignedIn(page), hasLooked: page != StartPictures.Walk),
+            steam: session,
             settings: settings,
             userDefaults: userDefaults,
             tokens: running.Tokens,
@@ -90,4 +94,12 @@ internal static class SampleServices
             InputCheck = new SampleInputCheck(),
         };
     }
+
+    // The walk of the first start finds out late that no sign-in is saved.
+    private static SteamSessionStatus SessionOf(string page, bool empty) =>
+        page == StartPictures.Walk ? SteamSessionStatus.Initial
+        : page is TitlePictures.SignedOut or DownloadPictures.SignIn || (empty && !StartPictures.IsSignedIn(page))
+            ? SampleSteamService.SignedOut
+        : page == TitlePictures.OutOfReach || DownloadPictures.Waits(page) ? SampleSteamService.OutOfReach
+        : SampleSteamService.LoggedOn;
 }

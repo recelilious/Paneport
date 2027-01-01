@@ -59,6 +59,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
             "not offered" => (absent with { Size = null, InstallProblem = "Not offered." }, null, "Not offered."),
             _ => ((SteamTitle?)Updated, (SteamDownload?)null, TitleTexts.UpdateNeeded),
         };
+        _fixture.SignedIn();
         _fixture.Library.Publish(SteamSamples.State(title is null ? [] : [title], running is null ? [] : [running]));
 
         var page = await OpenAsync(starts: false);
@@ -459,6 +460,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
     [InlineData("leaves", false)]
     [InlineData("comes back", false)]
     [InlineData("is asked", false)]
+    [InlineData("was asked", false)]
     [InlineData("is elsewhere", false)]
     public async Task AStartOnTheShelfWaitsForTheCheckAndIsGivenUpByAnythingElse(string player, bool starts)
     {
@@ -485,6 +487,11 @@ public sealed partial class SteamTitlePageTests : IDisposable
             case "is asked":
                 page.Menu[^1].Single().Command.Execute(null);
                 Assert.NotNull(page.Question);
+                break;
+            case "was asked":
+                page.Menu[^1].Single().Command.Execute(null);
+                page.Question!.No.Execute(null);
+                Assert.Null(page.Question);
                 break;
             default:
                 break;

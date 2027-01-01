@@ -1,0 +1,7 @@
+= stages: an x86-64 build
+~ info: feature level 1[12]_[01]
+= stages: layers: drawing
+= stages: layers: pass-through: drawing
+= stages: layers: pass-through: pass
+= stages: layers: pass
+= result: pass

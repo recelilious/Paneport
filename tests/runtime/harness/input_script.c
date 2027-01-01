@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "input_script.h"
+#include "layer_host.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -1555,6 +1556,103 @@ static const pp_input_step_t k_window[] = {
     TOUCH_STEP("its middle", 32768, 32768, &k_small, LEFT_LINES("320", "180")),
 };
 
+// --- The touches of screen_sizes.exe -------------------------------------------------------
+//
+// The program switches the monitor of the phone, 2622x1206, to modes of other shapes, which the
+// driver shows in their own shape, as large as fits and centered
+// (docs/design/display-driver.md section 6):
+//
+//   640x480    in a drawable of 1044x480, from x 202 to 842
+//   1280x720   in a drawable of 1565x720, from about x 142.5 to 1422.5
+//   2622x1206  the whole drawable
+//
+// A position p of 65536 across is the pixel p * w / 65536 - s of the mode, with w the drawable's
+// exact width, 1043.58 and 1565.37, and s the black at its left, half of what the mode leaves of
+// w; down it is p * h / 65536 of the mode's height h. Both are cut down to a whole pixel, and a
+// place beside the picture is the nearest pixel of its edge. The positions below give their pixel
+// with the exact width and with the drawable's whole one.
+//
+// Of a picture of 640x480 only the column in the middle is at points of PP_LAYER_POINTS. The top
+// and the bottom one of them are in the upper and the lower border, in its mark, which is there
+// only while the picture lies in the middle. The pictures of DirectDraw are four quadrants, which
+// the quarters show; their borders lie on the middle column, which is not checked.
+
+static const pp_input_picture_t k_sizes_windows = {
+    .width = 1044U,
+    .height = 480U,
+    .points = "ikkkkkkmm",
+    .inside = {200U, 60U, 40U},
+};
+static const pp_input_picture_t k_sizes_depths = {
+    .width = 1044U,
+    .height = 480U,
+    .points = "ikkkkkkmm",
+    .inside = {40U, 160U, 90U},
+};
+static const pp_input_picture_t k_sizes_swapchain = {
+    .width = 1565U,
+    .height = 720U,
+    .points = "ikkkkkkmm",
+    .inside = {60U, 90U, 200U},
+};
+static const uint8_t k_sizes_colors_16[PP_LAYER_QUARTERS][3] = {
+    {255U, 0U, 0U},
+    {0U, 255U, 0U},
+    {0U, 0U, 255U},
+    {255U, 255U, 255U},
+};
+static const uint8_t k_sizes_colors_8[PP_LAYER_QUARTERS][3] = {
+    {240U, 160U, 0U},
+    {0U, 144U, 96U},
+    {96U, 48U, 192U},
+    {208U, 208U, 208U},
+};
+static const pp_input_picture_t k_sizes_ddraw_16 = {
+    .width = 1044U,
+    .height = 480U,
+    .points = ".kkkkkk..",
+    .quarters = k_sizes_colors_16,
+};
+static const pp_input_picture_t k_sizes_ddraw_8 = {
+    .width = 1044U,
+    .height = 480U,
+    .points = ".kkkkkk..",
+    .quarters = k_sizes_colors_8,
+};
+static const pp_input_picture_t k_sizes_back = {
+    .width = 2622U,
+    .height = 1206U,
+    .points = "iiiiiiimm",
+    .inside = {170U, 70U, 160U},
+};
+
+static const pp_input_step_t k_screen_sizes[] = {
+    TOUCH_STEP("the middle of 640x480", 32799, 32836, &k_sizes_windows, LEFT_LINES("320", "240")),
+    TOUCH_STEP("its top left corner", 12896, 342, &k_sizes_windows, LEFT_LINES("3", "2")),
+    TOUCH_STEP("its bottom right corner", 52640, 65195, &k_sizes_windows, LEFT_LINES("636", "477")),
+    TOUCH_STEP("the black at its left", 1000, 16384, &k_sizes_windows, LEFT_LINES("0", "120")),
+    TOUCH_STEP("the black at its right", 65000, 49152, &k_sizes_windows, LEFT_LINES("639", "360")),
+    STAGE_STEP("16 and 8 bits", &k_sizes_depths, "input: shown depths"),
+    STAGE_STEP("a swapchain in full screen", &k_sizes_swapchain, "input: shown swapchain"),
+    TOUCH_STEP("the middle of 1280x720", 32778, 32814, &k_sizes_swapchain,
+               LEFT_LINES("640", "360")),
+    TOUCH_STEP("the top left corner of 1280x720", 6107, 228, &k_sizes_swapchain,
+               LEFT_LINES("3", "2")),
+    TOUCH_STEP("the black beside 1280x720", 1000, 16384, &k_sizes_swapchain,
+               LEFT_LINES("0", "180")),
+    STAGE_STEP("DirectDraw with 16 bits", &k_sizes_ddraw_16, "input: shown ddraw 16"),
+    TOUCH_STEP("the middle of DirectDraw's mode", 32799, 32836, &k_sizes_ddraw_16,
+               LEFT_LINES("320", "240")),
+    TOUCH_STEP("the black beside DirectDraw's mode", 65000, 49152, &k_sizes_ddraw_16,
+               LEFT_LINES("639", "360")),
+    STAGE_STEP("DirectDraw with 8 bits", &k_sizes_ddraw_8, "input: shown ddraw 8"),
+    STAGE_STEP("the monitor's own size", &k_sizes_back, "input: shown back"),
+    // Where the black was beside the other modes.
+    TOUCH_STEP("near the left edge of the monitor", 1012, 16439, &k_sizes_back,
+               LEFT_LINES("40", "302")),
+    TOUCH_STEP("the middle of the monitor", 32780, 32795, &k_sizes_back, LEFT_LINES("1311", "603")),
+};
+
 // --- The close of closing.exe --------------------------------------------------------------
 //
 // Alt+F4, as "Quit game" of the app presses it. The four events go out in one batch: the program
@@ -1579,6 +1677,17 @@ static const pp_input_step_t k_close[] = {
             },
     },
 };
+
+size_t pp_input_screen_sizes_count(void) {
+    return sizeof k_screen_sizes / sizeof k_screen_sizes[0];
+}
+
+const pp_input_step_t *pp_input_screen_sizes_step(size_t index) {
+    if (index >= pp_input_screen_sizes_count()) {
+        return NULL;
+    }
+    return &k_screen_sizes[index];
+}
 
 size_t pp_input_close_count(void) { return sizeof k_close / sizeof k_close[0]; }
 

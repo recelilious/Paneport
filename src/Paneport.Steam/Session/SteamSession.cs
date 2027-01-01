@@ -854,7 +854,9 @@ internal sealed class SteamSession : IConnectionListener
             return SteamSessionState.SigningIn;
         }
 
-        return (_connecting || _wait is not null) && _goal != Goal.None
+        // On the way to a logon a connection alone is between two steps, as while it ends for another server.
+        var connecting = _connecting || _wait is not null || (_connected && _goal == Goal.LoggedOn);
+        return connecting && _goal != Goal.None
             ? SteamSessionState.Connecting
             : SteamSessionState.SignedOut;
     }

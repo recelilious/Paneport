@@ -11,6 +11,10 @@ public sealed partial class GameSessionController
     // A program that ran this long did start, whatever Paneport saw of it.
     private static readonly TimeSpan s_surelyRan = TimeSpan.FromMinutes(1);
 
+    // A player reads a message box before they tap it away. So where no picture was seen and the program did not
+    // end with 0, a likely cause is still named this long after its start.
+    private static readonly TimeSpan s_mayHaveBeenReading = TimeSpan.FromMinutes(5);
+
     // A quit on the Dock path; one on the Direct path sets QuitEnding.
     private bool _playerStopped;
 
@@ -22,7 +26,7 @@ public sealed partial class GameSessionController
     // From when on the program of a Direct launch ran, or null.
     private long? _runningSince;
 
-    // Whether a game that was started without Steam ran and ended within a minute by itself.
+    // Whether a game that was started without Steam ran and ended soon by itself.
     private bool _endedSoonWithoutSteam;
 
     /// <summary>
@@ -32,10 +36,10 @@ public sealed partial class GameSessionController
     public GameEnd? End { get; private set; }
 
     /// <summary>
-    /// Gets what may have stopped a game that was started without Steam, or null: it ended within a
-    /// minute, was not quit, and no other cause is known (start-without-steam.md section 7). It
-    /// names a copy protection that was found, and Steam otherwise, and says where another program
-    /// can be chosen. A crash is no such cause, so the words follow those about it. It is a part of
+    /// Gets what may have stopped a game that was started without Steam, or null: it ended soon,
+    /// was not quit, and no other cause is known (start-without-steam.md section 7). It names a
+    /// copy protection that was found, and Steam otherwise, and says where another program can be
+    /// chosen. A crash is no such cause, so the words follow those about it. It is a part of
     /// <see cref="Guess"/>.
     /// </summary>
     public string? MayNeedSteamNote =>
@@ -54,10 +58,20 @@ public sealed partial class GameSessionController
             return false;
         }
 
-        var exitCode = _startFailed ? _processes.ProgramExitCode ?? _startExitCode : ExitCode;
-        return _runningSince is { } since
-            ? _time.GetElapsedTime(since) < s_surelyRan
-            : exitCode is not null;
+        return EndedSoon(_startFailed ? _processes.ProgramExitCode ?? _startExitCode : ExitCode);
+    }
+
+    // Whether the program ended soon enough for a likely cause to be named. A program that draws with GDI alone
+    // shows no picture either and ends with 0 when it was simply closed, so 0 gets no more time.
+    private bool EndedSoon(long? exitCode)
+    {
+        if (_runningSince is not { } since)
+        {
+            return exitCode is not null;
+        }
+
+        var bound = exitCode is not (null or 0) && SawNoPicture() ? s_mayHaveBeenReading : s_surelyRan;
+        return _time.GetElapsedTime(since) < bound;
     }
 
     /// <summary>

@@ -2055,6 +2055,12 @@ static script_t script_of(const pp_case_t *test) {
     } else if (test->input == PP_CASE_INPUT_WINDOW) {
         script.count = pp_input_window_count;
         script.step = pp_input_window_step;
+    } else if (test->input == PP_CASE_INPUT_SCREEN_SIZES) {
+        // A row changes the mode, and some make a Direct3D or DirectDraw device.
+        script.count = pp_input_screen_sizes_count;
+        script.step = pp_input_screen_sizes_step;
+        script.step_seconds = PP_INPUT_DIRECT_STEP_SECONDS;
+        script.sequence_seconds = PP_INPUT_DIRECT_SEQUENCE_SECONDS;
     } else if (test->input == PP_CASE_INPUT_CLOSE) {
         script.count = pp_input_close_count;
         script.step = pp_input_close_step;
@@ -2092,6 +2098,7 @@ static bool is_transcript_only(pp_case_input_t input) {
     case PP_CASE_INPUT_JOYSTICKS:
     case PP_CASE_INPUT_CLOSE:
     case PP_CASE_INPUT_GAMECHECK:
+    case PP_CASE_INPUT_SCREEN_SIZES:
         return true;
     case PP_CASE_INPUT_NONE:
     case PP_CASE_INPUT_SEQUENCE:
@@ -2128,7 +2135,21 @@ static const uint8_t *picture_color(const pp_input_picture_t *picture, char lett
     if (letter == 'i') {
         return picture->inside;
     }
+    if (letter == 'm') {
+        return pp_input_window_box;
+    }
     return letter == 'b' ? pp_input_window_border : k_black;
+}
+
+// Whether a pixel of the image has the color, and otherwise what it has.
+static bool has_color(const pp_layer_color_t *read, const uint8_t *color, const char *name,
+                      char *message, size_t size) {
+    if (near(read->red, color[0]) && near(read->green, color[1]) && near(read->blue, color[2])) {
+        return true;
+    }
+    (void)snprintf(message, size, "the image's %s is %u %u %u, not %u %u %u", name, read->red,
+                   read->green, read->blue, color[0], color[1], color[2]);
+    return false;
 }
 
 // Whether the last image is a step's picture, and otherwise what differs.
@@ -2151,13 +2172,21 @@ static bool shows_picture(const pp_input_picture_t *picture, uint32_t width, uin
         return false;
     }
     for (size_t point = 0U; point < PP_LAYER_POINTS; point++) {
-        const uint8_t *color = picture_color(picture, picture->points[point]);
-        const pp_layer_color_t *read = &image->colors[point];
-        if (!near(read->red, color[0]) || !near(read->green, color[1]) ||
-            !near(read->blue, color[2])) {
-            (void)snprintf(message, size, "the image's %s is %u %u %u, not %u %u %u",
-                           k_names[point], read->red, read->green, read->blue, color[0], color[1],
-                           color[2]);
+        if (picture->points[point] != '.' &&
+            !has_color(&image->colors[point], picture_color(picture, picture->points[point]),
+                       k_names[point], message, size)) {
+            return false;
+        }
+    }
+    static const char *const k_quarters[PP_LAYER_QUARTERS] = {
+        "upper left quarter",
+        "upper right quarter",
+        "lower left quarter",
+        "lower right quarter",
+    };
+    for (size_t point = 0U; picture->quarters != NULL && point < PP_LAYER_QUARTERS; point++) {
+        if (!has_color(&image->quarters[point], picture->quarters[point], k_quarters[point],
+                       message, size)) {
             return false;
         }
     }
@@ -2835,8 +2864,8 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     // their window until the harness ends them, and closing.exe until it was asked to close.
     return (test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_SMOKE ||
             test->input == PP_CASE_INPUT_DRAIN || test->input == PP_CASE_INPUT_TEXT ||
-            test->input == PP_CASE_INPUT_WINDOW || test->input == PP_CASE_INPUT_CLOSE ||
-            test->input == PP_CASE_INPUT_GAMECHECK ||
+            test->input == PP_CASE_INPUT_WINDOW || test->input == PP_CASE_INPUT_SCREEN_SIZES ||
+            test->input == PP_CASE_INPUT_CLOSE || test->input == PP_CASE_INPUT_GAMECHECK ||
             test->input == PP_CASE_INPUT_GAMECHECK_PRODUCT ||
             test->input == PP_CASE_INPUT_GAMECHECK_QUIT) != 0;
 }

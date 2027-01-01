@@ -21,6 +21,7 @@ public sealed partial class SteamTitlePageTests
     private SteamGameFixture _games = new(dock: true);
     private readonly FakeSteamClassification _classification = new();
     private int _downloadsShown;
+    private int _asksOfSteam;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -73,13 +74,18 @@ public sealed partial class SteamTitlePageTests
             Games = starts ? _games.Games : null,
         };
         var log = _fixture.Fakes.Log;
-        var model = new SteamTitleDetailsViewModel(Id, Name, services, log, _fixture.Navigator);
+        var model = new SteamTitleDetailsViewModel(Id, Name, services, log, _fixture.Navigator, session: _fixture.Steam);
         var side = new SteamTitleSide(
             model,
             services,
             () => _downloadsShown++,
             token => _fixture.Navigator.PushAsync(
-                new SignInViewModel(_fixture.Steam, _fixture.Dispatcher, _fixture.Navigator, log), token));
+                new SignInViewModel(_fixture.Steam, _fixture.Dispatcher, _fixture.Navigator, log), token),
+            () =>
+            {
+                _asksOfSteam++;
+                return Task.CompletedTask;
+            });
         var settings = new TitleSettingsViewModel(
             TitleId.Steam(Id), Name, _games.Files.Database, 60, null, _fixture.Navigator, log);
         var developer = new DeveloperMode(_fixture.Fakes.Settings, log);

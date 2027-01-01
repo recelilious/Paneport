@@ -139,6 +139,17 @@ internal static partial class CompositionRoot
             detach,
             () => ExportAsync(services, redactor, evidence, new DeviceFileShare(screen), console!, watch, detach),
             services.Games?.Controller.LaunchSession);
+
+        // A program that shows nothing can run for minutes too, in which nobody touches the screen.
+        IDisposable? consoleAwake = null;
+        console.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(ConsoleViewModel.IsSessionRunning))
+            {
+                consoleAwake?.Dispose();
+                consoleAwake = console.IsSessionRunning ? ScreenAwake.Shared.Hold() : null;
+            }
+        };
         watch.RunSummarized += (_, lines) =>
         {
             foreach (var line in lines)

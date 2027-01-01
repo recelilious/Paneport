@@ -1,0 +1,19 @@
+= in_turn: an x86-64 build
+= in_turn: 2 programs, each in a process of its own
+= in_turn: 1 of 2: checksum.exe
+= checksum: an i686 build
+~ checksum: 0x5e75a40f80343ce2 \(expected 0x5e75a40f80343ce2\), [0-9]+ MiB/s
+= result: pass
+= in_turn: 1 of 2: exit code 0
+~ info: in_turn: 1 of 2 took [0-9]+\.[0-9] s
+= in_turn: 2 of 2: checksum.exe 7
+= checksum: an i686 build
+~ checksum: 0x5e75a40f80343ce2 \(expected 0x5e75a40f80343ce2\), [0-9]+ MiB/s
+= result: pass
+= in_turn: 2 of 2: exit code 7
+~ info: in_turn: 2 of 2 took [0-9]+\.[0-9] s
+= in_turn: the verdicts:
+= in_turn:  1 checksum.exe: pass
+= in_turn:  2 checksum.exe 7: fail, exit code 7
+= in_turn: 1 of 2 programs passed
+= result: pass

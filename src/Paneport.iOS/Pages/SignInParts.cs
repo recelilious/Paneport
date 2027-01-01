@@ -59,7 +59,7 @@ internal static class SignInParts
     }
 }
 
-// The name, the password and the two ways to sign in.
+// What comes after the sign-in, the name, the password and the two ways to sign in.
 internal sealed class SignInForm : UIStackView
 {
     private readonly SignInViewModel _model;
@@ -87,8 +87,11 @@ internal sealed class SignInForm : UIStackView
             return false;
         };
         _note.Text = model.PasswordText;
+        var after = Styles.Text(UIFontTextStyle.Body, UIColor.Label);
+        after.Follow(model.Note);
         SignInParts.Arrange(
             this,
+            after,
             new FieldCard(_name, password),
             _note,
             _error,

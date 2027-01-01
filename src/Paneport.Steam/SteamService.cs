@@ -102,21 +102,30 @@ public sealed class SteamService : ISteamService, IDisposable
         }
 
         var started = _time.GetTimestamp();
-        var saved = await _tokens.ReadAsync(cancellationToken).ConfigureAwait(false);
-        _session.SetSignInSaved(saved is not null);
-        if (saved is null)
+        SavedSignIn? saved;
+        try
         {
-            return SignInResult.NothingSaved;
+            saved = await _tokens.ReadAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch when (_session.Status.SignInSaved is null)
+        {
+            // Nothing connects with a sign-in that could not be read, so no page may go on waiting for it.
+            _session.SetSignInSaved(false);
+            throw;
         }
 
         // A sign-off for a Dock session that began while the sign-in was read stops this logon too.
         // The window between this check and the session's queue is as short as a queue post.
-        if (_dockSignedOff)
+        if (saved is null || _dockSignedOff)
         {
+            _session.SetSignInSaved(saved is not null);
             return SignInResult.NothingSaved;
         }
 
-        var result = await _session.LogOnAsync(saved, cancellationToken).ConfigureAwait(false);
+        // The logon is asked for first, so that the status never says that a saved sign-in lies unused.
+        var logOn = _session.LogOnAsync(saved, cancellationToken);
+        _session.SetSignInSaved(true);
+        var result = await logOn.ConfigureAwait(false);
         var elapsed = _time.GetElapsedTime(started);
         return result == SteamResult.OK
             ? new SignInResult(SignInOutcome.LoggedOn, elapsed, TimeSpan.Zero, Problem: null)

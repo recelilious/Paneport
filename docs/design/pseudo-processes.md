@@ -1781,7 +1781,7 @@ Paths of the Wine fork (`dlls/`, `server/`), of the FEX fork (`Source/`, `FEXCor
 | bridge | 40 | Shared | once |  | host bridge table; set once in iosdrv_init_display 137 |
 | display | 43 | Shared | shared, lock |  | host's display values (size, layer, attached, serial); |
 | display_changed | 44 | Shared | shared, lock |  | any thread of any process takes it (event.c:238); |
-| current_ratio, current_frequency | 45-46 | Needs change | shared, lock |  | one process's mode change outlives it; |
+| current_ratio, current_frequency | 45-46 | Needs change | shared, lock |  | one process's mode change outlives it; since S8.4.9 current_ratio is current_mode, and current_depth is beside it |
 | mode_pixels | 50 | Shared | shared | yes | read for absolute mouse (input.c:208) and cursor scaling |
 
 **dlls/wineios.drv/event.c**

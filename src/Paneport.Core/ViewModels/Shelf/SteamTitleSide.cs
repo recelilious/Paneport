@@ -18,6 +18,7 @@ internal sealed class SteamTitleSide : TitleSide
     private readonly SteamLibraryServices _steam;
     private readonly Action _showDownloads;
     private readonly Func<CancellationToken, Task> _signIn;
+    private readonly Func<Task> _askSteamAgain;
     private readonly AsyncRelayCommand _tryIt;
     private readonly AsyncRelayCommand _turnOn;
     private readonly RelayCommand _keepOff;
@@ -39,12 +40,14 @@ internal sealed class SteamTitleSide : TitleSide
         SteamTitleDetailsViewModel model,
         SteamLibraryServices steam,
         Action showDownloads,
-        Func<CancellationToken, Task> signIn)
+        Func<CancellationToken, Task> signIn,
+        Func<Task> askSteamAgain)
     {
         _model = model;
         _steam = steam;
         _showDownloads = showDownloads;
         _signIn = signIn;
+        _askSteamAgain = askSteamAgain;
         _tryIt = new AsyncRelayCommand(() => TurnOnAsync(start: true));
         _turnOn = new AsyncRelayCommand(() => TurnOnAsync(start: false));
         _keepOff = new RelayCommand(() =>
@@ -64,6 +67,12 @@ internal sealed class SteamTitleSide : TitleSide
     public override TitleState Read()
     {
         var state = Button();
+        if (_model.WaitsForSteam
+            && state.Action is TitleAction.Download or TitleAction.Update or TitleAction.Resume or TitleAction.Retry)
+        {
+            state = state with { CanAct = false, IsBusy = true, Line = LibraryTexts.ConnectingToSteam };
+        }
+
         // An update's total is only what it writes, not the size of the game.
         var size = _model.IsOnDevice
             ? _model.HeldTitle?.Size
@@ -123,6 +132,10 @@ internal sealed class SteamTitleSide : TitleSide
                 return Task.CompletedTask;
             case TitleAction.SignIn:
                 return _signIn(cancellationToken);
+            // It ends only when the session is up or has given up, and it says so by itself.
+            case TitleAction.AskSteamAgain:
+                _ = _askSteamAgain();
+                return Task.CompletedTask;
             case TitleAction.Start when _model.WithoutSteam is { IsOn: false }:
                 // Nothing starts before the player has read what a start without Steam means.
                 _asksToStart = true;
@@ -225,7 +238,12 @@ internal sealed class SteamTitleSide : TitleSide
 
         if (!_model.IsKnown)
         {
-            return new(TitleAction.None, string.Empty, CanAct: false) { Line = _model.MissingText };
+            return BringTheList(
+                    _model.MissingFrom,
+                    new(TitleAction.Download, ShelfTexts.Download, CanAct: false) { ActionLabel = ShelfTexts.DownloadOf(Name) },
+                    LibraryTexts.SignInToInstall,
+                    LibraryTexts.SteamNotReached)
+                ?? new(TitleAction.None, string.Empty, CanAct: false) { Line = _model.MissingText };
         }
 
         if (_model.HeldDownload is { } download && DownloadButton(download) is { } downloading)
@@ -298,7 +316,12 @@ internal sealed class SteamTitleSide : TitleSide
             // where the model's headline is that of a refused start.
             if (!offer.IsInLibrary)
             {
-                return Start(canAct: false, LaunchTexts.NotInSteamLibrary);
+                return BringTheList(
+                        offer.List,
+                        Start(canAct: false, string.Empty),
+                        TitlePageTexts.SignInToTry,
+                        TitlePageTexts.ListOutOfReach)
+                    ?? Start(canAct: false, LaunchTexts.NotInSteamLibrary);
             }
 
             // The button asks first. While the flow is not free, the line says why.
@@ -327,6 +350,21 @@ internal sealed class SteamTitleSide : TitleSide
             }
             : Start(canAct: false, WhyNot());
     }
+
+    // The button does what brings the list, or it is the grey one while that is on its way. Only where no sign-in is
+    // kept does it ask for one. Null when the list is there.
+    private static TitleState? BringTheList(ListAnswer? list, TitleState grey, string toSignIn, string outOfReach) =>
+        list switch
+        {
+            ListAnswer.SignedOut => new(TitleAction.SignIn, LibraryTexts.SignInToSteam, CanAct: true) { Line = toSignIn },
+            ListAnswer.Connecting => grey with { IsBusy = true, Line = LibraryTexts.ConnectingToSteam },
+            ListAnswer.Reading => grey with { IsBusy = true, Line = LibraryTexts.ReadingFromSteam },
+            ListAnswer.OutOfReach => new(TitleAction.AskSteamAgain, CommonTexts.TryAgain, CanAct: true)
+            {
+                Line = outOfReach,
+            },
+            _ => null,
+        };
 
     private TitleState? DownloadButton(SteamDownload download)
     {

@@ -190,9 +190,10 @@ public sealed class AddedTitlePageTests : IDisposable
         var page = await OpenAsync(id);
         Assert.Equal((false, true, TitleTexts.Checking), (page.CanAct, page.IsBusy, page.Line));
         await busy.EndAsync();
-        await TitleDetailsViewModelTests.WaitForAsync(() => !page.IsBusy);
 
-        Assert.Equal((true, string.Empty), (page.CanAct, page.Line));
+        // On the app's one thread the page is never seen between its changes. Here it is, so the whole state is waited for.
+        await TitleDetailsViewModelTests.WaitForAsync(
+            () => (page.CanAct, page.IsBusy, page.Line) == (true, false, string.Empty));
     }
 
     [Fact]

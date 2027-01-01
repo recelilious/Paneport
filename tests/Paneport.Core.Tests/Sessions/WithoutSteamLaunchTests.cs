@@ -97,7 +97,7 @@ public sealed class WithoutSteamLaunchTests : IDisposable
     }
 
     [Theory]
-    [InlineData(SteamStartRefusalKind.NotInLibrary, "", "Paneport does not find this game in your Steam library, so it cannot start now. Sign in to Steam, go online, and open this page again.")]
+    [InlineData(SteamStartRefusalKind.NotInLibrary, "", "Paneport does not find this game in your Steam library, so it cannot start now. If it is in another account, sign in with that one.")]
     [InlineData(SteamStartRefusalKind.FilesNotAsSent, "bin/extra.dll", "The game's folder is not as Steam sent it (“bin/extra.dll”). Remove what was added, or remove the game and download it again.")]
     [InlineData(SteamStartRefusalKind.FilesNotAsSent, "", "The game's folder is not as Steam sent it. Remove what was added, or remove the game and download it again.")]
     public async Task ARefusalOfTheChecksStartsNothingAndIsKeptForThePage(
@@ -138,7 +138,7 @@ public sealed class WithoutSteamLaunchTests : IDisposable
         using var chinese = EnglishTexts.Chinese();
 
         Assert.Equal(
-            "在你的 Steam 里没找到这个游戏，所以现在不能启动。先登录 Steam、连上网，再打开这一页看看。",
+            "在你的 Steam 里没找到这个游戏，所以现在不能启动。它要是在别的账号里，就用那个账号登录。",
             new SteamStartRefusal(SteamStartRefusalKind.NotInLibrary, string.Empty).Text);
         Assert.Equal(
             "游戏文件夹和 Steam 下载来的不一样（“a.dll”）。把加进去的文件删掉，或者把游戏删了重新下载。",
@@ -318,6 +318,30 @@ public sealed class WithoutSteamLaunchTests : IDisposable
         Assert.Null(_controller.MayNeedSteamNote);
     }
 
+    // A player who reads a message box before they tap it away takes longer than a minute. That counts only where
+    // no picture came and the code is not 0.
+    [Theory]
+    [InlineData(1, 60, false, true)]
+    [InlineData(0xC0000135, 299, false, true)]
+    [InlineData(1, 300, false, false)]
+    [InlineData(1, 60, true, false)]
+    [InlineData(0, 60, false, false)]
+    public async Task WithoutAPictureAnEndWithAnotherCodeThanZeroIsSoonForFiveMinutes(
+        long code, int seconds, bool presented, bool told)
+    {
+        await RunAsync();
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+
+        End(code);
+
+        Assert.Equal(told ? Sentence : null, _controller.MayNeedSteamNote);
+    }
+
     [Fact]
     public async Task AGameThatThePlayerQuitGetsNoSentence()
     {
@@ -407,7 +431,9 @@ public sealed class WithoutSteamLaunchTests : IDisposable
     [InlineData(1, 5, false, true)]
     [InlineData(0, 5, false, true)]
     [InlineData(0, 5, true, false)]
-    [InlineData(1, 60, false, false)]
+    [InlineData(1, 60, false, true)]
+    [InlineData(1, 300, false, false)]
+    [InlineData(1, 60, true, false)]
     public async Task ACleanGameWithAChosenProgramThatEndedSoonNamesThatChoice(
         long code, int seconds, bool presented, bool told)
     {

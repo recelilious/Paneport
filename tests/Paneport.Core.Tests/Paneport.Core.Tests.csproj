@@ -51,6 +51,8 @@ SPDX-License-Identifier: MIT
     <None Include="..\runtime\cases\session_working_folder_below.json" Link="Repository\tests\runtime\cases\session_working_folder_below.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\cases\input_game_xinput.json" Link="Repository\tests\runtime\cases\input_game_xinput.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\harness\input_script.c" Link="Repository\tests\runtime\harness\input_script.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\win32\programs\in_turn.c" Link="Repository\tests\win32\programs\in_turn.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\eng\mac\stage-test-programs.sh" Link="Repository\eng\mac\stage-test-programs.sh" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\cases\checksum*.json;..\runtime\cases\x87*.json;..\runtime\cases\d3d11_triangle*.json" LinkBase="Repository\tests\runtime\cases" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\cases\dockhost*.json" LinkBase="Repository\tests\runtime\cases" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\expected\dockhost*.txt" LinkBase="Repository\tests\runtime\expected" CopyToOutputDirectory="PreserveNewest" />

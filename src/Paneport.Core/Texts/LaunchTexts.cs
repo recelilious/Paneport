@@ -125,8 +125,8 @@ public static class LaunchTexts
 
     /// <summary>A start without Steam of a game that the account's list does not hold.</summary>
     public static string NotInSteamLibrary => UiLanguage.Pick(
-        "Paneport does not find this game in your Steam library, so it cannot start now. Sign in to Steam, go online, and open this page again.",
-        "在你的 Steam 里没找到这个游戏，所以现在不能启动。先登录 Steam、连上网，再打开这一页看看。");
+        "Paneport does not find this game in your Steam library, so it cannot start now. If it is in another account, sign in with that one.",
+        "在你的 Steam 里没找到这个游戏，所以现在不能启动。它要是在别的账号里，就用那个账号登录。");
 
     /// <summary>A start without Steam over program files that are not as Steam sent them.</summary>
     /// <param name="file">The file that stands in the way, relative to the game's folder.</param>

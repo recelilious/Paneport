@@ -27,6 +27,7 @@ internal sealed class ShelfCatalog
     private readonly Action _showDownloads;
     private readonly DeveloperMode _developer;
     private readonly SteamFollower _follower;
+    private readonly DownloadRequests _requests;
     // Steam rows go by app ID, so that reading the library makes no identity for a title that it knows.
     private readonly Dictionary<TitleId, ShelfRowViewModel> _localRows = [];
     private readonly Dictionary<uint, ShelfRowViewModel> _steamRows = [];
@@ -51,6 +52,14 @@ internal sealed class ShelfCatalog
         Navigator = navigator;
         _showDownloads = showDownloads;
         _follower = new SteamFollower(dispatcher, () => Refresh(arranged: false));
+        _requests = new DownloadRequests(
+            services,
+            dispatcher,
+            navigator,
+            (appId, answer) => Refuse(
+                _steamRows.GetValueOrDefault(appId)?.OnDevice == true ? ShelfTexts.NotUpdatedTitle : ShelfTexts.NotDownloadedTitle,
+                SteamTitleTexts.Refusal(answer)));
+        _requests.Changed += (_, _) => Refresh(arranged: false);
     }
 
     // Raised once, after the titles were read for the first time.
@@ -94,6 +103,9 @@ internal sealed class ShelfCatalog
     internal int CoverRound => _services.SteamLibrary?.Covers?.Round ?? 0;
 
     internal TitleCover? CoverOf(SteamTitle title) => _services.SteamLibrary?.Covers?.Of(title.AppId, title.Cover);
+
+    // Whether the title has to wait for Steam before what the player tapped can go on.
+    internal bool WaitsForSteam(uint appId) => _requests.IsWaiting(appId);
 
     // The one that the title's row has.
     internal TitleCover? CoverOf(uint appId) => _steamRows.GetValueOrDefault(appId)?.Cover;
@@ -248,12 +260,16 @@ internal sealed class ShelfCatalog
 
         var navigator = Navigator();
         var log = _services.Log;
-        var model = new SteamTitleDetailsViewModel(appId, name, steam, log, navigator);
+        var model = new SteamTitleDetailsViewModel(appId, name, steam, log, navigator, session: _services.Steam)
+        {
+            Requests = _requests,
+        };
         var side = new SteamTitleSide(
             model,
             steam,
             _showDownloads,
-            token => navigator.PushAsync(new SignInViewModel(_services.Steam, _dispatcher, navigator, log), token));
+            token => navigator.PushAsync(new SignInViewModel(_services.Steam, _dispatcher, navigator, log), token),
+            ReadSteamAsync);
         return PushPageAsync(
             TitleId.Steam(appId), name, side, steam.Compat, steam.Games, navigator, starts ? IsInFront : null,
             cancellationToken);
@@ -336,6 +352,7 @@ internal sealed class ShelfCatalog
         return Task.WhenAll(ReadSteamAsync(), LoadAsync(CancellationToken.None));
     }
 
+    // It never fails. The states of the session and of the library say what came of it.
     private async Task ReadSteamAsync()
     {
         if (_services.SteamLibrary is not { } steam)
@@ -345,11 +362,7 @@ internal sealed class ShelfCatalog
 
         try
         {
-            // Nothing else connects again after a session that ended with a problem, as after a refused logon or
-            // when another client took it. A sign-out leaves no problem, so a kept sign-in that could not be deleted
-            // stays unused.
-            if (_services.Steam.Status is { State: SteamSessionState.Offline }
-                or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: not null })
+            if (_services.Steam.Status.HasGivenUp)
             {
                 _ = await _services.Steam.ResumeAsync(CancellationToken.None);
             }
@@ -374,28 +387,13 @@ internal sealed class ShelfCatalog
             : Task.CompletedTask;
 
     // Asks the library for something. The alert shows under the heading what it refused or could not do.
-    public async Task RequestAsync(
-        uint appId, string refusalTitle, Func<ISteamLibrary, uint, Task<InstallAnswer>> request)
-    {
-        if (_services.SteamLibrary is not { } steam)
-        {
-            return;
-        }
-
-        try
-        {
-            var answer = await request(steam.Library, appId);
-            if (!answer.IsAccepted)
-            {
-                Refuse(refusalTitle, SteamTitleTexts.Refusal(answer));
-            }
-        }
-        catch (Exception exception)
-        {
-            _services.Log.Write(LogLevel.Warning, nameof(ShelfCatalog), $"A request failed with {exception.GetType().Name}.");
-            Refuse(refusalTitle, SteamTitleTexts.DidNotWork);
-        }
-    }
+    public Task RequestAsync(uint appId, string refusalTitle, Func<ISteamLibrary, uint, Task<InstallAnswer>> request) =>
+        _services.SteamLibrary is { } steam
+            ? _requests.AskAsync(
+                appId,
+                () => request(steam.Library, appId),
+                answer => Refuse(refusalTitle, SteamTitleTexts.Refusal(answer)))
+            : Task.CompletedTask;
 
     private async Task SaveAsync()
     {

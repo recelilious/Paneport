@@ -1544,6 +1544,164 @@ static void window_cases_match_script(void) {
     (void)fclose(file);
 }
 
+// The monitor of the script of screen_sizes.exe, that of the owner's phone.
+#define SIZES_WIDTH 2622
+#define SIZES_HEIGHT 1206
+
+// The pixel of a mode that a position of 65536 across the layer is, by the rule of
+// display-driver.md section 6: the mode as large as fits in a drawable of the screen's shape and
+// centered, and a place beside it the nearest pixel of its edge. The driver maps a touch with the
+// exact sizes (whole false). whole rounds the drawable's size and cuts the black beside the mode
+// down to whole pixels, only as a margin: no position of the script may lie so near the edge of a
+// pixel that this changes it.
+static int mode_pixel(int position, int mode, int other, bool horizontal, bool whole) {
+    const double shape = (double)SIZES_WIDTH / SIZES_HEIGHT;
+    const int width = horizontal ? mode : other;
+    const int height = horizontal ? other : mode;
+    const double canvas_height = fmax(height, width / shape);
+    double canvas = horizontal ? canvas_height * shape : canvas_height;
+    if (whole) {
+        canvas = round(canvas);
+    }
+    double beside = (canvas - mode) / 2.0;
+    if (whole) {
+        beside = floor(beside);
+    }
+    const double pixel = floor(((position / 65536.0) * canvas) - beside);
+    return (int)fmin(fmax(pixel, 0.0), mode - 1);
+}
+
+static void screen_sizes_is_well_formed(void) {
+    PP_CHECK(pp_input_screen_sizes_count() >= 1U);
+    PP_CHECK(pp_input_screen_sizes_step(pp_input_screen_sizes_count()) == NULL);
+    for (size_t index = 0U; index < pp_input_screen_sizes_count(); index++) {
+        const pp_input_step_t *step = pp_input_screen_sizes_step(index);
+        PP_CHECK(step->name != NULL && step->name[0] != '\0');
+        PP_CHECK(step->kind == PP_INPUT_STEP_DEVICE);
+        PP_CHECK(pp_input_step_event_count(step) >= 2U);
+        PP_CHECK(pp_input_step_line_count(step) >= 1U);
+        for (size_t event = 0U; event < pp_input_step_event_count(step); event++) {
+            check_event(&step->events[event]);
+        }
+        for (size_t line = 0U; line < pp_input_step_line_count(step); line++) {
+            PP_CHECK(strncmp(step->lines[line], "input: ", 7U) == 0);
+            PP_CHECK(strlen(step->lines[line]) < PP_INPUT_LOG_LINE_SIZE);
+        }
+        PP_CHECK(step->picture != NULL);
+        if (step->picture == NULL) {
+            continue;
+        }
+        PP_CHECK_EQUAL(strlen(step->picture->points), 9U);
+        PP_CHECK_EQUAL(strspn(step->picture->points, "ikm."), 9U);
+        PP_CHECK(step->picture->box == NULL);
+    }
+}
+
+// The pictures have the sizes of the modes that the program says it shows, and the lines of the
+// touches name the pixels that the rule gives, with the drawable's exact size and with its whole
+// one.
+static void screen_sizes_follows_the_picture(void) {
+    int width = 640;
+    int height = 480;
+    for (size_t index = 0U; index < pp_input_screen_sizes_count(); index++) {
+        const pp_input_step_t *step = pp_input_screen_sizes_step(index);
+        if (strcmp(step->lines[0], "input: shown swapchain") == 0) {
+            width = 1280;
+            height = 720;
+        } else if (strcmp(step->lines[0], "input: shown ddraw 16") == 0) {
+            width = 640;
+            height = 480;
+        } else if (strcmp(step->lines[0], "input: shown back") == 0) {
+            width = SIZES_WIDTH;
+            height = SIZES_HEIGHT;
+        }
+        const double shape = (double)SIZES_WIDTH / SIZES_HEIGHT;
+        const double canvas_height = fmax(height, width / shape);
+        PP_CHECK(step->picture != NULL);
+        if (step->picture == NULL) {
+            continue;
+        }
+        PP_CHECK_EQUAL(step->picture->width, (uint32_t)lround(canvas_height * shape));
+        PP_CHECK_EQUAL(step->picture->height, (uint32_t)lround(canvas_height));
+        size_t at = 0U;
+        for (size_t event = 0U; event < pp_input_step_event_count(step); event++) {
+            const pp_input_event_t *sent = &step->events[event];
+            if (sent->kind != PP_INPUT_MOUSE_POSITION) {
+                continue;
+            }
+            for (int whole = 0; whole < 2; whole++) {
+                const int x = mode_pixel(sent->x, width, height, true, whole != 0);
+                const int y = mode_pixel(sent->y, height, width, false, whole != 0);
+                char want[160];
+                (void)snprintf(want, sizeof want, "input: button left down x=%d y=%d", x, y);
+                PP_CHECK_TEXT(step->lines[at], want);
+                (void)snprintf(want, sizeof want, "input: button left up x=%d y=%d", x, y);
+                PP_CHECK_TEXT(step->lines[at + 1U], want);
+            }
+            at += 2U;
+        }
+    }
+}
+
+// The cases of screen_sizes.exe have the display that the script assumes, and the lines that start
+// with "input: " in the files of their expected output are the ready line and the script's.
+static void screen_sizes_cases_match_script(void) {
+    static const char *const k_cases[] = {"screen_sizes", "x86_screen_sizes"};
+    for (size_t which = 0U; which < sizeof k_cases / sizeof k_cases[0]; which++) {
+        char path[1024];
+        (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/%s.json", PP_REPOSITORY_ROOT,
+                       k_cases[which]);
+        pp_case_t test;
+        char error[256] = "";
+        PP_CHECK(pp_case_read(path, &test, error, sizeof error));
+        PP_CHECK(test.input == PP_CASE_INPUT_SCREEN_SIZES);
+        PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)SIZES_WIDTH);
+        PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)SIZES_HEIGHT);
+        char expected[64];
+        (void)snprintf(expected, sizeof expected, "%s.txt", k_cases[which]);
+        PP_CHECK_TEXT(test.expected, expected);
+        pp_case_free(&test);
+
+        (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/%s.txt", PP_REPOSITORY_ROOT,
+                       k_cases[which]);
+        FILE *file = fopen(path, "r");
+        PP_CHECK(file != NULL);
+        if (file == NULL) {
+            continue;
+        }
+        char line[512] = "";
+        char want[512];
+        size_t index = 0U;
+        size_t at = 0U;
+        bool ready = false;
+        while (fgets(line, sizeof line, file) != NULL) {
+            if (strncmp(line, "= input: ", 9U) != 0) {
+                continue;
+            }
+            if (!ready) {
+                PP_CHECK_TEXT(line, "= " PP_INPUT_READY_LINE "\n");
+                ready = true;
+                continue;
+            }
+            const pp_input_step_t *step = pp_input_screen_sizes_step(index);
+            PP_CHECK(step != NULL);
+            if (step == NULL) {
+                break;
+            }
+            (void)snprintf(want, sizeof want, "= %s\n", step->lines[at]);
+            PP_CHECK_TEXT(line, want);
+            at++;
+            if (at == pp_input_step_line_count(step)) {
+                index++;
+                at = 0U;
+            }
+        }
+        PP_CHECK_EQUAL(index, pp_input_screen_sizes_count());
+        PP_CHECK_TEXT(line, "= result: pass\n");
+        (void)fclose(file);
+    }
+}
+
 // --- The log ------------------------------------------------------------------------------
 
 typedef struct feeder_t {
@@ -2083,6 +2241,9 @@ int main(int argc, char **argv) {
         {"window_is_well_formed", window_is_well_formed},
         {"window_follows_the_picture", window_follows_the_picture},
         {"window_cases_match_script", window_cases_match_script},
+        {"screen_sizes_is_well_formed", screen_sizes_is_well_formed},
+        {"screen_sizes_follows_the_picture", screen_sizes_follows_the_picture},
+        {"screen_sizes_cases_match_script", screen_sizes_cases_match_script},
         {"drain_follows_the_program", drain_follows_the_program},
         {"drain_matches_expected_output", drain_matches_expected_output},
         {"drain_case_matches_script", drain_case_matches_script},

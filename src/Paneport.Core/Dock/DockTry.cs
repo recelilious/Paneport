@@ -597,6 +597,7 @@ public sealed partial class DockTry : ObservableObject
             DockTryRound.Second => DockRoundPrefix.Name,
             _ => DockRoundPrefix.ThirdName,
         };
+        // Always this one, never the phone's: the results of tries on different phones are compared.
         var locale = GameSessionConfig.UnixLocaleOf(AppSettings.Default.Locale);
         return new GameSessionConfig(
             TitleId.Local(name),

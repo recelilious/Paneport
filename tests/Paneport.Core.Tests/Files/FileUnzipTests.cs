@@ -141,6 +141,7 @@ public sealed class FileUnzipTests
     [InlineData("en-US", null, 437, 0x00E4, 0x00F6)]
     [InlineData("ja-JP", "zh-Hans", 932, 0x30BB, 0x30FC)]
     [InlineData("zh-TW", "en-US", 950, 0x904A, 0x6232)]
+    [InlineData(null, "zh-Hans-CN", 936, 0x6E38, 0x620F)]
     public async Task WhereTheProgramsLanguageTellsNoCodePageThePhonesDoes(string? programs, string? phone, int codePage, int first, int second)
     {
         using var workspace = new FileWorkspace { PhoneLanguage = phone };

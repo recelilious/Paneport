@@ -1,0 +1,1 @@
+{"program": "in_turn.exe", "arguments": ["check"], "modes": ["single", "pool"], "children": {"ended": 4}, "timeout_seconds": 120, "exit_code": 0, "expected": "in_turn.txt"}

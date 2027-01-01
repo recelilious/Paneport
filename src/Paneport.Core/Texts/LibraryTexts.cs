@@ -178,6 +178,11 @@ public static class LibraryTexts
         "Some files of the title could not be deleted.",
         "有一些游戏文件没删掉。");
 
+    /// <summary>A request that needs Steam while Paneport has no connection to it.</summary>
+    public static string SteamNotReached => UiLanguage.Pick(
+        "Paneport cannot reach Steam right now. Check your connection, or try again in a while.",
+        "Paneport 现在连不上 Steam。看看网络通不通，或者过一会儿再试。");
+
     /// <summary>A request that needs a sign-in.</summary>
     public static string NotSignedIn => UiLanguage.Pick(
         "Paneport is signed out of Steam. Sign in first.",

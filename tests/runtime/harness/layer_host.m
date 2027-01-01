@@ -206,6 +206,13 @@ static void count_on_thread(_Atomic uint64_t *on_main, _Atomic uint64_t *off_mai
             const uint8_t *pixel = pixels + (y * pitch) + ((size_t)x * 4U);
             image.colors[index] = (pp_layer_color_t){pixel[2], pixel[1], pixel[0], pixel[3]};
         }
+        for (uint32_t index = 0U; index < PP_LAYER_QUARTERS; index++) {
+            uint32_t x = 0U;
+            uint32_t y = 0U;
+            pp_layer_quarter(index, image.width, image.height, &x, &y);
+            const uint8_t *pixel = pixels + (y * pitch) + ((size_t)x * 4U);
+            image.quarters[index] = (pp_layer_color_t){pixel[2], pixel[1], pixel[0], pixel[3]};
+        }
         [_lock lock];
         image.count = _image.count + 1U;
         if (drawable.drawableID >= _drawableID) {
@@ -348,6 +355,13 @@ void *pp_layer_host_layer(const pp_layer_host_t *host) {
 
 const char *pp_layer_host_device(const pp_layer_host_t *host) {
     return state_of(host).deviceName.UTF8String;
+}
+
+void pp_layer_quarter(uint32_t index, uint32_t width, uint32_t height, uint32_t *x, uint32_t *y) {
+    const uint32_t beside = width / 8U;
+    const uint32_t below = height / 4U;
+    *x = index % 2U == 0U ? (width / 2U) - beside : (width / 2U) + beside;
+    *y = index < 2U ? (height / 2U) - below : (height / 2U) + below;
 }
 
 void pp_layer_point(uint32_t index, uint32_t width, uint32_t height, uint32_t *x, uint32_t *y) {

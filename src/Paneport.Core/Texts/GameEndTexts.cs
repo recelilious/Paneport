@@ -56,7 +56,7 @@ public static class GameEndTexts
         "可能是选错了程序，可以在游戏页面换一个试试。");
 
     /// <summary>
-    /// An added game did not start or ended within a minute, its log named a library that was not found,
+    /// An added game did not start or ended soon, its log named a library that was not found,
     /// and no exact cause is known. It is a guess and says so.
     /// </summary>
     /// <param name="name">The library's file name.</param>

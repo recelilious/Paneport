@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -180,14 +181,14 @@ public sealed class ConsoleViewModelTests
     }
 
     [Fact]
-    public void OnlyTheLast500LinesAreKeptAndTheFirstLineSaysHowManyWentAway()
+    public void OnlyTheLast500LinesShowAndTheFirstLineSaysHowManyDoNot()
     {
         _ = Console;
         _fakes.Host.RaiseLines([.. Enumerable.Range(0, 520).Select(index => Out($"line {index}"))]);
 
         var lines = Console.Output.Split('\n');
         Assert.Equal(ConsoleViewModel.MaxLines + 1, lines.Length);
-        Assert.Equal("[20 earlier lines removed]", lines[0]);
+        Assert.Equal("[20 earlier lines not shown]", lines[0]);
         Assert.Equal("line 20", lines[1]);
         Assert.Equal("line 519", lines[^1]);
     }
@@ -223,6 +224,33 @@ public sealed class ConsoleViewModelTests
         Assert.True(Console.TerminateCommand.CanExecute(null));
         Assert.True(Console.StopSessionCommand.CanExecute(null));
         Assert.Null(Console.FailureText);
+    }
+
+    // The head keeps the screen on by it: iOS would lock the phone in a run that nobody touches.
+    [Fact]
+    public async Task ASessionCountsAsRunningUntilItHasEndedAndNotWhenItDoesNotStart()
+    {
+        Ready();
+        _session.CompletePrefix();
+        var seen = new List<bool>();
+        Console.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(ConsoleViewModel.IsSessionRunning))
+            {
+                seen.Add(Console.IsSessionRunning);
+            }
+        };
+        _session.StartFailure = new NativeHostException("JitNotReady", "The JIT pool is not ready.", null);
+        await Console.RunSampleCommand.ExecuteAsync(null);
+        Assert.Empty(seen);
+
+        _session.StartFailure = null;
+        await Console.RunSampleCommand.ExecuteAsync(null);
+        _fakes.Host.Raise(Event(SessionEvents.ProcessExited, 0, 7));
+        Assert.Equal([true], seen);
+
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
+        Assert.Equal([true, false], seen);
     }
 
     [Fact]
@@ -812,7 +840,7 @@ public sealed class ConsoleViewModelTests
     }
 
     [Fact]
-    public void TheKeptLinesAndTheRemovedCountAreExposedForTheExport()
+    public void TheExportGetsMoreLinesThanThePageShows()
     {
         _ = Console;
         Assert.Empty(Console.KeptLines);
@@ -820,10 +848,17 @@ public sealed class ConsoleViewModelTests
 
         _fakes.Host.RaiseLines([.. Enumerable.Range(0, 503).Select(index => Out($"line {index}"))]);
 
-        Assert.Equal(ConsoleViewModel.MaxLines, Console.KeptLines.Count);
+        Assert.Equal(503, Console.KeptLines.Count);
+        Assert.Equal("line 0", Console.KeptLines[0]);
+        Assert.Equal(0, Console.RemovedLines);
+
+        _fakes.Host.RaiseLines([.. Enumerable.Range(503, ConsoleViewModel.MaxKeptLines - 500).Select(index => Out($"line {index}"))]);
+
+        Assert.Equal(ConsoleViewModel.MaxKeptLines, Console.KeptLines.Count);
         Assert.Equal("line 3", Console.KeptLines[0]);
-        Assert.Equal("line 502", Console.KeptLines[^1]);
+        Assert.Equal(string.Create(CultureInfo.InvariantCulture, $"line {ConsoleViewModel.MaxKeptLines + 2}"), Console.KeptLines[^1]);
         Assert.Equal(3, Console.RemovedLines);
+        Assert.StartsWith(string.Create(CultureInfo.InvariantCulture, $"[{ConsoleViewModel.MaxKeptLines - 497} earlier lines not shown]\n"), Console.Output, StringComparison.Ordinal);
     }
 
     // ---- the export ----

@@ -3,12 +3,11 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Logging;
-using Paneport.Core.Settings;
 
 namespace Paneport.Core.Library;
 
 // The language of an install in Steam's words: the title's effective one, or the user's default where no
-// title is meant.
+// title is meant, and the automatic one where neither names any.
 internal static class InstallLanguage
 {
     internal static async Task<string> LoadAsync(
@@ -19,7 +18,7 @@ internal static class InstallLanguage
             var play = appId is { } title
                 ? (await compat.LoadAsync(TitleId.Steam(title), cancellationToken).ConfigureAwait(false)).Effective.Play
                 : (await compat.LoadUserDefaultsAsync(cancellationToken).ConfigureAwait(false)).Play;
-            return SteamLanguages.NameFor(play?.Locale ?? AppSettings.Default.Locale);
+            return SteamLanguages.NameFor(compat.LocaleOf(play));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

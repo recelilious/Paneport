@@ -39,6 +39,7 @@ public sealed partial class SignInViewModel : PageViewModel
     private readonly ISteamService _steam;
     private readonly IUiDispatcher _dispatcher;
     private readonly INavigator _navigator;
+    private readonly Action? _signedIn;
     private ISignInAttempt? _attempt;
 
     /// <summary>Creates the page.</summary>
@@ -46,7 +47,15 @@ public sealed partial class SignInViewModel : PageViewModel
     /// <param name="dispatcher">Brings the attempt's updates to the UI thread.</param>
     /// <param name="navigator">Takes the page away when the sign-in succeeded.</param>
     /// <param name="log">The log.</param>
-    public SignInViewModel(ISteamService steam, IUiDispatcher dispatcher, INavigator navigator, ILog log)
+    /// <param name="note">What comes after the sign-in, for a player who tapped something else, or an empty text.</param>
+    /// <param name="signedIn">What goes on once the sign-in succeeded and the page is gone, or null for nothing.</param>
+    public SignInViewModel(
+        ISteamService steam,
+        IUiDispatcher dispatcher,
+        INavigator navigator,
+        ILog log,
+        string note = "",
+        Action? signedIn = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(steam);
@@ -55,7 +64,12 @@ public sealed partial class SignInViewModel : PageViewModel
         _steam = steam;
         _dispatcher = dispatcher;
         _navigator = navigator;
+        _signedIn = signedIn;
+        Note = note;
     }
+
+    /// <summary>Gets what comes after the sign-in, for the top of the form, or an empty text.</summary>
+    public string Note { get; }
 
     /// <summary>Gets the sentence that tells where the password goes.</summary>
     public string PasswordText { get; } = PasswordNote;
@@ -252,6 +266,7 @@ public sealed partial class SignInViewModel : PageViewModel
             case SignInOutcome.LoggedOn:
                 Log.Write(LogLevel.Information, nameof(SignInViewModel), "Signed in to Steam.");
                 _navigator.GoBackFrom(this);
+                _signedIn?.Invoke();
                 break;
             case SignInOutcome.Failed:
                 ErrorText = Failure(result.Problem);

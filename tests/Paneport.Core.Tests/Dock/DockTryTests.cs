@@ -214,6 +214,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.True(config.CapturesOutput);
         Assert.Equal(ProgramRole.DockHost, config.Role);
         Assert.Equal(["LANG", "LC_ALL", "WINEDEBUG"], config.Environment.Select(pair => pair.Key));
+        Assert.Contains(new("LANG", "en_US.UTF-8"), config.Environment);
         Assert.Equal("warn+module,trace+loaddll", config.Environment.Single(pair => pair.Key == "WINEDEBUG").Value);
         Assert.Equal(_prefixes.PathOf("dock-try"), _session.PrefixFolder);
 

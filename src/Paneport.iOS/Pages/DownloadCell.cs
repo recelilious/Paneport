@@ -68,6 +68,7 @@ internal sealed class DownloadCell : FollowingCell
         _bar.Progress = (float)row.Progress;
         _amount.Text = row.AmountText;
         _percent.Text = row.PercentText;
+        Refit();
 
         // The row, with what its bar says, and its button are two things for VoiceOver.
         _head.AccessibilityLabel = row.Name;

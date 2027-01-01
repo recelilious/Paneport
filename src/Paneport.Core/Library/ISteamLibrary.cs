@@ -33,7 +33,10 @@ public interface ISteamLibrary
     /// <returns>A task that completes when the sync ended.</returns>
     Task SyncAsync(CancellationToken cancellationToken);
 
-    /// <summary>Puts the install or the update of a title into the queue, as the user's own wish.</summary>
+    /// <summary>
+    /// Puts the install or the update of a title into the queue, as the user's own wish. It needs a session that is
+    /// logged on.
+    /// </summary>
     /// <param name="appId">The title's app ID.</param>
     /// <param name="cancellationToken">Cancels the request before it is accepted.</param>
     /// <returns>Whether it was accepted, or why not.</returns>
@@ -44,7 +47,10 @@ public interface ISteamLibrary
     /// <returns>A task that completes when the download has stopped.</returns>
     Task PauseAsync(uint appId);
 
-    /// <summary>Puts a paused or failed download back into the queue.</summary>
+    /// <summary>
+    /// Puts a paused or failed download back into the queue, where it waits for the connection. It needs a sign-in
+    /// that is kept.
+    /// </summary>
     /// <param name="appId">The title's app ID.</param>
     /// <param name="cancellationToken">Cancels the request before it is accepted.</param>
     /// <returns>Whether it was accepted, or why not.</returns>

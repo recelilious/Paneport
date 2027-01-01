@@ -31,6 +31,12 @@
 #define PP_LAYER_POINTS 9U
 #define PP_LAYER_IMAGE_POINTS 5U
 
+// The points at which the host reads an image besides those above: the middle of each quarter of
+// its middle half, at three or five eighths of the width and one or three quarters of the height,
+// in the order upper left, upper right, lower left, lower right. A picture of four quadrants that
+// is narrower than the layer shows all four there.
+#define PP_LAYER_QUARTERS 4U
+
 // The changes of the layer whose threads the host counts, by their index in pp_layer_threads_t:
 // the calls that add a sublayer, and the setters of the properties that a presenter relies on.
 #define PP_LAYER_ADD_SUBLAYER 0U
@@ -64,6 +70,7 @@ typedef struct pp_layer_image_t {
     // When the system showed it, in seconds of its clock; 0 when it showed it on no screen.
     double presented_time;
     pp_layer_color_t colors[PP_LAYER_POINTS];
+    pp_layer_color_t quarters[PP_LAYER_QUARTERS];
 } pp_layer_image_t;
 
 // The layer in which the display driver shows the windows above a swapchain's, a sublayer of the
@@ -129,6 +136,9 @@ void pp_layer_host_resize(pp_layer_host_t *host, double width, double height, do
 
 // The place of a point of PP_LAYER_POINTS in an image of width by height pixels.
 void pp_layer_point(uint32_t index, uint32_t width, uint32_t height, uint32_t *x, uint32_t *y);
+
+// The place of a point of PP_LAYER_QUARTERS in an image of width by height pixels.
+void pp_layer_quarter(uint32_t index, uint32_t width, uint32_t height, uint32_t *x, uint32_t *y);
 
 // Reads the last image that was presented.
 void pp_layer_host_read(pp_layer_host_t *host, pp_layer_image_t *image);

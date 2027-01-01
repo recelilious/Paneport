@@ -9,6 +9,26 @@ public static class SignInTexts
     /// <summary>The page's heading.</summary>
     public static string Header => UiLanguage.Pick("Sign in to Steam", "登录 Steam");
 
+    /// <summary>What a download that the player asked for does after the sign-in, with what is left of it.</summary>
+    public static string ThenDownloads(string name, string size) => UiLanguage.Pick(
+        $"Once you are signed in, Paneport downloads {name} ({size}).",
+        $"登录后会接着下载 {name}（{size}）。");
+
+    /// <summary>What an update that the player asked for does after the sign-in, with what is left of it.</summary>
+    public static string ThenUpdates(string name, string size) => UiLanguage.Pick(
+        $"Once you are signed in, Paneport updates {name} ({size}).",
+        $"登录后会接着更新 {name}（{size}）。");
+
+    /// <summary>Why the page is there, for a download whose size is not known.</summary>
+    public static string ToDownload(string name) => UiLanguage.Pick(
+        $"Sign in first, then you can download {name}.",
+        $"先登录，再下载 {name}。");
+
+    /// <summary>Why the page is there, for an update whose size is not known.</summary>
+    public static string ToUpdate(string name) => UiLanguage.Pick(
+        $"Sign in first, then you can update {name}.",
+        $"先登录，再更新 {name}。");
+
     /// <summary>Said under the password.</summary>
     public static string PasswordNote => UiLanguage.Pick(
         "Your password goes only to Steam. Paneport does not keep it.",

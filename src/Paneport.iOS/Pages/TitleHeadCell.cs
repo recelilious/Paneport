@@ -71,6 +71,7 @@ internal sealed class TitleHeadCell : FollowingCell
         _progress.Progress = (float)(model.Progress ?? 0);
         _line.Text = model.Line;
         _line.Hidden = model.Line.Length == 0;
+        Refit();
     }
 
     protected override void Rested() => _cover.Rest();

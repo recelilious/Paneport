@@ -262,7 +262,7 @@ internal static class NativePageShow
         }
 
         await UntilAsync(() => !SampleCovers.AreComing, "The covers");
-        await SayReadyAsync(fullName, root.TraitCollection);
+        await SayReadyAsync(fullName, root);
     }
 
     // For the walk as well.
@@ -298,16 +298,21 @@ internal static class NativePageShow
         }
     }
 
-    private static async Task SayReadyAsync(string name, UITraitCollection traits)
+    private static async Task SayReadyAsync(string name, UIViewController root)
     {
         await Task.Delay(1500);
         var language = NSBundle.MainBundle.PreferredLocalizations[0];
-        var dark = traits.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
+        var dark = root.TraitCollection.UserInterfaceStyle == UIUserInterfaceStyle.Dark;
         var version = UIDevice.CurrentDevice.SystemVersion;
         var culture = CultureInfo.CurrentUICulture.Name;
         if (UiLanguage.IsChinese != language.StartsWith("zh", StringComparison.Ordinal))
         {
             throw new InvalidOperationException($"iOS chose {language}, and the texts are in {culture}.");
+        }
+
+        if (CellHeights.WrongIn(root.View!) is { } wrong)
+        {
+            throw new InvalidOperationException($"On the page {wrong}.");
         }
 
         Append($"ready {name} {language} {(dark ? "dark" : "light")} {version} culture={culture}");

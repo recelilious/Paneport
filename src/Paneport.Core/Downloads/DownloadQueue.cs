@@ -117,16 +117,16 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     {
         lock (_lock)
         {
-            var loggedOn = _env.Steam.Status.State == SteamSessionState.LoggedOn;
+            var steam = _env.Steam.Status;
             var views = new List<EntryView>(_entries.Count);
             foreach (var entry in InRunOrder(_entries.Where(static e => e.Status is EntryStatus.Queued or EntryStatus.Active)))
             {
-                views.Add(ViewOf(entry, loggedOn));
+                views.Add(ViewOf(entry, steam));
             }
 
             foreach (var entry in _entries.Where(static e => e.Status is EntryStatus.Paused or EntryStatus.Failed).OrderBy(static e => e.Record.Order).ThenBy(static e => e.AppId))
             {
-                views.Add(ViewOf(entry, loggedOn));
+                views.Add(ViewOf(entry, steam));
             }
 
             return views;
@@ -138,9 +138,7 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     {
         lock (_lock)
         {
-            return _entries.Find(e => e.AppId == appId) is { } entry
-                ? ViewOf(entry, _env.Steam.Status.State == SteamSessionState.LoggedOn)
-                : null;
+            return _entries.Find(e => e.AppId == appId) is { } entry ? ViewOf(entry, _env.Steam.Status) : null;
         }
     }
 
@@ -366,46 +364,55 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     }
 
     // Must be called with the lock held.
-    private EntryView ViewOf(QueueEntry entry, bool loggedOn) => new(
-        entry.AppId,
-        entry.Record.Name,
-        entry.Status,
-        entry.Record.Kind == DownloadKind.Update,
-        entry.Record.StartedByUser,
-        entry.Record.Phase,
-        entry.Written,
-        entry.Total,
-        entry.Status == EntryStatus.Active ? entry.Rate.PerSecond() : 0,
-        NoteOf(entry, loggedOn),
-        entry.Finishing,
-        entry.Record.Depots.Sum(static depot => (long)Math.Min(depot.Size, long.MaxValue / 64)),
-        entry.Waiters);
+    private EntryView ViewOf(QueueEntry entry, SteamSessionStatus steam)
+    {
+        var waitsFor = WaitOf(entry, steam);
+        return new(
+            entry.AppId,
+            entry.Record.Name,
+            entry.Status,
+            entry.Record.Kind == DownloadKind.Update,
+            entry.Record.StartedByUser,
+            entry.Record.Phase,
+            entry.Written,
+            entry.Total,
+            entry.Status == EntryStatus.Active ? entry.Rate.PerSecond() : 0,
+            NoteOf(entry, waitsFor),
+            entry.Finishing,
+            entry.Record.Depots.Sum(static depot => (long)Math.Min(depot.Size, long.MaxValue / 64)),
+            entry.Waiters,
+            waitsFor);
+    }
+
+    // Must be called with the lock held. What the session lacks for the entry: one that runs fetches what Steam granted
+    // it before, until a fetch waits. A commit needs nothing of Steam, and a hold is the nearer reason.
+    private DownloadWait WaitOf(QueueEntry entry, SteamSessionStatus steam)
+    {
+        var waits = entry.Status switch
+        {
+            EntryStatus.Active => entry.Waiters > 0,
+            EntryStatus.Queued => _holdReasons.Count == 0 && entry.Record.Phase != DownloadPhase.Committing,
+            _ => false,
+        };
+        return !waits || steam.State == SteamSessionState.LoggedOn ? DownloadWait.None
+            : steam.IsAtRest ? DownloadWait.NewTry
+            : steam.NeedsSignIn ? DownloadWait.SignIn
+            : DownloadWait.Connection;
+    }
 
     // Must be called with the lock held.
-    private string? NoteOf(QueueEntry entry, bool loggedOn)
+    private string? NoteOf(QueueEntry entry, DownloadWait waitsFor) => entry.Status switch
     {
-        switch (entry.Status)
-        {
-            case EntryStatus.Active:
-                return entry.Waiters > 0 ? DownloadTexts.WaitingForSteam : null;
-            case EntryStatus.Queued:
-                if (_holdReasons.Count > 0)
-                {
-                    return _holdReasons[^1];
-                }
+        _ when waitsFor != DownloadWait.None => DownloadTexts.WaitingFor(waitsFor),
 
-                if (!loggedOn && entry.Record.Phase != DownloadPhase.Committing)
-                {
-                    return DownloadTexts.WaitingForSteam;
-                }
-
-                return !entry.Record.StartedByUser && !_foreground && entry.Record.Phase != DownloadPhase.Committing
-                    ? DownloadTexts.WaitingForTheApp
-                    : null;
-            default:
-                return entry.Note;
-        }
-    }
+        // The session is logged on, and Steam's servers do not answer.
+        EntryStatus.Active => entry.Waiters > 0 ? DownloadTexts.WaitingForSteam : null,
+        EntryStatus.Queued when _holdReasons.Count > 0 => _holdReasons[^1],
+        EntryStatus.Queued => !entry.Record.StartedByUser && !_foreground && entry.Record.Phase != DownloadPhase.Committing
+            ? DownloadTexts.WaitingForTheApp
+            : null,
+        _ => entry.Note,
+    };
 
     private void OnSteamChanged(object? sender, EventArgs e)
     {

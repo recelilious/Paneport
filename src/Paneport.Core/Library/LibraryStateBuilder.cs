@@ -114,6 +114,7 @@ internal sealed class LibraryStateBuilder(OwnedApps owned, InstalledLibrary inst
             TotalBytes = view.Total,
             BytesPerSecond = view.BytesPerSecond,
             Note = view.Note,
+            WaitsFor = view.WaitsFor,
             IsFinishing = view.Finishing,
         })];
 }

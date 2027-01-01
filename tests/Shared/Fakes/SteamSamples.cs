@@ -27,6 +27,10 @@ internal static class SteamSamples
             BytesPerSecond = status == InstallStatus.Downloading ? 12_400_000 : 0,
         };
 
+    // The same download while it waits for this of the session, which it says as the queue does.
+    public static SteamDownload Waiting(SteamDownload download, DownloadWait wait) =>
+        download with { WaitsFor = wait, Note = DownloadTexts.WaitingFor(wait), BytesPerSecond = 0 };
+
     // A state that was read from Steam five minutes before the fake clock's start.
     public static SteamLibraryState State(IEnumerable<SteamTitle> titles, params SteamDownload[] downloads) =>
         new([.. titles], downloads) { SyncedAt = new DateTimeOffset(2026, 11, 15, 11, 55, 0, TimeSpan.Zero) };

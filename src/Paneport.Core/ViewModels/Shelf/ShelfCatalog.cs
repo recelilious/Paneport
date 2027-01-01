@@ -339,7 +339,7 @@ internal sealed class ShelfCatalog
             case ShelfAction.Update or ShelfAction.Download:
                 await RequestAsync(row, static (library, appId) => library.InstallAsync(appId, CancellationToken.None));
                 break;
-            case ShelfAction.Resume or ShelfAction.Retry:
+            case ShelfAction.Resume or ShelfAction.Retry or ShelfAction.SignIn:
                 await RequestAsync(row, static (library, appId) => library.ResumeAsync(appId, CancellationToken.None));
                 break;
         }

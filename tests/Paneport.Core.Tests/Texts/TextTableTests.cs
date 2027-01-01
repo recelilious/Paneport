@@ -14,8 +14,9 @@ namespace Paneport.Core.Tests.Texts;
 /// </summary>
 public sealed class TextTableTests
 {
-    // The only calls that give an empty text: a session may start, and nothing is to be said.
-    private static readonly string[] s_empty = ["DockTexts.Describe(Ready)"];
+    // The only calls that give an empty text: a session may start, or a download waits for nothing, and nothing is to
+    // be said.
+    private static readonly string[] s_empty = ["DockTexts.Describe(Ready)", "DownloadTexts.WaitingFor(None)"];
 
     // The one call whose English writes a word where Chinese writes the number: "Interrupted once".
     private static readonly string[] s_word = ["OverlayTexts.Interrupted(1)"];

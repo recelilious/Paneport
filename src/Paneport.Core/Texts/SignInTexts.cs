@@ -19,6 +19,16 @@ public static class SignInTexts
         $"Once you are signed in, Paneport updates {name} ({size}).",
         $"登录后会接着更新 {name}（{size}）。");
 
+    /// <summary>The same for a download that is in the queue already, before its size is known.</summary>
+    public static string ThenDownloads(string name) => UiLanguage.Pick(
+        $"Once you are signed in, Paneport downloads {name}.",
+        $"登录后会接着下载 {name}。");
+
+    /// <summary>The same for an update that is in the queue already, before its size is known.</summary>
+    public static string ThenUpdates(string name) => UiLanguage.Pick(
+        $"Once you are signed in, Paneport updates {name}.",
+        $"登录后会接着更新 {name}。");
+
     /// <summary>Why the page is there, for a download whose size is not known.</summary>
     public static string ToDownload(string name) => UiLanguage.Pick(
         $"Sign in first, then you can download {name}.",

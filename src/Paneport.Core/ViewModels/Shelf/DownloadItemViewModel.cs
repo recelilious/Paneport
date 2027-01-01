@@ -108,13 +108,7 @@ public sealed partial class DownloadItemViewModel : ObservableObject
         ShowsProgress = bar;
 
         Line = LineOf(download);
-        Offer(download.IsFinishing ? ShelfAction.None : download.Status switch
-        {
-            InstallStatus.Downloading => ShelfAction.Pause,
-            InstallStatus.Paused => ShelfAction.Resume,
-            InstallStatus.Failed => ShelfAction.Retry,
-            _ => ShelfAction.None,
-        });
+        Offer(ActionOf(download));
         ShowMenu(download, queueIndex);
     }
 
@@ -131,6 +125,17 @@ public sealed partial class DownloadItemViewModel : ObservableObject
         Offer(update.Action);
         Menu = [];
     }
+
+    // For one that waits, the button brings what it lacks where only the player can.
+    private static ShelfAction ActionOf(SteamDownload download) => download switch
+    {
+        { IsFinishing: true } => ShelfAction.None,
+        { WaitsFor: DownloadWait.SignIn } => ShelfAction.SignIn,
+        { WaitsFor: DownloadWait.NewTry } or { Status: InstallStatus.Failed } => ShelfAction.Retry,
+        { Status: InstallStatus.Downloading } => ShelfAction.Pause,
+        { Status: InstallStatus.Paused } => ShelfAction.Resume,
+        _ => ShelfAction.None,
+    };
 
     private static string PercentOf(SteamDownload download) =>
         string.Create(CultureInfo.InvariantCulture, $"{LibraryText.Percent(download.Progress)}%");
@@ -200,6 +205,7 @@ public sealed partial class DownloadItemViewModel : ObservableObject
             ShelfAction.Resume => (ShelfTexts.Resume, ShelfTexts.ResumeOf(Name)),
             ShelfAction.Retry => (ShelfTexts.TryAgain, ShelfTexts.TryAgainOf(Name)),
             ShelfAction.Update => (ShelfTexts.Update, ShelfTexts.UpdateOf(Name)),
+            ShelfAction.SignIn => (SignInTexts.SignIn, DownloadTexts.SignInFor(Name)),
             _ => (string.Empty, string.Empty),
         };
     }
@@ -212,8 +218,8 @@ public sealed partial class DownloadItemViewModel : ObservableObject
             menu.Add(new(DownloadTexts.DownloadNext, _moveToFront));
         }
 
-        // A running download has the button for this.
-        if (download.Status == InstallStatus.Queued && DownloadRules.CanPause(download))
+        // A running download has the button for this, while it does not wait.
+        if (Action != ShelfAction.Pause && DownloadRules.CanPause(download))
         {
             menu.Add(new(CommonTexts.Pause, _pause));
         }

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Downloads;
+using Paneport.Core.Library;
+using Paneport.Core.Steam;
 using Paneport.Tests.Fakes;
 using Xunit;
 using static Paneport.Core.Tests.Downloads.DownloadTestSupport;
@@ -95,6 +97,24 @@ public sealed class DownloadQueueTests
         await queue.MoveToFrontAsync(RunHarness.AppId);
         Assert.Equal([RunHarness.AppId, RunHarness.AppId + 100], queue.Snapshot().Select(static view => view.AppId));
         Assert.Equal(-1, (await harness.Download.LoadRecordAsync(Token))!.Order);
+    }
+
+    // Everything of it is there. Without its worker the queue leaves both where they are.
+    [Theory]
+    [InlineData(false, DownloadWait.SignIn, "Sign in to Steam again")]
+    [InlineData(true, DownloadWait.None, null)]
+    public async Task ACommitWaitsForNoSignIn(bool commits, DownloadWait waitsFor, string? note)
+    {
+        using var harness = new RunHarness();
+        harness.Steam.Status = new(SteamSessionState.SignedOut, SignInSaved: false, SteamTransport.None, "Made up.");
+        await using var queue = new DownloadQueue(harness.Env);
+        var record = Queued(new SyntheticDepot());
+        record.Phase = commits ? DownloadPhase.Committing : DownloadPhase.Downloading;
+
+        await queue.AddAsync(record, Token);
+
+        var view = queue.ViewOf(RunHarness.AppId)!;
+        Assert.Equal((EntryStatus.Queued, waitsFor, note), (view.Status, view.WaitsFor, view.Note));
     }
 
     [Fact]

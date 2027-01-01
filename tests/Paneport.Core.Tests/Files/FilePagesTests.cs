@@ -38,6 +38,13 @@ public sealed class FilePagesTests : IAsyncDisposable
             }
         }
 
+        // The copies of a share go in the background once they were read. They must not go under the hands of the
+        // workspace, which deletes the same folders.
+        for (var attempt = 0; attempt < 2000 && !_iOS.GoesOnReading && _workspace.HoldsShares(); attempt++)
+        {
+            await Task.Delay(5, CancellationToken.None);
+        }
+
         _managers.ForEach(manager => manager.Dispose());
         _workspace.Dispose();
     }

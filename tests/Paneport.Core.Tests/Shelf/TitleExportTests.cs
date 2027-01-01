@@ -73,8 +73,8 @@ public sealed class TitleExportTests : IDisposable
         var presets = hasPresets && added ? "Control presets made only for it are deleted too. " : string.Empty;
         var text = hasOwnFiles
             ? "Its files are deleted, and so are saves inside its folder. It also has Windows files of its own, about "
-                + "700 MB, which can hold saves too. Saves in other places of its Windows files, such as the registry, "
-                + $"are not exported. {presets}What is deleted cannot be brought back."
+                + "700 MB, which can hold saves too. Saves in other places of its Windows files are not exported. "
+                + $"{presets}What is deleted cannot be brought back."
             : $"Its files are deleted, and so are saves inside its folder. Saves in the Windows files stay. {presets}"
                 .TrimEnd();
         Assert.Equal(text, question.Text);

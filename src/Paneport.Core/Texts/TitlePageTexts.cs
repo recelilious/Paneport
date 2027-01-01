@@ -68,8 +68,8 @@ public static class TitlePageTexts
 
     /// <summary>What the export before a removal leaves out of Windows files of a title's own.</summary>
     public static string OtherSavesNotExported => UiLanguage.Pick(
-        "Saves in other places of its Windows files, such as the registry, are not exported.",
-        "系统环境里其他地方的存档不会导出，比如注册表里的。");
+        "Saves in other places of its Windows files are not exported.",
+        "系统环境里其他地方的存档不会导出。");
 
     /// <summary>What else goes with a title that has control presets of its own.</summary>
     public static string OwnControlPresetsGo => UiLanguage.Pick(

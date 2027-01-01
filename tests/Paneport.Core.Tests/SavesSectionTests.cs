@@ -30,10 +30,10 @@ public sealed class SavesSectionTests
         Assert.Equal(without.NoticeText, with.NoticeText);
         Assert.Contains("Saves folder", with.ExportText, StringComparison.Ordinal);
         Assert.Equal(
-            "Export copies what your games saved, in the Windows user folder and in their own folders, to the Saves "
-            + "folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it "
-            + "elsewhere. Saves in other places, such as the registry, are not copied yet. Saves that were already in a "
-            + "game's folder when you added it are not copied either.",
+            "Export copies what your games saved, in the Windows user folder, in their own folders, in the registry and "
+            + "in the shared folders of Windows, to the Saves folder of Paneport in the Files app. A copy there can go "
+            + "into your device backup, or you can move it elsewhere. Saves in other places are not copied. Saves that "
+            + "were already in a game's folder when you added it are not copied either.",
             with.ExportText);
         Assert.False(without.OffersExport);
         Assert.True(with.OffersExport);
@@ -253,6 +253,43 @@ public sealed class SavesSectionTests
         {
             await section.ExportCommand.ExecuteAsync(title);
             Assert.Equal(string.Concat(chinese), section.Message);
+        }
+    }
+
+    // The sentence stands after what else was left out, and says nothing of the game's own folder.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task WhatOfTheRegistryCouldNotBeReadIsSaid(bool hasFolder, bool forOne)
+    {
+        var export = new ExportedSaves("local-lantern", "local-lantern-1", 3, 1500);
+        var result = new SaveExportResult(hasFolder ? [export] : [], 0) { RegistryEntriesLeft = 2 };
+        var section = new SavesSection(new FakeSaveExporter { Result = result }, new RecordingLog());
+        var title = forOne ? TitleId.Steam(4_100_000_100) : null;
+
+        await section.ExportCommand.ExecuteAsync(title);
+        Assert.Equal(
+            string.Join(
+                ' ',
+                new[]
+                {
+                    hasFolder ? $"Exported 1 folder: 3 files, 1.5 KB. {Where}" : forOne ? "There is nothing to export." : null,
+                    "Some registry entries could not be read and were not copied.",
+                    forOne ? "Paneport found nothing new in this game's folder." : null,
+                }.OfType<string>()),
+            section.Message);
+
+        using (EnglishTexts.Chinese())
+        {
+            await section.ExportCommand.ExecuteAsync(title);
+            Assert.Equal(
+                (hasFolder ? "导出了 1 个文件夹，共 3 个文件，1.5 KB。打开“文件”应用，在 Paneport 的 Saves 文件夹里查看。"
+                    : forOne ? "没有可以导出的。" : string.Empty)
+                + "注册表里有些内容读不出来，没有拷贝。"
+                + (forOne ? "这个游戏的文件夹里没有找到新的文件。" : string.Empty),
+                section.Message);
         }
     }
 

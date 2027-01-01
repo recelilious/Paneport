@@ -18,8 +18,8 @@ public static class SaveTexts
 
     /// <summary>What the export does, and which saves it leaves out.</summary>
     public static string ExportExplained => UiLanguage.Pick(
-        "Export copies what your games saved, in the Windows user folder and in their own folders, to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places, such as the registry, are not copied yet. Saves that were already in a game's folder when you added it are not copied either.",
-        "导出会把游戏存在 Windows 用户文件夹和自己文件夹里的内容拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档现在还不会拷贝，比如注册表里的。添加游戏时就在里面的存档也不会拷贝。");
+        "Export copies what your games saved, in the Windows user folder, in their own folders, in the registry and in the shared folders of Windows, to the Saves folder of Paneport in the Files app. A copy there can go into your device backup, or you can move it elsewhere. Saves in other places are not copied. Saves that were already in a game's folder when you added it are not copied either.",
+        "导出会把游戏存在 Windows 用户文件夹、自己的文件夹、注册表和 Windows 公用文件夹里的内容拷到“文件”应用里 Paneport 的 Saves 文件夹。放在那里的副本能进设备备份，也可以挪到别处。其他地方的存档不会拷贝。添加游戏时就在游戏文件夹里的存档也不会拷贝。");
 
     /// <summary>While the saves are copied.</summary>
     public static string Copying => UiLanguage.Pick("Copying the saves.", "正在拷贝存档。");
@@ -59,6 +59,11 @@ public static class SaveTexts
     public static string PlayedMeanwhile => UiLanguage.Pick(
         "A game was running during the export, so its newest saves may be missing.",
         "导出时有游戏在运行，它最新的存档可能没有带上。");
+
+    /// <summary>Registry files, keys or values could not be read.</summary>
+    public static string RegistryNotRead => UiLanguage.Pick(
+        "Some registry entries could not be read and were not copied.",
+        "注册表里有些内容读不出来，没有拷贝。");
 
     /// <summary>The games of whose folder nothing was taken, with their names already joined.</summary>
     /// <param name="names">The names.</param>

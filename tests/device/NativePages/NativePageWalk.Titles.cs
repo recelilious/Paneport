@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core.Texts;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
 using UIKit;
@@ -29,6 +30,7 @@ internal sealed partial class NativePageWalk
             () => settings.CanReset ? "a value is still the title's own" : TitleDiffers(), "The page after the reset");
         await AskToRemoveAsync(yes: false);
         await UntilAsync(TitleDiffers, "The page after the no");
+        await ExportBeforeRemovingAsync();
         Navigation().PopViewController(true);
         await UntilAsync(() => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers(), "The shelf after the way back");
     }
@@ -130,18 +132,35 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => Alert() is null ? null : "it still shows", "No question after the early answer");
     }
 
+    // The question's button above the others closes it and exports the title, and the page says how that
+    // ended. Nothing is removed.
+    private async Task ExportBeforeRemovingAsync()
+    {
+        var page = TitlePage();
+        page.Menu[^1][^1].Command.Execute(null);
+        await AnswerAsync(page, asking => ((TitlePageController)asking).AnswerFirst(), "the export");
+        await UntilAsync(
+            () => page.Line.Contains(SaveTexts.OpenFiles, StringComparison.Ordinal)
+                ? TitleDiffers()
+                : "the line has no result of the export",
+            "The page after the export");
+    }
+
+    private Task AnswerAsync(IQuestionSource page, bool yes) =>
+        AnswerAsync(page, asking => asking.Answer(yes), yes ? "yes" : "no");
+
     // Answers as a tap on a button does: UIKit takes the alert away, once it has come, and runs the button's
     // action at once, before the page can ask again.
-    private async Task AnswerAsync(IQuestionSource page, bool yes)
+    private async Task AnswerAsync(IQuestionSource page, Action<IAskingPage> tap, string answer)
     {
         await UntilAsync(
             () => Alert() is not { ViewIfLoaded.Window: not null } alert ? "no question shows"
                 : alert.GetTransitionCoordinator() is not null ? "the question still comes"
                 : QuestionDiffers(alert, page.Question),
-            $"The question whose answer is {(yes ? "yes" : "no")}");
+            $"The question whose answer is {answer}");
         if (Alert() is { } shown && Page() is IAskingPage asking)
         {
-            shown.DismissViewController(true, () => asking.Answer(yes));
+            shown.DismissViewController(true, () => tap(asking));
         }
 
         await UntilAsync(
@@ -154,9 +173,8 @@ internal sealed partial class NativePageWalk
     private static string? QuestionDiffers(UIAlertController alert, TitleQuestion? question) =>
         question is null || alert.Title != question.Title ? "another question shows"
         : alert.Message != question.Text ? "the question has another text"
-        : !alert.Actions.Select(action => action.Title).SequenceEqual(question.OtherText is { } other
-            ? [question.NoText, other, question.YesText]
-            : [question.NoText, question.YesText])
+        : !alert.Actions.Select(action => action.Title).SequenceEqual(
+            new[] { question.NoText, question.FirstText, question.OtherText, question.YesText }.OfType<string>())
             ? "the question has other buttons"
         : null;
 

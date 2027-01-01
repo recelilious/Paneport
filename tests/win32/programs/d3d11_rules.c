@@ -15,8 +15,9 @@
 //   bias-lod      the MipLODBias of a sampler with SampleGrad and CalculateLevelOfDetail
 //   clear-uav     ClearUnorderedAccessViewUint and Float on textures and buffers
 //   constants-update  a default constant buffer that UpdateSubresource fills before each of many
-//                 draws, in one pass, around a command list that runs twice and around a copy. It
-//                 prints the time of the many, which nothing judges
+//                 draws, in one pass, around a command list that runs twice and around a copy, and
+//                 rows behind the end of it and of a dynamic one. It prints the time of the many,
+//                 which nothing judges
 //   numbers       what the compiler makes of a - b and a -= b when the two have different types, of
 //                 one value used with two types, and of a negated value that is stored
 //   ask           what only a run on another GPU can answer. Not run unless named, and each step
@@ -2069,6 +2070,16 @@ static const char updates_hlsl[] = "cbuffer given : register(b0) {\n"
                                    "    return color;\n"
                                    "}\n";
 
+// Each draw adds to its color a row behind the end of the buffer. The shader computes which, and
+// what lies there are the next parts of the page that DXMT cuts up, with the colors of other draws.
+static const char behind_hlsl[] = "cbuffer given : register(b0) {\n"
+                                  "    float4 rows[64];\n"
+                                  "};\n"
+                                  "float4 ps_behind(float4 position : SV_POSITION) : SV_Target {\n"
+                                  "    uint part = 1 + (uint(position.x) & 1);\n"
+                                  "    return rows[0] + rows[part * 16];\n"
+                                  "}\n";
+
 // A square target, one pixel for each draw. DXMT puts up to 64 updates into a page once this buffer
 // had 64 pieces of memory of its own, so each step goes through such pieces and through pages.
 #define UPDATE_SIDE 64U
@@ -2267,6 +2278,43 @@ static void updates_copied(struct rules *rules) {
         free(pixels);
     }
     RELEASE(source);
+    release_updates(&updates);
+}
+
+// What the shader finds behind the end is zeros: first for the default buffer, which goes from
+// pieces of memory of its own to pages, and then for a dynamic one, which has pages from the start.
+static void updates_behind(struct rules *rules) {
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = sizeof(float[4]),
+        .Usage = D3D11_USAGE_DYNAMIC,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+        .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE,
+    };
+    struct updates updates;
+    const bool ready = make_updates(rules, &updates);
+    ID3D11PixelShader *behind = pixel_shader(rules, behind_hlsl, "ps_behind", false);
+    ID3D11Buffer *dynamic = make_buffer(rules, &description, NULL);
+    if (ready && behind != NULL && dynamic != NULL) {
+        ID3D11DeviceContext *context = rules->gpu.context;
+        bind_updates(context, &updates);
+        ID3D11DeviceContext_PSSetShader(context, behind, NULL, 0U);
+        update_and_draw(context, &updates, 0U, 256U, 1U);
+        ID3D11DeviceContext_PSSetConstantBuffers(context, 0U, 1U, &dynamic);
+        for (unsigned pixel = 256U; pixel < 512U; pixel++) {
+            float color[4];
+            color_of(pixel, 2U, color);
+            discard(rules, dynamic, color, sizeof color);
+            draw_pixel(context, pixel);
+        }
+        float *pixels = read_updates(rules, &updates);
+        if (pixels != NULL) {
+            expect_pixels(rules, "the default buffer", pixels, 0U, 256U, 1U);
+            expect_pixels(rules, "the dynamic buffer", pixels, 256U, 512U, 2U);
+        }
+        free(pixels);
+    }
+    RELEASE(dynamic);
+    RELEASE(behind);
     release_updates(&updates);
 }
 
@@ -2577,12 +2625,13 @@ static void numbered_rows(float *rows, unsigned count) {
     }
 }
 
-// Reads a[15], a[16] and a[40] with constant indices, and a[15], a[16] and a row far outside with
+// Reads a[15], a[16] and a[40] with constant indices, and a[15], a[40] and a row far outside with
 // computed ones, from a bound part whose first row holds first. With whole, 16 rows are bound, and
-// without it none of these.
+// without it none of these. DXMT keeps zeros in the one row right behind a buffer, so only a row
+// that is further away shows a read that nothing stops.
 static void read_constants(struct rules *rules, const char *part, ID3D11ComputeShader *shader,
                            float first, bool whole) {
-    ID3D11Buffer *picks = four_words(rules, 15U, 16U, 0xFFFFFFFFU, 0U);
+    ID3D11Buffer *picks = four_words(rules, 15U, 40U, 0xFFFFFFFFU, 0U);
     struct results results = {NULL, NULL};
     if (picks != NULL && make_results(rules, &results)) {
         ID3D11DeviceContext_CSSetConstantBuffers(rules->gpu.context, 1U, 1U, &picks);
@@ -3334,6 +3383,7 @@ static const struct step steps[] = {
     {ROW_UPDATE, "many", updates_many},
     {ROW_UPDATE, "list", updates_list},
     {ROW_UPDATE, "copied", updates_copied},
+    {ROW_UPDATE, "behind", updates_behind},
     {ROW_NUMBERS, "subtract", numbers_subtract},
     {ROW_NUMBERS, "bool", numbers_bool},
     {ROW_NUMBERS, "assign", numbers_assign},

@@ -108,6 +108,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("modules.exe", ["launcher"], "The same for the modules that a launcher with a web view asks for.", false),
         ("modules.exe", ["unix"], "The modules of Wine that have a Unix part. Some do not load, which the program reports without failing.", false),
         ("adapters.exe", [], "The network adapters, addresses, routes and sockets that a game asks for as it starts, and whether the answers agree. It needs a network, and it shows no address.", false),
+        ("engine_addresses.exe", [], "Reserves the address space that games on a browser engine ask for, in this process and then in a child, and says what was given and what was refused. A refusal is no failure. It shows nothing.", false),
         ("x86_loader_report.exe", [], "The first 32-bit program: where the loader mapped it, and memory above 2 GiB.", false),
         ("x86_loader_report_fixed.exe", [], "The same report for a 32-bit program without relocations, which loads at 0x400000 or not at all.", false),
         ("x86_vectored.exe", [], "The exceptions of vectored.exe in a 32-bit program, with faults in its own memory.", false),

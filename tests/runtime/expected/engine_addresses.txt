@@ -1,0 +1,28 @@
+= engine_addresses: an x86-64 build
+~ info: first: pools-113: .*, [0-9]+\.[0-9]{3} ms
+~ first: pools-113: (given|refused)
+~ info: first: pools-160: .*, [0-9]+\.[0-9]{3} ms
+~ first: pools-160: (given|refused)
+~ info: first: pools-100: .*, [0-9]+\.[0-9]{3} ms
+~ first: pools-100: (given|refused)
+~ info: first: cage: .*, [0-9]+\.[0-9]{3} ms
+~ first: cage: (given|refused)
+~ info: first: sandbox: .*, [0-9]+\.[0-9]{3} ms
+~ first: sandbox: (given|refused)
+~ info: first: largest: .*, [0-9]+\.[0-9]{3} ms
+= first: largest: given
+~ info: first: holds: .*
+~ first: holds: (pools-113|pools-100|nothing)
+~ info: second: pools-113: .*, [0-9]+\.[0-9]{3} ms
+~ second: pools-113: (given|refused)
+~ info: second: pools-160: .*, [0-9]+\.[0-9]{3} ms
+~ second: pools-160: (given|refused)
+~ info: second: pools-100: .*, [0-9]+\.[0-9]{3} ms
+~ second: pools-100: (given|refused)
+~ info: second: cage: .*, [0-9]+\.[0-9]{3} ms
+~ second: cage: (given|refused)
+~ info: second: sandbox: .*, [0-9]+\.[0-9]{3} ms
+~ second: sandbox: (given|refused)
+~ info: second: largest: .*, [0-9]+\.[0-9]{3} ms
+= second: largest: given
+= result: pass

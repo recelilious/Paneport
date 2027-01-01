@@ -1012,6 +1012,24 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/small-map
           fi
 
+      # What a game on a browser engine asks for, in the map "phone": the small map with a session
+      # that may take the 24 GiB that the fork takes by default on the phone
+      # (docs/design/runtime-macos-harness.md section 5.6). The case takes both words for what is
+      # given, so the step fails only when a request goes wrong or the session leaves too little.
+      # Its figures are printed under its line.
+      - name: Run engine_addresses with the phone's address map (eng/mac/run-harness.sh --mode pool --address-map phone)
+        id: phone-map
+        if: ${{ !cancelled() && steps.pool.outcome != 'skipped' }}
+        run: eng/mac/run-harness.sh --mode pool --address-map phone --no-build --template build/prefix-template engine_addresses
+
+      - name: Keep the logs of the case with the phone's address map
+        if: ${{ always() && steps.phone-map.outcome != 'skipped' }}
+        run: |
+          if [ -d build/runtime/logs ]; then
+            mkdir -p build/runtime-logs
+            cp -R build/runtime/logs build/runtime-logs/phone-map
+          fi
+
       # S4.4.5: the planted map gives the session a budget of every address below the limit, as
       # the Wine fork reserved every free range before M4.4. In the small map that would leave the host
       # nothing to allocate from, so the session's start must refuse it, and the case fails

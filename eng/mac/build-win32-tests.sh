@@ -8,9 +8,9 @@
 #
 #   eng/mac/build-win32-tests.sh <target>
 #
-#   <target>  x86_64 or i686. The i686 build leaves out shared_data.exe, steam_token.exe, seh.exe
-#             and console.exe, the structured exception handling check and the check of function
-#             tables (S7.3.1).
+#   <target>  x86_64 or i686. The i686 build leaves out shared_data.exe, steam_token.exe, seh.exe,
+#             console.exe and engine_addresses.exe, the structured exception handling check and
+#             the check of function tables (S7.3.1).
 #
 # The programs of tests/win32/programs, and the libraries of tests/win32/libraries that some
 # cases put beside their program, go to $PANEPORT_BUILD_DIR/win32/<target>/, by default
@@ -58,6 +58,8 @@ esac
 # Why a program or a check, named without its extension, has no build for the target, or nothing
 # when it has one (S7.3.1).
 #
+# i686, engine_addresses.exe: it asks for blocks of addresses that only 64-bit code can name.
+#
 # i686, shared_data.exe: its thunks are those of the x64 ntdll, and the thunks of the i386 ntdll
 # have another form. Its check is still compiled into every program, with an i686 branch that fails
 # and names M7.3, so that all programs link the same objects.
@@ -73,6 +75,9 @@ esac
 # is for M7.3 to decide (S7.3.3 or S7.3.4); this stage does not work around the error.
 skip_reason() {
     case "$target:$1" in
+        i686:engine_addresses)
+            echo "only 64-bit code can ask for its sizes of addresses."
+            ;;
         i686:shared_data)
             echo "its checks are for 64-bit programs."
             ;;

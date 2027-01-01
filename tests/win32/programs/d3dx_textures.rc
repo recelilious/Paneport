@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The picture that d3dx_textures.exe loads from a resource of its own, once under a name and once
+// under a number: a DDS file of 2x2 texels with one level, in numbers of 32 bits. The header is the
+// one that make_dds() of d3dx_textures.c writes, and the last line holds the texels as 0xAARRGGBB.
+
+#define PICTURE                                                                                    \
+    0x20534444L, 124L, 0x1007L, 2L, 2L, 8L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L,    \
+    32L, 0x41L, 0L, 32L, 0x00FF0000L, 0x0000FF00L, 0x000000FFL, 0xFF000000L,                       \
+    0x1000L, 0L, 0L, 0L, 0L,                                                                       \
+    0xFF102030L, 0xFF405060L, 0xFF708090L, 0x80A0B0C0L
+
+PICTURE_DDS 10 { PICTURE }
+101 10 { PICTURE }

@@ -17,6 +17,8 @@
 //   constants-update  a default constant buffer that UpdateSubresource fills before each of many
 //                 draws, in one pass, around a command list that runs twice and around a copy. It
 //                 prints the time of the many, which nothing judges
+//   numbers       what the compiler makes of a - b and a -= b when the two have different types, of
+//                 one value used with two types, and of a negated value that is stored
 //   ask           what only a run on another GPU can answer. Not run unless named, and each step
 //                 has a device of its own and a name that runs it alone: nan (NaN in min, max and
 //                 saturate), constants-end (constants past the end), gather (offsets beyond -8
@@ -2268,6 +2270,187 @@ static void updates_copied(struct rules *rules) {
     release_updates(&updates);
 }
 
+// ---- numbers --------------------------------------------------------------------------------
+
+// What a compiler makes of a subtraction whose sides have different types, and of a value that a
+// shader uses with two types. Both sides take the common type first: 1.0 - 2u is -1, where the
+// negated unsigned number would give 4294967295. This is the one row that is about the compiler of
+// Wine, and the other rows keep away from such a subtraction.
+static const char numbers_hlsl[] =
+    "cbuffer given : register(b0) {\n"
+    "    uint two; int three; float part; uint unused;\n"
+    "    uint4 whole;\n"
+    "    float4 parts;\n"
+    "};\n"
+    "RWStructuredBuffer<float> results : register(u0);\n"
+    "RWBuffer<float> typed : register(u1);\n"
+    "groupshared float kept;\n"
+    "void put(uint at, float4 values) {\n"
+    "    results[at] = values.x;\n"
+    "    results[at + 1] = values.y;\n"
+    "    results[at + 2] = values.z;\n"
+    "    results[at + 3] = values.w;\n"
+    "}\n"
+    "[numthreads(1, 1, 1)]\n"
+    "void cs_subtract() {\n"
+    "    put(0, float4(1.0 - two, 1.0 - (two & 2), 1.0 - 2u, part - three));\n"
+    "    put(4, parts - whole);\n"
+    "    put(8, 1.0 - whole);\n"
+    "    put(12, parts - two);\n"
+    "    float2x2 cells = float2x2(parts) - uint2x2(whole);\n"
+    "    put(16, float4(cells[0], cells[1]));\n"
+    "    half small = (half)part;\n"
+    "    put(20, float4(three - two, two - 3u, small - two, three - (-three)));\n"
+    "}\n"
+    "[numthreads(1, 1, 1)]\n"
+    "void cs_bool() {\n"
+    "    put(0, float4(2.0 - (two > 1), three - (two > 1), (two > 9) - (two > 1), part - false));\n"
+    "    float one = part;\n"
+    "    one -= (two > 1);\n"
+    "    int3 whole_ones = int3(1, -2, 3) - (whole.xyz > 1);\n"
+    "    put(4, float4(one, whole_ones));\n"
+    "}\n"
+    "[numthreads(1, 1, 1)]\n"
+    "void cs_assign() {\n"
+    "    float one = part;\n"
+    "    one -= two;\n"
+    "    int whole_one = three;\n"
+    "    whole_one -= two;\n"
+    "    uint seven = 7;\n"
+    "    seven -= part;\n"
+    "    float less = part;\n"
+    "    less--;\n"
+    "    put(0, float4(one, whole_one, seven, less));\n"
+    "    float4 all = parts;\n"
+    "    all -= whole;\n"
+    "    put(4, all);\n"
+    "    float4 some = parts;\n"
+    "    some.yw -= whole.xy;\n"
+    "    put(8, some);\n"
+    "    float2x2 cells = float2x2(parts);\n"
+    "    cells -= two;\n"
+    "    put(12, float4(cells[0], cells[1]));\n"
+    "    float sum = 0.0;\n"
+    "    for (uint index = 0; index < whole.z; index++) {\n"
+    "        sum += 0.5 - index;\n"
+    "    }\n"
+    "    results[16] = sum;\n"
+    "}\n"
+    "[numthreads(1, 1, 1)]\n"
+    "void cs_two_types() {\n"
+    "    bool more = two > 1;\n"
+    "    put(0, float4(1.0 - more, 1 - more, 1u - more, 2.0 - more));\n"
+    "    put(4, float4(1.0 - two, 1 - (int)two, two - 1, 0.5 - two));\n"
+    "    put(8, float4((float)two, (int)two - 3, two * 0.5, two * 2));\n"
+    "}\n"
+    "[numthreads(1, 1, 1)]\n"
+    "void cs_negated() {\n"
+    "    results[0] = -part;\n"
+    "    results[1] = 0.0 - part;\n"
+    "    results[2] = 0.0 - three;\n"
+    "    results[3] = asfloat(asuint(-part) & 0xFFFFFFFF);\n"
+    "    kept = -parts.x;\n"
+    "    GroupMemoryBarrierWithGroupSync();\n"
+    "    results[4] = kept;\n"
+    "    typed[0] = -part;\n"
+    "    typed[1] = 0.0 - parts.x;\n"
+    "}\n";
+
+#define NUMBERS_MAX 24U
+
+struct number_constants {
+    uint32_t two;
+    int32_t three;
+    float part;
+    uint32_t unused;
+    uint32_t whole[4];
+    float parts[4];
+};
+
+// Runs one entry and compares the numbers that it writes, which are all exact. typed is a view for
+// the second slot, or NULL.
+static void run_numbers(struct rules *rules, const char *entry, const float *wanted, size_t count,
+                        ID3D11UnorderedAccessView *typed) {
+    const struct number_constants given = {
+        .two = 2U,
+        .three = 3,
+        .part = 0.5F,
+        .whole = {1U, 2U, 3U, 0U},
+        .parts = {0.25F, 0.5F, 0.75F, 1.0F},
+    };
+    ID3D11ComputeShader *shader = compute_shader(rules, numbers_hlsl, entry, false);
+    ID3D11Buffer *constants = plain_buffer(rules, D3D11_BIND_CONSTANT_BUFFER, sizeof given, &given);
+    struct results results = {NULL, NULL};
+    float numbers[NUMBERS_MAX];
+    if (shader != NULL && constants != NULL && make_results(rules, &results)) {
+        ID3D11DeviceContext_CSSetConstantBuffers(rules->gpu.context, 0U, 1U, &constants);
+        set_uav(rules, 0U, results.view);
+        set_uav(rules, 1U, typed);
+        dispatch(rules, shader, 1U);
+        set_uav(rules, 0U, NULL);
+        set_uav(rules, 1U, NULL);
+        if (read_buffer(rules, results.buffer, numbers, (UINT)(count * sizeof numbers[0]))) {
+            expect_floats(rules, entry, numbers, wanted, count, 0.0F);
+        }
+    }
+    release_results(&results);
+    RELEASE(constants);
+    RELEASE(shader);
+}
+
+static void numbers_subtract(struct rules *rules) {
+    static const float wanted[24] = {
+        -1.0F,  -1.0F, -1.0F,  -2.5F, -0.75F, -1.5F, -2.25F, 1.0F, 0.0F, -1.0F,         -2.0F, 1.0F,
+        -1.75F, -1.5F, -1.25F, -1.0F, -0.75F, -1.5F, -2.25F, 1.0F, 1.0F, 4294967296.0F, -1.5F, 6.0F,
+    };
+    run_numbers(rules, "cs_subtract", wanted, sizeof wanted / sizeof wanted[0], NULL);
+}
+
+static void numbers_bool(struct rules *rules) {
+    static const float wanted[8] = {1.0F, 2.0F, -1.0F, 0.5F, -0.5F, 1.0F, -3.0F, 2.0F};
+    run_numbers(rules, "cs_bool", wanted, sizeof wanted / sizeof wanted[0], NULL);
+}
+
+static void numbers_assign(struct rules *rules) {
+    static const float wanted[17] = {
+        -1.5F, 1.0F,  6.0F,  -0.5F,  -0.75F, -1.5F,  -2.25F, 1.0F,  0.25F,
+        -0.5F, 0.75F, -1.0F, -1.75F, -1.5F,  -1.25F, -1.0F,  -1.5F,
+    };
+    run_numbers(rules, "cs_assign", wanted, sizeof wanted / sizeof wanted[0], NULL);
+}
+
+static void numbers_two_types(struct rules *rules) {
+    static const float wanted[12] = {
+        0.0F, 0.0F, 0.0F, 1.0F, -1.0F, -1.0F, 1.0F, -1.5F, 2.0F, -1.0F, 1.0F, 4.0F,
+    };
+    run_numbers(rules, "cs_two_types", wanted, sizeof wanted / sizeof wanted[0], NULL);
+}
+
+static void numbers_negated(struct rules *rules) {
+    static const float wanted[5] = {-0.5F, -0.5F, -3.0F, -0.5F, -0.25F};
+    static const float wanted_typed[2] = {-0.5F, -0.25F};
+    const D3D11_UNORDERED_ACCESS_VIEW_DESC description = {
+        .Format = DXGI_FORMAT_R32_FLOAT,
+        .ViewDimension = D3D11_UAV_DIMENSION_BUFFER,
+        .Buffer = {.NumElements = 2U},
+    };
+    float numbers[2];
+    ID3D11UnorderedAccessView *view = NULL;
+    ID3D11Buffer *buffer =
+        plain_buffer(rules, D3D11_BIND_UNORDERED_ACCESS, sizeof wanted_typed, NULL);
+    if (buffer != NULL &&
+        made(rules, "CreateUnorderedAccessView (typed)",
+             ID3D11Device_CreateUnorderedAccessView(rules->gpu.device, (ID3D11Resource *)buffer,
+                                                    &description, &view))) {
+        run_numbers(rules, "cs_negated", wanted, sizeof wanted / sizeof wanted[0], view);
+        if (read_buffer(rules, buffer, numbers, sizeof numbers)) {
+            expect_floats(rules, "cs_negated, typed", numbers, wanted_typed, 2U, 0.0F);
+        }
+    }
+    RELEASE(view);
+    RELEASE(buffer);
+}
+
 // ---- ask: NaN -------------------------------------------------------------------------------
 
 // min and max give the other operand when one is NaN, and saturate(NaN) is 0. The NaN and k come
@@ -3102,6 +3285,7 @@ enum row {
     ROW_BIAS,
     ROW_CLEAR,
     ROW_UPDATE,
+    ROW_NUMBERS,
     ROW_ASK,
     ROW_STAGES,
     ROWS,
@@ -3111,8 +3295,8 @@ enum row {
 #define DEFAULT_ROWS ROW_ASK
 
 static const char *const row_names[ROWS] = {
-    "float3",    "vertices-end",     "atomics-end", "bias-lod",
-    "clear-uav", "constants-update", "ask",         "vertices-stages",
+    "float3",           "vertices-end", "atomics-end", "bias-lod",        "clear-uav",
+    "constants-update", "numbers",      "ask",         "vertices-stages",
 };
 
 struct step {
@@ -3150,6 +3334,11 @@ static const struct step steps[] = {
     {ROW_UPDATE, "many", updates_many},
     {ROW_UPDATE, "list", updates_list},
     {ROW_UPDATE, "copied", updates_copied},
+    {ROW_NUMBERS, "subtract", numbers_subtract},
+    {ROW_NUMBERS, "bool", numbers_bool},
+    {ROW_NUMBERS, "assign", numbers_assign},
+    {ROW_NUMBERS, "two-types", numbers_two_types},
+    {ROW_NUMBERS, "negated", numbers_negated},
     {ROW_ASK, "nan", ask_nan},
     {ROW_ASK, "constants-end", ask_constants_end},
     {ROW_ASK, "gather", ask_gather},

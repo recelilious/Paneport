@@ -976,6 +976,9 @@ public sealed class ControlsEditorViewModelTests
                 token);
             var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
             await game.Controller.LaunchAsync(id, token);
+
+            // From the first picture on, the switch of the touch mouse counts.
+            game.ShowPicture();
             overlay.Controls.Editor.Controls.Fit(874, 402, 62, 0, 62, 21);
             overlay.OpenMenuCommand.Execute(null);
             overlay.Menu.Adjust.Command.Execute(null);

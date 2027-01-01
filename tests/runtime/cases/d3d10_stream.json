@@ -1,0 +1,1 @@
+{"program": "d3d10_stream.exe", "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "d3d10_stream.txt"}

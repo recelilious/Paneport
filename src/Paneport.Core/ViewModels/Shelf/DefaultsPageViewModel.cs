@@ -35,6 +35,7 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
 {
     private readonly StoredDefaults _stored;
     private readonly PlayedPrefixNotes? _notes;
+    private readonly string _automaticLocale;
 
     private readonly SettingRowViewModel _resolution = new(GraphicsTexts.Resolution);
     private readonly SettingRowViewModel _limit = new(GraphicsTexts.FrameRateLimit);
@@ -60,11 +61,13 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         PlayedPrefixNotes? notes,
         INavigator navigator,
         ILog log,
-        PresetPages? presets = null)
+        PresetPages? presets = null,
+        string? automaticLocale = null)
         : base(log)
     {
         _stored = new(store, settings, refreshRate, log);
         _notes = notes;
+        _automaticLocale = automaticLocale ?? AppSettings.Default.Locale;
         _presetPages = presets;
         _presets = presets is null ? null : new(new AsyncRelayCommand(
             token => navigator.PushAsync(presets.Open(null, DefaultsTexts.Header, log), token)));
@@ -254,12 +257,15 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
     {
         // The file's rules hold the language to the ones that the app offers.
         static string textOf(string tag) => LocaleOption.Find(tag)?.DisplayName ?? tag;
+        // Which language the automatic one is depends on the phone, so the row says it.
         ShowAutomatic(
             _locale,
             stored is null ? null : textOf(stored),
-            textOf(AppSettings.Default.Locale),
+            textOf(_automaticLocale),
             value => ChangePlay(play => play with { Locale = value }),
-            [.. LocaleOption.Supported.Select(option => ((string?)option.Tag, option.DisplayName, string.Empty, stored == option.Tag))]);
+            [.. LocaleOption.Supported.Select(
+                option => ((string?)option.Tag, option.DisplayName, string.Empty, stored == option.Tag))],
+            DefaultsTexts.AutomaticNow(textOf(_automaticLocale)));
     }
 
     // Safe is the app's own way, so it stores nothing. Every other option of the translator stays.
@@ -335,9 +341,10 @@ public sealed class DefaultsPageViewModel : RowsPageViewModel
         string? stored,
         string appsOwn,
         Action<T?> choose,
-        IReadOnlyList<(T? Value, string Text, string Detail, bool Ticked)> offered)
+        IReadOnlyList<(T? Value, string Text, string Detail, bool Ticked)> offered,
+        string? shownUnset = null)
     {
-        row.Value = stored ?? DefaultsTexts.Automatic;
+        row.Value = stored ?? shownUnset ?? DefaultsTexts.Automatic;
         ShowMenu(
             row,
             [Entry(

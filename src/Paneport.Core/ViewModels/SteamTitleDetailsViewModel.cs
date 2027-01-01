@@ -11,6 +11,8 @@ using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
+using Paneport.Core.ViewModels.Shelf;
 
 namespace Paneport.Core.ViewModels;
 
@@ -80,6 +82,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private readonly EventHandler<uint> _onScanning;
     private readonly INavigator? _navigator;
     private readonly Func<PageViewModel>? _jitSetup;
+    private readonly ISteamService? _session;
     private SteamTitle? _title;
     private SteamDownload? _download;
     private CompatTitle? _compat;
@@ -107,13 +110,18 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <param name="log">The log.</param>
     /// <param name="navigator">Opens the JIT setup page, or null where the page offers none.</param>
     /// <param name="jitSetup">Makes the JIT setup page, or null where the head has none.</param>
+    /// <param name="session">
+    /// The Steam service, which says why the account's list does not have the title, or null where the page does not
+    /// say it.
+    /// </param>
     public SteamTitleDetailsViewModel(
         uint appId,
         string name,
         SteamLibraryServices steam,
         ILog log,
         INavigator? navigator = null,
-        Func<PageViewModel>? jitSetup = null)
+        Func<PageViewModel>? jitSetup = null,
+        ISteamService? session = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(steam);
@@ -123,6 +131,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         _steam = steam;
         _navigator = navigator;
         _jitSetup = jitSetup;
+        _session = session;
         _follower = new SteamFollower(steam.Dispatcher, Refresh);
         _classifiedFollower = new SteamFollower(steam.Dispatcher, () => _ = ReloadCompatAsync());
         _scanningFollower = new SteamFollower(steam.Dispatcher, ShowLaunch);
@@ -364,6 +373,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     // while no other property does is observable, so that the page hears of it.
     internal uint AppId => _appId;
 
+    // What brings Steam when a download needs it. Without it the page only says what is missing.
+    internal DownloadRequests? Requests { get; init; }
+
     internal SteamTitle? HeldTitle => _title;
 
     internal SteamDownload? HeldDownload => _download;
@@ -403,6 +415,15 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     internal partial DockRefusal? DockRefused { get; private set; }
 
+    // What could bring a title back that is neither on the phone nor in the list, as after a sign-out; null for one
+    // that is known.
+    [ObservableProperty]
+    internal partial ListAnswer? MissingFrom { get; private set; }
+
+    // Whether a download that the player tapped waits until Steam is there.
+    [ObservableProperty]
+    internal partial bool WaitsForSteam { get; private set; }
+
     /// <inheritdoc/>
     protected override Task OnLoadAsync(CancellationToken cancellationToken) => LoadCompatAsync(cancellationToken);
 
@@ -414,6 +435,16 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         _classifiedFollower.Activate();
         _scanningFollower.Activate();
         _steam.Library.Changed += _follower.Handler;
+        if (_session is { } session)
+        {
+            session.StatusChanged += _follower.Handler;
+        }
+
+        if (Requests is { } requests)
+        {
+            requests.Changed += _follower.Handler;
+        }
+
         if (_steam.Classification is { } classification)
         {
             classification.Classified += _onClassified;
@@ -444,6 +475,16 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         _classifiedFollower.Deactivate();
         _scanningFollower.Deactivate();
         _steam.Library.Changed -= _follower.Handler;
+        if (_session is { } session)
+        {
+            session.StatusChanged -= _follower.Handler;
+        }
+
+        if (Requests is { } requests)
+        {
+            requests.Changed -= _follower.Handler;
+        }
+
         if (_steam.Classification is { } classification)
         {
             classification.Classified -= _onClassified;
@@ -777,7 +818,6 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var checksForLine = false;
         var offers = false;
         DockRefusal? refusal = null;
-        var inLibrary = _title?.IsOwned == true;
         DockReadiness? dockReadiness = null;
         if (_compat is null)
         {
@@ -909,7 +949,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         WithoutSteam = offers && !IsLaunchLive && !IsRemovingWindowsFiles
             ? new(
                 Decision!.Verdict == SteamLaunchVerdict.WithoutSteam,
-                inLibrary,
+                AskTheList(),
                 _steam.Games!.Controller.CanLaunch,
                 SteamLaunchDecision.ProtectionOf(_compat!, latest))
             : null;
@@ -920,6 +960,38 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         {
             LineCheck = CheckFilesAsync(_steam.Classification!);
         }
+    }
+
+    // Whether the account's latest list has the title and, where it does not, what could change that. Only a player
+    // whose sign-in is not kept has to sign in.
+    private ListAnswer AskTheList()
+    {
+        if (_title?.IsOwned == true)
+        {
+            return ListAnswer.HasTitle;
+        }
+
+        return _session?.Status switch
+        {
+            null => ListAnswer.LacksTitle,
+            { State: SteamSessionState.LoggedOn } => _steam.Library.State switch
+            {
+                { IsSyncing: true } => ListAnswer.Reading,
+                { SyncProblem.Length: > 0 } => ListAnswer.OutOfReach,
+                { SyncedAt: null } => ListAnswer.Reading,
+                _ => ListAnswer.LacksTitle,
+            },
+            { SignInSaved: false } => ListAnswer.SignedOut,
+            { HasGivenUp: true } => ListAnswer.OutOfReach,
+
+            // As it starts, the app looks for a kept sign-in and then connects with it.
+            { SignInSaved: null } or
+            { State: SteamSessionState.Connecting or SteamSessionState.LoggingOn or SteamSessionState.Reconnecting } =>
+                ListAnswer.Connecting,
+
+            // A sign-out is under way, or it left a sign-in that it could not delete and that nothing uses.
+            _ => ListAnswer.SignedOut,
+        };
     }
 
     // The programs that the player may choose from: where none is known and nothing else can start
@@ -1200,11 +1272,20 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     // Asks the library for an install, an update or a resume, and shows why it refuses one.
     private async Task RequestAsync(Func<ISteamLibrary, uint, Task<InstallAnswer>> request)
     {
+        // What the last request said would stand over what this one waits for.
+        AnswerText = string.Empty;
+        _answerFromCheck = false;
+        if (Requests is { } requests)
+        {
+            await requests.AskAsync(
+                _appId, () => request(_steam.Library, _appId), answer => AnswerText = SteamTitleTexts.Refusal(answer));
+            return;
+        }
+
         try
         {
             var answer = await request(_steam.Library, _appId);
             AnswerText = answer.IsAccepted ? string.Empty : SteamTitleTexts.Refusal(answer);
-            _answerFromCheck = false;
         }
         catch (Exception exception)
         {
@@ -1227,6 +1308,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         _download = state.Downloads.FirstOrDefault(download => download.AppId == _appId);
         IsKnown = _title is not null || _download is not null;
         MissingText = IsKnown ? string.Empty : TitleTexts.NotInLibrary;
+        MissingFrom = IsKnown ? null : AskTheList();
+        WaitsForSteam = Requests?.IsWaiting(_appId) == true;
 
         var status = _download?.Status ?? _title?.Install.Status ?? InstallStatus.NotInstalled;
         var installed = _title is { IsInstalled: true } || status is InstallStatus.Installed or InstallStatus.UpdatePending;

@@ -185,6 +185,18 @@ public static class TitlePageTexts
     /// <summary>The line under a Start that waits for the start of another title.</summary>
     public static string AnotherIsStarting => UiLanguage.Pick("Another game is starting.", "另一个游戏正在启动。");
 
+    /// <summary>
+    /// The line under "Sign in to Steam" for a game that starts only while the player's list has it.
+    /// </summary>
+    public static string SignInToTry => UiLanguage.Pick(
+        "Once you are signed in and Paneport finds this game in your Steam library, you can try to start it.",
+        "登录后，Paneport 在你的 Steam 里找到这个游戏，就可以试着启动它。");
+
+    /// <summary>The line under "Try again" while that list is not there and could not be read.</summary>
+    public static string ListOutOfReach => UiLanguage.Pick(
+        "Paneport cannot read your Steam library right now, so this game cannot start yet. Check your connection and try again.",
+        "现在读不到你的 Steam 游戏列表，所以还不能启动这个游戏。看看网络通不通，再试一次。");
+
     /// <summary>The switch of a Steam game that may be tried without Steam.</summary>
     public static string WithoutSteamSwitch => UiLanguage.Pick("Start it without Steam", "不通过 Steam 启动");
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Library;
+using Paneport.Core.Settings;
 
 namespace Paneport.Core.Compat;
 
@@ -21,11 +22,16 @@ public sealed class CompatDatabase
     /// What Steam said of the installed titles, or null where there is no Steam library. Without it
     /// only a bundled entry gives a Steam title a program and another CEG value than unknown.
     /// </param>
+    /// <param name="phoneLanguage">
+    /// The phone's first language, such as <c>ja-JP</c> or <c>zh-Hans-AU</c>, or null where it is not known.
+    /// It gives <see cref="AutomaticLocale"/>.
+    /// </param>
     public CompatDatabase(
         BundledSnapshot bundled,
         DeviceLayerStore device,
         IUserDefaultsStore? userDefaults = null,
-        InstalledSteamFactsSource? steamFacts = null)
+        InstalledSteamFactsSource? steamFacts = null,
+        string? phoneLanguage = null)
     {
         ArgumentNullException.ThrowIfNull(bundled);
         ArgumentNullException.ThrowIfNull(device);
@@ -33,7 +39,15 @@ public sealed class CompatDatabase
         Device = device;
         UserDefaults = userDefaults;
         SteamFacts = steamFacts;
+        AutomaticLocale = LocaleOption.ForPhone(phoneLanguage)?.Tag ?? AppSettings.Default.Locale;
     }
+
+    /// <summary>
+    /// Gets the language of the programs where the user, the reviewed entry and the title's own settings
+    /// name none: the phone's first language where the app offers it, else <c>en-US</c>. Old programs read
+    /// their texts by the code page of the language, and show broken letters in another one.
+    /// </summary>
+    public string AutomaticLocale { get; }
 
     /// <summary>Gets the bundled snapshot.</summary>
     public BundledSnapshot Bundled { get; }
@@ -45,6 +59,10 @@ public sealed class CompatDatabase
     public IUserDefaultsStore? UserDefaults { get; }
 
     private InstalledSteamFactsSource? SteamFacts { get; }
+
+    // The language in force by a title's effective settings, or by the user's defaults where no title is
+    // meant.
+    internal string LocaleOf(PlaySettings? play) => play?.Locale ?? AutomaticLocale;
 
     /// <summary>Reads the user's defaults alone, for what belongs to no title.</summary>
     /// <param name="cancellationToken">Cancels the read.</param>

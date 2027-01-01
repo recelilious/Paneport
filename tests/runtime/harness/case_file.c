@@ -992,6 +992,8 @@ static void read_input(reader_t *reader, pp_case_t *result) {
         result->input = PP_CASE_INPUT_TEXT;
     } else if (strcmp(value, "window") == 0) {
         result->input = PP_CASE_INPUT_WINDOW;
+    } else if (strcmp(value, "screen_sizes") == 0) {
+        result->input = PP_CASE_INPUT_SCREEN_SIZES;
     } else if (strcmp(value, "close") == 0) {
         result->input = PP_CASE_INPUT_CLOSE;
     } else if (strcmp(value, "gamecheck") == 0) {
@@ -1003,8 +1005,8 @@ static void read_input(reader_t *reader, pp_case_t *result) {
     } else {
         fail_at(reader, "\"input\" must be \"sequence\", \"pads\", \"smoke\", \"gaming_input\", "
                         "\"direct_input\", \"one_pad\", \"joysticks\", \"drain\", \"text\", "
-                        "\"window\", \"close\", \"gamecheck\", \"gamecheck_product\" or "
-                        "\"gamecheck_quit\"");
+                        "\"window\", \"screen_sizes\", \"close\", \"gamecheck\", "
+                        "\"gamecheck_product\" or \"gamecheck_quit\"");
     }
     free(value);
 }
@@ -1575,9 +1577,10 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
         fail_at(reader, "\"input\" as \"text\" needs \"display\"");
         return false;
     }
-    if ((result->input == PP_CASE_INPUT_WINDOW || result->input == PP_CASE_INPUT_CLOSE) &&
+    if ((result->input == PP_CASE_INPUT_WINDOW || result->input == PP_CASE_INPUT_SCREEN_SIZES ||
+         result->input == PP_CASE_INPUT_CLOSE) &&
         !seen->display) {
-        fail_at(reader, "\"input\" as \"window\" or \"close\" needs \"display\"");
+        fail_at(reader, "\"input\" as \"window\", \"screen_sizes\" or \"close\" needs \"display\"");
         return false;
     }
     if (result->input == PP_CASE_INPUT_GAMECHECK ||

@@ -74,7 +74,8 @@ public sealed partial class FrameViewModel : ObservableObject
             services.About,
             services.SaveExporter,
             services.InputCheck,
-            () => catalog.OpenGameCheck);
+            () => catalog.OpenGameCheck,
+            services.AutomaticLocale);
         settings = new PageStack(
             new SettingsPageViewModel(
                 settingsPage,
@@ -83,7 +84,7 @@ public sealed partial class FrameViewModel : ObservableObject
                 () => new DeveloperPageViewModel(developer, services, settingsNavigator, developerPage),
                 () => new DefaultsPageViewModel(
                     services.UserDefaults, services.Settings, services.Games?.Controller.ScreenRefreshRate ?? 0,
-                    services.PrefixNotes, settingsNavigator, log, services.PresetPages),
+                    services.PrefixNotes, settingsNavigator, log, services.PresetPages, services.AutomaticLocale),
                 settingsNavigator,
                 dispatcher,
                 time,

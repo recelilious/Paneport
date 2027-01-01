@@ -15,6 +15,9 @@ internal sealed class FakeSteamService : ISteamService
 
     public event EventHandler? StatusChanged;
 
+    // How many handlers listen to StatusChanged, so that a test can see that a hidden page let go.
+    public int Listeners => StatusChanged?.GetInvocationList().Length ?? 0;
+
     public event EventHandler? AccountChanged;
 
     public event EventHandler? AllowsSignInChanged;

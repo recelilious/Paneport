@@ -606,7 +606,7 @@ public sealed partial class GameSessionController : ObservableObject
                 }
 
                 dockPlan = new DockPlan(dock, dockInstall, buildId);
-                var locale = LocaleOf(title.Effective);
+                var locale = _compat.LocaleOf(title.Effective.Play);
                 (config, problem) = DockLaunchRequest.Create(
                     title, dockInstall, dock.HostFolder, locale, _shaderCacheRoot, refreshRate, pixels);
             }
@@ -632,7 +632,8 @@ public sealed partial class GameSessionController : ObservableObject
                 _choseProgram = _withoutSteam is null && title.Device.Entry?.Executable?.Path is { } chosen
                     && chosen != title.Bundled.Entry?.Executable?.Path;
                 (config, problem) = DirectLaunchRequest.Create(
-                    prepared.Decision, title, prepared.Install, LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
+                    prepared.Decision, title, prepared.Install, _compat.LocaleOf(title.Effective.Play),
+                    _shaderCacheRoot, refreshRate, pixels);
             }
         }
         else
@@ -662,7 +663,8 @@ public sealed partial class GameSessionController : ObservableObject
             }
 
             (config, problem) = GameSessionConfig.Create(
-                title.Effective, _importer.InstallFolderOf(id), LocaleOf(title.Effective), _shaderCacheRoot, refreshRate, pixels);
+                title.Effective, _importer.InstallFolderOf(id), _compat.LocaleOf(title.Effective.Play),
+                _shaderCacheRoot, refreshRate, pixels);
         }
 
         if (config is null)
@@ -886,9 +888,6 @@ public sealed partial class GameSessionController : ObservableObject
             return false;
         }
     }
-
-    // The language that a title's session hands to Wine (C-0005 section 2).
-    private static string LocaleOf(EffectiveTitleSettings title) => title.Play.Locale ?? AppSettings.Default.Locale;
 
     // Steps 7 and 8 of docs/design/dock-host.md section 4.1: the client, Valve's cached state and the
     // library drive, then the sign-off and the token. Once _dockRun is set, every way out goes through

@@ -132,6 +132,17 @@ public sealed class DockLaunchTests : IDisposable
         Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
     }
 
+    // S8.6.7: the title of the Dock path runs in the phone's language too while none is chosen.
+    [Fact]
+    public async Task TheDockPathTakesThePhonesLanguageWhereNoneIsChosen()
+    {
+        var controller = Controller(_dock.Services, _workspace.CompatOnPhone("ko-KR"));
+
+        await controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Contains(new("LANG", "ko_KR.UTF-8"), _session.Config!.Environment);
+    }
+
     // The game screen reads the touch mode after the client's preparation and the sign-off, so the record
     // takes the mode of that time too.
     [Theory]
@@ -874,6 +885,7 @@ public sealed class DockLaunchTests : IDisposable
         _time.Advance(TimeSpan.FromMinutes(2));
         monitor.Tick();
         Assert.False(monitor.IsPictureMissing);
+        Assert.False(monitor.IsAwaitingPicture);
         if (starts)
         {
             Exit(Title, 0);
@@ -929,8 +941,8 @@ public sealed class DockLaunchTests : IDisposable
         Assert.False(_dock.HasDrive);
     }
 
-    private GameSessionController Controller(DockServices dock) => new(
-        _workspace.Compat,
+    private GameSessionController Controller(DockServices dock, CompatDatabase? compat = null) => new(
+        compat ?? _workspace.Compat,
         _workspace.Importer,
         _host,
         new JitFlow(_host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _workspace.Log),

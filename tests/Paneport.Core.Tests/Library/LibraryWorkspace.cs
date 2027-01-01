@@ -56,7 +56,11 @@ internal sealed class LibraryWorkspace : IAsyncDisposable
     public FakeUserDefaultsStore UserDefaults { get; } = new();
 
     // The database that gives an install its language, over entries of which there are none.
-    public CompatDatabase Compat { get; }
+    public CompatDatabase Compat { get; private set; }
+
+    // The next library is one of an app on a phone of that language.
+    public void SetPhoneLanguage(string language) => Compat = new CompatDatabase(
+        new BundledSnapshot(System.IO.Path.Combine(Root, "bundled")), _device, UserDefaults, phoneLanguage: language);
 
     public RecordingLog Log { get; } = new();
 

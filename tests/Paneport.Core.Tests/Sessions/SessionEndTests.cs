@@ -274,6 +274,31 @@ public sealed class SessionEndTests : IDisposable
     }
 
     [Fact]
+    public async Task APictureIsAwaitedFromTheStartOfASessionUntilItsFirstPresent()
+    {
+        Assert.False(_monitor.IsAwaitingPicture);
+        _frames.Present(10);
+        await RunAsync();
+        Tick(TimeSpan.FromSeconds(600));
+        Assert.True(_monitor.IsAwaitingPicture);
+
+        _frames.Present(10);
+        Tick(TimeSpan.Zero);
+
+        Assert.False(_monitor.IsAwaitingPicture);
+    }
+
+    [Fact]
+    public async Task NoPictureIsAwaitedOnceTheSessionIsOver()
+    {
+        await RunAsync();
+
+        await EndAsync(1);
+
+        Assert.False(_monitor.IsAwaitingPicture);
+    }
+
+    [Fact]
     public async Task APresentBeforeTheTimeIsUpLeavesNothingToSay()
     {
         await RunAsync();
@@ -639,7 +664,8 @@ public sealed class SessionEndTests : IDisposable
         Assert.Equal(new GameEnd(GameEndKind.NotStarted, _controller.Message), _controller.End);
     }
 
-    // What may be wrong with an added game is said only where the player cannot have played it.
+    // What may be wrong with an added game is said only where the player cannot have played it. One who reads a
+    // message box before they tap it away takes longer, where no picture came and the code is not 0.
     [Theory]
     [InlineData(0, 59, false, true)]
     [InlineData(1, 59, false, true)]
@@ -647,7 +673,12 @@ public sealed class SessionEndTests : IDisposable
     [InlineData(1, 59, true, true)]
     [InlineData(0, 59, true, false)]
     [InlineData(0, 60, false, false)]
-    [InlineData(1, 60, false, false)]
+    [InlineData(0, 299, false, false)]
+    [InlineData(1, 60, false, true)]
+    [InlineData(1, 299, false, true)]
+    [InlineData(0xC0000005, 299, false, true)]
+    [InlineData(1, 300, false, false)]
+    [InlineData(1, 60, true, false)]
     [InlineData(0xC0000005, 60, true, false)]
     public async Task AnAddedGameThatEndedSoonMayBeIncomplete(long code, int seconds, bool presented, bool told)
     {
@@ -664,6 +695,31 @@ public sealed class SessionEndTests : IDisposable
         await EndAsync(code);
 
         Assert.Equal(told ? GameEndTexts.FilesMayBeIncomplete : null, _controller.MayBeIncompleteNote);
+    }
+
+    [Fact]
+    public async Task WhereThePresentsCannotBeReadOneMinuteIsSoon()
+    {
+        _frames.Failure = "SystemFailure";
+        await RunAsync();
+        _time.Advance(TimeSpan.FromSeconds(60));
+
+        await EndAsync(1);
+
+        Assert.Null(_controller.MayBeIncompleteNote);
+    }
+
+    // The longer time is for the likely cause alone: the end itself reads as that of a game that ran.
+    [Fact]
+    public async Task ALaterEndWithALikelyCauseIsNoFailureToStart()
+    {
+        await RunAsync();
+        _time.Advance(TimeSpan.FromSeconds(120));
+
+        await EndAsync(1);
+
+        Assert.Equal(new GameEnd(GameEndKind.Ended, null), _controller.End);
+        Assert.Equal(GameEndTexts.FilesMayBeIncomplete, _controller.MayBeIncompleteNote);
     }
 
     [Fact]

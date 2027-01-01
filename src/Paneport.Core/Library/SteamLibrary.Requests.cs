@@ -11,8 +11,11 @@ namespace Paneport.Core.Library;
 public sealed partial class SteamLibrary
 {
     /// <inheritdoc />
-    public Task<InstallAnswer> InstallAsync(uint appId, CancellationToken cancellationToken) =>
-        EnqueueAsync(appId, startedByUser: true, cancellationToken);
+    public async Task<InstallAnswer> InstallAsync(uint appId, CancellationToken cancellationToken)
+    {
+        await WhenOpenAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await EnqueueAsync(appId, startedByUser: true, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async Task PauseAsync(uint appId)
@@ -26,6 +29,7 @@ public sealed partial class SteamLibrary
     /// <inheritdoc />
     public async Task<InstallAnswer> ResumeAsync(uint appId, CancellationToken cancellationToken)
     {
+        await WhenOpenAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
         using (await _gates.EnterAsync(appId, cancellationToken).ConfigureAwait(false))
         {
             return await ResumeCoreAsync(appId).ConfigureAwait(false);
@@ -58,9 +62,9 @@ public sealed partial class SteamLibrary
         using (await _gates.EnterAsync(appId, cancellationToken).ConfigureAwait(false))
         {
             var closings = _sync.Closings;
-            if (_sync.IsClosed)
+            if (LacksSignIn() is { } signedOut)
             {
-                return InstallAnswer.Refused(LibraryTexts.NotSignedIn);
+                return signedOut;
             }
 
             if (_queue.ViewOf(appId) is { } existing)
@@ -77,7 +81,11 @@ public sealed partial class SteamLibrary
             }
             catch (SteamStepException exception)
             {
-                return InstallAnswer.Refused(exception.Message);
+                // Without a session that is the reason, whatever the step says.
+                return LacksSignIn()
+                    ?? (_options.Steam.Status.State == SteamSessionState.LoggedOn
+                        ? InstallAnswer.Refused(exception.Message)
+                        : InstallAnswer.Refused(LibraryTexts.SteamNotReached) with { Needs = SteamNeed.Connection });
             }
 
             if (app is null)
@@ -86,9 +94,9 @@ public sealed partial class SteamLibrary
             }
 
             // A sign-out may have begun while Steam was asked.
-            if (_sync.IsClosed)
+            if (LacksSignIn() is { } signedOutMeanwhile)
             {
-                return InstallAnswer.Refused(LibraryTexts.NotSignedIn);
+                return signedOutMeanwhile;
             }
 
             var installed = _installed.Get(appId);
@@ -143,15 +151,15 @@ public sealed partial class SteamLibrary
             // under the next logon by itself. The title has no entry, so nothing else refuses it.
             return await _queue.AddAsync(record, cancellationToken, () => _sync.Closings == closings).ConfigureAwait(false)
                 ? InstallAnswer.Accepted
-                : InstallAnswer.Refused(LibraryTexts.NotSignedIn);
+                : LacksSignIn() ?? InstallAnswer.Refused(LibraryTexts.NotSignedIn);
         }
     }
 
     private async Task<InstallAnswer> ResumeCoreAsync(uint appId)
     {
-        if (_sync.IsClosed)
+        if (LacksSignIn() is { } signedOut)
         {
-            return InstallAnswer.Refused(LibraryTexts.NotSignedIn);
+            return signedOut;
         }
 
         if (_queue.ViewOf(appId) is not { } view)
@@ -159,9 +167,12 @@ public sealed partial class SteamLibrary
             return InstallAnswer.Refused(LibraryTexts.NoDownload);
         }
 
+        var accepted = _options.Steam.Status.State == SteamSessionState.LoggedOn
+            ? InstallAnswer.Accepted
+            : InstallAnswer.Accepted with { Needs = SteamNeed.Connection };
         if (view.Status is EntryStatus.Queued or EntryStatus.Active)
         {
-            return InstallAnswer.Accepted;
+            return accepted;
         }
 
         // What is left to write: the plan's size when it is known, else the sizes of the depots.
@@ -173,9 +184,15 @@ public sealed partial class SteamLibrary
         }
 
         return await _queue.ResumeAsync(appId).ConfigureAwait(false)
-            ? InstallAnswer.Accepted
+            ? accepted
             : InstallAnswer.Refused(LibraryTexts.NoDownload);
     }
+
+    // The refusal of a request while nobody is signed in, or null. A player whose sign-in is kept is asked for no other.
+    private InstallAnswer? LacksSignIn() =>
+        _sync.IsClosed || _options.Steam.Status is { State: not SteamSessionState.LoggedOn, SignInSaved: false }
+            ? InstallAnswer.Refused(LibraryTexts.NotSignedIn) with { Needs = SteamNeed.SignIn }
+            : null;
 
     private bool FolderIsTaken(uint appId, string folder) =>
         _installed.FolderUsedByOther(appId, folder)

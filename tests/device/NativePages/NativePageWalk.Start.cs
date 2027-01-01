@@ -40,7 +40,7 @@ internal sealed partial class NativePageWalk
         await UntilAsync(
             () => frame.FirstStart is null ? AddingDiffers() : "the first start did not wait for the service",
             "The sheet before the first start");
-        ((SampleSteamService)services.Steam).FindNoSignIn();
+        Session.Say(SampleSteamService.SignedOut);
 
         // Long enough for the frame to look twice, so that a first start over the sheet would be there.
         await Task.Delay(1200);
@@ -271,8 +271,9 @@ internal sealed partial class NativePageWalk
         return Attempt();
     }
 
-    private SampleSignIn Attempt() =>
-        ((SampleSteamService)services.Steam).SignIn ?? throw new InvalidOperationException("No sign-in runs.");
+    private SampleSteamService Session => (SampleSteamService)services.Steam;
+
+    private SampleSignIn Attempt() => Session.SignIn ?? throw new InvalidOperationException("No sign-in runs.");
 
     // As a player types: the field has the text, and then says so.
     private static void Write(UITextField field, string text)

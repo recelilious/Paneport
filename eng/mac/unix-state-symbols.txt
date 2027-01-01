@@ -467,12 +467,14 @@ wineios.so       applied_serial                                    1  shared    
 wineios.so       bridge                                            2  shared       A.4 display.c, input.c
 wineios.so       buttons_down                                      1  shared       A.4 input.c
 wineios.so       committing                                        1  shared       layer_ios.m: the main thread's own
+wineios.so       current_depth                                     1  shared       display.c: the current mode's bits per pixel
 wineios.so       current_frequency                                 1  shared       A.4 display.c
-wineios.so       current_ratio                                     1  shared       A.4 display.c
+wineios.so       current_mode                                      1  shared       A.4 display.c
 wineios.so       cursor_late                                       1  shared       input.c: the one cursor's layer has yet to follow the mouse
 wineios.so       cursor_layer                                      1  shared       A.4 cursor_ios.m
 wineios.so       cursor_parent                                     1  shared       cursor_ios.m: the main thread's own, the layer that cursor_layer is in
 wineios.so       cursors                                           1  shared       A.4 cursor.c
+wineios.so       depth_unchecked                                   1  shared       display.c: a process ended, and nobody has looked at win32u's depth since
 wineios.so       dirty                                             2  shared       cursor_ios.m: the main thread has yet to take the cursor; A.5 overlay_ios.m
 wineios.so       display                                           1  shared       A.4 display.c
 wineios.so       display_changed                                   1  shared       A.4 display.c

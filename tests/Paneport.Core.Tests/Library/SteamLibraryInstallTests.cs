@@ -124,6 +124,53 @@ public sealed class SteamLibraryInstallTests
         Assert.Equal(["a.bin", "zh.bin"], ReadTree(workspace.InstallFolder()).Keys);
     }
 
+    // S8.6.7: a new download takes the phone's language while none is chosen, and an English that the
+    // player named wins over it. A game that does not offer the language is taken in English, as when the
+    // player chose that language.
+    [Theory]
+    [InlineData("zh-Hans-AU", null, "schinese", "schinese")]
+    [InlineData("zh-Hans-AU", "en-US", "schinese", "english")]
+    [InlineData("ja-JP", null, "schinese", "english")]
+    public async Task ANewDownloadTakesThePhonesLanguage(string phone, string? chosen, string offered, string installed)
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.SetPhoneLanguage(phone);
+        var depot = new Paneport.Tests.Fakes.SyntheticDepot(4_100_000_101, 1).AddFile("en.bin", 1500);
+        var other = new Paneport.Tests.Fakes.SyntheticDepot(4_100_000_102, 1).AddFile("other.bin", 1500, seed: 2);
+        workspace.Server.Add(depot);
+        workspace.Server.Add(other);
+        workspace.Source.Apps =
+        [
+            new SteamOwnedApp(AppId, "Lantern Test App", "game", "Lantern Test App", 1,
+            [
+                new SteamAppDepot(depot.DepotId, AppId, 1, 1500)
+                {
+                    IsOwned = true,
+                    IsWindows = true,
+                    Language = "english",
+                },
+                new SteamAppDepot(other.DepotId, AppId, 1, 1500)
+                {
+                    IsOwned = true,
+                    IsWindows = true,
+                    Language = offered,
+                },
+            ]),
+        ];
+        workspace.UserDefaults.Saved = new() { Play = new() { Locale = chosen } };
+        workspace.LogOn();
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+
+        var written = File.ReadAllText(workspace.Folders.AppManifestOf(AppId));
+        Assert.True(AppManifestText.TryRead(written, out var manifest));
+        Assert.Equal(installed, manifest.Language);
+        Assert.Equal([installed == "english" ? "en.bin" : "other.bin"], ReadTree(workspace.InstallFolder()).Keys);
+    }
+
     [Fact]
     public async Task AnInstalledTitleThatIsUpToDateIsRefused()
     {

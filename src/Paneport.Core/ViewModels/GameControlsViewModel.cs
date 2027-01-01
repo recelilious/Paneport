@@ -263,7 +263,9 @@ public sealed partial class GameControlsViewModel : ObservableObject
         }
     }
 
-    // The input gets what the preset says about a finger on the picture, also while the preset is being changed.
+    // The input gets what the preset says about a finger on the picture, also while the preset is being changed. A
+    // game that fails at its start says so in a message box of Windows, which the player has to be able to tap
+    // away, so until the game has shown a picture a finger is the mouse whatever the switch says.
     internal void ApplyTouchMode()
     {
         if (_config is not null)
@@ -271,14 +273,17 @@ public sealed partial class GameControlsViewModel : ObservableObject
             _input.TouchMouse = Played.TouchMouseFor(
                 HasTouchMouseSwitch,
                 IsTouchMouseDisabled,
-                isAlwaysMouse: _keyboard is { IsOpen: true } || !_input.ShowsOnScreenGamepad);
+                isAlwaysMouse: _keyboard is { IsOpen: true } || !_input.ShowsOnScreenGamepad
+                    || _overlay.IsAwaitingPicture);
         }
     }
 
     // The first time in a player's life that a touch does nothing because of the switch, it is said where that is.
+    // While a finger is the mouse all the same, the one time is not used up.
     internal void NoteIgnoredTouch()
     {
-        if (_isExplained || !_overlay.IsRunning || _input.IsBlocked || !HasTouchMouseSwitch || !IsTouchMouseDisabled)
+        if (_isExplained || !_overlay.IsRunning || _input.IsBlocked || !HasTouchMouseSwitch || !IsTouchMouseDisabled
+            || _input.TouchMouse.Movement != MouseMovement.Off)
         {
             return;
         }

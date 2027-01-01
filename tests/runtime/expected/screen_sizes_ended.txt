@@ -1,0 +1,4 @@
+= sizes: an x86-64 build
+= sizes: ended: switching
+= sizes: ended: pass
+= result: pass

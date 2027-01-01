@@ -93,7 +93,7 @@ public sealed partial class GameSessionController
         _hasOtherPrograms = false;
     }
 
-    // Whether the start failed or the game ended within a minute, neither by the player nor by the host.
+    // Whether the start failed or the game ended soon, neither by the player nor by the host.
     // A game that ended with 0 after a picture of it was seen was played, however short it was.
     private bool FailedOrEndedSoon()
     {
@@ -107,10 +107,7 @@ public sealed partial class GameSessionController
             return true;
         }
 
-        var endedSoon = _runningSince is { } since
-            ? _time.GetElapsedTime(since) < s_surelyRan
-            : ExitCode is not null;
-        return endedSoon && !(ExitCode is 0 && !IsUnseen());
+        return EndedSoon(ExitCode) && !(ExitCode is 0 && !IsUnseen());
     }
 
     // Without a count of the presents, as on the Dock path, nobody knows whether there was a picture.

@@ -178,8 +178,8 @@ internal sealed partial class NativePageWalk
         await UntilAsync(() => Phone.Closings > 0 ? null : "it was not asked for", "The end of the app");
     }
 
-    private void Start() => ButtonsIn(Page()!.View!)
-        .First(button => button.AccessibilityLabel == TitlePage().ActionLabel)
+    // A tap on the main button of the title's page.
+    private void Start() => (MainButton() ?? throw new InvalidOperationException("The page has no such button."))
         .SendActionForControlEvents(UIControlEvent.TouchUpInside);
 
     private static void Tap(LastRunView line, bool last)

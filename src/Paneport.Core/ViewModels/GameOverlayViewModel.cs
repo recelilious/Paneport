@@ -222,6 +222,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     internal void UpdateBlocked() => _input.IsBlocked = IsMenuOpen || Controls.IsAdjusting || Menu.IsAskingForAll;
 
+    internal bool IsAwaitingPicture => _monitor.IsAwaitingPicture;
+
     // Whether a question can stand over the game now. A game that goes, or whose controls are away, asks nothing.
     internal bool CanAsk => !_isDisposed && IsRunning && _input.IsOnScreenGamepadVisible;
 
@@ -346,6 +348,8 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     private void OnMonitorUpdated(object? sender, EventArgs e)
     {
+        // The first picture changes what a finger on it is.
+        Controls.ApplyTouchMode();
         ShowNotice();
         Menu.Refresh();
         ShowReadings();

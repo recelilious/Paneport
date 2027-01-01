@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Library;
 using Paneport.Core.Steam;
 
 namespace Paneport.DeviceTest.NativePages;
@@ -35,6 +36,15 @@ internal sealed class SampleSteamService(SteamSessionStatus status) : ISteamServ
     // A sign-in is kept, and no try to connect came through.
     public static SteamSessionStatus OutOfReach { get; } =
         new(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: "Made up.");
+
+    // The session that a download lacks this of. One that lacks nothing is logged on.
+    public static SteamSessionStatus Lacking(DownloadWait wait) => wait switch
+    {
+        DownloadWait.Connection => OutOfReach with { State = SteamSessionState.Connecting, Problem = null },
+        DownloadWait.NewTry => OutOfReach,
+        DownloadWait.SignIn => SignedOut,
+        _ => LoggedOn,
+    };
 
     // The sign-in that runs, or ran last.
     public SampleSignIn? SignIn { get; private set; }

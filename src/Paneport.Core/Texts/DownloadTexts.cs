@@ -72,6 +72,11 @@ public static class DownloadTexts
     /// <summary>The download waits for a connection, and nothing tries to connect any more.</summary>
     public static string NotConnected => UiLanguage.Pick("Not connected to Steam", "没连上 Steam");
 
+    /// <summary>The same on the title's page, whose button connects once more.</summary>
+    public static string TryAgainToGoOn => UiLanguage.Pick(
+        "Not connected to Steam. Check your connection, then try again.",
+        "没连上 Steam。看看网络通不通，再重试一次。");
+
     /// <summary>What a screen reader says for the button that opens the sign-in for a download.</summary>
     public static string SignInFor(string name) => UiLanguage.Pick(
         $"Sign in to Steam for the download of {name}",

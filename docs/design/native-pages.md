@@ -228,7 +228,7 @@ The rating shows only when a report counts for what this phone runs. "Untested" 
 | The same, and the list is there | None | That it is not in the library any more |
 | A tap on the button waits for the connection | The button as it was, grey, with the waiting sign | "Connecting to Steam" |
 | A download in the queue or under way, for which no sign-in is kept any more | Sign in to Steam, with the bar | That it goes on after the sign-in |
-| The same, with a kept sign-in and nothing that connects any more | Try again, with the bar. It connects once more | That Paneport cannot reach Steam, and to look at the connection |
+| The same, with a kept sign-in and nothing that connects any more | Try again, with the bar. It connects once more | That it is not connected to Steam, and to look at the connection |
 | Downloads, updates, or waits for it | The percentage with a bar. A tap opens Downloads | "Downloading", "Updating" or "Queued", or what it waits for |
 | The files of a download are checked | "Checking the files", grey, with iOS's waiting sign | None |
 | Paused | Resume | "Paused, 40%" |

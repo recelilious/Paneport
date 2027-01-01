@@ -393,7 +393,7 @@ internal sealed class SteamTitleSide : TitleSide
                 {
                     ActionLabel = ShelfTexts.TryAgainOf(Name),
                     Progress = download.Progress,
-                    Line = LibraryTexts.SteamNotReached,
+                    Line = DownloadTexts.TryAgainToGoOn,
                 };
         }
 

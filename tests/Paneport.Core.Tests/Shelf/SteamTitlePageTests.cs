@@ -72,11 +72,11 @@ public sealed partial class SteamTitlePageTests : IDisposable
     // What was written still shows, and the menu keeps both ways to stop.
     [Theory]
     [InlineData(DownloadWait.Connection, false, TitleAction.ShowDownload, "50%", "Connecting to Steam")]
-    [InlineData(DownloadWait.NewTry, false, TitleAction.Retry, "Try again", null)]
+    [InlineData(DownloadWait.NewTry, false, TitleAction.Retry, "Try again", "Not connected to Steam. Check your connection, then try again.")]
     [InlineData(DownloadWait.SignIn, false, TitleAction.SignIn, "Sign in to Steam", "Sign in to Steam again, and the download goes on.")]
     [InlineData(DownloadWait.SignIn, true, TitleAction.SignIn, "Sign in to Steam", "Sign in to Steam again, and the update goes on.")]
     public async Task ADownloadThatWaitsForTheSessionOffersWhatItLacks(
-        DownloadWait wait, bool update, TitleAction action, string text, string? line)
+        DownloadWait wait, bool update, TitleAction action, string text, string line)
     {
         foreach (var status in (InstallStatus[])[InstallStatus.Queued, InstallStatus.Downloading])
         {
@@ -87,7 +87,7 @@ public sealed partial class SteamTitlePageTests : IDisposable
             var page = await OpenAsync();
 
             Assert.Equal(
-                (action, text, true, line ?? LibraryTexts.SteamNotReached, 0.5),
+                (action, text, true, line, 0.5),
                 (page.Action, page.ActionText, page.CanAct, page.Line, page.Progress));
             Assert.Equal(
                 ["Pause", update ? "Cancel update" : "Cancel download"], page.Menu[0].Select(entry => entry.Text));

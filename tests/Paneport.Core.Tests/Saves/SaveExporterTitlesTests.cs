@@ -178,21 +178,25 @@ public sealed class SaveExporterTitlesTests : IDisposable
         Assert.DoesNotContain("Pond", line.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task TheFilesOfTheTitlesCountForTheFreeSpace()
+    // The export of one title leaves less besides its copy: a game is removed where the device is full.
+    [Theory]
+    [InlineData(false, 256)]
+    [InlineData(true, 16)]
+    public async Task TheFilesOfTheTitlesCountForTheFreeSpace(bool oneTitle, int margin)
     {
-        _workspace.AddUserFiles("shared");
+        _workspace.AddUserFiles(oneTitle ? "local-lantern" : "shared");
         var lantern = AddGame("local-lantern", "Lantern", "slot.sav");
-        var prefix = SaveWorkspace.SizeOf(_workspace.UserFolderOf("shared"));
-        _workspace.FreeBytes = prefix + SaveWorkspace.SizeOf(lantern) + SaveExporter.SpaceMargin - 1;
+        var prefix = SaveWorkspace.SizeOf(_workspace.UserFolderOf(oneTitle ? "local-lantern" : "shared"));
+        var title = oneTitle ? TitleId.Local("lantern") : null;
+        _workspace.FreeBytes = prefix + SaveWorkspace.SizeOf(lantern) + margin * 1024L * 1024 - 1;
         using var exporter = Exporter();
 
-        var refused = await Assert.ThrowsAsync<SaveExportException>(() => exporter.ExportAsync(null, null, Token));
+        var refused = await Assert.ThrowsAsync<SaveExportException>(() => exporter.ExportAsync(title, null, Token));
 
         Assert.Equal(SaveTexts.NotEnoughSpace, refused.Message);
         Assert.Empty(_workspace.SavesEntries());
         _workspace.FreeBytes++;
-        Assert.Equal(2, (await exporter.ExportAsync(null, null, Token)).Exports.Count);
+        Assert.Equal(2, (await exporter.ExportAsync(title, null, Token)).Exports.Count);
     }
 
     [Theory]

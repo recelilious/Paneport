@@ -40,8 +40,14 @@ namespace Paneport.Core.Saves;
 /// </remarks>
 public sealed class SaveExporter : ISaveExporter, IDisposable
 {
-    /// <summary>The free space that an export leaves besides the copy.</summary>
+    /// <summary>The free space that an export of everything leaves besides the copy.</summary>
     public const long SpaceMargin = 256L * 1024 * 1024;
+
+    /// <summary>
+    /// The free space that the export of one title leaves besides the copy. It is small, because a game is removed
+    /// where the device is full, and its saves have to get out first.
+    /// </summary>
+    public const long TitleSpaceMargin = 16L * 1024 * 1024;
 
     /// <summary>
     /// The folder that an export copies, relative to a prefix: the user of the template prefix, which
@@ -199,7 +205,8 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         }
 
         var total = sources.Sum(source => source.Bytes);
-        if (_freeBytes(_containerRoot) is { } free && total + SpaceMargin > free)
+        var margin = title is null ? SpaceMargin : TitleSpaceMargin;
+        if (_freeBytes(_containerRoot) is { } free && total + margin > free)
         {
             _log.Write(LogLevel.Warning, LogSource, "The export needs more space than the device has free.");
             throw new SaveExportException(SaveTexts.NotEnoughSpace);

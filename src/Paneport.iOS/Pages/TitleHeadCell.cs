@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+#pragma warning disable CS8604, CS8764, CS8765
 using System.Runtime.CompilerServices;
 using ObjCRuntime;
 using Paneport.Core.ViewModels.Shelf;
@@ -38,6 +39,27 @@ internal sealed class TitleHeadCell : FollowingCell
     {
     }
 
+    public override UICollectionViewLayoutAttributes PreferredLayoutAttributesFittingAttributes(
+        UICollectionViewLayoutAttributes layoutAttributes)
+    {
+        double asked = layoutAttributes.Frame.Height;
+        var answer = base.PreferredLayoutAttributesFittingAttributes(layoutAttributes);
+        HeadTrace.Note($"asked {asked:0}, says {(double)answer.Frame.Height:0}");
+        return answer;
+    }
+
+    public override void ApplyLayoutAttributes(UICollectionViewLayoutAttributes? layoutAttributes)
+    {
+        base.ApplyLayoutAttributes(layoutAttributes);
+        HeadTrace.Note($"gets {(double)(layoutAttributes?.Frame.Height ?? 0):0}");
+    }
+
+    public override void LayoutSubviews()
+    {
+        base.LayoutSubviews();
+        HeadTrace.Note($"laid out at {(double)Bounds.Height:0}");
+    }
+
     public void Show(TitlePageViewModel model)
     {
         _model.Value = model;
@@ -71,9 +93,14 @@ internal sealed class TitleHeadCell : FollowingCell
         _progress.Progress = (float)(model.Progress ?? 0);
         _line.Text = model.Line;
         _line.Hidden = model.Line.Length == 0;
+        HeadTrace.Note($"drawn with {(model.Line.Length == 0 ? "no" : "a")} line at {(double)Bounds.Height:0}");
     }
 
-    protected override void Rested() => _cover.Rest();
+    protected override void Rested()
+    {
+        HeadTrace.Note("rests");
+        _cover.Rest();
+    }
 
     private void DrawRating(TitleRating? rating)
     {

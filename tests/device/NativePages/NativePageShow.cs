@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Paneport.Core;
+using Paneport.Core.Library;
 using Paneport.Core.Texts;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
@@ -196,6 +198,7 @@ internal static class NativePageShow
 
         if (name == TitlePictures.WithoutSteamWalk)
         {
+            await MeasureAsync(root.View!.Window!);
             await new NativePageWalk(services, frame, controller, steam, Append).RunWithoutSteamAsync();
         }
         else if (TitlePictures.Has(name))
@@ -263,6 +266,157 @@ internal static class NativePageShow
 
         await UntilAsync(() => !SampleCovers.AreComing, "The covers");
         await SayReadyAsync(fullName, root.TraitCollection);
+    }
+
+    // Never merged: the picture "title-connecting" again and again, on a phone that is calm or has much to do.
+    private static async Task MeasureAsync(UIWindow window)
+    {
+        const int Rounds = 12;
+        const string Name = "title-connecting";
+        Shown? last = null;
+        var told = 0;
+        foreach (var kind in (string[])["calm", "stalls", "threads", "both"])
+        {
+            var wrong = 0;
+            for (var round = 0; round < Rounds; round++)
+            {
+                using var stop = new CancellationTokenSource();
+                OwnCover.Forget();
+                var page = Make(Name);
+                if (kind is "threads" or "both")
+                {
+                    Burn(stop.Token);
+                }
+
+                if (kind is "stalls" or "both")
+                {
+                    _ = StallAsync(round, stop.Token);
+                }
+
+                window.RootViewController = page.Root;
+                await UntilAsync(() => page.Pages?.ViewIfLoaded?.Window is not null, "The window");
+                await UntilAsync(() => page.Frame.Shelf.Groups.Count > 0, "The page's state");
+                await Task.Delay(200, CancellationToken.None);
+                HeadTrace.Start();
+                await DownloadPictures.OpenAsync(Name, page.Frame, page.Pages!);
+                HeadTrace.Note("tapped");
+                await Task.Delay(1500, CancellationToken.None);
+                await stop.CancelAsync();
+                await Task.Delay(100, CancellationToken.None);
+                var trace = HeadTrace.Text;
+                var (text, isWrong) = HeightsIn(page.Root.View!);
+                wrong += isWrong ? 1 : 0;
+                Append($"{kind} {round}: {text}");
+                if (round == 0 || (isWrong && told++ < 6))
+                {
+                    Append($"  trace: {trace}");
+                }
+
+                last = page;
+            }
+
+            Append($"{kind}: {wrong} of {Rounds} are wrong");
+        }
+
+        await ChangeTwiceAsync(last!);
+        throw new InvalidOperationException("That was the measurement.");
+    }
+
+    // The line comes, and then the bar of a download with its own.
+    private static async Task ChangeTwiceAsync(Shown shown)
+    {
+        var session = (SampleSteamService)shown.Services.Steam;
+        var page = (TitlePageViewModel)shown.Frame.SelectedPages.Top;
+        var list = shown.Steam.State;
+        foreach (var gap in (int[])[-1, 0, 1, 4, 8, 16, 32, 64, 100, 150, 200, 300])
+        {
+            session.Say(SampleSteamService.LoggedOn);
+            shown.Steam.Publish(list);
+            await Task.Delay(500);
+            session.Say(SampleSteamService.OutOfReach);
+            await Task.Delay(100);
+            HeadTrace.Start();
+            page.ActCommand.Run();
+            if (gap == 0)
+            {
+                var turn = new TaskCompletionSource();
+                DispatchQueue.MainQueue.DispatchAsync(turn.SetResult);
+                await turn.Task;
+            }
+            else if (gap > 0)
+            {
+                await Task.Delay(gap);
+            }
+
+            shown.Steam.Publish(Grown(list));
+            await Task.Delay(900);
+            var trace = HeadTrace.Text;
+            var (text, isWrong) = HeightsIn(shown.Root.View!);
+            Append($"twice {gap}: {text}");
+            if (isWrong || gap == 0)
+            {
+                Append($"  trace: {trace}");
+            }
+        }
+    }
+
+    private static SteamLibraryState Grown(SteamLibraryState list)
+    {
+        var waiting = list.Titles.First(title => title.Name == SampleTitles.NotDownloaded);
+        var state = InstallState.Queued(0.2);
+        return list with
+        {
+            Titles = [.. list.Titles.Select(title => title == waiting ? title with { Install = state } : title)],
+            Downloads =
+            [
+                .. list.Downloads,
+                new SteamDownload(waiting.AppId, waiting.Name, InstallStatus.Queued) { WrittenBytes = 1, TotalBytes = 5 },
+            ],
+        };
+    }
+
+    private static (string Text, bool IsWrong) HeightsIn(UIView view)
+    {
+        if (HeadIn(view) is not { } head)
+        {
+            return ("no head", false);
+        }
+
+        double high = head.Bounds.Height;
+        var content = head.ContentView;
+        double needed = content.SystemLayoutSizeFittingSize(new CGSize(content.Bounds.Width, 0), 1000, 50).Height;
+        var isWrong = Math.Abs(high - needed) > 1;
+        return ($"{(isWrong ? "WRONG " : string.Empty)}{high:0} high, needs {needed:0}", isWrong);
+    }
+
+    private static TitleHeadCell? HeadIn(UIView view) =>
+        view as TitleHeadCell ?? view.Subviews.Select(HeadIn).FirstOrDefault(found => found is not null);
+
+    private static void Burn(CancellationToken stop)
+    {
+        for (var count = 0; count < Environment.ProcessorCount * 3; count++)
+        {
+            var thread = new Thread(() => Spin(stop)) { IsBackground = true, Priority = ThreadPriority.Highest };
+            thread.Start();
+        }
+    }
+
+    private static void Spin(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            Thread.SpinWait(5000);
+        }
+    }
+
+    // The main thread has other work again and again.
+    private static async Task StallAsync(int round, CancellationToken stop)
+    {
+        for (var step = round * 7; !stop.IsCancellationRequested; step++)
+        {
+            await Task.Delay(1 + (step * 5 % 11), CancellationToken.None);
+            Thread.Sleep(2 + (step * 13 % 43));
+        }
     }
 
     // For the walk as well.

@@ -77,7 +77,9 @@ internal sealed class PageNavigation : UINavigationController
 
     private void OnPushed(object? sender, PageViewModel page)
     {
+        HeadTrace.Note("push");
         PushViewController(ControllerFor(page), ViewIfLoaded?.Window is not null);
+        HeadTrace.Note("pushed");
         NoteTaken();
         RetryIfLeftOut();
     }

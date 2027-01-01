@@ -32,6 +32,11 @@ internal abstract class FollowingCells : UICollectionViewDelegate
         if (cell is FollowingCell following)
         {
             _displayed.Add(following);
+            if (cell is TitleHeadCell)
+            {
+                HeadTrace.Note("displayed");
+            }
+
             if (_listening)
             {
                 following.Listen();

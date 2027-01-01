@@ -48,6 +48,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     public override void ViewDidLoad()
     {
         base.ViewDidLoad();
+        HeadTrace.Note("page loads");
         View!.BackgroundColor = UIColor.SystemGroupedBackground;
         _list = new UICollectionView(View.Bounds, new UICollectionViewCompositionalLayout(_contents.CreateSection))
         {
@@ -73,6 +74,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     public override void ViewWillAppear(bool animated)
     {
         base.ViewWillAppear(animated);
+        HeadTrace.Note("page will appear");
         _cells?.ListenAll();
         _follower.Start(_model);
         if (_model.Settings is { } settings)
@@ -86,6 +88,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
+        HeadTrace.Note("page did appear");
         _question.Show();
     }
 
@@ -100,6 +103,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
 
     private void Draw()
     {
+        HeadTrace.Note("page draws");
         if (!ReferenceEquals(_model.Menu, _menu))
         {
             _menu = _model.Menu;
@@ -137,6 +141,7 @@ internal sealed class TitlePageController : UIViewController, IAskingPage
             }
 
             _source.ApplySnapshot(snapshot, ViewIfLoaded?.Window is not null);
+            HeadTrace.Note("snapshot");
         }
 
         // A footer that came or went changes the layout, and so does the switch's note once it says

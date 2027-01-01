@@ -87,5 +87,7 @@
 = rules: numbers: two-types: pass
 = rules: numbers: negated: drawing
 = rules: numbers: negated: pass
+= rules: numbers: negated-bool: drawing
+= rules: numbers: negated-bool: pass
 = rules: numbers: pass
 = result: pass

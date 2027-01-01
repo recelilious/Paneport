@@ -2344,6 +2344,12 @@ static const char numbers_hlsl[] =
     "    put(8, float4((float)two, (int)two - 3, two * 0.5, two * 2));\n"
     "}\n"
     "[numthreads(1, 1, 1)]\n"
+    "void cs_negated_bool() {\n"
+    "    bool more = two > 1;\n"
+    "    put(0, float4(-more * 0.5, -more & 6, -more - more, 3u + -more));\n"
+    "    put(4, float4(-more + 2u, abs(-more), -more / 2, -more % 2));\n"
+    "}\n"
+    "[numthreads(1, 1, 1)]\n"
     "void cs_negated() {\n"
     "    results[0] = -part;\n"
     "    results[1] = 0.0 - part;\n"
@@ -2449,6 +2455,12 @@ static void numbers_negated(struct rules *rules) {
     }
     RELEASE(view);
     RELEASE(buffer);
+}
+
+// A bool has no negation of its own: it becomes an int first, and -true is -1 everywhere.
+static void numbers_negated_bool(struct rules *rules) {
+    static const float wanted[8] = {-0.5F, 6.0F, -2.0F, 2.0F, 1.0F, 1.0F, 0.0F, -1.0F};
+    run_numbers(rules, "cs_negated_bool", wanted, sizeof wanted / sizeof wanted[0], NULL);
 }
 
 // ---- ask: NaN -------------------------------------------------------------------------------
@@ -3339,6 +3351,7 @@ static const struct step steps[] = {
     {ROW_NUMBERS, "assign", numbers_assign},
     {ROW_NUMBERS, "two-types", numbers_two_types},
     {ROW_NUMBERS, "negated", numbers_negated},
+    {ROW_NUMBERS, "negated-bool", numbers_negated_bool},
     {ROW_ASK, "nan", ask_nan},
     {ROW_ASK, "constants-end", ask_constants_end},
     {ROW_ASK, "gather", ask_gather},

@@ -18,7 +18,7 @@ internal static class CellHeights
 
     private static IEnumerable<UICollectionViewListCell> CellsIn(UIView view) =>
         view.Hidden ? []
-            : view is TitleHeadCell or DownloadCell ? [(UICollectionViewListCell)view]
+            : view is TitleHeadCell or DownloadCell or FolderNoteView ? [(UICollectionViewListCell)view]
             : view.Subviews.SelectMany(CellsIn);
 
     private static string? Differs(UICollectionViewListCell cell)

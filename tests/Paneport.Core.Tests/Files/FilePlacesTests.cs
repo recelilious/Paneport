@@ -379,24 +379,34 @@ public sealed class FilePlacesTests
         var imported = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.Imported), Token);
 
         Assert.Equal(game ? FileProblem.GameRuns : FileProblem.TitleBusy, title.Unchangeable?.Problem);
+        Assert.Equal(game ? null : App, title.Unchangeable?.AppId);
         Assert.All(title.Items, item => Assert.Equal(FileActions.None, item.Allowed & Changes));
         Assert.All(title.Items, item => Assert.True(item.Allowed.HasFlag(FileActions.Copy)));
         Assert.Equal(game ? FileProblem.GameRuns : null, imported.Unchangeable?.Problem);
     }
 
-    [Fact]
-    public async Task ATitleWithTheMarkOfARemovalIsAtWork()
+    // The removal takes an unfinished download of the title along.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATitleWithTheMarkOfARemovalIsAtWork(bool downloads)
     {
         using var workspace = new FileWorkspace();
         workspace.AddSteamTitle();
         var mark = workspace.Folders.RemovalMarkOf(App);
         Directory.CreateDirectory(Path.GetDirectoryName(mark)!);
         File.WriteAllText(mark, SteamFolder);
+        if (downloads)
+        {
+            workspace.Steam.Publish(Downloading(InstallStatus.Paused));
+        }
+
         var manager = workspace.Manager();
 
         var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.SteamTitle), Token);
 
-        Assert.Equal(FileProblem.TitleBusy, listing.Unchangeable?.Problem);
+        // Its page has nothing that would end it.
+        Assert.Equal((FileProblem.TitleBusy, null), (listing.Unchangeable?.Problem, listing.Unchangeable?.AppId));
     }
 
     [Fact]
@@ -409,7 +419,7 @@ public sealed class FilePlacesTests
 
         var listing = await manager.ListAsync(await LocationAsync(manager, FilePlaceKind.SteamTitle), Token);
 
-        Assert.Equal(FileProblem.TitleBusy, listing.Unchangeable?.Problem);
+        Assert.Equal((FileProblem.TitleBusy, App), (listing.Unchangeable?.Problem, listing.Unchangeable?.AppId));
     }
 
     [Fact]

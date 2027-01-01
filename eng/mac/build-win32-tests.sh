@@ -347,10 +347,10 @@ for source in "${libraries[@]}" "${programs[@]}"; do
     # d3d11_compute.exe, d3d11_stages.exe, d3d11_edges.exe, d3d11_rules.exe and constant_rows.exe,
     # which have no window, leave DXGI out. d3d11_calls.exe imports Direct3D 11 alone, and
     # small_window.exe, dxgi_calls.exe and swap_chains.exe Direct3D 11 and DXGI. screen_sizes.exe
-    # imports those two and DirectDraw, and dxguid holds the IDs of both. d3d10_stream.exe imports Direct3D 10 and the
-    # shader compiler, and d3d10_draws.exe Direct3D 10. direct2d.exe imports Direct2D, Direct3D 10,
-    # whose compiler it uses, COM and uuid for its IDs; it loads Direct3D 10.1, which has no import
-    # library, and DirectWrite itself.
+    # imports those two and DirectDraw, and dxguid holds the IDs of both. d3d10_stream.exe imports
+    # Direct3D 10 and the shader compiler, and d3d10_draws.exe Direct3D 10. direct2d.exe imports
+    # Direct2D, Direct3D 10, whose compiler it uses, COM and uuid for its IDs; it loads
+    # Direct3D 10.1, which has no import library, and DirectWrite itself.
     # saves.exe imports COM, whose memory the known folders'
     # paths come in, and uuid holds the IDs of those folders. missing_dll.exe imports
     # paneport_absent.dll, by the import library that the link of that library wrote, and nothing

@@ -46,7 +46,8 @@
 //
 // A line before the times says what a read past a bound range gave in each way. On Windows the
 // option means nothing and both are 0. With a DXMT that has the option, the read without the check
-// gives the row that lies behind, so the line shows that the option reached the shaders.
+// gives the row that lies behind, so the line shows that the option reached the shaders. When both
+// ways read the same, a line more says that the times compare nothing.
 //
 // --warp          draws with Windows' software renderer
 // --wrong-value   the first comparison of the pictures expects another one, so that the run fails
@@ -80,7 +81,8 @@
 // The passes of a scene, the time that the first child aims at for one and the least that it
 // accepts, the time by the clock at which it stops drawing more in any case, how much more often it
 // draws from one try to the next at most, so that no try keeps the graphics chip busy for long, the
-// tries of one step, and the most draws of a pass.
+// tries of one step, and the most draws of a pass. Every try of a step must reach the time by the
+// clock, so that one stall does not leave a pass that is too short to time.
 #define PASSES 7U
 #define PASS_AIM_US 35000ULL
 #define PASS_LEAST_US 25000ULL
@@ -640,11 +642,11 @@ static bool measure(struct graphics *graphics, const struct scene *scene, unsign
 }
 
 // Times a few passes of so many draws. Gives the fastest, by the shorter of its two times, and the
-// longest time by the clock.
+// shortest time by the clock.
 static bool try_draws(struct graphics *graphics, const struct scene *scene, unsigned draws,
-                      uint64_t *fastest_us, uint64_t *slowest_clock_us) {
+                      uint64_t *fastest_us, uint64_t *fastest_clock_us) {
     *fastest_us = 0U;
-    *slowest_clock_us = 0U;
+    *fastest_clock_us = 0U;
     for (unsigned attempt = 0U; attempt < TRIES; attempt++) {
         uint64_t chip_us = 0U;
         uint64_t clock_us = 0U;
@@ -655,8 +657,8 @@ static bool try_draws(struct graphics *graphics, const struct scene *scene, unsi
         if (attempt == 0U || time_us < *fastest_us) {
             *fastest_us = time_us;
         }
-        if (clock_us > *slowest_clock_us) {
-            *slowest_clock_us = clock_us;
+        if (attempt == 0U || clock_us < *fastest_clock_us) {
+            *fastest_clock_us = clock_us;
         }
     }
     return true;
@@ -681,11 +683,11 @@ static bool choose_draws(struct graphics *graphics, const struct scene *scene, u
     unsigned count = 1U;
     for (;;) {
         uint64_t time_us = 0U;
-        uint64_t slowest_clock_us = 0U;
-        if (!try_draws(graphics, scene, count, &time_us, &slowest_clock_us)) {
+        uint64_t fastest_clock_us = 0U;
+        if (!try_draws(graphics, scene, count, &time_us, &fastest_clock_us)) {
             return false;
         }
-        if (time_us >= PASS_LEAST_US || slowest_clock_us >= PASS_MOST_US || count >= DRAWS_MAX) {
+        if (time_us >= PASS_LEAST_US || fastest_clock_us >= PASS_MOST_US || count >= DRAWS_MAX) {
             *draws = count;
             return true;
         }
@@ -977,6 +979,10 @@ static void run_parent(struct pp_test_run *run, bool warp, bool wrong_value) {
     // The first child checks the reads and the second does not.
     pp_test_line(run, "info: past the bound range: %.0f with the check, %.0f without",
                  (double)reports[0].past_the_end, (double)reports[1].past_the_end);
+    if (reports[0].past_the_end == reports[1].past_the_end) {
+        pp_test_line(run,
+                     "info: the option changed nothing there, so the times below show only noise");
+    }
     for (unsigned scene = 0U; scene < SCENES; scene++) {
         pp_test_line(run, "info: %s: %u draws a pass, picture %08x", k_scene_names[scene],
                      draws[scene], reports[0].scenes[scene].picture);

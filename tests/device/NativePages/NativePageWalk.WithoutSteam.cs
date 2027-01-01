@@ -162,6 +162,29 @@ internal sealed partial class NativePageWalk
             () => row.Action != ShelfAction.Download ? "the row still waits"
                 : AskedTwiceDiffers($"install {row.Id.SteamAppId}") ?? PagesDiffer(1) ?? ShelfDiffers(),
             "The shelf once it is connected");
+        for (var round = 0; round < 4; round++)
+        {
+            await WaitOnThePageAsync(row);
+        }
+    }
+
+    // The page of the title waits in the same way. It is tapped while it still comes in: iOS then misses now and then
+    // that the line makes the head higher, unless the cell says so itself (TitleHead).
+    private async Task WaitOnThePageAsync(ShelfRowViewModel row)
+    {
+        Session.Say(SampleSteamService.OutOfReach);
+        steam.Requests.Clear();
+        (await TitlePictures.OpenAsync(frame, row.Name)).ActCommand.Run();
+        await UntilAsync(
+            () => OfferDiffers(TitleAction.Download, LibraryTexts.ConnectingToSteam, canAct: false),
+            "The page of a title that waits for the connection");
+        Session.Say(SampleSteamService.LoggedOn);
+        await UntilAsync(
+            () => AskedTwiceDiffers($"install {row.Id.SteamAppId}")
+                ?? (TitlePage().CanAct ? TitleDiffers() : "the page still waits"),
+            "The page once it is connected");
+        Navigation().PopViewController(true);
+        await UntilAsync(() => PagesDiffer(1) ?? StripDiffers(true) ?? ShelfDiffers(), "The shelf after the wait");
     }
 
     // The sign-in comes as the last of so many pages, with this note at its top or none, and a player signs in there.

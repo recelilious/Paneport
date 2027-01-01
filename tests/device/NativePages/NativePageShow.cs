@@ -196,7 +196,6 @@ internal static class NativePageShow
 
         if (name == TitlePictures.WithoutSteamWalk)
         {
-            await MeasureAsync(root.View!.Window!);
             await new NativePageWalk(services, frame, controller, steam, Append).RunWithoutSteamAsync();
         }
         else if (TitlePictures.Has(name))
@@ -264,120 +263,6 @@ internal static class NativePageShow
 
         await UntilAsync(() => !SampleCovers.AreComing, "The covers");
         await SayReadyAsync(fullName, root);
-    }
-
-    // Never merged: how often a cell misses its height, without the repair and with it, on a phone with much to do.
-    private static async Task MeasureAsync(UIWindow window)
-    {
-        foreach (var (what, isDeaf, rounds) in ((string, bool, int)[])
-            [
-                ("early", true, 16), ("early", false, 32), ("late", true, 16), ("late", false, 16),
-                ("row", true, 24), ("row", false, 24),
-            ])
-        {
-            FollowingCell.IsDeaf = isDeaf;
-            var (wrong, found) = (0, 0);
-            for (var round = 0; round < rounds; round++)
-            {
-                using var stop = new CancellationTokenSource();
-                OwnCover.Forget();
-                var page = Make("title-connecting");
-                Burn(stop.Token);
-                _ = StallAsync(round, stop.Token);
-                window.RootViewController = page.Root;
-                await UntilAsync(() => page.Pages?.ViewIfLoaded?.Window is not null, "The window");
-                await UntilAsync(() => page.Frame.Shelf.Groups.Count > 0, "The page's state");
-                await Task.Delay(200, CancellationToken.None);
-                string text;
-                bool isWrong;
-                if (what == "row")
-                {
-                    (text, isWrong) = await ChangeARowAsync(page);
-                }
-                else
-                {
-                    var title = await TitlePictures.OpenAsync(page.Frame, SampleTitles.NotDownloaded);
-                    await Task.Delay(what == "late" ? 1400 : 1, CancellationToken.None);
-                    title.ActCommand.Run();
-                    await Task.Delay(1100, CancellationToken.None);
-                    found += TitleHead.CutIn(page.Root.View!) is null ? 0 : 1;
-                    (text, isWrong) = HeightOf(CellsIn(page.Root.View!).OfType<TitleHeadCell>().First());
-                }
-
-                await stop.CancelAsync();
-                wrong += isWrong ? 1 : 0;
-                if (isWrong || round == 0)
-                {
-                    Append($"{what}, {(isDeaf ? "as before" : "repaired")}, {round}: {text}");
-                }
-            }
-
-            Append($"{what}, {(isDeaf ? "as before" : "repaired")}: {wrong} of {rounds} are wrong, the check finds {found}");
-        }
-
-        FollowingCell.IsDeaf = false;
-        throw new InvalidOperationException("That was the measurement.");
-    }
-
-    // The bar of the download that runs goes as soon as the list shows, and comes back.
-    private static async Task<(string Text, bool IsWrong)> ChangeARowAsync(Shown page)
-    {
-        await page.Frame.SelectAsync(FrameTabKind.Downloads);
-        var downloads = (DownloadsPageViewModel)page.Frame.SelectedPages.Top;
-        await UntilAsync(() => downloads.Groups.Count > 0, "The downloads");
-        var list = page.Steam.State;
-        page.Steam.Publish(list with
-        {
-            Downloads = [list.Downloads[0] with { IsFinishing = true }, .. list.Downloads.Skip(1)],
-        });
-        await Task.Delay(800);
-        var (without, isWrongWithout) = HeightOf(row());
-        page.Steam.Publish(list);
-        await Task.Delay(800);
-        var (with, isWrongWith) = HeightOf(row());
-        return ($"without the bar {without}, with it {with}", isWrongWithout || isWrongWith);
-
-        DownloadCell row() =>
-            CellsIn(page.Root.View!).OfType<DownloadCell>().OrderBy(cell => (double)cell.Frame.Y).First();
-    }
-
-    private static (string Text, bool IsWrong) HeightOf(UICollectionViewListCell cell)
-    {
-        double high = cell.Bounds.Height;
-        var content = cell.ContentView;
-        double needed = content.SystemLayoutSizeFittingSize(new CGSize(content.Bounds.Width, 0), 1000, 50).Height;
-        var isWrong = Math.Abs(high - needed) > 1;
-        return ($"{(isWrong ? "WRONG " : string.Empty)}{high:0} high, needs {needed:0}", isWrong);
-    }
-
-    private static IEnumerable<FollowingCell> CellsIn(UIView view) =>
-        view.Hidden ? [] : view is FollowingCell cell ? [cell] : view.Subviews.SelectMany(CellsIn);
-
-    private static void Burn(CancellationToken stop)
-    {
-        for (var count = 0; count < Environment.ProcessorCount * 3; count++)
-        {
-            var thread = new Thread(() => Spin(stop)) { IsBackground = true, Priority = ThreadPriority.Highest };
-            thread.Start();
-        }
-    }
-
-    private static void Spin(CancellationToken stop)
-    {
-        while (!stop.IsCancellationRequested)
-        {
-            Thread.SpinWait(5000);
-        }
-    }
-
-    // The main thread has other work again and again.
-    private static async Task StallAsync(int round, CancellationToken stop)
-    {
-        for (var step = round * 7; !stop.IsCancellationRequested; step++)
-        {
-            await Task.Delay(1 + (step * 5 % 11), CancellationToken.None);
-            Thread.Sleep(2 + (step * 13 % 43));
-        }
     }
 
     // For the walk as well.

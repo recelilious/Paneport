@@ -11,7 +11,7 @@ namespace Paneport.DeviceTest.NativePages;
 // its cells again.
 internal static class TitleHead
 {
-    // The button is never lower, whatever it says.
+    // The height that the cell gives its button at least.
     private const int LowestButton = 54;
 
     // What is cut off or pressed flat in the head that shows in this view, or null. Also null where none shows.
@@ -24,7 +24,8 @@ internal static class TitleHead
     }
 
     private static TitleHeadCell? HeadIn(UIView view) =>
-        view as TitleHeadCell ?? view.Subviews.Select(HeadIn).FirstOrDefault(found => found is not null);
+        view.Hidden ? null
+            : view as TitleHeadCell ?? view.Subviews.Select(HeadIn).FirstOrDefault(found => found is not null);
 
     private static IEnumerable<UIView> PartsOf(UIView view) =>
         view.Hidden ? [] : view is UIButton or UILabel ? [view] : view.Subviews.SelectMany(PartsOf);

@@ -14,9 +14,6 @@ internal abstract class FollowingCell : UICollectionViewListCell
     private INotifyPropertyChanged? _shown;
     private bool _listening;
 
-    // Never merged: whether the repair is off.
-    public static bool IsDeaf { get; set; }
-
     protected FollowingCell(NativeHandle handle)
         : base(handle)
     {
@@ -73,7 +70,7 @@ internal abstract class FollowingCell : UICollectionViewListCell
     // the list measures it anyway.
     protected void MeasureAgain()
     {
-        if (_listening && !IsDeaf)
+        if (_listening)
         {
             (Superview as UICollectionView)?.CollectionViewLayout.InvalidateLayout();
         }

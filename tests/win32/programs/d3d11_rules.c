@@ -2422,8 +2422,12 @@ struct depth_case {
     const char *part;
     INT bias;
     float clamp;
-    // What the viewport makes of a depth of 1.
+    float slope;
+    // What the viewport makes of a depth of 0 and of 1.
+    float nearest;
     float deepest;
+    // False for what is only printed.
+    bool judged;
     // What the three quads move away, on D24 and on D32.
     float moved_fine[DEPTH_COLUMNS];
     float moved_float[DEPTH_COLUMNS];
@@ -2437,14 +2441,17 @@ static const float depth_places[DEPTH_COLUMNS] = {0.75F, 0.3F, 0.05F};
 #define MOVED_HALF (100000.0F / 33554432.0F)
 #define MOVED_FAR (100000.0F / 268435456.0F)
 
-#define DEPTH_CASES 4U
+#define DEPTH_CASES 7U
 
 static const struct depth_case depth_cases[DEPTH_CASES] = {
     {
         "no bias",
         0,
         0.0F,
+        0.0F,
+        0.0F,
         1.0F,
+        true,
         {0.0F, 0.0F, 0.0F},
         {0.0F, 0.0F, 0.0F},
     },
@@ -2452,7 +2459,10 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         "no clamp",
         DEPTH_BIAS,
         0.0F,
+        0.0F,
+        0.0F,
         1.0F,
+        true,
         {MOVED_FINE, MOVED_FINE, MOVED_FINE},
         {MOVED_FINE, MOVED_HALF, MOVED_FAR},
     },
@@ -2460,7 +2470,10 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         "clamp 0.001",
         DEPTH_BIAS,
         0.001F,
+        0.0F,
+        0.0F,
         1.0F,
+        true,
         {0.001F, 0.001F, 0.001F},
         {0.001F, 0.001F, MOVED_FAR},
     },
@@ -2469,9 +2482,51 @@ static const struct depth_case depth_cases[DEPTH_CASES] = {
         "MaxDepth 0.5",
         DEPTH_BIAS,
         0.0F,
+        0.0F,
+        0.0F,
         0.5F,
+        true,
         {MOVED_FINE, MOVED_FINE, MOVED_FINE},
         {MOVED_HALF, 100000.0F / 67108864.0F, 100000.0F / 536870912.0F},
+    },
+    {
+        // The clamp has the other sign and so does nothing.
+        "nearer, clamp 0.001",
+        -DEPTH_BIAS,
+        0.001F,
+        0.0F,
+        0.0F,
+        1.0F,
+        true,
+        {-MOVED_FINE, -MOVED_FINE, -MOVED_FINE},
+        {-MOVED_FINE, -MOVED_HALF, -MOVED_FAR},
+    },
+    {
+        // The quads are flat, so the slope adds nothing. DXMT keeps the float rule on D24 when a
+        // state has a slope.
+        "slope 1, not judged",
+        DEPTH_BIAS,
+        0.0F,
+        1.0F,
+        0.0F,
+        1.0F,
+        false,
+        {MOVED_FINE, MOVED_FINE, MOVED_FINE},
+        {MOVED_FINE, MOVED_HALF, MOVED_FAR},
+    },
+    {
+        // Not allowed in Direct3D. Under DXMT it says whether Metal takes depths of a viewport
+        // outside 0 to 1, which could carry the bias of a state with a slope: 0.85 0.4 0.15 if it
+        // does.
+        "viewport 0.1 to 1.1, not judged",
+        0,
+        0.0F,
+        0.0F,
+        0.1F,
+        1.1F,
+        false,
+        {0.0F, 0.0F, 0.0F},
+        {0.0F, 0.0F, 0.0F},
     },
 };
 
@@ -2480,6 +2535,32 @@ struct depth_scene {
     ID3D11Buffer *constants;
     ID3D11DepthStencilState *always;
 };
+
+// Compares the depths of the three quads and prints them.
+static void judge_depths(struct rules *rules, ID3D11Texture2D *texture,
+                         const struct depth_case *depth, bool fine) {
+    uint32_t words[DEPTH_COLUMNS * DEPTH_ROWS] = {0U};
+    if (!read_texture(rules, texture, 4U, (uint8_t *)words)) {
+        return;
+    }
+    const float *moved = fine ? depth->moved_fine : depth->moved_float;
+    float is[DEPTH_COLUMNS];
+    float wanted[DEPTH_COLUMNS];
+    for (unsigned column = 0U; column < DEPTH_COLUMNS; column++) {
+        if (fine) {
+            is[column] = (float)(words[column] & 0xFFFFFFU) / 16777215.0F;
+        } else {
+            memcpy(&is[column], &words[column], sizeof is[column]);
+        }
+        wanted[column] = (depth_places[column] * depth->deepest) + moved[column];
+    }
+    char part[64];
+    (void)snprintf(part, sizeof part, "%s, %s", fine ? "D24" : "D32", depth->part);
+    say_floats(rules, part, is, DEPTH_COLUMNS);
+    if (depth->judged) {
+        expect_floats(rules, part, is, wanted, DEPTH_COLUMNS, 0.000002F);
+    }
+}
 
 // Draws the three quads with one case into a depth texture of one format and compares it.
 static void draw_depths(struct rules *rules, const struct depth_scene *scene,
@@ -2504,6 +2585,7 @@ static void draw_depths(struct rules *rules, const struct depth_scene *scene,
         .CullMode = D3D11_CULL_NONE,
         .DepthBias = depth->bias,
         .DepthBiasClamp = depth->clamp,
+        .SlopeScaledDepthBias = depth->slope,
         .DepthClipEnable = TRUE,
     };
     ID3D11Texture2D *texture = NULL;
@@ -2526,7 +2608,7 @@ static void draw_depths(struct rules *rules, const struct depth_scene *scene,
         for (unsigned column = 0U; column < DEPTH_COLUMNS; column++) {
             const float values[4] = {depth_places[column], 0.0F, 0.0F, 0.0F};
             const D3D11_VIEWPORT viewport = {
-                (float)column, 0.0F, 1.0F, (float)DEPTH_ROWS, 0.0F, depth->deepest,
+                (float)column, 0.0F, 1.0F, (float)DEPTH_ROWS, depth->nearest, depth->deepest,
             };
             ID3D11DeviceContext_UpdateSubresource(context, (ID3D11Resource *)scene->constants, 0U,
                                                   NULL, values, 0U, 0U);
@@ -2534,24 +2616,7 @@ static void draw_depths(struct rules *rules, const struct depth_scene *scene,
             ID3D11DeviceContext_Draw(context, 4U, 0U);
         }
         ID3D11DeviceContext_OMSetRenderTargets(context, 0U, NULL, NULL);
-        uint32_t words[DEPTH_COLUMNS * DEPTH_ROWS] = {0U};
-        if (read_texture(rules, texture, 4U, (uint8_t *)words)) {
-            float is[DEPTH_COLUMNS];
-            float wanted[DEPTH_COLUMNS];
-            for (unsigned column = 0U; column < DEPTH_COLUMNS; column++) {
-                if (fine) {
-                    is[column] = (float)(words[column] & 0xFFFFFFU) / 16777215.0F;
-                } else {
-                    memcpy(&is[column], &words[column], sizeof is[column]);
-                }
-                wanted[column] = (depth_places[column] * depth->deepest) +
-                                 (fine ? depth->moved_fine[column] : depth->moved_float[column]);
-            }
-            char part[64];
-            (void)snprintf(part, sizeof part, "%s, %s", fine ? "D24" : "D32", depth->part);
-            say_floats(rules, part, is, DEPTH_COLUMNS);
-            expect_floats(rules, part, is, wanted, DEPTH_COLUMNS, 0.000002F);
-        }
+        judge_depths(rules, texture, depth, fine);
     }
     RELEASE(biased);
     RELEASE(view);

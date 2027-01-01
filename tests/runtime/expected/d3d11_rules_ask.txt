@@ -32,7 +32,13 @@
 ~ info: rules: ask: bias-depth: D32, clamp 0.001: .*
 ~ info: rules: ask: bias-depth: D24, MaxDepth 0.5: .*
 ~ info: rules: ask: bias-depth: D32, MaxDepth 0.5: .*
-= rules: ask: bias-depth: wrong
+~ info: rules: ask: bias-depth: D24, nearer, clamp 0.001: .*
+~ info: rules: ask: bias-depth: D32, nearer, clamp 0.001: .*
+~ info: rules: ask: bias-depth: D24, slope 1, not judged: .*
+~ info: rules: ask: bias-depth: D32, slope 1, not judged: .*
+~ info: rules: ask: bias-depth: D24, viewport 0.1 to 1.1, not judged: .*
+~ info: rules: ask: bias-depth: D32, viewport 0.1 to 1.1, not judged: .*
+= rules: ask: bias-depth: pass
 = rules: ask: vertices-far: drawing
 ~ info: rules: ask: vertices-far: vertex 100000: .*
 ~ info: rules: ask: vertices-far: base vertex 100000: .*

@@ -105,20 +105,15 @@ public sealed class WifiOnlyDownloadsTests
     }
 
     [Fact]
-    public async Task SettingsThatCannotBeReadLeaveItOnAndAreReadAgain()
+    public async Task SettingsThatCannotBeReadLeaveItOn()
     {
         _usesCellularData = true;
         _settings.LoadGate = new TaskCompletionSource();
         _settings.LoadGate.SetException(new IOException());
+
         await _wifiOnly.LoadAsync(Token);
+
         Assert.True(_wifiOnly.IsOn);
         Assert.Equal([true], _library.WifiWaits);
-
-        _settings.LoadGate = null;
-        _settings.Saved = AppSettings.Default with { DownloadsOnWifiOnly = false };
-        await _wifiOnly.LoadAsync(Token);
-
-        Assert.False(_wifiOnly.IsOn);
-        Assert.Equal([true, false], _library.WifiWaits);
     }
 }

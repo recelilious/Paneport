@@ -301,7 +301,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             }
 
             // Inside the lock: a sign-out that begins now closes the gate after this.
-            _sync.Open();
+            OpenGate();
         }
 
         _ = _sync.Request();

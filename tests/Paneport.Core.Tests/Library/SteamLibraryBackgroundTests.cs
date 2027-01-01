@@ -211,9 +211,14 @@ public sealed class SteamLibraryBackgroundTests
 
         library.SetWaitsForWifi(true);
         await watcher.WhenAsync(static state => state.IsStatus(AppId, InstallStatus.Queued));
-        workspace.Clock.Advance(TimeSpan.FromSeconds(1));
-        await workspace.Background.WhenAsync(
-            static task => task.Reports is [.., { Title: "Lantern Test App", Subtitle: "Waiting for Wi-Fi" }], Token);
+
+        // The state is there a moment before the task hears of it, so one second of the clock could come too early.
+        while (workspace.Background.Reports is not [.., { Title: "Lantern Test App", Subtitle: "Waiting for Wi-Fi" }])
+        {
+            workspace.Clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(5, Token);
+        }
+
         Assert.Empty(workspace.Background.Finishes);
         if (ends)
         {

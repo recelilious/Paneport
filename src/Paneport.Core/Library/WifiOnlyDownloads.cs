@@ -70,7 +70,7 @@ public sealed class WifiOnlyDownloads
             }
         }
 
-        bool? saved = null;
+        var saved = AppSettings.Default.DownloadsOnWifiOnly;
         try
         {
             saved = (await _settings.LoadAsync(cancellationToken).ConfigureAwait(false)).DownloadsOnWifiOnly;
@@ -83,9 +83,9 @@ public sealed class WifiOnlyDownloads
         lock (_lock)
         {
             // A change made while the file was read is the newer one.
-            if (!_known && saved is { } on)
+            if (!_known)
             {
-                _isOn = on;
+                _isOn = saved;
                 _known = true;
             }
 

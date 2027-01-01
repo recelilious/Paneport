@@ -795,8 +795,10 @@ static unsigned format_numbers(DXGI_FORMAT format) {
     switch (format) {
     case DXGI_FORMAT_R32G32B32A32_FLOAT:
     case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R10G10B10A2_UINT:
         return 4U;
     case DXGI_FORMAT_R32G32B32_FLOAT:
+    case DXGI_FORMAT_B8G8R8X8_UNORM:
         return 3U;
     case DXGI_FORMAT_R32G32_FLOAT:
         return 2U;
@@ -806,7 +808,14 @@ static unsigned format_numbers(DXGI_FORMAT format) {
 }
 
 static unsigned format_bytes(DXGI_FORMAT format) {
-    return format == DXGI_FORMAT_R8G8B8A8_UNORM ? 4U : 4U * format_numbers(format);
+    switch (format) {
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R10G10B10A2_UINT:
+    case DXGI_FORMAT_B8G8R8X8_UNORM:
+        return 4U;
+    default:
+        return 4U * format_numbers(format);
+    }
 }
 
 // What vertex number of a fetch reads. Past the end, and without a buffer, the numbers that the
@@ -828,6 +837,13 @@ static void wanted_vertex(const struct points *points, const struct fetch *fetch
     for (unsigned at = 0U; at < numbers; at++) {
         if (fetch->format == DXGI_FORMAT_R8G8B8A8_UNORM) {
             wanted[at] = (float)from[at] / 255.0F;
+        } else if (fetch->format == DXGI_FORMAT_B8G8R8X8_UNORM) {
+            // Blue comes first. The fourth byte means nothing, and w keeps its default of 1.
+            wanted[at] = (float)from[2U - at] / 255.0F;
+        } else if (fetch->format == DXGI_FORMAT_R10G10B10A2_UINT) {
+            uint32_t packed = 0U;
+            memcpy(&packed, from, sizeof packed);
+            wanted[at] = (float)((packed >> (at * 10U)) & (at == 3U ? 3U : 1023U));
         } else if (fetch->format == DXGI_FORMAT_R32_UINT) {
             uint32_t value = 0U;
             memcpy(&value, from, sizeof value);
@@ -954,6 +970,8 @@ static void vertices_narrow(struct rules *rules) {
         {"FLOAT", DXGI_FORMAT_R32_FLOAT, 0U, 4U, 0U, 62U, 4U, false, false},
         {"R8G8B8A8_UNORM", DXGI_FORMAT_R8G8B8A8_UNORM, 0U, 4U, 0U, 62U, 4U, false, false},
         {"R32_UINT", DXGI_FORMAT_R32_UINT, 1U, 4U, 0U, 62U, 4U, false, false},
+        {"R10G10B10A2_UINT", DXGI_FORMAT_R10G10B10A2_UINT, 1U, 4U, 0U, 62U, 4U, false, false},
+        {"B8G8R8X8_UNORM", DXGI_FORMAT_B8G8R8X8_UNORM, 0U, 4U, 0U, 62U, 4U, false, false},
     };
     run_fetches(rules, FETCHES(fetches));
 }

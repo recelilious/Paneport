@@ -93,7 +93,7 @@ public sealed class SessionEndTests : IDisposable
         await EndAsync(0xC0000005);
 
         Assert.Equal(
-            "The game crashed (exit code 0xC0000005). You can close Paneport, open it again and try once more. If it happens again, the export of the last session helps to report it.",
+            "The game crashed (exit code 0xC0000005). You can close Paneport, open it again and try once more. If it happens again, send a problem report from Settings, under Help.",
             _controller.Message);
     }
 

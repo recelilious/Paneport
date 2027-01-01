@@ -18,14 +18,20 @@ internal static class PlayPictures
     // The page after a game that was started without Steam and ended at once.
     public const string EndWithoutSteam = "game-end-without-steam";
 
+    // The page after a game on a browser engine that ended at once.
+    public const string EndOnAnEngine = "game-end-browser-engine";
+
     // The exit code of a program that Windows ended for a wrong memory access.
     public const long CrashCode = 0xC0000005;
+
+    // That of a program which stops itself on purpose, as such an engine does without the addresses it asks for.
+    private const long StopCode = 0x80000003;
 
     // As long as the sheet waits for the helper app before it says that nothing came.
     public static TimeSpan WaitForTheHelper { get; } = TimeSpan.FromSeconds(10);
 
     public static bool Has(string name) => HasACutGame(name) || name is "prepare" or "prepare-waits"
-        or "prepare-alone" or "prepare-failed" or "game-end" or "game-closed" or EndWithoutSteam;
+        or "prepare-alone" or "prepare-failed" or "game-end" or "game-closed" or EndWithoutSteam or EndOnAnEngine;
 
     // The game before this launch was cut off.
     public static bool HasACutGame(string name) => name is Walk or "last-run" or "last-run-covers";
@@ -68,6 +74,10 @@ internal static class PlayPictures
                 break;
             case EndWithoutSteam:
                 await PlayAsync(services, frame, TimeSpan.FromSeconds(20), 0);
+                await OnTheScreenAsync<GameEndController>(controller);
+                break;
+            case EndOnAnEngine:
+                await PlayAsync(services, frame, TimeSpan.FromSeconds(4), StopCode);
                 await OnTheScreenAsync<GameEndController>(controller);
                 break;
         }

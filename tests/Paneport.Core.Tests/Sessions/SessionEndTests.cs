@@ -878,6 +878,75 @@ public sealed class SessionEndTests : IDisposable
         }
     }
 
+    // S8.6.6: a game on a browser engine. It is said where the game failed or ended soon, and where nothing of it was
+    // seen, and then alone: neither the API that its files name nor the files themselves are to blame.
+    [Theory]
+    [InlineData(0, 5, false, true)]
+    [InlineData(1, 5, false, true)]
+    [InlineData(0x80000003, 5, false, true)]
+    [InlineData(1, 5, true, true)]
+    [InlineData(1, 600, false, true)]
+    [InlineData(0, 5, true, false)]
+    [InlineData(1, 600, true, false)]
+    public async Task AGameOnABrowserEngineThatDidNotGoWellNamesThatAlone(
+        long code, int seconds, bool presented, bool told)
+    {
+        await RunOnAnEngineAsync();
+        if (presented)
+        {
+            _frames.Present(10);
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+        Assert.Null(_controller.Guess);
+
+        await EndAsync(code);
+
+        Assert.Equal(
+            told ? "This game runs in a web browser of its own, which Paneport most likely cannot run yet." : null,
+            _controller.Guess);
+        using (EnglishTexts.Chinese())
+        {
+            Assert.Equal(told ? "这个游戏是在自带的浏览器里运行的，Paneport 现在多半还跑不了。" : null, _controller.Guess);
+        }
+
+        // The notice in the game names no API either.
+        Assert.Null(_controller.UnsupportedGraphics);
+        Assert.Single(
+            _workspace.Log.Lines,
+            line => line.Message == "The game is built on NW.js, which Paneport most likely cannot run yet.");
+    }
+
+    [Fact]
+    public async Task AGameOnABrowserEngineWithoutAPictureThatThePlayerQuitSaysItToo()
+    {
+        await RunOnAnEngineAsync();
+        _time.Advance(TimeSpan.FromMinutes(3));
+
+        _controller.Quit();
+        _controller.Quit();
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameEndTexts.RunsInABrowser, _controller.Guess);
+    }
+
+    [Fact]
+    public async Task AGameOnABrowserEngineWhoseStartFailedSaysItAndAnExactCauseTakesItAway()
+    {
+        _session.LaunchFailure = "SystemFailure";
+        await _controller.LaunchAsync(await OnAnEngineAsync(), Token);
+        _dispatcher.RunPending();
+        Assert.Equal(GameEndTexts.RunsInABrowser, _controller.Guess);
+
+        // A line that names a library is no guess of its own, and with the code of a missing one it is the cause.
+        using var other = new SessionEndTests();
+        await other.RunOnAnEngineAsync();
+        await other.EndAsync(NotFound);
+        Assert.Equal(GameEndTexts.RunsInABrowser, other._controller.Guess);
+        other.Lines(Library);
+        Assert.Null(other._controller.Guess);
+    }
+
     [Fact]
     public async Task AMissingFileIsSaidBesideTheApiAndAnExactCauseAlone()
     {
@@ -972,6 +1041,21 @@ public sealed class SessionEndTests : IDisposable
         }
 
         return id;
+    }
+
+    // Its program names DirectX 9 too, as an engine's files may.
+    private async Task<TitleId> OnAnEngineAsync()
+    {
+        var id = await PlayableAsync("d3d9.dll");
+        await File.WriteAllBytesAsync(
+            Path.Combine(_workspace.Importer.InstallFolderOf(id), "nw.dll"), [], Token);
+        return id;
+    }
+
+    private async Task RunOnAnEngineAsync()
+    {
+        await _controller.LaunchAsync(await OnAnEngineAsync(), Token);
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
     }
 
     private async Task RunAsync(string? library = null)

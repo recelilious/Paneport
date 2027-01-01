@@ -20,10 +20,14 @@ public sealed partial class GameSessionController
     private bool _choseProgram;
     private bool _mayBeWrongProgram;
 
+    // Whether the program stands beside a browser engine, and whether the game then did not go well or showed nothing.
+    private bool _hasBrowserEngine;
+    private bool _engineMayHaveFailed;
+
     /// <summary>
     /// Gets the graphics API that the game's program names and that Paneport cannot show yet, by the
-    /// name that players know, or null. It is read before a Direct launch, and it is likely and not
-    /// certain (docs/design/pe-classifier.md section 7).
+    /// name that players know, or null, also for a game on a browser engine. It is read before a Direct launch, and it
+    /// is likely and not certain (docs/design/pe-classifier.md section 7).
     /// </summary>
     public string? UnsupportedGraphics { get; private set; }
 
@@ -37,12 +41,15 @@ public sealed partial class GameSessionController
     {
         get
         {
-            var guess = UiLanguage.Sentences(
+            // The engine is the most likely cause by far, so the others would only send the player to tries in vain.
+            var guess = EngineNote ?? UiLanguage.Sentences(
                 CannotShowNote ?? string.Empty,
                 MayNeedSteamNote ?? MayBeIncompleteNote ?? WrongProgramNote ?? string.Empty);
             return guess.Length > 0 ? guess : null;
         }
     }
+
+    private string? EngineNote => _engineMayHaveFailed && NoExactCause ? GameEndTexts.RunsInABrowser : null;
 
     private string? CannotShowNote =>
         _endedUnseen && NoExactCause && UnsupportedGraphics is { } graphics ? GameEndTexts.MayUse(graphics) : null;
@@ -53,8 +60,21 @@ public sealed partial class GameSessionController
     private bool NoExactCause => Cause is null or { Cause: EndCause.Crash };
 
     // Read before the start, on a worker thread, since it opens the program and the libraries beside it.
-    private async Task ReadGraphicsAsync(GameSessionConfig config, CancellationToken cancellationToken)
+    private async Task ReadProgramAsync(GameSessionConfig config, CancellationToken cancellationToken)
     {
+        // A browser engine loads what it draws with by itself, so what its files name would blame the wrong thing.
+        var engine = await Task.Run(
+            () => BrowserEngineFinder.Find(config.ProgramFolder, config.Program), cancellationToken);
+        if (engine is not null)
+        {
+            _hasBrowserEngine = true;
+            _log.Write(
+                LogLevel.Information,
+                LogSource,
+                $"The game is built on {engine}, which Paneport most likely cannot run yet.");
+            return;
+        }
+
         var graphics = await Task.Run(
             () => GraphicsFinder.FindUnsupported(config.ProgramFolder, config.Program, cancellationToken), cancellationToken);
         UnsupportedGraphics = graphics switch
@@ -80,6 +100,7 @@ public sealed partial class GameSessionController
         _mayBeWrongProgram = wentWrong && _choseProgram;
         var ran = !_startFailed && (!_endedAtStart || _processes.ProgramStarted);
         _endedUnseen = ran && !_sessionFailed && SawNoPicture();
+        _engineMayHaveFailed = _hasBrowserEngine && (wentWrong || _endedUnseen);
     }
 
     private void ForgetGuess()
@@ -88,6 +109,8 @@ public sealed partial class GameSessionController
         _endedUnseen = false;
         _choseProgram = false;
         _mayBeWrongProgram = false;
+        _hasBrowserEngine = false;
+        _engineMayHaveFailed = false;
         _mayBeIncomplete = false;
         _isWrapped = false;
         _hasOtherPrograms = false;

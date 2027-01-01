@@ -50,6 +50,14 @@ public static class GameEndTexts
         $"This game may use {graphics}, which Paneport does not support yet.",
         $"这个游戏可能用的是 {graphics}，Paneport 现在还不支持。");
 
+    /// <summary>
+    /// A game on a browser engine did not go well, or nothing of it was seen. It is a guess and says so: nobody has tried
+    /// one yet.
+    /// </summary>
+    public static string RunsInABrowser => UiLanguage.Pick(
+        "This game runs in a web browser of its own, which Paneport most likely cannot run yet.",
+        "这个游戏是在自带的浏览器里运行的，Paneport 现在多半还跑不了。");
+
     /// <summary>A game did not go well with a program of its folder that the player chose.</summary>
     public static string MayBeWrongProgram => UiLanguage.Pick(
         "It may be the wrong program. You can choose another one on the game's page.",

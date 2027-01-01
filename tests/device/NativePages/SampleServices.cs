@@ -45,7 +45,8 @@ internal static class SampleServices
             ? new SampleSteamGames { IsChosen = page is TitlePictures.WithoutSteamOn or PlayPictures.EndWithoutSteam }
             : null;
         var games = SampleGames.Create(
-            running, phone, jit, folder, settings, userDefaults, dispatcher, screen, steamGames);
+            running, phone, jit, folder, settings, userDefaults, dispatcher, screen, steamGames,
+            onAnEngine: page == PlayPictures.EndOnAnEngine);
         if (PlayPictures.HasACutGame(page))
         {
             SampleGames.LeaveACutRecord(folder, now);

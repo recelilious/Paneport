@@ -59,13 +59,15 @@ public sealed class InstallPlanUpdateTests
         using var folder = new TemporaryFolder();
         var old = new SyntheticDepot(manifestId: 1).AddFile(name, 3000, seed: 1);
         old.WriteTo(folder.Path);
+        var file = folder.FileOf(name.Replace('\\', '/'));
+        Assert.True(File.Exists(file));
         if (size is { } length)
         {
-            File.WriteAllBytes(folder.FileOf(name), new byte[length]);
+            File.WriteAllBytes(file, new byte[length]);
         }
         else
         {
-            File.Delete(folder.FileOf(name));
+            File.Delete(file);
         }
 
         var current = new SyntheticDepot(manifestId: 2).AddFile(name, 3000, seed: 1).AddFile("new.bin", 100, seed: 5);

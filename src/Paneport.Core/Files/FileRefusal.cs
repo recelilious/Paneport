@@ -114,11 +114,18 @@ public enum FileProblem
 /// <param name="ErrorType">The exception's type, for <see cref="FileProblem.Failed"/>.</param>
 public sealed record FileRefusal(FileProblem Problem, int Count = 0, string? ErrorType = null)
 {
+    /// <summary>
+    /// Gets the app ID of the Steam title whose unfinished download is why, for <see cref="FileProblem.TitleBusy"/>. Its
+    /// page is where the download goes on or is cancelled. Null for a removal, which ends by itself.
+    /// </summary>
+    public uint? AppId { get; init; }
+
     /// <summary>Gets the sentence for the user.</summary>
     public string Text => Problem switch
     {
         FileProblem.ReplacesSteamProgram => FileTexts.ReplacesPrograms(Count),
         FileProblem.Failed when ErrorType is not null => FileTexts.FailedWithType(ErrorType),
+        FileProblem.TitleBusy when AppId is not null => FileTexts.DownloadNotFinished,
         _ => FileTexts.Refusal(Problem),
     };
 }

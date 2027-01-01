@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core.Library;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
@@ -9,8 +10,9 @@ using UIKit;
 
 namespace Paneport.DeviceTest.NativePages;
 
-// Opens what a tap on a download leads to while Steam is not there for it (docs/design/native-pages.md section 11):
-// the sign-in, which says what comes after it, and a row and a page that wait for the connection.
+// Opens what the pictures show of downloads while Steam is not there for them (docs/design/native-pages.md section 11):
+// what a tap leads to, which is the sign-in with what comes after it, or a row and a page that wait for the connection;
+// and downloads that wait in the queue, on each page that shows them.
 internal static class DownloadPictures
 {
     public const string SignIn = "sign-in-download";
@@ -18,23 +20,61 @@ internal static class DownloadPictures
     private const string Shelf = "shelf-connecting";
     private const string Title = "title-connecting";
 
-    public static bool Has(string name) => name == SignIn || Waits(name);
+    // Each goes on with what the downloads lack.
+    private const string WaitingOnTheShelf = "waiting-shelf-";
+    private const string WaitingInTheList = "waiting-downloads-";
+    private const string WaitingOnThePage = "waiting-title-";
+
+    public static bool Has(string name) => name == SignIn || Waits(name) || LackOf(name) != DownloadWait.None;
 
     // A sign-in is kept, and the try to connect never ends.
     public static bool Waits(string name) => name is Shelf or Title;
+
+    // What the downloads in the queue lack of the session.
+    public static DownloadWait LackOf(string name)
+    {
+        string[] pages = [WaitingOnTheShelf, WaitingInTheList, WaitingOnThePage];
+        var page = pages.FirstOrDefault(page => name.StartsWith(page, StringComparison.Ordinal));
+        return name[(page?.Length ?? 0)..] switch
+        {
+            _ when page is null => DownloadWait.None,
+            "sign-in" => DownloadWait.SignIn,
+            "connecting" => DownloadWait.Connection,
+            "out-of-reach" => DownloadWait.NewTry,
+            _ => DownloadWait.None,
+        };
+    }
 
     public static Task OpenAsync(string name, FrameViewModel frame, FrameController controller) => name switch
     {
         SignIn => SignInAsync(frame),
         Title => WaitOnThePageAsync(frame),
-        _ => WaitOnTheShelfAsync(frame, controller),
+        Shelf => WaitOnTheShelfAsync(frame, controller),
+        _ when name.StartsWith(WaitingOnThePage, StringComparison.Ordinal) =>
+            TitlePictures.OpenAsync(frame, SampleTitles.Downloading),
+        _ when name.StartsWith(WaitingInTheList, StringComparison.Ordinal) => ShowTheDownloadsAsync(frame),
+        _ => ScrollToTheDownloadsAsync(controller),
     };
 
-    private static async Task SignInAsync(FrameViewModel frame)
+    private static async Task<DownloadsPageViewModel> ShowTheDownloadsAsync(FrameViewModel frame)
     {
         await frame.SelectAsync(FrameTabKind.Downloads);
         var downloads = (DownloadsPageViewModel)frame.SelectedPages.Top;
         await NativePageShow.UntilAsync(() => downloads.Groups.Count > 0, "The downloads");
+        return downloads;
+    }
+
+    // The titles that are not on the phone begin with those that download.
+    private static Task ScrollToTheDownloadsAsync(FrameController controller)
+    {
+        NativePageShow.ListIn(controller.View!)!.ScrollToItem(
+            NSIndexPath.FromRowSection(2, 1), UICollectionViewScrollPosition.CenteredVertically, false);
+        return Task.CompletedTask;
+    }
+
+    private static async Task SignInAsync(FrameViewModel frame)
+    {
+        var downloads = await ShowTheDownloadsAsync(frame);
         downloads.Groups.First(group => group.Kind == DownloadGroupKind.Stopped).Rows[0].RunCommand.Run();
         await NativePageShow.UntilAsync(() => frame.SelectedPages.Top is SignInViewModel, "The sign-in");
     }

@@ -25,6 +25,9 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
     private bool _shown;
     private int _round;
 
+    // The Steam title whose download has to end before anything can be changed here.
+    private uint? _busyTitle;
+
     internal FolderPageViewModel(FileDesk desk, FileLocation folder, string name, INavigator navigator, ILog log)
         : base(log)
     {
@@ -45,6 +48,12 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
     /// <summary>Gets why nothing can be changed here now, which stands below the list, or an empty text.</summary>
     [ObservableProperty]
     public partial string Note { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the button below <see cref="Note"/>, which opens the page that the note sends the player to, or null.
+    /// </summary>
+    [ObservableProperty]
+    public partial ShelfMenuItem? NoteButton { get; private set; }
 
     /// <summary>Gets what stands in the place of an empty list, or of a folder that is gone.</summary>
     [ObservableProperty]
@@ -145,7 +154,7 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
                 _changeable = false;
                 _known.Clear();
                 Entries = [];
-                Note = string.Empty;
+                ShowNote(null);
                 AddItems = [];
 
                 // The file manager's own sentence, which names no path.
@@ -194,7 +203,7 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
             Entries = entries;
         }
 
-        Note = listing.Unchangeable?.Text ?? string.Empty;
+        ShowNote(listing.Unchangeable);
         EmptyText = entries.Count == 0 ? FileTexts.EmptyFolder : null;
         AddItems = !_changeable ? [] :
         [
@@ -204,6 +213,18 @@ public sealed partial class FolderPageViewModel : PageViewModel, IQuestionSource
         SetSelecting(IsSelecting && entries.Count > 0);
         ShowBar();
     }
+
+    private void ShowNote(FileRefusal? refusal)
+    {
+        Note = refusal?.Text ?? string.Empty;
+        _busyTitle = _desk.OpenTitle is null ? null : refusal?.AppId;
+        NoteButton = _busyTitle is null ? null : new(FileTexts.OpenItsPage, OpenTitleCommand);
+    }
+
+    // The way back leads here, where the folder is read again.
+    [RelayCommand]
+    private Task OpenTitleAsync(CancellationToken cancellationToken) =>
+        _busyTitle is { } appId && _desk.OpenTitle is { } open ? open(appId, cancellationToken) : Task.CompletedTask;
 
     private List<IReadOnlyList<ShelfMenuItem>> MenuOf(FileEntryViewModel entry, FileItem item)
     {

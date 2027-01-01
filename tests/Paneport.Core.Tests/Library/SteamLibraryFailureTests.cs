@@ -101,7 +101,9 @@ public sealed class SteamLibraryFailureTests
         }
 
         var waiting = await watcher.WhenAsync(state => state.DownloadOf(AppId)?.Note == "Waiting for Steam");
-        Assert.Equal(InstallStatus.Downloading, waiting.DownloadOf(AppId)!.Status);
+        Assert.Equal(
+            (InstallStatus.Downloading, DownloadWait.None),
+            (waiting.DownloadOf(AppId)!.Status, waiting.DownloadOf(AppId)!.WaitsFor));
         await workspace.Clock.WhenDueInAsync(TimeSpan.FromSeconds(30), Token);
         workspace.Clock.Advance(TimeSpan.FromSeconds(29));
         Assert.Equal(5, workspace.Server.ChunkCalls);

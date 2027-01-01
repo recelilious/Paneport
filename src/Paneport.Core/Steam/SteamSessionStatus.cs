@@ -39,6 +39,21 @@ public sealed record SteamSessionStatus(
     internal bool HasGivenUp => this is { State: SteamSessionState.Offline }
         or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: not null };
 
+    // Whether a sign-in is kept and nothing connects with it. That is also so after the player left a new sign-in, which
+    // takes the problem away, and after a sign-out that could not delete the kept one. The library knows of a sign-out,
+    // and refuses what it is asked then.
+    internal bool IsAtRest => this is
+    {
+        State: SteamSessionState.Offline or SteamSessionState.SignedOut,
+        SignInSaved: true,
+    };
+
+    // Whether only the player can connect again, with a new sign-in: none is kept, or a sign-out is under way or left
+    // one that it could not delete and that nothing uses. As it starts, the app has yet to look for one.
+    internal bool NeedsSignIn => this is { State: not SteamSessionState.LoggedOn, SignInSaved: false }
+        or { State: SteamSessionState.SigningOut, SignInSaved: true }
+        or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: null };
+
     /// <summary>Gets the status of a session that has not started.</summary>
     public static SteamSessionStatus Initial { get; } =
         new(SteamSessionState.SignedOut, SignInSaved: null, SteamTransport.None, Problem: null);

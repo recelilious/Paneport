@@ -981,16 +981,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                 { SyncedAt: null } => ListAnswer.Reading,
                 _ => ListAnswer.LacksTitle,
             },
-            { SignInSaved: false } => ListAnswer.SignedOut,
+            { NeedsSignIn: true } => ListAnswer.SignedOut,
             { HasGivenUp: true } => ListAnswer.OutOfReach,
-
-            // As it starts, the app looks for a kept sign-in and then connects with it.
-            { SignInSaved: null } or
-            { State: SteamSessionState.Connecting or SteamSessionState.LoggingOn or SteamSessionState.Reconnecting } =>
-                ListAnswer.Connecting,
-
-            // A sign-out is under way, or it left a sign-in that it could not delete and that nothing uses.
-            _ => ListAnswer.SignedOut,
+            _ => ListAnswer.Connecting,
         };
     }
 

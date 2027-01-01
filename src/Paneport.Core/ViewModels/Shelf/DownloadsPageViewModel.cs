@@ -85,7 +85,7 @@ public sealed partial class DownloadsPageViewModel : PageViewModel, IRefusalSour
     internal Task RunAsync(DownloadItemViewModel item) => item.Action switch
     {
         ShelfAction.Pause => PauseAsync(item.AppId),
-        ShelfAction.Resume or ShelfAction.Retry => _catalog.RequestAsync(
+        ShelfAction.Resume or ShelfAction.Retry or ShelfAction.SignIn => _catalog.RequestAsync(
             item.AppId,
             item.Download?.IsUpdate == true ? ShelfTexts.NotUpdatedTitle : ShelfTexts.NotDownloadedTitle,
             static (library, appId) => library.ResumeAsync(appId, CancellationToken.None)),
@@ -191,8 +191,12 @@ public sealed partial class DownloadsPageViewModel : PageViewModel, IRefusalSour
             known.Add(item);
         }
 
+        // Neither sentence is true of a download that goes on only once the player has done something.
+        var needsThePlayer = running.Any(
+            static item => item.Download is { WaitsFor: DownloadWait.SignIn or DownloadWait.NewTry });
         var footer = state.RunsInBackground switch
         {
+            _ when needsThePlayer => string.Empty,
             true => DownloadTexts.RunsWithoutTheApp,
             false => DownloadTexts.NoBackground,
             null => string.Empty,

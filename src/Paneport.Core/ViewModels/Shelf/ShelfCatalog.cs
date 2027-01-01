@@ -251,6 +251,14 @@ internal sealed class ShelfCatalog
     public Task OpenAsync(uint appId, string name, CancellationToken cancellationToken) =>
         OpenAsync(appId, name, starts: false, cancellationToken);
 
+    // The same under the name that the library has for it. The rows follow the library only while a page is attached.
+    public Task OpenAsync(uint appId, CancellationToken cancellationToken)
+    {
+        var name = _services.SteamLibrary?.Library.State.Titles.FirstOrDefault(title => title.AppId == appId)?.Name;
+        return OpenAsync(
+            appId, string.IsNullOrWhiteSpace(name) ? LibraryTexts.SteamApp(appId) : name, cancellationToken);
+    }
+
     private Task OpenAsync(uint appId, string name, bool starts, CancellationToken cancellationToken)
     {
         if (_services.SteamLibrary is not { } steam)
@@ -339,7 +347,7 @@ internal sealed class ShelfCatalog
             case ShelfAction.Update or ShelfAction.Download:
                 await RequestAsync(row, static (library, appId) => library.InstallAsync(appId, CancellationToken.None));
                 break;
-            case ShelfAction.Resume or ShelfAction.Retry:
+            case ShelfAction.Resume or ShelfAction.Retry or ShelfAction.SignIn:
                 await RequestAsync(row, static (library, appId) => library.ResumeAsync(appId, CancellationToken.None));
                 break;
         }

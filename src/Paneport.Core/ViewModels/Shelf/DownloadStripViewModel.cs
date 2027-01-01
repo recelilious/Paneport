@@ -121,6 +121,7 @@ public sealed partial class DownloadStripViewModel : ObservableObject
         Name = string.IsNullOrWhiteSpace(shown.Name) ? LibraryTexts.SteamApp(shown.AppId) : shown.Name;
         Line = shown.IsFinishing ? DownloadTexts.CheckingFiles : shown.Status switch
         {
+            _ when shown.WaitsFor != DownloadWait.None => shown.Note ?? string.Empty,
             InstallStatus.Downloading => DownloadRules.TimeLeft(shown)
                 ?? (shown.IsUpdate ? ShelfTexts.Updating : DownloadTexts.Downloading),
             InstallStatus.Queued => TitleTexts.Queued,

@@ -141,12 +141,39 @@ public sealed class FilePagesTests : IAsyncDisposable
         _workspace.GameRuns = true;
         var page = await ImportedAsync();
 
-        Assert.Equal(FileTexts.Refusal(FileProblem.GameRuns), page.Note);
+        Assert.Equal((FileTexts.Refusal(FileProblem.GameRuns), null), (page.Note, page.NoteButton));
         Assert.Empty(page.AddItems);
         Assert.Equal(["Copy", "Share"], MenuOf(page, "a.zip"));
         await InvokeAsync(page, "a.zip", "Copy");
         Assert.Equal(("Copy 1 item", ""), (page.Bar?.Text, page.Bar?.PutText));
         Assert.Null(page.Bar?.Put);
+    }
+
+    // The download goes on or is cancelled on the title's page. The way back leads here, where the folder is read again.
+    [Fact]
+    public async Task TheFolderOfATitleWithAnUnfinishedDownloadLeadsToItsPageAndBack()
+    {
+        const uint App = FileWorkspace.App;
+        _workspace.AddSteamTitle();
+        var download = SteamSamples.Download(App, "Orchard", InstallStatus.Paused) with { IsUpdate = true };
+        _workspace.Steam.Publish(SteamSamples.State([], download));
+        var page = await TitleAsync("Orchard");
+        _fixture.Publish([SteamSamples.Installed(App, "Orchard") with { IsUpdatePending = true }], download);
+        await page.Reading;
+        Assert.Equal((FileTexts.DownloadNotFinished, "Open its page"), (page.Note, page.NoteButton?.Text));
+        Assert.Empty(page.AddItems);
+
+        await RunAsync(page.NoteButton!.Command);
+        var title = Assert.IsType<TitlePageViewModel>(_fixture.Frame.SelectedPages.Top);
+        Assert.Equal(
+            (FrameTabKind.Files, "Orchard", TitleAction.Resume), (_fixture.Frame.SelectedTab, title.Header, title.Action));
+
+        _workspace.Steam.Publish(SteamSamples.State([]));
+        _fixture.Frame.SelectedPages.GoBackFrom(title);
+        await page.Reading;
+        Assert.Same(page, Top);
+        Assert.Equal((string.Empty, null), (page.Note, page.NoteButton));
+        Assert.NotEmpty(page.AddItems);
     }
 
     [Fact]

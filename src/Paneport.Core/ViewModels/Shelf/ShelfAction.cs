@@ -29,4 +29,7 @@ public enum ShelfAction
 
     /// <summary>Pauses the download.</summary>
     Pause,
+
+    /// <summary>Opens the sign-in that the waiting download needs, after which it goes on.</summary>
+    SignIn,
 }

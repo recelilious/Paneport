@@ -68,7 +68,8 @@ internal sealed class SteamTitleSide : TitleSide
     {
         var state = Button();
         if (_model.WaitsForSteam
-            && state.Action is TitleAction.Download or TitleAction.Update or TitleAction.Resume or TitleAction.Retry)
+            && state.Action is TitleAction.Download or TitleAction.Update or TitleAction.Resume or TitleAction.Retry
+                or TitleAction.SignIn)
         {
             state = state with { CanAct = false, IsBusy = true, Line = LibraryTexts.ConnectingToSteam };
         }
@@ -130,6 +131,9 @@ internal sealed class SteamTitleSide : TitleSide
             case TitleAction.CheckAgain:
                 _model.CheckAgainCommand.Execute(null);
                 return Task.CompletedTask;
+            // The download asks for it, so that the sign-in says what goes on after it.
+            case TitleAction.SignIn when _model.HeldDownload is not null:
+                return _model.ResumeCommand.ExecuteAsync(null);
             case TitleAction.SignIn:
                 return _signIn(cancellationToken);
             // It ends only when the session is up or has given up, and it says so by itself.
@@ -151,6 +155,9 @@ internal sealed class SteamTitleSide : TitleSide
     // A check that the model began by itself counts as the page's own.
     public override Task CheckOnOpenAsync() =>
         _model.CanCheckAgain ? _model.CheckAgainCommand.ExecuteAsync(null) : _model.LineCheck;
+
+    // The model follows its sources, and begins to read by itself whenever it shows.
+    public override Task ReadAgainAsync() => _model.ShownRead;
 
     public override Task SwitchAsync(bool on)
     {
@@ -373,6 +380,24 @@ internal sealed class SteamTitleSide : TitleSide
         if (download.IsFinishing)
         {
             return new(TitleAction.Finish, TitleTexts.CheckingFiles, CanAct: false) { IsBusy = true };
+        }
+
+        // The button brings what one that waits lacks, where only the player can.
+        switch (download.WaitsFor)
+        {
+            case DownloadWait.SignIn:
+                return new(TitleAction.SignIn, LibraryTexts.SignInToSteam, CanAct: true)
+                {
+                    Progress = download.Progress,
+                    Line = download.IsUpdate ? DownloadTexts.SignInToGoOnUpdating : DownloadTexts.SignInToGoOn,
+                };
+            case DownloadWait.NewTry:
+                return new(TitleAction.Retry, ShelfTexts.TryAgain, CanAct: true)
+                {
+                    ActionLabel = ShelfTexts.TryAgainOf(Name),
+                    Progress = download.Progress,
+                    Line = DownloadTexts.TryAgainToGoOn,
+                };
         }
 
         return download.Status switch

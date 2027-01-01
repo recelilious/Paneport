@@ -212,6 +212,14 @@ public static class FileTexts
         $"This could not be done ({type}).",
         $"没能完成（{type}）。");
 
+    /// <summary>A folder of a Steam title whose download is not finished.</summary>
+    public static string DownloadNotFinished => UiLanguage.Pick(
+        "A download of this title is not finished. See to it on the title's page first.",
+        "它的下载还没完成，先到它的页面处理好。");
+
+    /// <summary>The button below that sentence.</summary>
+    public static string OpenItsPage => UiLanguage.Pick("Open its page", "打开它的页面");
+
     /// <summary>The sentence of a refusal.</summary>
     public static string Refusal(FileProblem problem) => problem switch
     {

@@ -262,6 +262,9 @@ internal sealed class SignInFlow : ISignInAttempt, ICodeSource, IDisposable
             var result = await _session.LogOnAsync(signIn, token).ConfigureAwait(false);
             if (result != SteamResult.OK)
             {
+                // Nothing keeps the tokens of an attempt that failed, so the session may not log on with them later
+                // either, as once the connection that the logon missed is back.
+                _session.AbandonLogOn(signIn);
                 return End(started, SignInStage.Failed, () => SteamResults.DescribeLogOnFailure(result));
             }
 

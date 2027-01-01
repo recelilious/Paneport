@@ -199,6 +199,7 @@ public sealed class SteamService : ISteamService, IDisposable
         catch (Exception exception)
         {
             _log.Write(LogLevel.Error, "SteamService", $"Deleting the saved sign-in failed with {exception.GetType().Name}.");
+            _session.SetSignOutFailed();
             failure = ExceptionDispatchInfo.Capture(exception);
         }
 
@@ -244,10 +245,10 @@ public sealed class SteamService : ISteamService, IDisposable
     public void NotifyForegroundReturned() => _session.OnForegroundReturned();
 
     /// <summary>
-    /// Tells the service that the phone's network came back or became another one. A session that works towards a
-    /// connection and has none tries again at once, also after it had given up. It may be called from any thread.
+    /// Tells the service that the phone's network came back. A session that should be logged on and has given up
+    /// connects and logs on again. It may be called from any thread.
     /// </summary>
-    public void NotifyNetworkChanged() => _session.OnNetworkChanged();
+    public void NotifyNetworkReturned() => _session.OnNetworkReturned();
 
     /// <summary>Cancels a running sign-in and releases the service's resources.</summary>
     public void Dispose()

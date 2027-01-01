@@ -64,8 +64,8 @@ internal static partial class CompositionRoot
     // The hold that keeps the downloads waiting while a game runs; it lives as long as the app.
     private static GameDownloadHold? s_gameHold;
 
-    // What writes the changes of the phone's network into the log and tells the Steam session of them; it lives as
-    // long as the app.
+    // What writes the changes of the phone's network into the log and tells when it came back; it lives as long as
+    // the app.
     private static NetworkWatch? s_networkWatch;
 
     public static AppComposition Compose()
@@ -236,14 +236,9 @@ internal static partial class CompositionRoot
         // Valve's cached login state goes at launch, after a session and at sign-out (C-0007 section 3).
         var valveCache = new ValveClientCache(storage.PathOf(StorageLayout.Prefixes), log);
         // The network's changes stand in the log beside what the Steam service says
-        // (steam-service.md section 8), and a session without a connection tries again at one (section 4).
+        // (steam-service.md section 8).
         s_networkWatch = TryWatchNetwork(log);
         var steam = TryCreateSteam(storage, files, tokens, compat, valveCache, log);
-        if (s_networkWatch is { } network && steam.Services is { Service: var steamService })
-        {
-            network.Changed += (_, _) => steamService.NotifyNetworkChanged();
-        }
-
         // The classifier of installed Steam titles and what a launch of one asks (steam-classification.md
         // sections 6 and 9). It reads the app manifests and the install folders and writes only the
         // device layer of the compatibility database.
@@ -361,16 +356,25 @@ internal static partial class CompositionRoot
         lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();
         lifecycle.EnteredForeground += (_, _) => copyHold.EnteredForeground();
 
-        // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3).
+        // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3), and the
+        // service hears when the network came back (steam-service.md section 4).
         // What a work on files left when the app ended in the middle of it is put right before any download goes on.
         var steamLifecycle = steam.Services is { } steamServices
             ? new SteamAppLifecycle(
                 steam.Library, steamServices.Service, steamServices.Service.NotifyForegroundReturned, log, fileManager.RecoverAsync)
+            {
+                NetworkReturned = steamServices.Service.NotifyNetworkReturned,
+                GameRuns = gameRuns,
+            }
             : null;
         if (steamLifecycle is { } followed)
         {
             lifecycle.EnteredForeground += (_, _) => followed.EnteredForeground();
             lifecycle.EnteredBackground += (_, _) => followed.EnteredBackground();
+            if (s_networkWatch is { } network)
+            {
+                network.Returned += (_, _) => followed.NetworkCameBack();
+            }
         }
 
         var context = new DeveloperContext(

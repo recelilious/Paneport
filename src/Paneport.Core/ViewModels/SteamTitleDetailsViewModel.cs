@@ -982,7 +982,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                 _ => ListAnswer.LacksTitle,
             },
             { NeedsSignIn: true } => ListAnswer.SignedOut,
-            { HasGivenUp: true } => ListAnswer.OutOfReach,
+            { IsAtRest: true } => ListAnswer.OutOfReach,
             _ => ListAnswer.Connecting,
         };
     }

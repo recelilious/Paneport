@@ -33,26 +33,26 @@ public sealed record SteamSessionStatus(
         init => _englishProblem = value == Problem ? null : value;
     }
 
-    // Whether the session has given up, or ended with a problem, as after a refused logon or when another client took
-    // it, so that only a new try connects again. A sign-out leaves no problem, so a kept sign-in that could not be
-    // deleted stays unused.
-    internal bool HasGivenUp => this is { State: SteamSessionState.Offline }
-        or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: not null };
+    /// <summary>
+    /// Gets whether the player signed out and the saved sign-in could not be deleted. It then stays unused, so that
+    /// nothing signs the player in again, until the next sign-in takes its place or the next sign-out deletes it.
+    /// </summary>
+    public bool SignOutFailed { get; init; }
 
-    // Whether a sign-in is kept and nothing connects with it. That is also so after the player left a new sign-in, which
-    // takes the problem away, and after a sign-out that could not delete the kept one. The library knows of a sign-out,
-    // and refuses what it is asked then.
+    // Whether a sign-in is kept and nothing connects with it any more, so that only a new try does: the session has given
+    // up, Steam refused the logon, another client took the session, or the player opened a new sign-in and left it.
     internal bool IsAtRest => this is
     {
         State: SteamSessionState.Offline or SteamSessionState.SignedOut,
         SignInSaved: true,
+        SignOutFailed: false,
     };
 
     // Whether only the player can connect again, with a new sign-in: none is kept, or a sign-out is under way or left
-    // one that it could not delete and that nothing uses. As it starts, the app has yet to look for one.
+    // one that it could not delete. As it starts, the app has yet to look for one.
     internal bool NeedsSignIn => this is { State: not SteamSessionState.LoggedOn, SignInSaved: false }
         or { State: SteamSessionState.SigningOut, SignInSaved: true }
-        or { State: SteamSessionState.SignedOut, SignInSaved: true, Problem: null };
+        or { State: SteamSessionState.SignedOut, SignInSaved: true, SignOutFailed: true };
 
     /// <summary>Gets the status of a session that has not started.</summary>
     public static SteamSessionStatus Initial { get; } =

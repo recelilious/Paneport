@@ -217,14 +217,44 @@ public sealed class TokenStoreTests : IDisposable
         Assert.Equal(SteamSessionState.SignedOut, _kit.Service.Status.State);
         Assert.NotNull(_kit.Store.SignIn);
         Assert.NotEqual(false, _kit.Service.Status.SignInSaved);
+        Assert.True(_kit.Service.Status.SignOutFailed);
         _kit.Store.DeleteFailure = null;
         await _kit.Service.SignOutAsync(token).WaitAsync(SteamTestKit.Patience, token);
         Assert.Null(_kit.Store.SignIn);
-        Assert.Equal(false, _kit.Service.Status.SignInSaved);
+        Assert.Equal((false, false), (_kit.Service.Status.SignInSaved, _kit.Service.Status.SignOutFailed));
     }
 
-    // A pull connects again after a session that ended with a problem. A sign-out clears the problem, so that a
-    // pull does not sign a player in again whose sign-in could not be deleted.
+    // Another client took the session, and the player opened a new sign-in and left it. The kept one then lies unused,
+    // until a pull resumes it.
+    [Fact]
+    public async Task ANewSignInThatIsLeftLeavesTheKeptOneForTheNextTry()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _kit.Store.SignIn = _kit.SampleSignIn();
+        var resume = _kit.Service.ResumeAsync(token);
+        await _kit.UntilRequested(FakeConnection.Connect, 1);
+        _kit.Connection.Listener.OnConnected();
+        await _kit.UntilRequested(FakeConnection.LogOn, 1);
+        _kit.Connection.Listener.OnLoggedOn(SteamResult.OK);
+        await resume.WaitAsync(SteamTestKit.Patience, token);
+        _kit.Connection.Listener.OnLoggedOff(SteamResult.LoggedInElsewhere);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        Assert.True(_kit.Service.Status.IsAtRest);
+
+        var attempt = _kit.Service.StartQrSignIn();
+        await _kit.UntilRequested(FakeConnection.Connect, 2);
+        Assert.False(_kit.Service.Status.IsAtRest);
+        attempt.Cancel();
+        await attempt.Completion.WaitAsync(SteamTestKit.Patience, token);
+
+        Assert.Equal((SteamSessionState.SignedOut, null), (_kit.Service.Status.State, _kit.Service.Status.Problem));
+        Assert.Equal((true, false), (_kit.Service.Status.IsAtRest, _kit.Service.Status.NeedsSignIn));
+        _ = _kit.Service.ResumeAsync(token);
+        _kit.Connection.Listener.OnConnected();
+        await _kit.UntilRequested(FakeConnection.LogOn, 2);
+    }
+
+    // What went wrong belonged to the sign-in that the player gave up.
     [Fact]
     public async Task ASignOutLeavesNoProblemBehind()
     {

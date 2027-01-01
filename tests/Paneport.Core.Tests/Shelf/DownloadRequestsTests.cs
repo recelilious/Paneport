@@ -135,7 +135,7 @@ public sealed class DownloadRequestsTests
         Assert.Equal([$"resume {Id}", $"resume {Id}"], Library.Calls);
     }
 
-    // Nothing else connects again while the app is open. A sign-in that the player opened and left takes the problem
+    // Nothing else may connect again while the app is open. A sign-in that the player opened and left takes the problem
     // away.
     [Theory]
     [InlineData(FrameTabKind.Library, SteamSessionState.Offline, "Made up.")]
@@ -276,7 +276,7 @@ public sealed class DownloadRequestsTests
         Assert.Equal(2, _fixture.Frame.SelectedPages.Pages.Count);
     }
 
-    // The library takes it, and it waits in the queue. Nothing else would connect again while the app is open.
+    // The library takes it, and it waits in the queue. Nothing else may connect again while the app is open.
     [Theory]
     [InlineData(SteamSessionState.Offline, 1)]
     [InlineData(SteamSessionState.Reconnecting, 0)]

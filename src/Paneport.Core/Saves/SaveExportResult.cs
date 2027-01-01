@@ -4,19 +4,29 @@
 namespace Paneport.Core.Saves;
 
 /// <summary>One folder that an export made in the Saves folder.</summary>
-/// <param name="PrefixName">The prefix that it copies, such as <c>shared</c>.</param>
+/// <param name="SourceName">The prefix that it copies, such as <c>shared</c>, or the name of the title in the library.</param>
 /// <param name="FolderName">The folder's name in the Saves folder.</param>
 /// <param name="Files">How many files it holds.</param>
 /// <param name="Bytes">The bytes that were copied, which can differ from the listing's sizes for a file that changed during the export.</param>
-public sealed record ExportedSaves(string PrefixName, string FolderName, int Files, long Bytes);
+public sealed record ExportedSaves(string SourceName, string FolderName, int Files, long Bytes);
 
 /// <summary>What an export did.</summary>
 /// <param name="Exports">
-/// The folders that it made, one for each prefix that holds a user folder; none when no prefix does.
+/// The folders that it made, one for each prefix that holds a user folder and one for each title whose own
+/// folder holds something to copy.
 /// </param>
 /// <param name="SkippedLinks">How many symbolic links it left out, which it never follows.</param>
 public sealed record SaveExportResult(IReadOnlyList<ExportedSaves> Exports, int SkippedLinks)
 {
+    /// <summary>
+    /// Gets the names of the titles of whose folder nothing was taken, because what came with them could not be
+    /// told from the rest.
+    /// </summary>
+    public IReadOnlyList<string> UnknownTitles { get; init; } = [];
+
+    /// <summary>Gets how many files of Steam's look changed and stayed in the app, because they are too large.</summary>
+    public int LargeFilesLeft { get; init; }
+
     /// <summary>Gets how many files the export copied.</summary>
     public int Files => Exports.Sum(export => export.Files);
 

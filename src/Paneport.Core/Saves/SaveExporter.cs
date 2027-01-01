@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Files;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Steam;
@@ -61,6 +62,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     private readonly ILog _log;
     private readonly Func<string> _newRunName;
     private readonly FileWorkGate? _work;
+    private readonly IWrittenFiles? _written;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Creates the exporter for an app container.</summary>
@@ -73,6 +75,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     /// Makes the name of a run's staging folder, which must not exist yet, or null for a random one.
     /// </param>
     /// <param name="work">What keeps a title's Windows files from being deleted under an export, or null where nothing deletes them.</param>
+    /// <param name="written">What lists the files that the games wrote into their own folders, or null where only the prefixes are exported.</param>
     public SaveExporter(
         string containerRoot,
         IPrefixFiles files,
@@ -80,7 +83,8 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         TimeProvider time,
         ILog log,
         Func<string>? newRunName = null,
-        FileWorkGate? work = null)
+        FileWorkGate? work = null,
+        IWrittenFiles? written = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentNullException.ThrowIfNull(files);
@@ -94,17 +98,18 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         _log = log;
         _newRunName = newRunName ?? (() => Guid.NewGuid().ToString("N"));
         _work = work;
+        _written = written;
     }
 
     /// <inheritdoc />
     public async Task<SaveExportResult> ExportAsync(
-        IProgress<SaveExportProgress>? progress, CancellationToken cancellationToken)
+        TitleId? title, IProgress<SaveExportProgress>? progress, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             using var reading = _work is null ? null : await _work.ReadAsync(cancellationToken).ConfigureAwait(false);
-            return await Task.Run(() => Run(progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+            return await Task.Run(() => Run(title, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not (OperationCanceledException or SaveExportException))
         {
@@ -127,14 +132,15 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     private static bool IsPrefixName(string name) =>
         name.Length > 0 && name.All(character => char.IsAsciiLetterOrDigit(character) || character == '-');
 
-    private SaveExportResult Run(IProgress<SaveExportProgress>? progress, CancellationToken cancellationToken)
+    private SaveExportResult Run(
+        TitleId? title, IProgress<SaveExportProgress>? progress, CancellationToken cancellationToken)
     {
         // What earlier runs left in the caches folder goes first, so that the space it held counts as
         // free when the space is checked, and so that none of it can end up in this export.
         var stagingFolder = Path.Combine(StorageLayout.PathOf(_containerRoot, StorageLayout.Caches), StagingFolderName);
         SweepStaging(stagingFolder);
 
-        var sources = FindSources(cancellationToken);
+        var sources = FindSources(title, cancellationToken);
         if (sources.Count == 0)
         {
             _log.Write(LogLevel.Information, LogSource, "No prefix holds a user folder, so there is nothing to export.");
@@ -219,12 +225,14 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         return new SaveExportResult(exports, links);
     }
 
-    // The user folder of each prefix that has one, with its entries, in the order of the prefixes' names.
-    private List<Source> FindSources(CancellationToken cancellationToken)
+    // The user folder of each prefix that has one, with its entries, in the order of the prefixes' names. Of one
+    // title, it is that of the prefix of its own.
+    private List<Source> FindSources(TitleId? title, CancellationToken cancellationToken)
     {
+        var own = title?.ToString();
         var prefixesFolder = StorageLayout.PathOf(_containerRoot, StorageLayout.Prefixes);
         var sources = new List<Source>();
-        foreach (var name in _files.ListFolders(prefixesFolder).Where(IsPrefixName))
+        foreach (var name in _files.ListFolders(prefixesFolder).Where(name => own is null ? IsPrefixName(name) : name == own))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (FindUserFolder(Path.Combine(prefixesFolder, name)) is { } folder)

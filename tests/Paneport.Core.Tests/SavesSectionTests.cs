@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Saves;
 using Paneport.Core.ViewModels;
@@ -185,6 +186,35 @@ public sealed class SavesSectionTests
 
         Assert.Equal(1, section.Progress);
         Assert.Equal(2, exporter.Calls);
+    }
+
+    // The settings show it while it runs, and its result is the title's alone.
+    [Fact]
+    public async Task AnExportOfOneTitleBelongsToTheTitle()
+    {
+        var title = TitleId.Steam(4_100_000_100);
+        var exporter = new FakeSaveExporter { Holds = true };
+        var section = new SavesSection(exporter, new RecordingLog());
+
+        var running = section.ExportCommand.ExecuteAsync(title);
+
+        Assert.Equal((title, true, "Copying the saves."), (section.Title, section.IsBusy, section.SettingsMessage));
+        Assert.Equal((false, false), (section.ExportCommand.CanExecute(title), section.ExportCommand.CanExecute(null)));
+
+        section.ExportCancelCommand.Execute(null);
+        await running;
+
+        Assert.Equal(title, section.Title);
+        Assert.Equal("The export was cancelled. Nothing was added to the Saves folder.", section.Message);
+        Assert.Equal(string.Empty, section.SettingsMessage);
+
+        exporter.Holds = false;
+        await section.ExportCommand.ExecuteAsync(null);
+
+        Assert.Null(section.Title);
+        Assert.Equal([title, null], exporter.Asked);
+        Assert.Equal(section.Message, section.SettingsMessage);
+        Assert.StartsWith("Exported 1 folder", section.SettingsMessage, StringComparison.Ordinal);
     }
 
     private sealed class InlineContext : SynchronizationContext

@@ -335,6 +335,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             var hasUserFolder = own is null
                 ? user is not null
                 : entries.Any(entry => entry.Kind == PrefixEntryKind.File
+                    && PrefixSaveRules.CanBeKept(entry.Path)
                     && !extras.CameWithPrefix(prefix, entry with { Path = $"{UserFolder}/{entry.Path}" }));
             if (hasUserFolder || extra.Entries.Count > 0 || extra.Registry is not null)
             {

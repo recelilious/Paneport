@@ -39,10 +39,11 @@ internal static class PrefixSaveRules
         @"Microsoft\DirectX", @"Microsoft\XNA", @"Microsoft\Updates",
 
         // What Wine writes for a program that keeps nothing: the list of DirectShow filters, what an
-        // installer puts on record for the user, the order of the sound codecs, and the programs that want
-        // no error reports.
-        @"Microsoft\ActiveMovie", @"Microsoft\Installer", @"Microsoft\Multimedia", @"Microsoft\PCHealth",
-        @"Microsoft\Windows Error Reporting",
+        // installer puts on record for the user, and the programs that want no error reports.
+        @"Microsoft\ActiveMovie", @"Microsoft\Installer", @"Microsoft\PCHealth", @"Microsoft\Windows Error Reporting",
+
+        // DXMT makes a key there whenever a 64-bit program draws, and NVIDIA's installers write there.
+        "NVIDIA Corporation",
 
         // The certificates that Windows trusts. An import must never add one to another computer, so they
         // stand here although the template has both names.
@@ -65,6 +66,11 @@ internal static class PrefixSaveRules
     // The kinds of settings and saves that are taken of the files directly in C:\windows. Everything else
     // there is Windows' own.
     private static readonly string[] s_windowsKinds = [".ini", ".cfg", ".sav", ".dat"];
+
+    // The folders of the user folder in which Windows keeps files by itself, such as the index of its
+    // internet cache and the list of recent documents.
+    private static readonly string[] s_windowsInUserFolder =
+        ["AppData/Local/Microsoft/Windows", "AppData/Roaming/Microsoft/Windows", "AppData/Local/Temp"];
 
     // The names that stand directly below Microsoft in the template's registry, in every file and both
     // views. Games of Microsoft keep keys there too, under names that the template lacks.
@@ -104,6 +110,11 @@ internal static class PrefixSaveRules
 
         return Below(path, "users/Public", '/') is { Length: > 0 } shared && !ValveCacheTable.IsUserData(shared);
     }
+
+    // Whether a program can have kept a file of the user folder, given with its path in that folder. The
+    // others are copied with the folder, but a folder with nothing else holds no save.
+    internal static bool CanBeKept(string path) =>
+        !s_windowsInUserFolder.Any(folder => Below(path, folder, '/') is not null);
 
     // The key below Software, in either view, or null where it is not at or below Software.
     private static string? BelowSoftware(string key) =>

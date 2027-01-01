@@ -30,7 +30,6 @@ internal sealed class TitleHeadCell : FollowingCell
     private UIStackView? _rating;
     private UIButton? _button;
     private (TitleAction Action, string Text, bool Busy)? _drawn;
-    private (bool Button, bool Bar, string? Rating, string Source, string Line)? _parts;
     private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
 
     // UIKit makes the cells of a registered class.
@@ -72,13 +71,7 @@ internal sealed class TitleHeadCell : FollowingCell
         _progress.Progress = (float)(model.Progress ?? 0);
         _line.Text = model.Line;
         _line.Hidden = model.Line.Length == 0;
-        var hasButton = model.Action != TitleAction.None;
-        var parts = (hasButton, model.Progress is not null, model.Rating?.Text, model.SourceLine, model.Line);
-        if (parts != _parts)
-        {
-            _parts = parts;
-            MeasureAgain();
-        }
+        Refit();
     }
 
     protected override void Rested() => _cover.Rest();

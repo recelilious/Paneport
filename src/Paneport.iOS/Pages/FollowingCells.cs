@@ -32,11 +32,6 @@ internal abstract class FollowingCells : UICollectionViewDelegate
         if (cell is FollowingCell following)
         {
             _displayed.Add(following);
-            if (cell is DownloadCell { IsWatched: true })
-            {
-                HeadTrace.Note("displayed");
-            }
-
             if (_listening)
             {
                 following.Listen();

@@ -37,30 +37,6 @@ internal sealed class DownloadCell : FollowingCell
         Follow(row);
     }
 
-    public bool IsWatched { get; private set; }
-
-    public override UICollectionViewLayoutAttributes PreferredLayoutAttributesFittingAttributes(
-        UICollectionViewLayoutAttributes layoutAttributes)
-    {
-        double asked = layoutAttributes.Frame.Height;
-        var answer = base.PreferredLayoutAttributesFittingAttributes(layoutAttributes);
-        if (IsWatched)
-        {
-            HeadTrace.Note($"asked {asked:0}, says {(double)answer.Frame.Height:0}");
-        }
-
-        return answer;
-    }
-
-    public override void ApplyLayoutAttributes(UICollectionViewLayoutAttributes? layoutAttributes)
-    {
-        base.ApplyLayoutAttributes(layoutAttributes);
-        if (IsWatched)
-        {
-            HeadTrace.Note($"gets {(double?)layoutAttributes?.Frame.Height:0}");
-        }
-    }
-
     protected override void Render()
     {
         if (_row.Value is not { } row)
@@ -88,21 +64,11 @@ internal sealed class DownloadCell : FollowingCell
         _button!.Hidden = !row.HasAction;
         _button.Configuration = TitleRow.Button(row.ActionText);
         _button.AccessibilityLabel = row.ActionLabel;
-        if (_progress!.Hidden == row.ShowsProgress)
-        {
-            _progress.Hidden = !row.ShowsProgress;
-            MeasureAgain();
-        }
-
-        IsWatched |= row.ShowsProgress;
-        if (IsWatched)
-        {
-            HeadTrace.Note($"drawn with {(row.ShowsProgress ? "a" : "no")} bar at {(double)Bounds.Height:0}");
-        }
-
+        _progress!.Hidden = !row.ShowsProgress;
         _bar.Progress = (float)row.Progress;
         _amount.Text = row.AmountText;
         _percent.Text = row.PercentText;
+        Refit();
 
         // The row, with what its bar says, and its button are two things for VoiceOver.
         _head.AccessibilityLabel = row.Name;

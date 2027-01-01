@@ -500,7 +500,7 @@ listed() {
 picture() {
     local file="$1-$2-$3$4" seconds=60
     case " $walks " in
-        *" $1 "*) seconds=700 ;;
+        *" $1 "*) seconds=420 ;;
     esac
     shown "$1" "$2" "$3" "$seconds" || return 1
     # The app has given the page a second and a half to come to rest before it said so (NativePageShow).

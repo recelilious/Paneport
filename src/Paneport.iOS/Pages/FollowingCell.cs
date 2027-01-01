@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.ComponentModel;
+using CoreGraphics;
 using ObjCRuntime;
 using UIKit;
 
@@ -13,14 +14,12 @@ internal abstract class FollowingCell : UICollectionViewListCell
     private readonly ModelFollower _follower;
     private INotifyPropertyChanged? _shown;
     private bool _listening;
-
-    // Never merged. 0: as before, 1: the cell tells its list, 2: the cell asks for its own measure.
-    public static int Way { get; set; }
+    private nfloat _measured;
 
     protected FollowingCell(NativeHandle handle)
         : base(handle)
     {
-        _follower = new ModelFollower(Draw);
+        _follower = new ModelFollower(Render);
     }
 
     public void Listen()
@@ -47,6 +46,14 @@ internal abstract class FollowingCell : UICollectionViewListCell
         }
     }
 
+    public override UICollectionViewLayoutAttributes PreferredLayoutAttributesFittingAttributes(
+        UICollectionViewLayoutAttributes layoutAttributes)
+    {
+        var fitting = base.PreferredLayoutAttributesFittingAttributes(layoutAttributes);
+        _measured = fitting.Frame.Height;
+        return fitting;
+    }
+
     public override void PrepareForReuse()
     {
         base.PrepareForReuse();
@@ -68,23 +75,23 @@ internal abstract class FollowingCell : UICollectionViewListCell
 
     protected abstract void Render();
 
-    // For a cell with parts that come and go. UIKit asks a cell for its height again when something changes in it, but
-    // while a page comes in it misses such a change now and then, and never catches up. Before the cell is displayed,
-    // the list measures it anyway.
-    protected void MeasureAgain()
+    // For a cell that builds its own parts, once it has drawn them: tells the list when they need another height than
+    // it measured. The list should find that out by itself, but UIKit misses some changes and never catches up
+    // (docs/design/native-pages.md section 6).
+    protected void Refit()
     {
-        if (_listening && Way == 1)
+        if (!_listening || Superview is not UICollectionView list)
         {
-            (Superview as UICollectionView)?.CollectionViewLayout.InvalidateLayout();
+            return;
         }
-    }
 
-    private void Draw()
-    {
-        Render();
-        if (_listening && Way == 2)
+        var needed = ContentView.SystemLayoutSizeFittingSize(
+            new CGSize(ContentView.Bounds.Width, 0),
+            (float)UILayoutPriority.Required,
+            (float)UILayoutPriority.FittingSizeLevel).Height;
+        if (Math.Abs((double)(needed - _measured)) > 1)
         {
-            InvalidateIntrinsicContentSize();
+            list.CollectionViewLayout.InvalidateLayout();
         }
     }
 

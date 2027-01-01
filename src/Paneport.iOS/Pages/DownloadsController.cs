@@ -46,7 +46,6 @@ internal sealed class DownloadsController : UIViewController, IAskingPage
     public override void ViewWillAppear(bool animated)
     {
         base.ViewWillAppear(animated);
-        HeadTrace.Note("page will appear");
         _list.Appear();
         _follower.Start(_model);
     }
@@ -54,7 +53,6 @@ internal sealed class DownloadsController : UIViewController, IAskingPage
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        HeadTrace.Note("page did appear");
         _question.Show();
         _refusal.Show();
     }
@@ -74,7 +72,6 @@ internal sealed class DownloadsController : UIViewController, IAskingPage
         if (!ReferenceEquals(_model.Groups, _groups))
         {
             _groups = _model.Groups;
-            HeadTrace.Note($"snapshot of {_groups.Count} groups{(ViewIfLoaded?.Window is null ? string.Empty : ", animated")}");
             _list.SetGroups([.. _groups.Select(GroupOf)], ViewIfLoaded?.Window is not null);
         }
 

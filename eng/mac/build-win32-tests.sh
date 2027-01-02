@@ -351,7 +351,8 @@ for source in "${libraries[@]}" "${programs[@]}"; do
     # small_window.exe, dxgi_calls.exe and swap_chains.exe Direct3D 11 and DXGI. screen_sizes.exe
     # imports those two and DirectDraw, and dxguid holds the IDs of both. d3d10_stream.exe imports
     # Direct3D 10 and the shader compiler, and d3d10_draws.exe Direct3D 10. d3dx_textures.exe
-    # imports Direct3D 11 and Direct3D 10, and loads the two D3DX libraries itself. direct2d.exe
+    # imports Direct3D 11 and Direct3D 10, and loads the two D3DX libraries itself.
+    # shader_includes.exe imports the shader compiler alone. direct2d.exe
     # imports Direct2D, Direct3D 10, whose compiler it uses, COM and uuid for its IDs; it loads
     # Direct3D 10.1, which has no import library, and DirectWrite itself.
     # saves.exe imports COM, whose memory the known folders'
@@ -380,6 +381,7 @@ for source in "${libraries[@]}" "${programs[@]}"; do
         d3d11_refusals) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         d3d10_draws) program_libraries=(-ld3d10 -ldxguid) ;;
         d3dx_textures) program_libraries=(-ld3d11 -ld3d10 -ldxguid) ;;
+        shader_includes) program_libraries=(-ld3dcompiler_47) ;;
         direct2d) program_libraries=(-ld2d1 -ld3d10 -lole32 -luuid -ldxguid) ;;
         d3d11_load) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         missing_dll) program_libraries=("$out/libpaneport_absent.a") ;;

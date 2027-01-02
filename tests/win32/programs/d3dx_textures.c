@@ -21,6 +21,8 @@
 //   filter    FilterTexture, and with D3DX 10 a copy of a part of a texture into another one
 //   compile   shaders from files, and a resource that is missing
 //   pump      a load through a thread pump
+//   sprite    with D3DX 10, four sprites in batches of two, whose list ends where readable memory
+//             ends
 //
 // The steps above levels print the last level of the squares with info: and do not compare it. The
 // step levels compares all levels, of a picture made for it.
@@ -1651,6 +1653,177 @@ static void load_with_pump(struct check *check) {
     expect(check, "Release", "the number of references", pump->vtbl->release(pump), 0U);
 }
 
+// ---- Sprites --------------------------------------------------------------------------------
+
+// D3DX10_SPRITE and ID3DX10Sprite, which llvm-mingw has no header for. The methods that the
+// program does not call have no types.
+struct sprite_data {
+    float world[4][4];
+    float texture_at[2];
+    float texture_size[2];
+    float color[4];
+    ID3D10ShaderResourceView *texture;
+    UINT texture_index;
+};
+
+struct sprites;
+struct sprites_methods {
+    HRESULT(WINAPI *query_interface)(struct sprites *sprites, REFIID id, void **object);
+    ULONG(WINAPI *add_ref)(struct sprites *sprites);
+    ULONG(WINAPI *release)(struct sprites *sprites);
+    HRESULT(WINAPI *begin)(struct sprites *sprites, UINT flags);
+    void *draw_buffered;
+    void *flush;
+    HRESULT(WINAPI *draw_immediate)(struct sprites *sprites, struct sprite_data *list, UINT count,
+                                    UINT bytes, UINT flags);
+    HRESULT(WINAPI *end)(struct sprites *sprites);
+    void *get_view;
+    HRESULT(WINAPI *set_view)(struct sprites *sprites, const float *matrix);
+    void *get_projection;
+    HRESULT(WINAPI *set_projection)(struct sprites *sprites, const float *matrix);
+    void *get_device;
+};
+struct sprites {
+    const struct sprites_methods *vtbl;
+};
+typedef HRESULT(WINAPI *create_sprites)(ID3D10Device *device, UINT batch, struct sprites **sprites);
+
+#define SPRITES 4U
+
+// Four sprites, each over one quarter of a target of SIDE by SIDE and each of its own color.
+static const uint32_t sprite_colors[SPRITES] = {0xFF0000FFU, 0xFF00FF00U, 0xFFFF0000U, 0xFFFFFFFFU};
+
+static void fill_sprites(struct sprite_data *list, ID3D10ShaderResourceView *white) {
+    for (unsigned index = 0U; index < SPRITES; index++) {
+        struct sprite_data *sprite = &list[index];
+        memset(sprite, 0, sizeof *sprite);
+        for (unsigned at = 0U; at < 4U; at++) {
+            sprite->world[at][at] = 1.0F;
+        }
+        // The quad of a sprite is one unit wide and high, about the origin.
+        sprite->world[3][0] = (index % 2U) == 0U ? -0.5F : 0.5F;
+        sprite->world[3][1] = index < 2U ? 0.5F : -0.5F;
+        sprite->texture_size[0] = 1.0F;
+        sprite->texture_size[1] = 1.0F;
+        for (unsigned at = 0U; at < 4U; at++) {
+            sprite->color[at] = (float)((sprite_colors[index] >> (at * 8U)) & 0xFFU) / 255.0F;
+        }
+        sprite->texture = white;
+    }
+}
+
+// Draws the list into the target, between Begin and End, and compares the quarters.
+static void draw_list(struct check *check, struct sprites *sprites, struct sprite_data *list,
+                      ID3D10Texture2D *target, ID3D10RenderTargetView *view) {
+    static const float identity[16] = {
+        1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F,
+        0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+    };
+    static const float nothing[4] = {0.0F, 0.0F, 0.0F, 0.0F};
+    const D3D10_VIEWPORT viewport = {0, 0, SIDE, SIDE, 0.0F, 1.0F};
+    ID3D10Device_ClearRenderTargetView(check->device10, view, nothing);
+    ID3D10Device_OMSetRenderTargets(check->device10, 1U, &view, NULL);
+    ID3D10Device_RSSetViewports(check->device10, 1U, &viewport);
+    (void)made(check, "SetViewTransform", sprites->vtbl->set_view(sprites, identity));
+    (void)made(check, "SetProjectionTransform", sprites->vtbl->set_projection(sprites, identity));
+    if (!made(check, "Begin", sprites->vtbl->begin(sprites, 0U))) {
+        return;
+    }
+    // The line comes first, so that a crash names the call.
+    pp_test_line(check->run, "textures: %s: %s: running", check->library->row, check->step);
+    expect(check, "DrawSpritesImmediate", "what it returned",
+           (uint32_t)sprites->vtbl->draw_immediate(sprites, list, SPRITES, sizeof *list, 0U),
+           (uint32_t)S_OK);
+    (void)made(check, "End", sprites->vtbl->end(sprites));
+    struct seen seen;
+    memset(&seen, 0, sizeof seen);
+    if (read_texture10(check, (ID3D10Resource *)target, &seen)) {
+        for (unsigned index = 0U; index < TEXELS; index++) {
+            const unsigned quarter = ((index % SIDE) / 2U) + (((index / SIDE) / 2U) * 2U);
+            expect(check, "the target", "a texel", seen.texels[0][index], sprite_colors[quarter]);
+        }
+    }
+}
+
+// A sprite object that draws in batches of two gets a list of four sprites, which ends where
+// readable memory ends: a read behind the list faults.
+static void draw_sprites(struct check *check) {
+    create_sprites create = (create_sprites)function_of(check, "CreateSprite");
+    if (create == NULL) {
+        return;
+    }
+    SYSTEM_INFO system;
+    GetSystemInfo(&system);
+    const size_t page = system.dwPageSize;
+    uint8_t *pages = VirtualAlloc(NULL, page * 2U, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    DWORD protection = 0U;
+    if (pages == NULL || VirtualProtect(pages + page, page, PAGE_NOACCESS, &protection) == 0) {
+        report(check, "the list", "has no memory");
+    }
+    static const uint32_t white_texel = 0xFFFFFFFFU;
+    const D3D10_SUBRESOURCE_DATA data = {&white_texel, 4U, 0U};
+    D3D10_TEXTURE2D_DESC description = {
+        1U,
+        1U,
+        1U,
+        1U,
+        DXGI_FORMAT_R8G8B8A8_UNORM,
+        {1U, 0U},
+        D3D10_USAGE_DEFAULT,
+        D3D10_BIND_SHADER_RESOURCE,
+        0U,
+        0U,
+    };
+    ID3D10Texture2D *texture = NULL;
+    ID3D10ShaderResourceView *white = NULL;
+    ID3D10Texture2D *target = NULL;
+    ID3D10RenderTargetView *view = NULL;
+    ID3D10RasterizerState *rasterizer = NULL;
+    const D3D10_RASTERIZER_DESC both_faces = {
+        .FillMode = D3D10_FILL_SOLID,
+        .CullMode = D3D10_CULL_NONE,
+        .DepthClipEnable = TRUE,
+    };
+    struct sprites *sprites = NULL;
+    bool good =
+        (made(check, "CreateTexture2D",
+              ID3D10Device_CreateTexture2D(check->device10, &description, &data, &texture)) &&
+         made(check, "CreateShaderResourceView",
+              ID3D10Device_CreateShaderResourceView(check->device10, (ID3D10Resource *)texture,
+                                                    NULL, &white))) != 0;
+    description.Width = SIDE;
+    description.Height = SIDE;
+    description.BindFlags = D3D10_BIND_RENDER_TARGET;
+    good = (good &&
+            made(check, "CreateTexture2D (target)",
+                 ID3D10Device_CreateTexture2D(check->device10, &description, NULL, &target)) &&
+            made(check, "CreateRenderTargetView",
+                 ID3D10Device_CreateRenderTargetView(check->device10, (ID3D10Resource *)target,
+                                                     NULL, &view)) &&
+            made(check, "CreateRasterizerState",
+                 ID3D10Device_CreateRasterizerState(check->device10, &both_faces, &rasterizer)) &&
+            made(check, "D3DX10CreateSprite", create(check->device10, 2U, &sprites))) != 0;
+    if (good && pages != NULL && protection != 0U) {
+        struct sprite_data *list =
+            (struct sprite_data *)(void *)(pages + page - (SPRITES * sizeof *list));
+        fill_sprites(list, white);
+        ID3D10Device_RSSetState(check->device10, rasterizer);
+        draw_list(check, sprites, list, target, view);
+        ID3D10Device_ClearState(check->device10);
+    }
+    if (sprites != NULL) {
+        (void)sprites->vtbl->release(sprites);
+    }
+    release(rasterizer);
+    release(view);
+    release(target);
+    release(white);
+    release(texture);
+    if (pages != NULL) {
+        (void)VirtualFree(pages, 0U, MEM_RELEASE);
+    }
+}
+
 // ---- The list of steps ----------------------------------------------------------------------
 
 struct step {
@@ -1663,7 +1836,7 @@ static const struct step steps[] = {
     {"options", load_with_options}, {"errors", fail_as_windows}, {"texture", load_texture},
     {"levels", make_levels},        {"srgb", convert_srgb},      {"slices", view_slices},
     {"blocks", load_blocks},        {"filter", filter_textures}, {"compile", compile_shaders},
-    {"pump", load_with_pump},
+    {"pump", load_with_pump},       {"sprite", draw_sprites},
 };
 
 #define STEPS (sizeof steps / sizeof steps[0])
@@ -1728,6 +1901,10 @@ static void run_library(struct pp_test_run *run, const struct library *library, 
         }
     }
     for (size_t index = 0U; ready && index < STEPS; index++) {
+        // D3DX 11 has no sprites.
+        if (steps[index].run == draw_sprites && library->eleven) {
+            continue;
+        }
         const unsigned failures = run->failures;
         check.step = steps[index].name;
         // The line comes first, so that a crash names its step.

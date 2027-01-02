@@ -64,5 +64,8 @@
 = textures: d3dx10: pump: loading
 ~ info: textures: d3dx10: pump: the load: the last level is 0x[0-9A-F]+
 = textures: d3dx10: pump: pass
+= textures: d3dx10: sprite: loading
+= textures: d3dx10: sprite: running
+= textures: d3dx10: sprite: pass
 = textures: d3dx10: pass
 = result: pass

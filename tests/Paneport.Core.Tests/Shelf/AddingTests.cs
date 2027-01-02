@@ -84,9 +84,12 @@ public sealed class AddingTests : IAsyncDisposable
         _ = await computer.FinishAsync(sent, await computer.ListAsync(sent));
         await ReceiverRig.UntilAsync(() => Phone.Server.Status.HasToldDone);
 
+        // From here the sheet has its UI thread, as in the app: it lists the folders again after
+        // the page is closed, beside the reading of the one that arrived.
+        _dispatcher.KeepsAwaits = true;
         _time.Advance(TimeSpan.FromSeconds(1));
-        _dispatcher.RunPending();
-        await read.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        new FakeUiThread(_dispatcher).RunUntil(
+            () => read.Task.IsCompleted && adding.Rereading.IsCompleted, Token);
 
         Assert.Null(adding.Receiving);
         Assert.Equal("Orchard", page.Arrived!.Name);
@@ -95,6 +98,49 @@ public sealed class AddingTests : IAsyncDisposable
         Assert.Equal(SyntheticFolderProgram, adding.SelectedProgram);
         Assert.Empty(adding.UnfinishedText);
         Assert.Equal(ReceiveServerState.Closed, Phone.Server.Status.State);
+    }
+
+    // The player closes the page as the bar is full, while the phone still moves the folder.
+    [Fact]
+    public async Task AFolderWhoseEndRanWhileThePageWasClosedIsListed()
+    {
+        var sent = new Sent("Orchard", [Sent.File("game.exe", 1_000)]);
+        var adding = await OpenAsync();
+        using var computer = await ConnectAsync(adding);
+        var answer = await computer.ListAsync(sent);
+        using var held = await _games.FileGate.EnterAsync(Token);
+        var last = computer.NextAsync(sent, answer);
+        await ReceiverRig.UntilAsync(() => Phone.Transfer.Status.IsEnding);
+
+        adding.CloseReceivingCommand.Execute(null);
+
+        Assert.Empty(adding.Folders);
+        held.Dispose();
+        await adding.Rereading.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        Assert.Equal("Orchard", Assert.Single(adding.Folders).Name);
+        Assert.False(adding.HasNoFolders);
+        Assert.Empty(adding.UnfinishedText);
+
+        // The server closed over the request, which gets no answer.
+        _ = await Assert.ThrowsAsync<HttpRequestException>(() => last);
+    }
+
+    // The app's page did not look in time, so only the sheet can say where the zip went.
+    [Fact]
+    public async Task AZipThatArrivedAsThePageWasClosedIsNamedByTheSheet()
+    {
+        var sent = new Sent("Orchard.zip", [Sent.File("Orchard.zip", 1_000)], isZip: true);
+        var adding = await OpenAsync();
+        using var computer = await ConnectAsync(adding);
+        _ = await computer.FinishAsync(sent, await computer.ListAsync(sent));
+
+        adding.CloseReceivingCommand.Execute(null);
+        await adding.Rereading.WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        const string Row = "The zip has arrived: Orchard.zip";
+        Assert.Equal(Row, adding.UnfinishedText);
+        _fixture.Shelf.CloseAddingCommand.Execute(null);
+        Assert.Equal(Row, (await OpenAsync()).UnfinishedText);
     }
 
     [Fact]

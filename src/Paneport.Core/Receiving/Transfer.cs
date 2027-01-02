@@ -154,15 +154,29 @@ internal sealed partial class Transfer : ITransfer, IDisposable
     /// </summary>
     internal Task RecoverAsync() => _recovery.Value;
 
-    /// <summary>The player's answer to the question: true throws away what does not fit the new list.</summary>
-    internal Task AnswerAsync(bool sendAgain) =>
+    /// <summary>
+    /// The player's answer to the question about the list of that number: true throws away what
+    /// does not fit it. An answer about a list that another one has replaced does nothing.
+    /// </summary>
+    internal Task AnswerAsync(int list, bool sendAgain) => AnswerAsync((int?)list, sendAgain);
+
+    /// <summary>
+    /// Answers whatever is asked, for whoever drops the question by leaving the page.
+    /// </summary>
+    internal Task AnswerAsync(bool sendAgain) => AnswerAsync(null, sendAgain);
+
+    private Task AnswerAsync(int? list, bool sendAgain) =>
         Task.Run(async () =>
         {
             await RecoverAsync().ConfigureAwait(false);
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
-                await AnswerCoreAsync(sendAgain).ConfigureAwait(false);
+                // Under the gate, where no other list can come between the look and the answer.
+                if (list is null || list == _list)
+                {
+                    await AnswerCoreAsync(sendAgain).ConfigureAwait(false);
+                }
             }
             finally
             {

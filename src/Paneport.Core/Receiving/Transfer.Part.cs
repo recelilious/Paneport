@@ -81,9 +81,32 @@ internal sealed partial class Transfer
         }
     }
 
+    // The status says that the end runs for just as long as it does, however it ends: Have equals
+    // Total meanwhile, and so it does after a last step that failed.
+    private async Task<TransferReply> EndAsync()
+    {
+        SayEnding(true);
+        try
+        {
+            return await MoveInAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            SayEnding(false);
+        }
+    }
+
+    private void SayEnding(bool ending)
+    {
+        lock (_lock)
+        {
+            _status = _status with { IsEnding = ending };
+        }
+    }
+
     // Brings a transfer of which everything has arrived into the Import folder. Nothing ends this early: it is
     // over in a moment, and half of it would only have to be done again.
-    private async Task<TransferReply> EndAsync()
+    private async Task<TransferReply> MoveInAsync()
     {
         var positions = _unfinished!;
         var list = positions.List;

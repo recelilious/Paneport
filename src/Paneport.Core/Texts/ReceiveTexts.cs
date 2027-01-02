@@ -46,9 +46,10 @@ public static class ReceiveTexts
     public static string NewCode => UiLanguage.Pick("New code", "换一个代码");
 
     /// <summary>
-    /// The button that throws away what does not fit the folder that the computer chose.
+    /// The button that goes on with the folder that the computer chose, which deletes what does not
+    /// fit it.
     /// </summary>
-    public static string SendAgain => UiLanguage.Pick("Send them again", "重新传这些");
+    public static string SendAgain => UiLanguage.Pick("Go on", "继续传");
 
     /// <summary>The button that keeps what has arrived.</summary>
     public static string NotNow => UiLanguage.Pick("Not now", "先不传");
@@ -56,6 +57,10 @@ public static class ReceiveTexts
     /// <summary>While the files arrive.</summary>
     public static string Receiving => UiLanguage.Pick(
         "Stay on this page and don't lock the phone until it is done.", "传完之前别离开这一页，也别锁屏。");
+
+    /// <summary>All the files are there, and the phone moves them into place.</summary>
+    public static string Finishing => UiLanguage.Pick(
+        "Everything is here. Putting the files in place.", "都收到了，正在整理文件。");
 
     /// <summary>The computer has not been heard for a while.</summary>
     public static string CutOff => UiLanguage.Pick(
@@ -97,13 +102,17 @@ public static class ReceiveTexts
     /// <summary>
     /// The question before a folder or zip that differs takes the place of what has arrived.
     /// </summary>
-    public static string Differs(bool zip, string lost, string have) => zip
-        ? UiLanguage.Pick(
-            $"This zip is not the same as before. Of the {have} that have arrived, {lost} must be sent again.",
-            $"这个压缩包和上次的不一样。已经收到的 {have} 里，有 {lost} 要重新传。")
-        : UiLanguage.Pick(
-            $"This folder is not the same as before. Of the {have} that have arrived, {lost} must be sent again.",
-            $"这个文件夹和上次的不一样。已经收到的 {have} 里，有 {lost} 要重新传。");
+    public static string Differs(bool zip, string lost, string have)
+    {
+        // What is lost is deleted, and what of it is no longer chosen is never sent again.
+        var what = UiLanguage.Pick(
+            $"Of the {have} that arrived, {lost} no longer fit and will be deleted. What is missing is then sent.",
+            $"已经收到的 {have} 里，有 {lost} 对不上了，会删掉，再传缺的部分。");
+        var before = zip
+            ? UiLanguage.Pick("This zip is not the same as before.", "这个压缩包和上次的不一样。")
+            : UiLanguage.Pick("This folder is not the same as before.", "这个文件夹和上次的不一样。");
+        return UiLanguage.Sentences(before, what);
+    }
 
     /// <summary>How much has arrived.</summary>
     public static string Progress(string have, string total) =>
@@ -130,6 +139,12 @@ public static class ReceiveTexts
     /// <summary>The phone has too little free space.</summary>
     public static string NoRoom(string size) => UiLanguage.Pick(
         $"There is not enough space. Free {size} to go on.", $"手机空间不够。腾出 {size} 后会接着传。");
+
+    /// <summary>
+    /// The smaller line of the row that leads to the page, once a zip has arrived.
+    /// </summary>
+    public static string RowZipArrived(string name) =>
+        UiLanguage.Pick($"The zip has arrived: {name}", $"压缩包收到了：{name}");
 
     /// <summary>
     /// The smaller line of the row that leads to the page, while a transfer is unfinished.

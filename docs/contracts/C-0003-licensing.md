@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.17 |
-| Date | 2026-12-31 |
+| Version | 1.18 |
+| Date | 2027-01-02 |
 | Owner | recelilious |
 
 These are engineering rules for managing licenses, not legal advice. Before a formal public release, have a professional review them if possible. That review must cover the provenance of the AI-written code in the forks (section 10).
@@ -71,7 +71,7 @@ For dual-licensed components, choose the less restrictive option. For example, F
 
 ## 6. Component register
 
-Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 2026-10-31 for the rows that version 1.3 added, on 2026-11-10 for the rows that version 1.4 added or changed, on 2026-11-15 for the row that version 1.6 added, on 2026-11-21 for the rows that version 1.7 added or changed, on 2026-11-27 for the rows that version 1.11 adds, from the survey of M4.2 and the texts in the forks' sources, on 2026-12-03 for the rows that version 1.12 adds, on 2026-12-16 for the row that version 1.13 adds, on 2026-12-22 for the row that version 1.15 adds, and on 2026-12-31 for the row that version 1.16 adds. Licenses are taken from each repository's license file.
+Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 2026-10-31 for the rows that version 1.3 added, on 2026-11-10 for the rows that version 1.4 added or changed, on 2026-11-15 for the row that version 1.6 added, on 2026-11-21 for the rows that version 1.7 added or changed, on 2026-11-27 for the rows that version 1.11 adds, from the survey of M4.2 and the texts in the forks' sources, on 2026-12-03 for the rows that version 1.12 adds, on 2026-12-16 for the row that version 1.13 adds, on 2026-12-22 for the row that version 1.15 adds, on 2026-12-31 for the row that version 1.16 adds, and on 2027-01-02 for the rows that version 1.18 adds. Licenses are taken from each repository's license file.
 
 | Component | Purpose | License | Category |
 |---|---|---|---|
@@ -146,6 +146,7 @@ Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 202
 | SHA-1 of Steve Reid | `src/util/sha1/sha1.c` and `sha1.h` in the DXMT fork | Public domain | Allowed |
 | tl::generator | `include/tl/generator.hpp` in the DXMT fork | CC0-1.0 (Sy Brand) | Allowed |
 | DXBCParser | Reads DXBC shader containers, in the DXMT fork's `libs/DXBCParser`, with `d3d12tokenizedprogramformat.hpp` | MIT (Microsoft) | Allowed |
+| Mesa (KosmicKrisp) | Mesa's Vulkan driver on Metal 4, for one test of whether Direct3D 9 can go through Vulkan on the iPhone. CI builds it unchanged from a pinned commit, and it goes into the package of that test alone. No file of Mesa enters the repository. | MIT. Some files have notices of their own, which the package reproduces: BSD-2-Clause for xxHash, BSD-3-Clause for Berkeley SoftFloat, CC0-1.0 OR Apache-2.0, used under CC0-1.0, for BLAKE3, BSL-1.0 for the C11 thread and time files, Apache-2.0 OR MIT, used under MIT, for the Vulkan headers, MIT for the SPIR-V and OpenGL headers, and MIT-Khronos-old for `GLSL.ext.AMD.h`. Three short pieces in `src/util/u_math.h` and `src/util/format_srgb.h` name posts on the web as their source, and no license of those posts; Mesa publishes both files under MIT. | Allowed, for that test alone. On 2027-01-02 recelilious accepted Mesa's MIT statement for the three pieces in this test. Before Mesa becomes a part of the app, their origin is settled or they are replaced, and this row changes |
 | Packing headers from mingw-w64 in DXMT | `include/native/windows/pshpack1.h`, `pshpack4.h` and `poppack.h` in the DXMT fork | Public domain | Allowed |
 | xunit.v3 | Test framework, not shipped | Apache-2.0 | Allowed |
 | Avalonia.Headless.XUnit | Headless UI tests, not shipped | MIT | Allowed |
@@ -154,6 +155,9 @@ Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 202
 | CommunityToolkit.Mvvm | MVVM source generators | MIT | Allowed |
 | llvm-mingw | Windows-side toolchain | ISC for its build scripts and wrappers. The toolchain it assembles is LLVM, under Apache-2.0 WITH LLVM-exception, with mingw-w64's headers and tools; the runtime libraries it links into binaries have their own rows. | Tool |
 | LLVM 15.0.7 as a build tool | `llvm-tblgen`, built from the same pinned source as the libraries, which the build of the libraries for iOS runs | Apache-2.0 WITH LLVM-exception | Tool |
+| LLVM 23, SPIRV-LLVM-Translator, SPIRV-Tools, glslang, Z3 and SPIRV-Headers | Homebrew's ready builds on the CI Mac, for the same test. They compile Mesa's own shaders and those of the test; not shipped | Apache-2.0 WITH LLVM-exception for LLVM, NCSA for SPIRV-LLVM-Translator, Apache-2.0 for SPIRV-Tools, MIT for Z3, MIT-Khronos-old for SPIRV-Headers, and for glslang BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0 and GPL-3.0-or-later with the Bison exception | Tool |
+| Homebrew | Installs those builds on the CI Mac, for the same test; not shipped | BSD-2-Clause | Tool |
+| Mako, MarkupSafe, PyYAML and packaging | Python modules that Mesa's build runs, for the same test; not shipped | MIT for Mako and PyYAML, BSD-3-Clause for MarkupSafe, Apache-2.0 OR BSD-2-Clause for packaging | Tool |
 | CMake | Native build configuration | BSD-3-Clause | Tool |
 | Meson, Ninja | Build systems the forks need | Apache-2.0 | Tool |
 | Python (python-build-standalone) | Runs FEX-Emu's build scripts and Meson on the macOS build host | CPython under PSF-2.0, built with libraries under permissive licenses whose texts the archive holds; the scripts that build it are MPL-2.0 | Tool |
@@ -286,6 +290,17 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 - actions/cache license: <https://github.com/actions/cache/blob/HEAD/LICENSE>
 - actions/deploy-pages license: <https://github.com/actions/deploy-pages/blob/HEAD/LICENSE>
 - GitHub-hosted runner images license: <https://github.com/actions/runner-images/blob/HEAD/LICENSE>
+- Mesa's license page: <https://docs.mesa3d.org/license.html>
+- SPIRV-LLVM-Translator license: <https://github.com/KhronosGroup/SPIRV-LLVM-Translator/blob/HEAD/LICENSE.TXT>
+- SPIRV-Tools license: <https://github.com/KhronosGroup/SPIRV-Tools/blob/HEAD/LICENSE>
+- glslang license: <https://github.com/KhronosGroup/glslang/blob/HEAD/LICENSE.txt>
+- Z3 license: <https://github.com/Z3Prover/z3/blob/HEAD/LICENSE.txt>
+- SPIRV-Headers license: <https://github.com/KhronosGroup/SPIRV-Headers/blob/HEAD/LICENSE>
+- Homebrew license: <https://github.com/Homebrew/brew/blob/HEAD/LICENSE.txt>
+- Mako license: <https://github.com/sqlalchemy/mako/blob/HEAD/LICENSE>
+- MarkupSafe license: <https://github.com/pallets/markupsafe/blob/HEAD/LICENSE.txt>
+- PyYAML license: <https://github.com/yaml/pyyaml/blob/HEAD/LICENSE>
+- packaging license: <https://github.com/pypa/packaging/blob/HEAD/LICENSE>
 - MIT-Modern-Variant: <https://spdx.org/licenses/MIT-Modern-Variant.html>
 - OFL-1.1: <https://spdx.org/licenses/OFL-1.1.html>
 - Bitstream-Vera: <https://spdx.org/licenses/Bitstream-Vera.html>
@@ -334,3 +349,4 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 | 1.15 | 2026-12-23 | Accepted by recelilious. Comes from the work that lets Windows programs draw text, the first that ships Wine's fonts. Section 5 allows Bitstream-Vera for fonts only. Section 6 registers the Bitstream Vera Sans outlines in Wine's two Tahoma fonts. Wine's other fonts fall under Wine's row, and FreeType has its row since version 1.0. |
 | 1.16 | 2026-12-31 | Accepted by recelilious, together with C-0009 1.9 and C-0011 1.16. Comes from stage S8.4.8, which gives Windows programs Chinese, Japanese and Korean letters. Section 6 registers Noto Sans CJK, the font with which Windows programs show Chinese, Japanese and Korean letters. Section 5 allows OFL-1.1 for fonts since version 1.2. Section 12 adds the source. |
 | 1.17 | 2026-12-31 | Accepted by recelilious, together with C-0004 1.14, C-0011 1.17 and C-0012 1.3. Comes from recelilious's request of 2026-12-31 for a web site for players. Section 6 registers actions/deploy-pages, with which the `deploy` job of C-0011 section 4 publishes the site. Section 12 adds the source. |
+| 1.18 | 2027-01-02 | Accepted by recelilious. Comes from a small test that recelilious allowed on 2027-01-02, before Direct3D 11 is finished: whether Mesa's Vulkan driver KosmicKrisp runs on the iPhone, so that Direct3D 9 can go through Vulkan. Section 6 registers Mesa, for that test alone, and the tools that only CI uses to build it. Section 12 adds the sources. |

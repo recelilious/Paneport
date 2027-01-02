@@ -50,8 +50,9 @@ internal sealed class AddressCard : UIView
         _address.AdjustsFontSizeToFitWidth = !inLines;
 
         // A line that may wrap does not shrink, whatever the number of lines.
-        _address.AttributedText = AddressText(
-            address, inLines ? UILineBreakMode.CharacterWrap : UILineBreakMode.TailTruncation);
+        _address.AttributedText = inLines
+            ? AddressText(InParts(address), UILineBreakMode.WordWrap)
+            : AddressText(address, UILineBreakMode.TailTruncation);
         _address.AccessibilityValue = address;
         _code.AttributedText = new NSAttributedString(
             code.Length == 6 ? $"{code[..3]} {code[3..]}" : code,
@@ -59,6 +60,17 @@ internal sealed class AddressCard : UIView
 
         // Digit by digit, and not as one number.
         _code.AccessibilityValue = string.Join(' ', code.AsEnumerable());
+    }
+
+    // Its lines end after a dot or a colon: half a number is easily typed as a whole one.
+    private static string InParts(string address)
+    {
+        const string End = "\u200B";
+        var (begin, rest) = address.StartsWith(Scheme, StringComparison.Ordinal)
+            ? (Scheme + End, address[Scheme.Length..])
+            : (string.Empty, address);
+        return begin + rest.Replace(".", "." + End, StringComparison.Ordinal)
+            .Replace(":", ":" + End, StringComparison.Ordinal);
     }
 
     // What every address begins with is there to be typed, and steps back behind what the player looks for.

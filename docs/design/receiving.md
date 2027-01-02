@@ -442,7 +442,7 @@ The first row that holds decides what is shown:
 
 **What the iPhone shows.** The page stands over the list of the sheet, with iOS's bar and its back button.
 
-- **While it waits**, a card holds the address and the code, as large as fits and in digits of one width, the code in two groups of three. VoiceOver reads the code digit by digit. With the largest texts the address takes two lines. Around the card stand one sentence, the unfinished transfer and the help.
+- **While it waits**, a card holds the address and the code, as large as fits and in digits of one width, the code in two groups of three. VoiceOver reads the code digit by digit. With the largest texts the address takes more lines, which end after a dot or the colon, because half a number is easily typed as a whole one. Around the card stand one sentence, the unfinished transfer and the help.
 - **While something is under way**, a card holds the name, the bar and the amounts.
 - **Every other step** is iOS's page for missing content: a symbol, a heading and a line.
 - At most two buttons stand at the end of the sheet, where a thumb reaches them. With the largest texts, and on a phone on its side, they scroll with a card, which would have too little room above them. One is filled only where it is what the player wants next. "New code" is gray, and the one that deletes is red.

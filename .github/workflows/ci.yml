@@ -139,7 +139,7 @@ jobs:
           sed 's/UICTContentSizeCategoryAccessibilityL$/UICTContentSizeCategoryAccessibilityXXXL/' \
             eng/mac/take-native-pictures.sh > eng/mac/pictures-largest.sh
           chmod +x eng/mac/pictures-largest.sh
-          GITHUB_ACTIONS=false eng/mac/pictures-largest.sh --budget 1200 --pages add,add-unfinished,receive,receive-unfinished,receive-connected,receive-files,receive-leave,receive-changed,receive-no-room,receive-no-wifi,unzip,unzip-working,unzip-no-room,receive-unfinished-landscape \
+          GITHUB_ACTIONS=false eng/mac/pictures-largest.sh --budget 1200 --pages add,add-unfinished,receive,receive-unfinished,receive-connected,receive-files,receive-changed,receive-no-room,receive-no-wifi,unzip,unzip-working,unzip-no-room,receive-unfinished-landscape \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/pictures" 2>&1 | tee "$RUNNER_TEMP/pictures/log.txt"
 
@@ -165,7 +165,7 @@ jobs:
             -e '/^pictures dark en/,/game-menu-presets-landscape game-menu-pasted-landscape$/d' \
             eng/mac/take-native-pictures.sh > eng/mac/pictures-large.sh
           chmod +x eng/mac/pictures-large.sh
-          GITHUB_ACTIONS=false eng/mac/pictures-large.sh --budget 600 --pages add-unfinished,receive-unfinished,receive-files,unzip \
+          GITHUB_ACTIONS=false eng/mac/pictures-large.sh --budget 600 --pages receive-leave,receive-unfinished \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/large" 2>&1 | tee "$RUNNER_TEMP/large/log.txt"
 
@@ -187,7 +187,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/walks"
           perl -e 'alarm 60; exec @ARGV' xcrun simctl shutdown all || true
-          GITHUB_ACTIONS=false eng/mac/take-native-pictures.sh --budget 1200 --pages receive-walk,walk,files-walk \
+          GITHUB_ACTIONS=false eng/mac/take-native-pictures.sh --budget 1200 --pages receive-walk,walk \
             tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app \
             "$RUNNER_TEMP/walks" 2>&1 | tee "$RUNNER_TEMP/walks/log.txt"
 

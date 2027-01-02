@@ -95,11 +95,11 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
         {
             var use = titles.GetValueOrDefault(id) with { Played = now };
 
-            // An added title that came later than it was played came while the clock was ahead. The time is
-            // dropped, so that the title does not count as known once that time has passed.
+            // An added title that came later than it was played: the clock was ahead then or is behind now.
+            // Nothing says which, so the time stays and is marked, also once it has passed.
             if (id.SteamAppId is null && use.Arrived > now)
             {
-                use = use with { Arrived = null };
+                use = use with { ArrivedIsUncertain = true };
             }
 
             titles[id] = use;
@@ -114,7 +114,7 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
         var now = _time.GetUtcNow();
         return ChangeAsync(titles =>
         {
-            titles[id] = titles.GetValueOrDefault(id) with { Arrived = now, Prefix = null };
+            titles[id] = titles.GetValueOrDefault(id) with { Arrived = now, ArrivedIsUncertain = false, Prefix = null };
             return true;
         });
     }
@@ -186,6 +186,7 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
                 {
                     Played = use.Played,
                     Arrived = use.Arrived,
+                    ArrivedIsUncertain = use.ArrivedIsUncertain,
                     Prefix = use.Prefix is { } prefix ? CompatNames.Prefix.NameOf(prefix) : null,
                 };
             }
@@ -221,7 +222,11 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
                     {
                         if (entry is not null && TitleId.TryParse(text, out var id))
                         {
-                            titles[id] = new LastUse(entry.Played, entry.Arrived) { Prefix = PrefixNamed(entry.Prefix) };
+                            titles[id] = new LastUse(entry.Played, entry.Arrived)
+                            {
+                                ArrivedIsUncertain = entry.ArrivedIsUncertain,
+                                Prefix = PrefixNamed(entry.Prefix),
+                            };
                         }
                     }
                 }

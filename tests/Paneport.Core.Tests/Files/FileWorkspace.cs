@@ -356,9 +356,9 @@ internal sealed class KeptTimes : ILastUsedStore
     public bool ReadFailed { get; set; }
 
     // Notes that a title came at a time.
-    public void Keep(TitleId id, DateTimeOffset arrived)
+    public void Keep(TitleId id, DateTimeOffset arrived, bool isUncertain = false)
     {
-        _uses[id] = new LastUse(null, arrived);
+        _uses[id] = new LastUse(null, arrived) { ArrivedIsUncertain = isUncertain };
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

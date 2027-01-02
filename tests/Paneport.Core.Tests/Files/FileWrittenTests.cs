@@ -342,6 +342,24 @@ public sealed class FileWrittenTests : IDisposable
         Assert.Empty(written.Entries);
     }
 
+    // A play before the arrival: one of the two times came from a wrong clock.
+    [Fact]
+    public async Task OfAnAddedTitleWithAnUncertainArrivalWhatIsLaterIsTakenAndTheTitleIsNamed()
+    {
+        var folder = _workspace.AddAddedTitle();
+        var title = TitleId.Local("lantern");
+        var came = DateTimeOffset.UtcNow.AddDays(-5);
+        _workspace.Uses.Keep(title, came, isUncertain: true);
+        Date(Write(folder, "before.sav"), came.AddDays(-1));
+        Date(Write(folder, "after.sav"), came.AddDays(1));
+        using var manager = _workspace.Manager();
+
+        var written = Assert.Single(await manager.ListWrittenAsync(title, Token));
+
+        Assert.True(written.IsUnknown);
+        Assert.Equal(["after.sav"], Files(written));
+    }
+
     [Theory]
     [InlineData("no store")]
     [InlineData("no entry")]

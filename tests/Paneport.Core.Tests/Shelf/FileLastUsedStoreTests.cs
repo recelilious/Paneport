@@ -204,9 +204,9 @@ public sealed class FileLastUsedStoreTests
         Assert.Equal(2, store.Snapshot.Count);
     }
 
-    // The clock was ahead at the arrival. A Steam title's time only orders the shelf, so it stays.
+    // The clock was ahead at the arrival, or is behind now. A Steam title's time only orders the shelf, so it stays.
     [Fact]
-    public async Task APlayBeforeTheArrivalOfAnAddedProgramDropsThatTime()
+    public async Task APlayBeforeTheArrivalOfAnAddedProgramMarksThatTime()
     {
         var steam = TitleId.Steam(4100000100);
         var clock = new FakeTimeProvider();
@@ -223,8 +223,11 @@ public sealed class FileLastUsedStoreTests
 
         using var next = Open();
         await next.LoadAsync(Token);
-        Assert.Equal(new LastUse(right, null), next.Snapshot[s_orchard]);
+        Assert.Equal(new LastUse(right, ahead) { ArrivedIsUncertain = true }, next.Snapshot[s_orchard]);
         Assert.Equal(new LastUse(right, ahead), next.Snapshot[steam]);
+
+        await next.ArrivedAsync(s_orchard);
+        Assert.Equal(new LastUse(right, right), next.Snapshot[s_orchard]);
     }
 
     [Fact]

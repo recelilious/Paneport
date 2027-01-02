@@ -225,7 +225,7 @@ public sealed class SavesSectionTests
         [
             hasFolder ? $"Exported 1 folder: 3 files, 1.5 KB. {Where}" : string.Empty,
             games == 0 ? string.Empty
-            : $"Nothing was copied from the folder of these games: {string.Join(", ", names[..games])}. Paneport could "
+            : $"Not everything was copied from the folder of these games: {string.Join(", ", names[..games])}. Paneport could "
                 + "not tell their saves from the other files."
                 + (canBeShared ? " You can share them from the Files page." : string.Empty),
             large == 0 ? string.Empty
@@ -241,7 +241,7 @@ public sealed class SavesSectionTests
         [
             hasFolder ? "导出了 1 个文件夹，共 3 个文件，1.5 KB。打开“文件”应用，在 Paneport 的 Saves 文件夹里查看。" : string.Empty,
             games == 0 ? string.Empty
-            : $"这些游戏的文件夹没有拷贝：{string.Join('、', names[..games])}。Paneport 分不清里面哪些是存档"
+            : $"这些游戏的文件夹没有全部拷贝：{string.Join('、', names[..games])}。Paneport 分不清里面哪些是存档"
                 + (canBeShared ? "，可以在“文件”页里自己共享出来。" : "。"),
             large == 0 ? string.Empty : $"有 {large} 个改过的游戏大文件没有拷贝。",
             forOne && games == 0 ? "添加游戏时就在里面的存档不会导出，可以在“文件”页里自己共享出来。" : string.Empty,

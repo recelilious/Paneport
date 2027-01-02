@@ -185,16 +185,14 @@ public sealed partial class FileManager
     private async Task<WrittenFiles> WrittenInAddedTitleAsync(
         FilePlace place, WrittenFiles nothing, CancellationToken cancellationToken)
     {
-        DateTimeOffset? arrived = null;
+        var use = default(LastUse);
         if (_options.LastUsed is { } uses)
         {
             await uses.LoadAsync(cancellationToken).ConfigureAwait(false);
-            arrived = uses.Snapshot.GetValueOrDefault(place.Title!).Arrived;
+            use = uses.Snapshot.GetValueOrDefault(place.Title!);
         }
 
-        // A time of arrival that is still to come was taken from a clock that was ahead. The files of the
-        // import carry such times too, so nothing tells them from what was written since.
-        if (arrived is not { } came || came > _options.Time.GetUtcNow())
+        if (use.Arrived is not { } came)
         {
             return nothing with { IsUnknown = true };
         }
@@ -202,6 +200,10 @@ public sealed partial class FileManager
         return nothing with
         {
             Entries = Walk(place.Root, (entry, _, _) => entry.Modified > came.UtcDateTime, cancellationToken),
+
+            // A time of arrival that is still to come, or that lies after a play, may be that of a clock
+            // that was ahead. What was written before it may be the game's too, so the title is named.
+            IsUnknown = use.ArrivedIsUncertain || came > _options.Time.GetUtcNow(),
         };
     }
 

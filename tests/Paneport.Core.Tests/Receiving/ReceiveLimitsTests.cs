@@ -254,17 +254,17 @@ public sealed class ReceiveLimitsTests
                 _ = await openAsync(strangers);
                 if (number >= 7)
                 {
-                    Assert.Empty(await strangers[number - 7].ReadToEndAsync());
+                    Assert.Empty(await rig.MadeRoomAsync(strangers[number - 7]));
                 }
             }
 
             var anew = await openAsync([]);
-            Assert.Empty(await strangers[23].ReadToEndAsync());
+            Assert.Empty(await rig.MadeRoomAsync(strangers[23]));
             Assert.Equal("choose", await askAsync(anew));
             for (var number = 30; number < 50; number++)
             {
                 _ = await openAsync(strangers);
-                Assert.Empty(await strangers[number - 6].ReadToEndAsync());
+                Assert.Empty(await rig.MadeRoomAsync(strangers[number - 6]));
             }
 
             Assert.Equal("choose", await askAsync(anew));
@@ -307,7 +307,7 @@ public sealed class ReceiveLimitsTests
                 theirs.Add(await RawClient.ConnectAsync(rig.Port, neighbour));
                 if (number >= 5)
                 {
-                    Assert.Empty(await theirs[number - 5].ReadToEndAsync());
+                    Assert.Empty(await rig.MadeRoomAsync(theirs[number - 5]));
                 }
             }
 
@@ -318,7 +318,7 @@ public sealed class ReceiveLimitsTests
 
             // The browser comes back on a new connection, and it is the neighbour who makes room for it.
             players.Add(await rig.ConnectAsync());
-            Assert.Empty(await theirs[15].ReadToEndAsync());
+            Assert.Empty(await rig.MadeRoomAsync(theirs[15]));
             await players[^1].SendAsync(rig.Head("GET", "/state"));
             Assert.Equal(200, (await players[^1].ReadAnswerAsync())?.Status);
         }

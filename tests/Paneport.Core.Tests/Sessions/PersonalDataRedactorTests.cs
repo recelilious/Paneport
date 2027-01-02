@@ -95,11 +95,25 @@ public sealed class PersonalDataRedactorTests
     [InlineData("\"accountid\"\t\t\"", "\"")]
     [InlineData(@"{\""accountid\"":", "}")]
     [InlineData("m_unAccountID = '", "'")]
+    [InlineData(@"Logged in\nuserdata/", "/570")]
+    [InlineData("userdata%2F", "%2F570")]
+    [InlineData(@"AccountID:\n", "")]
+    [InlineData("accountid%3D", "&x=1")]
+    [InlineData("AccountID (", ")")]
+    [InlineData("AccountID[", "]")]
+    [InlineData("GetAccountID() = ", "")]
+    [InlineData("account-id: ", "")]
+    [InlineData("<accountid>", "</accountid>")]
+    [InlineData("SteamID3: ", "")]
+    [InlineData("steam_id=", "")]
     public void AnAccountNumberIsRemovedAndWhatStandsAroundItStays(string before, string after)
     {
         var number = "1234" + "5678";
 
-        Assert.Equal($"{before}<steamid>{after}", _redactor.Redact(before + number + after));
+        foreach (var written in new[] { number, number + "u", number + "UL", "0x00bc" + "614e" })
+        {
+            Assert.Equal($"{before}<steamid>{after}", _redactor.Redact(before + written + after));
+        }
     }
 
     [Theory]
@@ -130,6 +144,21 @@ public sealed class PersonalDataRedactorTests
         {
             Assert.Equal($"owner {kept}<steamid>{end} left", _redactor.Redact($"owner {start}{written}{end} left"));
         }
+    }
+
+    [Theory]
+    [InlineData(@"Logged in\n", "U:1:", "")]
+    [InlineData("profiles/%5B", "U:1:", "%5D")]
+    [InlineData("profiles/%5B", "U%3A1%3A", "%5D")]
+    [InlineData(@"x\n", "STEAM_0:1:", "")]
+    [InlineData("id%3D", "7656" + "11980", "")]
+    [InlineData(@"x\n", "0110" + "0001", "")]
+    [InlineData("%5B", "0x0110" + "0001", "%5D")]
+    public void ASteamIdBehindAnEscapeIsRemoved(string before, string start, string after)
+    {
+        var id = start + "1234" + "5678";
+
+        Assert.Equal($"{before}<steamid>{after}", _redactor.Redact(before + id + after));
     }
 
     // Each row is joined from its two parts.

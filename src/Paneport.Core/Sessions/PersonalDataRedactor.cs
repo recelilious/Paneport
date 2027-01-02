@@ -143,21 +143,29 @@ public sealed partial class PersonalDataRedactor
     [GeneratedRegex(@"\b[0-9A-Fa-f]{40,}\b")]
     private static partial Regex LongHex();
 
+    // The start of a word, which may stand directly behind a written escape.
+    private const string WordStart = @"(?:(?<=\\[nrt]|%[0-9A-Fa-f]{2})|(?<![A-Za-z0-9]))";
+
     // Only digits bound a number: an underscore is a word character, so \b would let one pass in a file
     // name such as "765..._full.png". The 64-bit ID in hexadecimal starts with 0110000, with or
-    // without "0x" and the leading zero; inside a longer word or hash, those digits are no ID.
+    // without "0x" and the leading zero; inside a longer word or hash, those digits are no ID. The
+    // letter or digits of an escape, such as \n or %5B, are no part of a word.
     [GeneratedRegex(
-        @"(?<![0-9])7656119[0-9]{10}(?![0-9])|(?<![A-Za-z0-9])STEAM_[0-5]:[01]:[0-9]+"
-        + @"|\[U:1:[0-9]+(?::[0-9]+)?\]|(?<![A-Za-z0-9])U:1:[0-9]+(?::[0-9]+)?(?![A-Za-z0-9])"
-        + @"|(?<![A-Za-z0-9])(?:0[xX])?0?110000[0-9A-Fa-f]{9,}(?![A-Za-z0-9])")]
+        @"(?:(?<=%[0-9A-Fa-f]{2})|(?<![0-9]))7656119[0-9]{10}(?![0-9])|\[U:1:[0-9]+(?::[0-9]+)?\]"
+        + "|" + WordStart + @"(?:STEAM_[0-5]:[01]:[0-9]+"
+        + @"|U(?::|%3[Aa])1(?::|%3[Aa])[0-9]+(?::[0-9]+)?(?![A-Za-z0-9])"
+        + @"|(?:0[xX])?0?110000[0-9A-Fa-f]{9,}(?![A-Za-z0-9]))")]
     private static partial Regex SteamNumbers();
 
     // The short form of a Steam ID, which gives the ID by a fixed sum, where something names it: the
     // folder of an account in Steam's userdata, whose folders of apps below it stay, or a label. The
-    // separators may be doubled and the quotes escaped, as in a written-out string. A number with
-    // dots, such as a version or an address, is not one.
+    // separators may be doubled, escaped or in percent form, as in a written-out string, and brackets
+    // may stand between. The number may be hexadecimal or end as one of C does. One with dots, such as
+    // a version or an address, is not one.
     [GeneratedRegex(
-        @"(?<label>(?:(?<![A-Za-z0-9])userdata[/\\]+|account[ _]?id[\s:=""'\\]+))[0-9]+(?![A-Za-z0-9]|\.[0-9])",
+        "(?<label>(?:" + WordStart + @"userdata(?:[/\\]|%2F|%5C)+"
+        + @"|(?:account|steam)[ _-]?id(?:32|3)?(?:[\s:=""'\\()\[\]<>#]|(?<=\\)[nrt]|%[0-9A-F]{2})+))"
+        + @"(?:0x[0-9A-F]+|[0-9]+)u?l{0,2}(?![A-Za-z0-9]|\.[0-9])",
         RegexOptions.IgnoreCase)]
     private static partial Regex AccountNumber();
 

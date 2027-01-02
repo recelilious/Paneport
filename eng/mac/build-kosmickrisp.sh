@@ -225,7 +225,7 @@ make_headers() {
     cp "$mesa"/include/vk_video/*.h "$out/include/vk_video/"
     {
         printf '// SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors\n'
-        printf '// SPDX-License-Identifier: MIT\n\n'
+        printf '// %s: MIT\n\n' SPDX-License-Identifier
         printf '// Made by eng/mac/build-kosmickrisp.sh from src/native/host/vulkan/shaders.\n\n'
         printf '#ifndef PANEPORT_VULKAN_PROBE_SHADERS_H\n#define PANEPORT_VULKAN_PROBE_SHADERS_H\n\n'
         printf '#include <stdint.h>\n'

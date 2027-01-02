@@ -7,8 +7,8 @@ using Paneport.Core.Prefixes;
 namespace Paneport.Core.Saves;
 
 /// <summary>
-/// Lists what the games wrote into their own folders (docs/design/save-export.md section 9.2). It only
-/// reads, and follows no symbolic link.
+/// Lists what the games wrote into their own folders, and what of that an install or an update put aside
+/// (docs/design/save-export.md section 9.2). It only reads, and follows no symbolic link.
 /// </summary>
 public interface IWrittenFiles
 {
@@ -17,7 +17,7 @@ public interface IWrittenFiles
     /// <param name="cancellationToken">Cancels the listing, also within one title.</param>
     /// <returns>
     /// The titles of which there is something to say, by name, and after them those whose app manifest cannot be read.
-    /// The others are left out.
+    /// The others are left out. What was put aside from a title follows what is in its folder, in entries of their own.
     /// </returns>
     /// <exception cref="IOException">The titles could not be listed. Its message names no path.</exception>
     Task<IReadOnlyList<WrittenFiles>> ListWrittenAsync(TitleId? title, CancellationToken cancellationToken);
@@ -42,4 +42,10 @@ public sealed record WrittenFiles(TitleId Title, string Name, string Folder, IRe
 
     /// <summary>Gets how many files of Steam's look changed but are too large to be among the entries.</summary>
     public int LargeFilesChanged { get; init; }
+
+    /// <summary>
+    /// Gets whether <see cref="Folder"/> is not the title's folder but the one that holds what an install or an
+    /// update of Steam put aside from it.
+    /// </summary>
+    public bool IsPutAside { get; init; }
 }

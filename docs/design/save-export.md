@@ -196,9 +196,21 @@ The file manager knows already which titles there are and which files of a title
 
 The user's folder of each prefix is copied as before, whole but for the data folders of Valve's client.
 
+**What was put aside.** An install or an update moves what is not Paneport's and stands in its way to `library/.paneport/kept/steam-<appid>/<n>/` ([library-and-downloads.md](library-and-downloads.md) sections 6 and 11): a save that a new build ships under the same name, or a whole old game folder. No page shows that folder and a removal deletes it, so the list of an installed Steam title takes from it too, by the same rules, and counts larger files in the same sum. It changes nothing there. Where the title's files cannot be told apart, nothing is taken from there either.
+
+Each `<n>/` is laid out like the title's folder, so a manifest names a put-aside file when the file's path below `<n>/` is the manifest's path. Builds before this layout put a whole old game folder at `<n>/<the folder's name>/`; where no manifest names the whole path and it begins with that name, the path below the name is looked up. A single file of the old layout lies at `<n>/<name>` and needs nothing special: only files that the installed version did not name were moved then, and the rules here hold for it as for any file that was put aside by itself.
+
+A file is put aside by itself when its `<n>/` holds exactly one file, whatever folders are above it there. A larger file that a manifest names is counted when it was put aside by itself, because it differed from the file that took its place, or when no manifest that names it gives its size. A file that no manifest names is taken whatever its size when it was put aside by itself, because it is the player's. Where its `<n>/` holds several files, it is taken only up to 1 MiB, and a larger one, unless it is a program file by its name, is counted among the larger files: it may be game data of another build.
+
+The rules that leave folders and files out go by the paths below `<n>/`. `game/cache` and Valve's client are told by what stands beside them, and for that what stands at the same place in the title's folder counts too, since a single file is put aside without its neighbours.
+
+This knows only what the installed manifests and those of an unfinished update say. A file of at most 1 MiB that no such manifest names, as in an old game folder of another build, is taken like a file that the game wrote, and so is a small file of another build under a name that is still used. A title that is not installed has no manifests, and nothing of its `kept/` folder is taken until it is installed.
+
 ### 9.3 The folders
 
 Each source gets a new folder in `Documents/Saves/`, named for it and the time, is copied into the staging folder first and renamed in one step. A prefix is a source (`shared-20270102T152030Z`), and so is each title with something to copy (`My Game-20270102T152030Z`).
+
+What was put aside from a title is the folder `kept` inside the title's, with the numbers of `kept/` below it and the folders below those, such as `kept/1/data/profile.dat`. Where the game's own files in the export have that name, and for the second app of a shared install folder, it is `kept-2`, or the next free number. A title of which only something put aside is to be copied gets its folder too.
 
 A title's folder has the name that the library shows, without control characters, lone surrogates and `\ / : * ? " < > |`, without spaces and dots at its ends, and cut between two characters to at most 200 bytes of UTF-8. Where nothing of the name is left, or Windows would not take what is left with the time, as for `CON.x`, the folder is named for the title's identity (`steam-<appid>` or `local-<slug>`). Two titles of one name get a number, also within one export; names that differ only in case are one name.
 
@@ -357,11 +369,11 @@ The picture `title-export` shows a title's page after the export from its questi
 
 - Progress that a game writes over a file of its own that is larger than 1 MiB stays in the app. One that was changed before the last update and kept its size is not counted either.
 - Saves that were in an added game's folder when it came are part of what it came with, until the game writes to them. So is a file that a game copies from one of those and that keeps the old time. Each export of that one game says so.
-- A file that an update moved out of the game's folder, because Steam brought another one of its name, is not exported, and goes with the title as before.
+- What an install or update put aside goes with the title when it is removed. Only an export from before that has it.
 - Files of Steam's that no manifest names any more come along, as the file manager shares them: what a failed and then cancelled update left in the folder, and what the player or a tool renamed or copied inside it. So does a settings file that Steam tells an update to leave alone, in the form of the older version.
 - A Steam title whose app manifest cannot be read is no place of the file manager's. The export takes nothing from its folder and can name it by its app ID only, and the Files page does not show it.
 - Two Steam apps can have one install folder. When the app manifest of one of them is damaged, the export names that app and says that nothing was copied from its folder. That is not true then: its files lie in the other's folder, and there they count as files that no manifest names, whatever their size ([file-manager.md](file-manager.md) section 7).
-- An update replaces a file that the game changed when the new version gives it another content, and every file when the manifests of the installed version are missing or damaged ([library-and-downloads.md](library-and-downloads.md) section 11). Then only an export from before the update has the progress.
+- An update replaces a file that the game changed when the new version gives it another content and the manifest gives it as larger than 1 MiB, and every file when the manifests of the installed version are missing or damaged ([library-and-downloads.md](library-and-downloads.md) section 11). Then only an export from before the update has the progress.
 - A game that its own installer put on drive C, and one that saves in a folder of its own directly on drive C, are not covered. The file manager reaches them.
 - A game that unpacks or downloads data into its folder brings that into the export.
 - Valve's client is known by its program and one of its libraries in one folder. A folder of it that lies elsewhere, such as a copy of `userdata` alone, is taken as any other.

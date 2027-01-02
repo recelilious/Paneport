@@ -160,7 +160,7 @@ public sealed class SteamLibraryUpdateTests
         var tree = ReadTree(workspace.InstallFolder());
         Assert.Equal(V2().ContentOf("data\\a.pak"), tree["data/a.pak"]);
         Assert.Equal(s_save, tree["old/gone.txt"]);
-        Assert.Equal(s_save, await File.ReadAllBytesAsync(Path.Combine(workspace.Folders.KeptOf(AppId), "1", "a.pak"), Token));
+        Assert.Equal(s_save, await File.ReadAllBytesAsync(Path.Combine(workspace.Folders.KeptOf(AppId), "1", "data", "a.pak"), Token));
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public sealed class SteamLibraryUpdateTests
         await watcher.WhenAsync(state => state.IsFinished(AppId) && !state.TitleOf(AppId)!.IsUpdatePending);
 
         AssertUpdated(workspace, goneIsDeleted: true);
-        Assert.Equal(s_save, await File.ReadAllBytesAsync(Path.Combine(workspace.Folders.KeptOf(AppId), "1", "added.bin"), Token));
+        Assert.Equal(s_save, await File.ReadAllBytesAsync(Path.Combine(workspace.Folders.KeptOf(AppId), "1", "new", "added.bin"), Token));
     }
 
     [Fact]

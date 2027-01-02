@@ -96,11 +96,12 @@ internal static class InstallCommit
         SafeTree.DeleteTree(stagedFiles);
     }
 
-    // Of the files that the installed manifests name, the small ones that no longer have the content
-    // that those give: a game may have written its progress over one. A program file and
-    // steam_appid.txt never count, since a start without Steam asks for Steam's own. A larger file, a
-    // link, one that cannot be read and manifests that give no plan count as unchanged. The answer
-    // is of the file as it is when it is asked for.
+    // Of the files that the installed manifests name as small ones, those that no longer have the
+    // content that those give: a game may have written its progress over one, and the file may have
+    // grown to any size, which its length alone shows. A program file and steam_appid.txt never
+    // count, since a start without Steam asks for Steam's own. A file that the manifests give as
+    // larger, a link, one that cannot be read and manifests that give no plan count as unchanged.
+    // The answer is of the file as it is when it is asked for.
     internal static Func<string, bool> ChangedSince(string target, IReadOnlyList<DepotManifestData> installed)
     {
         ArgumentException.ThrowIfNullOrEmpty(target);
@@ -116,9 +117,12 @@ internal static class InstallCommit
             return static _ => false;
         }
 
-        var files = plan.Files
-            .Where(file => file.Size <= FileManager.SmallFileBytes && !uncovered.Contains(file.Path))
-            .ToDictionary(file => PlaceRules.Key(file.Path), StringComparer.Ordinal);
+        var files = new Dictionary<string, PlannedFile>(StringComparer.Ordinal);
+        foreach (var file in plan.Files.Where(file => file.Size <= FileManager.SmallFileBytes && !uncovered.Contains(file.Path)))
+        {
+            files[PlaceRules.Key(file.Path)] = file;
+        }
+
         var buffer = new byte[FileManager.SmallFileBytes];
         return relative =>
         {
@@ -129,12 +133,10 @@ internal static class InstallCommit
 
             try
             {
-                var path = InstallPath.Combine(target, relative);
                 var bytes = 0L;
-                return new FileInfo(path).Length <= FileManager.SmallFileBytes
-                    && ProgramFilesCheck.CompareContent(target, relative, file, plan, buffer, ref bytes, CancellationToken.None)
+                return ProgramFilesCheck.CompareContent(target, relative, file, plan, buffer, ref bytes, CancellationToken.None)
                         == ProgramFilesVerdict.Changed
-                    && !FolderClassifier.StartsAsProgram(path);
+                    && !FolderClassifier.StartsAsProgram(InstallPath.Combine(target, relative));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

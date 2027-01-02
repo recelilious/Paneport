@@ -38,7 +38,7 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
                 throw new RunFailure(DownloadStopReason.Other, DownloadTexts.FolderTaken);
             }
 
-            InstallCommit.MoveInstall(staged, target, env.FolderIsLeftover(record.AppId, record.InstallFolder), Keep());
+            InstallCommit.MoveInstall(staged, target, env.FolderIsLeftover(record.AppId, record.InstallFolder), Keep(target));
         }
         else if (!applyDone)
         {
@@ -48,7 +48,7 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
                 target,
                 plan.Deletions,
                 old is null ? null : plan.IsInstalledFile,
-                Keep(),
+                Keep(target),
                 old is null ? null : InstallCommit.ChangedSince(target, old.Manifests));
         }
 
@@ -66,7 +66,7 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         folder.Delete();
     }
 
-    private KeepAside Keep() => new(env.Folders.KeptOf(record.AppId), env.Log);
+    private KeepAside Keep(string target) => new(env.Folders.KeptOf(record.AppId), target, env.Log);
 
     // What Steam said of the build, beside its manifests (section 6). It comes before the app
     // manifest, so that an installed title of this version has it.

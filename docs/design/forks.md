@@ -140,6 +140,19 @@ The toolchain that goes with them is llvm-mingw 20261104, with LLVM 23.1.5 (sect
 | `23c46b73` | vkd3d: Negate a bool as an int. |
 | `d7f6ce51` | d3dx10: Copy whole levels, and filter in less time. |
 
+**The DXMT fork for what Wine's tests found (S8.4.15).** Two commits on `paneport/S8.4.15`, on `c6cdae2`, change ten files, 137 lines added and 17 removed; what they do, [graphics-dxmt.md](graphics-dxmt.md) section 4 says. The pointer `external/Paneport-dxmt` moves to `503ac7e`, the branch's tip.
+
+| Commit | Subject |
+|---|---|
+| `682f030` | fix(d3d11): refuse the textures and views that Metal cannot make |
+| `503ac7e` | fix: draw as Direct3D does in three places that differed |
+
+**The Wine fork for the files that a shader includes (S8.4.16).** One commit on `paneport/S8.4.16`, on `d7f6ce51`, changes three files, 24 lines added and 5 removed; why, [graphics-dxmt.md](graphics-dxmt.md) section 7 says. The pointer `external/Paneport-wine` moves to `520d37b1`, the branch's tip.
+
+| Commit | Subject |
+|---|---|
+| `520d37b1` | d3dcompiler: Find more includes, and end a source at its zero. |
+
 ## 4. Branches, pointers and rebases
 
 ### 4.1 Branches in a fork

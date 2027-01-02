@@ -1575,7 +1575,7 @@ fi
 # modules that their three ways load do not fit pool mode's image region with their debug sections.
 #
 # So do the cases of d3d11_draws.exe and d3d11_load.exe, which draw as a 2D game does, those of
-# d3d11_scenes.exe, d3d11_compute.exe, d3d11_stages.exe, d3d11_edges.exe, d3d11_rules.exe,
+# d3d11_scenes.exe, d3d11_compute.exe, d3d11_stages.exe, d3d11_edges.exe, d3d11_refusals.exe, d3d11_rules.exe,
 # d3d10_stream.exe and swap_chains.exe, which draw as the engine of a 3D game does, those of
 # d3d10_draws.exe and direct2d.exe, which draw with Direct3D 10 and Direct2D, and
 # d3d11_triangle_old_swap_chain, for the reason of the Direct3D cases above. So do the cases of
@@ -1611,7 +1611,7 @@ runs_from_app() {
             d3d11_scenes | d3d11_scenes_linear | d3d11_scenes_msaa | \
             d3d11_compute | d3d11_compute_refused | \
             d3d11_stages | d3d11_stages_gaps | d3d11_layers_pass | d3d10_stream | \
-            d3d11_edges | d3d11_edges_checked | \
+            d3d11_edges | d3d11_edges_checked | d3d11_refusals | \
             d3d11_rules | d3d11_rules_ask | d3d11_rules_bias_checked | \
             d3dx_textures | x86_d3dx_textures | \
             d3d10_draws | d3d10_block | d3d10_gaps | d3d10_window | \
@@ -1628,7 +1628,7 @@ runs_from_app() {
             x86_d3d11_compute | x86_d3d11_compute_refused | \
             x86_d3d10_draws | x86_d3d10_block | x86_d3d10_gaps | x86_d3d10_window | \
             x86_direct2d | x86_direct2d_text | x86_direct2d_gaps | \
-            x86_d3d11_stages | x86_d3d11_edges | x86_d3d11_rules | x86_d3d11_rules_bias_checked | \
+            x86_d3d11_stages | x86_d3d11_edges | x86_d3d11_refusals | x86_d3d11_rules | x86_d3d11_rules_bias_checked | \
             x86_swap_chains | x86_swap_chains_borderless | x86_swap_chains_fullscreen | \
             x86_smoke | x86_small_window | x86_text_directwrite | x86_text_gdi | \
             gamecheck_*) return 0 ;;
@@ -1854,7 +1854,7 @@ show_case_details() {
                 engine_addresses | constant_rows) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 d3d11_load* | x86_d3d11_load*) sed -n -E '/ (us|ms)$/s/^load: /    load: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
-                d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | d3d11_rules* | x86_d3d11_rules* | d3dx_textures* | x86_d3dx_textures* | d3d11_layers_pass | d3d10_* | x86_d3d10_* | direct2d* | x86_direct2d* | swap_chains* | dxgi_calls* | x86_dxgi_calls*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+                d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | d3d11_rules* | x86_d3d11_rules* | d3d11_refusals | x86_d3d11_refusals | d3dx_textures* | x86_d3dx_textures* | d3d11_layers_pass | d3d10_* | x86_d3d10_* | direct2d* | x86_direct2d* | swap_chains* | dxgi_calls* | x86_dxgi_calls*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 region_* | x86_region_*) sed -n 's/^region: /    region: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
             esac
             ;;

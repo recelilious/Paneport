@@ -1,0 +1,19 @@
+= refusals: an x86-64 build
+= refusals: refused-textures: running
+~ info: refusals: refused-textures: all levels with four samples: 0x[0-9A-F]{8}
+= refusals: refused-textures: pass
+= refusals: refused-views: running
+= refusals: refused-views: pass
+= refusals: target-without-alpha: running
+= refusals: target-without-alpha: pass
+= refusals: empty-sampler: running
+= refusals: empty-sampler: pass
+= refusals: mips-without-flag: running
+= info: refusals: mips-without-flag: the integer texture with the flag: 0x00000000
+= info: refusals: mips-without-flag: the levels of the integer texture: kept
+= refusals: mips-without-flag: pass
+= refusals: refused-samples: running
+~ info: refusals: refused-samples: a count that the device lacks: [0-9]+
+~ info: refusals: refused-samples: a swap chain with 0 samples: 0x[0-9A-F]{8}
+= refusals: refused-samples: pass
+= result: pass

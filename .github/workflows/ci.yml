@@ -693,6 +693,96 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The Vulkan test alone: Mesa's driver KosmicKrisp as two frameworks for iOS, with and without its
+  # asserts (eng/mac/build-kosmickrisp.sh), which the device test flavor bundles. It waits for no
+  # other job and no other job but ios needs it. This job never reaches main.
+  vulkan:
+    if: github.event_name == 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 100
+    concurrency:
+      group: vulkan-${{ github.event.pull_request.number || github.sha }}
+      cancel-in-progress: false
+    outputs:
+      artifact: ${{ steps.artifact.outputs.name }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the SDK that global.json pins
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
+        run: eng/mac/select-xcode.sh
+
+      # The keys of C-0011 section 4, computed by eng/mac/cache-keys.sh, whose comment says what
+      # each follows; the runtime and ios jobs compute the same keys with it, to restore what this
+      # job saved or found.
+      - name: Compute the cache keys (eng/mac/cache-keys.sh)
+        id: keys
+        run: |
+          set -o pipefail
+          eng/mac/cache-keys.sh | tee -a "$GITHUB_OUTPUT"
+
+      # Only an exact key restores anything, so that a stale build is never used.
+      - name: Restore the build tools of the forks from the cache
+        id: tools-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/paneport-tools
+          key: ${{ steps.keys.outputs.tools }}
+
+      # It checks the SDK and Xcode against their pins, installs what the cache did not bring of
+      # CMake, Python, llvm-mingw, Meson, Ninja and GNU Bison, and checks them against their
+      # pins. llvm-mingw stays off the PATH, in LLVM_MINGW.
+      - name: Check the toolchain and install the fork tools (eng/mac/bootstrap.sh --forks)
+        id: tools
+        run: eng/mac/bootstrap.sh --forks
+
+      - name: Save the build tools of the forks to the cache
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' && steps.tools-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/paneport-tools
+          key: ${{ steps.keys.outputs.tools }}
+
+      - name: Restore KosmicKrisp from the cache
+        id: kosmickrisp-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/kosmickrisp
+          key: ${{ steps.keys.outputs.kosmickrisp }}
+
+      - name: Build KosmicKrisp for iOS (eng/mac/build-kosmickrisp.sh)
+        id: kosmickrisp
+        if: ${{ !cancelled() && steps.kosmickrisp-cache.outputs.cache-hit != 'true' }}
+        run: eng/mac/build-kosmickrisp.sh --platform ios
+
+      - name: Save KosmicKrisp to the cache
+        if: ${{ !cancelled() && steps.kosmickrisp.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/kosmickrisp
+          key: ${{ steps.keys.outputs.kosmickrisp }}
+
+      - name: Name the artifact of KosmicKrisp
+        id: artifact
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: echo "name=kosmickrisp-$HEAD_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload KosmicKrisp for the ios job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: build/kosmickrisp
+          if-no-files-found: error
+          retention-days: 7
+
   # The runtime tests (C-0011 sections 1 and 4): our own Win32 test programs of tests/win32,
   # run under the Wine and FEX forks on the macOS harness (docs/design/runtime-macos-harness.md).
   # Plan decision D14: it runs for every pull request and every push to main, and a merge
@@ -1342,7 +1432,7 @@ jobs:
     # its artifact. So this job waits for it, and runs beside the runtime job, which tests the same
     # builds: a package of a run in which that job failed is not for a device (C-0011 section 4).
     # A run in which the builds job does not run, or fails, skips this one too.
-    needs: builds
+    needs: [builds, vulkan]
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
@@ -1492,6 +1582,15 @@ jobs:
       - name: Fetch the Wine fork's entry header (eng/fetch-wine-header.sh)
         if: ${{ !cancelled() }}
         run: eng/fetch-wine-header.sh
+
+      # Before the host frameworks: the test build of the host takes the Vulkan headers and the
+      # shaders of the probe from this folder, and the device test flavor the two frameworks.
+      - name: Download KosmicKrisp (the vulkan job's)
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ needs.vulkan.outputs.artifact }}
+          path: build/kosmickrisp
 
       # S1.2.10: paneport_host.framework from both iOS presets, the one that the main app embeds
       # and the one with the test exports that the device test flavor embeds (M1.3).

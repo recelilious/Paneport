@@ -245,6 +245,7 @@ internal static class Rules
     public const string TestProgramInMain = "test-program-in-main";
     public const string TestProgramList = "test-program-list";
     public const string TestProgramContent = "test-program-content";
+    public const string TestFrameworkInMain = "test-framework-in-main";
     public const string TemplateHostPath = "template-host-path";
     public const string TemplateHostName = "template-host-name";
     public const string TemplateUser = "template-user";
@@ -294,6 +295,9 @@ internal sealed class BundleReport(List<Finding> findings, List<Component> compo
 internal sealed class Layout
 {
     public required IReadOnlyList<FrameworkRule> Frameworks { get; init; }
+
+    // Names of frameworks that only the device test flavor may hold.
+    public IReadOnlyList<string> TestFlavorFrameworks { get; init; } = [];
 
     public required IReadOnlyList<PeFolderRule> PeFolders { get; init; }
 
@@ -399,9 +403,14 @@ internal sealed class Layout
             }
         }
 
+        var testFlavorFrameworks = root.TryGetProperty("testFlavorFrameworks", out _)
+            ? Texts(root, "testFlavorFrameworks", source)
+            : [];
+
         return new Layout
         {
             Frameworks = frameworks,
+            TestFlavorFrameworks = testFlavorFrameworks,
             PeFolders = peFolders,
             RequiredFiles = requiredFiles,
             TestPrograms = testPrograms,
@@ -813,7 +822,7 @@ internal static class Checker
         var byPath = entries.ToDictionary(entry => entry.Path, StringComparer.OrdinalIgnoreCase);
 
         CheckExcluded(entries, layout, findings);
-        CheckFrameworks(entries, byPath, layout, findings);
+        CheckFrameworks(entries, byPath, flavor, layout, findings);
         CheckImages(entries, flavor, layout, findings);
         CheckPeFolders(entries, byPath, flavor, layout, findings);
         CheckRequiredFiles(byPath, layout, findings);
@@ -897,8 +906,8 @@ internal static class Checker
         }
     }
 
-    private static void CheckFrameworks(List<Entry> entries, Dictionary<string, Entry> byPath, Layout layout,
-        List<Finding> findings)
+    private static void CheckFrameworks(List<Entry> entries, Dictionary<string, Entry> byPath, Flavor flavor,
+        Layout layout, List<Finding> findings)
     {
         foreach (var entry in entries.Where(entry => entry.IsDirectory
             && entry.Name.EndsWith(".framework", StringComparison.OrdinalIgnoreCase)
@@ -906,6 +915,16 @@ internal static class Checker
             && !entry.Parent.EndsWith(".framework", StringComparison.OrdinalIgnoreCase)))
         {
             findings.Add(new Finding(entry.Path, Rules.FrameworkLocation, "a framework belongs in Frameworks/"));
+        }
+
+        if (flavor == Flavor.Main)
+        {
+            foreach (var entry in entries.Where(entry => entry.IsDirectory
+                && layout.TestFlavorFrameworks.Contains(entry.Name, StringComparer.OrdinalIgnoreCase)))
+            {
+                findings.Add(new Finding(entry.Path, Rules.TestFrameworkInMain,
+                    "only the device test flavor may hold this framework"));
+            }
         }
 
         foreach (var rule in layout.Frameworks.Where(rule => rule.Required))
@@ -1667,6 +1686,7 @@ internal static class SelfTest
         {
           "version": 1,
           "frameworks": [{ "name": "paneport_host.framework", "required": true }],
+          "testFlavorFrameworks": ["probe_only.framework"],
           "peFolders": [
             { "path": "wine/aarch64-windows", "machines": ["0xAA64"], "required": true, "requiredModules": ["ntdll.dll"] },
             { "path": "wine/arm64ec-windows", "machines": ["0x8664", "0xAA64"], "required": true, "requiredModules": ["ntdll.dll"] },
@@ -1767,6 +1787,11 @@ internal static class SelfTest
             app => Put(app, "Plugins/Other.framework/Other", MachO(Images.CpuArm64, BuildVersion(2))),
             ("Plugins/Other.framework", Rules.FrameworkLocation),
             ("Plugins/Other.framework/Other", Rules.MachOLocation));
+        addCase("a test flavor framework in the main app fails", Flavor.Main,
+            app => Put(app, "Frameworks/probe_only.framework/probe_only", MachO(Images.CpuArm64, BuildVersion(2))),
+            ("Frameworks/probe_only.framework", Rules.TestFrameworkInMain));
+        addCase("the device test flavor may hold its frameworks", Flavor.Test,
+            app => Put(app, "Frameworks/probe_only.framework/probe_only", MachO(Images.CpuArm64, BuildVersion(2))));
         addCase("a missing required PE module fails", Flavor.Main,
             app => File.Delete(P(app, "wine/aarch64-windows/ntdll.dll")),
             ("wine/aarch64-windows/ntdll.dll", Rules.MissingModule),

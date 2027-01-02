@@ -841,6 +841,33 @@ PP_EXPORT pp_status_t pp_test_steam_take_token(uint8_t *buffer, uint32_t capacit
  */
 PP_EXPORT pp_status_t pp_test_steam_token_is_zeroed(uint8_t *zeroed);
 
+/** The flag of pp_test_vulkan_probe(): read memory through imported pages, not a plain map. */
+#define PP_TEST_VULKAN_NO_PLAIN_MAP 1U
+
+/** The flag of pp_test_vulkan_probe(): start the row with a new device of the driver. */
+#define PP_TEST_VULKAN_NEW_DEVICE 2U
+
+/**
+ * Runs one row of the Vulkan probe (host/vulkan/vulkan_probe.h), for the device test flavor: does
+ * KosmicKrisp run on the phone? Writes one line that starts with PASS, FAIL or SKIP; a row that
+ * found a problem still returns PP_OK. It is not in a numbered version of the host's interface:
+ * the branch that has it is never merged.
+ *
+ * Thread rule: [any], one call at a time; a row may block for minutes. Memory: none.
+ *
+ * @param library The path of the driver's library, used by the rows from K0 on; may be NULL for
+ *                M1 to M3.
+ * @param messages A file to which descriptor 2 appends while the row runs, or NULL.
+ * @param row 1 to 3 for M1 to M3, 10 to 21 for K0 to K11.
+ * @param flags A combination of the PP_TEST_VULKAN_ flags.
+ * @param text Receives the line, UTF-8 and NUL-terminated, cut to text_size.
+ * @param text_size The size of text in bytes: at least 64.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for another row, a NULL text, a NULL library from K0 on or
+ *         a text_size below 64; PP_E_BUSY while another row runs.
+ */
+PP_EXPORT pp_status_t pp_test_vulkan_probe(const char *library, const char *messages, uint32_t row,
+                                           uint32_t flags, char *text, uint32_t text_size);
+
 PP_EXTERN_C_END
 
 #endif /* PP_TESTING_H */

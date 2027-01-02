@@ -13,6 +13,9 @@ public static unsafe class HostTestExports
     // The size of the buffer that the layout suite writes its text into: 4096 bytes, the NUL included.
     private const uint LayoutSuiteTextSize = 4096;
 
+    // The size of the buffer for a row of the Vulkan probe: 4096 bytes, the NUL included.
+    private const uint VulkanProbeTextSize = 4096;
+
     /// <summary>
     /// Reads the size and member offsets of every struct of the interface, as the host was
     /// compiled (<c>pp_test_get_layout_table</c>, C-0005 section 5). Any thread.
@@ -459,6 +462,28 @@ public static unsafe class HostTestExports
         fixed (byte* text = buffer)
         {
             HostCalls.Check(NativeMethods.TestJitLayoutSuite(probe, text, LayoutSuiteTextSize));
+        }
+
+        var length = Array.IndexOf(buffer, (byte)0);
+        return System.Text.Encoding.UTF8.GetString(buffer, 0, length < 0 ? buffer.Length : length);
+    }
+
+    /// <summary>
+    /// Runs one row of the Vulkan probe (<c>pp_test_vulkan_probe</c>, not in a numbered version): 1 to 3
+    /// for M1 to M3, 10 to 21 for K0 to K11. A row may block for minutes: never call it on the UI thread.
+    /// </summary>
+    /// <param name="library">The path of the driver's library, used from K0 on.</param>
+    /// <param name="messages">A file to which descriptor 2 appends while the row runs, or null.</param>
+    /// <param name="row">The row.</param>
+    /// <param name="flags">1: read memory through imported pages, no plain map. 2: start with a new device.</param>
+    /// <returns>One line that starts with PASS, FAIL or SKIP.</returns>
+    public static string RunVulkanProbe(string library, string? messages, uint row, uint flags)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        var buffer = new byte[VulkanProbeTextSize];
+        fixed (byte* text = buffer)
+        {
+            HostCalls.Check(NativeMethods.TestVulkanProbe(library, messages, row, flags, text, VulkanProbeTextSize));
         }
 
         var length = Array.IndexOf(buffer, (byte)0);

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using CoreGraphics;
 using Paneport.Core.Logging;
 using Paneport.Core.Receiving;
 using Paneport.Core.Texts;

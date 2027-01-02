@@ -44,6 +44,9 @@ internal sealed class GameMenuRow : UIStackView
         _detail.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
         AddArrangedSubview(new UIStackView([_name, _detail]) { Axis = UILayoutConstraintAxis.Vertical });
         AddArrangedSubview(_control);
+
+        // VoiceOver hears the name once: the control says it, all but a choice, whose segments do not.
+        _name.IsAccessibilityElement = _control is ChoiceView;
         HeightAnchor.ConstraintGreaterThanOrEqualTo(least).Active = true;
         Arrange();
         _follower.Start(row);

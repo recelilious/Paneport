@@ -10,6 +10,11 @@ namespace Paneport.Core.Receiving;
 /// <summary>What a <see cref="Transfer"/> needs.</summary>
 internal sealed class TransferOptions
 {
+    /// <summary>
+    /// How much of what was written last is taken again where nothing else is said.
+    /// </summary>
+    public const long DefaultTakenAgain = 256L * 1024 * 1024;
+
     /// <summary>Gets the app container's root folder.</summary>
     public required string ContainerRoot { get; init; }
 
@@ -29,5 +34,5 @@ internal sealed class TransferOptions
     public required ILog Log { get; init; }
 
     /// <summary>Gets how much of what was written last is taken again in the next run of the app.</summary>
-    public long TakenAgain { get; init; } = 256L * 1024 * 1024;
+    public long TakenAgain { get; init; } = DefaultTakenAgain;
 }

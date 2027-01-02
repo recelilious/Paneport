@@ -158,8 +158,12 @@ function draw() {
   find("done").hidden = view !== "done";
   line("note", note ?? "");
   line("reading", reading === null ? "" : text("readingFolder", { count: reading }));
+  // A zip is chosen with another button than a folder, so the sentence says which it was.
+  const unfinished = answer.zip
+    ? text("unfinishedZip", { name: answer.name, ...amounts })
+    : text("unfinished", { name: answer.name, ...amounts });
   line("unfinished", view === "choose" && answer.name && note !== text("otherFolder", { name: answer.name })
-    ? text("unfinished", { name: answer.name, ...amounts })
+    ? unfinished
     : "");
   line("name", answer.name ?? "");
   find("bar").value = answer.total > 0 ? (answer.have ?? 0) / answer.total : 0;

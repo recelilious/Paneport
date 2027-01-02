@@ -26,5 +26,9 @@ internal enum ReceiveServerState
 /// <param name="Code">The code that a computer has to type.</param>
 /// <param name="LastHeard">TimeProvider timestamp of the last bytes from the connected browser, or 0.</param>
 /// <param name="HasToldDone">Whether an answer with the step done went out whole since the last list.</param>
+/// <param name="HasList">
+/// Whether the last list of this session was taken. A transfer that still awaits parts is not under
+/// way without it.
+/// </param>
 internal sealed record ReceiveServerStatus(
-    ReceiveServerState State, string? Address, string Code, long LastHeard, bool HasToldDone);
+    ReceiveServerState State, string? Address, string Code, long LastHeard, bool HasToldDone, bool HasList);

@@ -55,6 +55,7 @@ internal static class ReceivePage
             ["readingFolder"] = ReceivePageTexts.ReadingFolder,
             ["unreadable"] = ReceivePageTexts.Unreadable,
             ["unfinished"] = ReceivePageTexts.Unfinished,
+            ["unfinishedZip"] = ReceivePageTexts.UnfinishedZip,
             ["sending"] = ReceivePageTexts.Sending,
             ["answerOnPhone"] = ReceivePageTexts.AnswerOnPhone,
             ["kept"] = ReceivePageTexts.Kept,

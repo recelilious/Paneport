@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Receiving;
 using Paneport.Core.Sessions;
 
 namespace Paneport.Core.ViewModels;
@@ -57,6 +59,19 @@ public sealed partial class ImportViewModel : PageViewModel
 
     /// <summary>Gets whether no folder waits in the Import folder.</summary>
     public bool HasNoFolders => Folders.Count == 0;
+
+    /// <summary>Gets whether this build can receive from a computer.</summary>
+    public bool CanReceive => _games.FileReceiver is not null;
+
+    /// <summary>
+    /// Gets the line about an unfinished transfer from a computer, or an empty text.
+    /// </summary>
+    [ObservableProperty]
+    public partial string UnfinishedText { get; private set; } = string.Empty;
+
+    /// <summary>Gets the page that receives from a computer while it is open, or null.</summary>
+    [ObservableProperty]
+    public partial ReceiveViewModel? Receiving { get; private set; }
 
     /// <summary>Gets whether a folder was chosen and read.</summary>
     [ObservableProperty]
@@ -121,15 +136,26 @@ public sealed partial class ImportViewModel : PageViewModel
         && !string.IsNullOrWhiteSpace(Name);
 
     /// <inheritdoc/>
-    protected override Task OnLoadAsync(CancellationToken cancellationToken)
+    protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
         ListFolders();
-        return Task.CompletedTask;
+        if (_games.FileReceiver is not { } receiver)
+        {
+            return;
+        }
+
+        await receiver.RecoverAsync().WaitAsync(cancellationToken);
+
+        // That can have moved a folder which was complete into the Import folder.
+        ListFolders();
+        ShowUnfinished();
     }
 
     /// <inheritdoc/>
     protected override void OnHidden()
     {
+        CloseReceiving();
+
         // A copy that still runs keeps the chosen folder until it ends.
         if (!IsBusy)
         {
@@ -153,6 +179,35 @@ public sealed partial class ImportViewModel : PageViewModel
         Release();
         _picked = picked;
         await ReadAsync(picked.Path, cancellationToken);
+    }
+
+    [RelayCommand]
+    private void Receive()
+    {
+        if (_games.FileReceiver is not { } receiver || Receiving is not null || IsBusy)
+        {
+            return;
+        }
+
+        var receiving = new ReceiveViewModel(receiver, Log);
+        receiving.PropertyChanged += OnReceivingChanged;
+        Receiving = receiving;
+        receiving.NotifyShown();
+    }
+
+    [RelayCommand]
+    private void CloseReceiving()
+    {
+        if (Receiving is not { } receiving)
+        {
+            return;
+        }
+
+        receiving.PropertyChanged -= OnReceivingChanged;
+        receiving.NotifyHidden();
+        Receiving = null;
+        ShowUnfinished();
+        _ = ShowUnfinishedAfterAsync(receiving.Closing);
     }
 
     [RelayCommand]
@@ -278,6 +333,45 @@ public sealed partial class ImportViewModel : PageViewModel
             IsBusy = false;
             ImportCommand.NotifyCanExecuteChanged();
         }
+    }
+
+    // A folder that arrived goes on as one that the player chose.
+    private void OnReceivingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ReceiveViewModel.Arrived) && Receiving?.Arrived is { } folder)
+        {
+            CloseReceiving();
+            ListFolders();
+            _ = ChooseArrivedAsync(folder);
+        }
+    }
+
+    private async Task ChooseArrivedAsync(ImportFolderViewModel folder)
+    {
+        try
+        {
+            await ChooseCommand.ExecuteAsync(folder);
+        }
+        catch (Exception exception)
+        {
+            var failed = $"Reading what arrived failed with {exception.GetType().Name}.";
+            Log.Write(LogLevel.Warning, nameof(ImportViewModel), failed);
+        }
+    }
+
+    private void ShowUnfinished()
+    {
+        var status = _games.FileReceiver?.Transfer.Status;
+        UnfinishedText = status is { Name: { } name } && status.Step != TransferStep.Done
+            ? ReceiveTexts.RowUnfinished(name, LibraryText.Size(status.Have), LibraryText.Size(status.Total))
+            : string.Empty;
+    }
+
+    // What was still written while the server closed counts too.
+    private async Task ShowUnfinishedAfterAsync(Task closing)
+    {
+        await closing;
+        ShowUnfinished();
     }
 
     private void ListFolders()

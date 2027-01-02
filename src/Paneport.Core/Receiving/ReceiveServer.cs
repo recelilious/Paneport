@@ -62,6 +62,7 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
     private bool _exhausted;
     private long _lastHeard;
     private bool _hasToldDone;
+    private bool _hasList;
     private volatile ReceiveServerStatus _status;
 
     /// <summary>Creates a server that listens nowhere yet.</summary>
@@ -82,7 +83,7 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
         _time = time;
         _log = log;
         _ports = ports ?? [.. Enumerable.Range(8080, 10)];
-        _status = new ReceiveServerStatus(ReceiveServerState.Closed, null, _session.Code, 0, false);
+        _status = new ReceiveServerStatus(ReceiveServerState.Closed, null, _session.Code, 0, false, false);
     }
 
     internal ReceiveServerStatus Status => _status;
@@ -222,6 +223,10 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
         _codes++;
         _exhausted = false;
         _lastHeard = 0;
+
+        // What the session before was told or has sent says nothing of the next one.
+        _hasToldDone = false;
+        _hasList = false;
         _work?.Cancel();
         _work = null;
     }
@@ -295,7 +300,7 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
             : _session.IsConnected ? ReceiveServerState.Connected
             : ReceiveServerState.Waiting;
         var address = open is null ? null : "http://" + open.Host;
-        _status = new ReceiveServerStatus(state, address, _session.Code, _lastHeard, _hasToldDone);
+        _status = new ReceiveServerStatus(state, address, _session.Code, _lastHeard, _hasToldDone, _hasList);
     }
 
     // Counted, not written one by one: a stranger could fill the log.

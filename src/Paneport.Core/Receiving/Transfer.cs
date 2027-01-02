@@ -219,6 +219,19 @@ internal sealed partial class Transfer : ITransfer, IDisposable
         }
     }
 
+    // For the end of the app: waits for the work that is at the disk now, which Dispose must not
+    // overtake.
+    internal async Task SettleAsync()
+    {
+        if (_recovery.IsValueCreated)
+        {
+            await _recovery.Value.ConfigureAwait(false);
+        }
+
+        await _gate.WaitAsync().ConfigureAwait(false);
+        _ = _gate.Release();
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {

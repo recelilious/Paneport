@@ -1,0 +1,676 @@
+// SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Net;
+using System.Net.Sockets;
+using Paneport.Core.Receiving;
+using Paneport.Core.Sessions;
+using Paneport.Core.ViewModels;
+using Xunit;
+
+namespace Paneport.Core.Tests.Receiving;
+
+/// <summary>
+/// The app's page that receives from a computer, over the real server and transfer.
+/// </summary>
+public sealed class ReceiveViewModelTests : IAsyncLifetime
+{
+    private readonly ReceiverRig _rig = new();
+    private readonly List<PageSender> _senders = [];
+    private readonly List<ReceiveViewModel> _pages = [];
+    private FileReceiver _phone = null!;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private TransferWorkspace Workspace => _rig.Workspace;
+
+    private ReceiveServerStatus Server => _phone.Server.Status;
+
+    public ValueTask InitializeAsync()
+    {
+        _phone = _rig.Create();
+        return ValueTask.CompletedTask;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var page in _pages)
+        {
+            Hide(page);
+        }
+
+        _senders.ForEach(sender => sender.Dispose());
+        await _rig.DisposeAsync();
+    }
+
+    [Fact]
+    public void ItShowsTheAddressAndTheCodeOnceThePhoneListens()
+    {
+        var page = new ReceiveViewModel(_phone, Workspace.Log);
+        Assert.Equal((ReceiveStep.Opening, ReceiveTexts.Opening), (page.Step, page.Text));
+
+        page = Show();
+
+        Assert.Equal((ReceiveStep.Waiting, ReceiveTexts.Waiting), (page.Step, page.Text));
+        Assert.Equal((Server.Address, Server.Code), (page.Address, page.Code));
+        Assert.StartsWith($"http://{ReceiverRig.Own.Address}:", page.Address, StringComparison.Ordinal);
+        Assert.Equal((ReceiveTexts.SameNetwork, ReceiveTexts.Help), (page.Note, page.Help));
+        Assert.Equal((null, null, string.Empty), (page.MainButton, page.SecondButton, page.LeaveQuestion));
+        Assert.Equal((string.Empty, string.Empty), (page.UnfinishedText, page.DeleteQuestion));
+    }
+
+    [Fact]
+    public async Task AComputerConnectsAndSendsAndTheSheetGoesOnOnceItHeardThatAllArrived()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        Tick();
+        Assert.Equal((ReceiveStep.Connected, ReceiveTexts.Connected), (page.Step, page.Text));
+        Assert.Equal((ReceiveTexts.NewCode, null), (page.MainButton!.Text, page.SecondButton));
+        Assert.Equal((string.Empty, string.Empty, string.Empty), (page.Address, page.Code, page.Help));
+
+        var answer = await computer.ListAsync(sent);
+        answer = await computer.NextAsync(sent, answer, 100_000);
+        Tick();
+
+        Assert.Equal((ReceiveStep.Receiving, "Orchard"), (page.Step, page.Name));
+        Assert.Equal(ReceiveTexts.Receiving, page.Text);
+        Assert.Equal((0.1, "100.0 KB of 1.0 MB"), (page.Progress, page.ProgressText));
+        Assert.Equal(ReceiveTexts.LeaveQuestion, page.LeaveQuestion);
+        Assert.Null(page.Arrived);
+
+        _ = await computer.FinishAsync(sent, answer);
+        await ReceiverRig.UntilAsync(() => Server.HasToldDone);
+        Tick();
+
+        Assert.Equal("Orchard", page.Arrived!.Name);
+        Assert.Equal(Path.Combine(Workspace.Imported, "Orchard"), page.Arrived.Path);
+        Assert.Equal((ReceiveStep.Receiving, 1.0, string.Empty), (page.Step, page.Progress, page.LeaveQuestion));
+        Workspace.AssertArrived(sent);
+    }
+
+    [Fact]
+    public async Task ABrowserThatIsNotToldThatAllArrivedIsWaitedForFiveSeconds()
+    {
+        var sent = new Sent("Orchard", [Sent.File("game.exe", 100), Sent.File("data/a.bin", 1_000)]);
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 600);
+
+        // A list without the second file is all there, once what does not belong to it is thrown
+        // away.
+        var shorter = new Sent("Orchard", [sent.Files[0]]);
+        var asking = await computer.ListAsync(shorter);
+        Assert.Equal("asking", asking.Step);
+        await _phone.Transfer.AnswerAsync(sendAgain: true);
+        Tick();
+        Assert.Equal((ReceiveStep.Receiving, ReceiveTexts.Arrived, null), (page.Step, page.Text, page.Arrived));
+
+        Tick(TimeSpan.FromSeconds(3));
+        Assert.Null(page.Arrived);
+        Tick(TimeSpan.FromSeconds(2));
+
+        Assert.Equal("Orchard", page.Arrived!.Name);
+    }
+
+    [Fact]
+    public async Task AComputerThatIsNotHeardForTenSecondsIsCutOffUntilItIsHeardAgain()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 100_000);
+
+        Tick(TimeSpan.FromSeconds(10));
+        Assert.Equal(ReceiveStep.Receiving, page.Step);
+        Tick(TimeSpan.FromSeconds(1));
+
+        Assert.Equal((ReceiveStep.CutOff, ReceiveTexts.CutOff, "Orchard"), (page.Step, page.Text, page.Name));
+        Assert.Equal(("100.0 KB of 1.0 MB", ReceiveTexts.NewCode), (page.ProgressText, page.MainButton!.Text));
+        Assert.Equal(ReceiveTexts.LeaveQuestion, page.LeaveQuestion);
+
+        _ = await computer.StateAsync();
+        Tick();
+        Assert.Equal(ReceiveStep.Receiving, page.Step);
+    }
+
+    [Fact]
+    public async Task TheTimeForTheRestFollowsTheSpeed()
+    {
+        var sent = new Sent("Orchard", [Sent.File("game.exe", 10_000_000)]);
+        var page = Show();
+        var computer = await ConnectAsync();
+        var answer = await computer.ListAsync(sent);
+        Tick();
+        Assert.Equal("0 B of 10.0 MB", page.ProgressText);
+
+        answer = await computer.NextAsync(sent, answer, 10_000);
+        Tick();
+        Assert.Equal("10.0 KB of 10.0 MB, 17 minutes left", page.ProgressText);
+
+        _ = await computer.NextAsync(sent, answer, 1_000_000);
+        Tick();
+        Assert.EndsWith(", Less than a minute left", page.ProgressText, StringComparison.Ordinal);
+    }
+
+    // A transfer still awaits its parts after the session that began it has ended.
+    [Fact]
+    public async Task AfterANewCodeTheListOfBeforeIsUnfinishedAndNotUnderWay()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 100_000);
+        Tick();
+        var code = Server.Code;
+
+        Tick(TimeSpan.FromSeconds(11));
+        Press(page.MainButton!);
+
+        Assert.NotEqual(code, Server.Code);
+        var unfinished = ReceiveTexts.Unfinished(false, "Orchard");
+        Assert.Equal((ReceiveStep.Waiting, unfinished), (page.Step, page.UnfinishedText));
+        Assert.Equal(ReceiveTexts.DeleteQuestion("Orchard", "100.0 KB"), page.DeleteQuestion);
+        Assert.True(page.SecondButton!.IsDestructive);
+        Assert.Equal(string.Empty, page.LeaveQuestion);
+
+        _ = await ConnectAsync();
+        Tick();
+        Assert.Equal((ReceiveStep.Connected, unfinished), (page.Step, page.UnfinishedText));
+    }
+
+    [Fact]
+    public async Task AnotherFolderIsRefusedAndTheUnfinishedOneCanBeDeleted()
+    {
+        var sent = new Sent("Orchard.zip", [Sent.File("Orchard.zip", 1_000)], isZip: true);
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 400);
+        var other = await computer.ListAsync(new Sent("Meadow", [Sent.File("game.exe", 5)]));
+        Assert.Equal("otherFolder", other.Error);
+        Tick();
+
+        var unfinished = ReceiveTexts.Unfinished(true, "Orchard.zip");
+        Assert.Equal((ReceiveStep.Connected, unfinished), (page.Step, page.UnfinishedText));
+        Assert.Equal(ReceiveTexts.DeleteArrived, page.SecondButton!.Text);
+        Press(page.SecondButton);
+        _rig.Ui.RunUntil(() => page.UnfinishedText.Length == 0, Token);
+
+        Assert.Equal((ReceiveStep.Connected, null, string.Empty), (page.Step, page.SecondButton, page.DeleteQuestion));
+        Workspace.AssertNothingLeft();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AChangedFolderIsAskedAbout(bool sendAgain)
+    {
+        var sent = Orchard();
+        var changed = new Sent("Orchard", [Sent.File("game.exe", 800_000, 2_000, 1), sent.Files[1]]);
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 100_000);
+        _ = await computer.ListAsync(changed);
+        Tick();
+
+        Assert.Equal((ReceiveStep.FolderChanged, "Orchard"), (page.Step, page.Name));
+        Assert.Equal(ReceiveTexts.Differs(false, "100.0 KB", "100.0 KB"), page.Text);
+        Assert.Equal(string.Empty, page.Note);
+        Assert.Equal(
+            (ReceiveTexts.SendAgain, ReceiveTexts.NotNow), (page.MainButton!.Text, page.SecondButton!.Text));
+
+        Press(sendAgain ? page.MainButton : page.SecondButton);
+        _rig.Ui.RunUntil(() => page.Step != ReceiveStep.FolderChanged, Token);
+
+        Assert.Equal(sendAgain ? ReceiveStep.Receiving : ReceiveStep.Connected, page.Step);
+        Assert.Equal(sendAgain ? "0 B of 801.0 KB" : string.Empty, page.ProgressText);
+    }
+
+    [Fact]
+    public async Task TheQuestionStaysOnAFullPhoneAndSaysWhatIsMissing()
+    {
+        var sent = Orchard();
+        var changed = new Sent("Orchard", [Sent.File("game.exe", 800_000, 2_000, 1), sent.Files[1]]);
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 100_000);
+        _ = await computer.ListAsync(changed);
+        Workspace.FreeBytes = 0;
+        Tick();
+
+        Press(page.MainButton!);
+        _rig.Ui.RunUntil(() => page.Note.Length > 0, Token);
+
+        Assert.Equal((ReceiveStep.FolderChanged, ReceiveTexts.SendAgain), (page.Step, page.MainButton!.Text));
+        Assert.Equal(ReceiveTexts.NoRoom(LibraryText.Size(_phone.Transfer.Status.Short)), page.Note);
+    }
+
+    [Fact]
+    public async Task APhoneWithTooLittleRoomSaysHowMuchToFree()
+    {
+        var page = Show();
+        var computer = await ConnectAsync();
+        Workspace.FreeBytes = 0;
+
+        var refused = await computer.ListAsync(Orchard());
+        Assert.Equal("noSpace", refused.Error);
+        Tick();
+
+        var missing = LibraryText.Size(_phone.Transfer.Status.Short);
+        Assert.Equal((ReceiveStep.NoRoom, ReceiveTexts.NoRoom(missing)), (page.Step, page.Text));
+        Assert.Equal((string.Empty, string.Empty), (page.Name, page.LeaveQuestion));
+
+        Workspace.FreeBytes = long.MaxValue / 2;
+        _ = await computer.StateAsync();
+        Tick();
+        Assert.Equal(ReceiveStep.Connected, page.Step);
+    }
+
+    [Fact]
+    public async Task AZipThatHasArrivedIsSaidAndStays()
+    {
+        var sent = new Sent("Orchard.zip", [Sent.File("Orchard.zip", 1_000)], isZip: true);
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.FinishAsync(sent, await computer.ListAsync(sent));
+        await ReceiverRig.UntilAsync(() => Server.HasToldDone);
+
+        Tick(TimeSpan.FromSeconds(6));
+
+        Assert.Equal((ReceiveStep.ZipArrived, ReceiveTexts.ZipArrived), (page.Step, page.Text));
+        Assert.Equal((null, null, null), (page.Arrived, page.MainButton, page.SecondButton));
+        Assert.NotEqual(ReceiveServerState.Closed, Server.State);
+    }
+
+    [Fact]
+    public async Task AFolderThatArrivedWhileNoPageWasOpenIsNotAnArrival()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.FinishAsync(sent, await computer.ListAsync(sent));
+        Hide(page);
+
+        var again = Show();
+
+        Assert.Equal((ReceiveStep.Waiting, null), (again.Step, again.Arrived));
+        Assert.Equal(TransferStep.None, _phone.Transfer.Status.Step);
+    }
+
+    [Fact]
+    public void WithoutAnAddressNothingListens()
+    {
+        _rig.Address.Current = null;
+        var page = Show();
+
+        Assert.Equal((ReceiveStep.NoNetwork, ReceiveTexts.NoNetwork), (page.Step, page.Text));
+        Assert.Equal(ReceiveServerState.Closed, Server.State);
+
+        _rig.Address.Current = ReceiverRig.Own;
+        Tick();
+        _rig.Ui.RunUntil(() => page.Step == ReceiveStep.Waiting, Token);
+
+        _rig.Address.Current = null;
+        Tick();
+        Assert.Equal((ReceiveStep.NoNetwork, string.Empty, string.Empty), (page.Step, page.Address, page.Code));
+        Assert.Equal(ReceiveServerState.Closed, Server.State);
+    }
+
+    [Fact]
+    public async Task AnotherAddressIsShownWithANewCodeUntilAComputerConnects()
+    {
+        var page = Show();
+        var (address, code) = (page.Address, page.Code);
+
+        _rig.Address.Current = ReceiverRig.Other;
+        Tick();
+        _rig.Ui.RunUntil(() => page.Step == ReceiveStep.AddressChanged, Token);
+
+        Assert.Equal(ReceiveTexts.AddressChanged, page.Text);
+        Assert.StartsWith($"http://{ReceiverRig.Other.Address}:", page.Address, StringComparison.Ordinal);
+        Assert.NotEqual(code, page.Code);
+        var other = page.Address;
+
+        // Back to the first one, which is another one than the one before.
+        _rig.Address.Current = ReceiverRig.Own;
+        Tick();
+        _rig.Ui.RunUntil(() => page.Address != other, Token);
+        Assert.Equal(ReceiveStep.AddressChanged, page.Step);
+        Assert.StartsWith(address[..address.LastIndexOf(':')], page.Address, StringComparison.Ordinal);
+
+        _ = await ConnectAsync();
+        Tick();
+        Assert.Equal(ReceiveStep.Connected, page.Step);
+        Press(page.MainButton!);
+        Assert.Equal(ReceiveStep.Waiting, page.Step);
+    }
+
+    [Fact]
+    public void APortThatIsTakenIsSaidAndAskedForAgain()
+    {
+        using var taken = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        taken.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        taken.Listen();
+        _rig.Ports = [((IPEndPoint)taken.LocalEndPoint!).Port];
+        _phone = _rig.Create();
+        var page = Show();
+        _rig.Ui.RunUntil(() => page.Step == ReceiveStep.NotOpened, Token);
+
+        Assert.Equal((ReceiveTexts.NotOpened, ReceiveTexts.ReceiveAgain), (page.Text, page.MainButton!.Text));
+        Tick();
+        Assert.Equal(ReceiveStep.NotOpened, page.Step);
+
+        taken.Dispose();
+        Press(page.MainButton);
+
+        Assert.Equal(ReceiveStep.Waiting, page.Step);
+    }
+
+    [Fact]
+    public void AnAddressWithoutAPortIsTriedAgainOnceThePhoneWasAway()
+    {
+        using var taken = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        taken.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        taken.Listen();
+        _rig.Ports = [((IPEndPoint)taken.LocalEndPoint!).Port];
+        _phone = _rig.Create();
+        var page = Show();
+        _rig.Ui.RunUntil(() => page.Step == ReceiveStep.NotOpened, Token);
+        _rig.Address.Current = null;
+        Tick();
+        Assert.Equal(ReceiveStep.NoNetwork, page.Step);
+
+        // No button: the address is asked for a port again by itself.
+        taken.Dispose();
+        _rig.Address.Current = ReceiverRig.Own;
+        Tick();
+
+        _rig.Ui.RunUntil(() => page.Step == ReceiveStep.Waiting, Token);
+    }
+
+    [Fact]
+    public async Task TooManyWrongCodesStopTheReceivingUntilThePlayerAsksAgain()
+    {
+        var page = Show();
+        var code = page.Code;
+        var computer = Computer();
+        for (var i = 0; i < ReceiveSession.Tries; i++)
+        {
+            _ = await computer.TypeAsync(code == "000000" ? "000001" : "000000");
+        }
+
+        await ReceiverRig.UntilAsync(() => Server.State == ReceiveServerState.TooManyCodes);
+        Tick();
+
+        Assert.Equal((ReceiveStep.TooManyCodes, ReceiveTexts.TooManyCodes), (page.Step, page.Text));
+        Assert.Equal((ReceiveTexts.ReceiveAgain, string.Empty), (page.MainButton!.Text, page.Address));
+
+        Press(page.MainButton);
+        _rig.Ui.RunUntil(() => page.Step == ReceiveStep.Waiting, Token);
+
+        Assert.NotEqual(code, page.Code);
+        _ = await ConnectAsync();
+    }
+
+    [Fact]
+    public async Task ASessionThatStartsInTheMiddleOfAPartClosesTheServer()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        var answer = await computer.ListAsync(sent);
+        var held = new HeldContent(PageSender.Part(sent, answer), 100);
+        var part = computer.PartAsync((int)answer.Number("list"), 0, held);
+        await ReceiverRig.UntilAsync(() => _phone.Transfer.Status.Have == 100);
+
+        Workspace.GameRuns = true;
+        Tick();
+
+        Assert.Equal((ReceiveStep.ProgramRuns, ReceiveTexts.ProgramRuns), (page.Step, page.Text));
+        Assert.Equal((ReceiveServerState.Closed, string.Empty), (Server.State, page.LeaveQuestion));
+        held.SendTheRest();
+        _ = await Assert.ThrowsAsync<HttpRequestException>(() => part);
+        Assert.Equal(100, _phone.Transfer.Status.Have);
+
+        Workspace.GameRuns = false;
+        Tick();
+        _rig.Ui.RunUntil(() => Server.State != ReceiveServerState.Closed, Token);
+    }
+
+    [Fact]
+    public async Task TheBackgroundClosesAtOnceAndTheReturnChangesNothingThatIsSeen()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 100_000);
+        Tick();
+        var code = Server.Code;
+        var shown = (page.Step, page.Name, page.Progress);
+
+        // Control Center is not the background.
+        _rig.Presence.Become(AppPresence.Inactive);
+        Assert.NotEqual(ReceiveServerState.Closed, Server.State);
+        _rig.Presence.Become(AppPresence.Background);
+
+        Assert.Equal(ReceiveServerState.Closed, Server.State);
+        Tick(TimeSpan.FromMinutes(1));
+        Assert.Equal(ReceiveServerState.Closed, Server.State);
+        var changed = new List<string?>();
+        page.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        _rig.Presence.Become(AppPresence.Active);
+        _rig.Ui.RunUntil(() => Server.State != ReceiveServerState.Closed, Token);
+        Tick();
+
+        Assert.Equal((code, computer.Address), (Server.Code, Server.Address));
+        Assert.Equal(shown, (page.Step, page.Name, page.Progress));
+        Assert.Empty(changed);
+        var answer = await computer.StateAsync();
+        Assert.Equal("receiving", answer.Step);
+
+        // The ten seconds of silence count from the return.
+        Tick(TimeSpan.FromSeconds(11));
+        Assert.Equal(ReceiveStep.CutOff, page.Step);
+    }
+
+    [Fact]
+    public void LeavingWhileThePhoneIsAboutToListenListensToNothing()
+    {
+        // Recovery moves what an ended run left, and waits for the gate to do so.
+        LeaveWhole();
+        var held = Enter();
+        var page = Begin();
+        Assert.Equal(ReceiveStep.Opening, page.Step);
+
+        // Out, in and out again before anything listened.
+        Hide(page);
+        var again = Begin();
+        _rig.Presence.Become(AppPresence.Background);
+        held.Dispose();
+        _rig.Ui.RunUntil(() => _phone.RecoverAsync().IsCompleted && _rig.Dispatcher.Pending == 0, Token);
+        Tick();
+
+        Assert.Equal(ReceiveServerState.Closed, Server.State);
+        _rig.Presence.Become(AppPresence.Active);
+        _rig.Ui.RunUntil(() => Server.State == ReceiveServerState.Waiting, Token);
+
+        // What that recovery moved arrived while this page was open.
+        Assert.Equal((ReceiveStep.Receiving, ReceiveTexts.Arrived), (again.Step, again.Text));
+        Tick(TimeSpan.FromSeconds(5));
+        Assert.Equal("Orchard", again.Arrived!.Name);
+        Hide(again);
+        Tick();
+        Assert.Equal(ReceiveServerState.Closed, Server.State);
+    }
+
+    [Fact]
+    public void OpeningAndClosingQuicklyEndsListening()
+    {
+        var first = Show();
+        Hide(first);
+
+        var second = Show();
+        _rig.Ui.RunUntil(() => first.Closing.IsCompleted, Token);
+        Tick();
+
+        Assert.Equal((ReceiveStep.Waiting, Server.Code), (second.Step, second.Code));
+        Assert.Equal(ReceiveServerState.Waiting, Server.State);
+        Hide(second);
+        Assert.Equal(ReceiveServerState.Closed, Server.State);
+    }
+
+    [Fact]
+    public async Task LeavingDropsTheQuestionEndsTheSessionAndLetsTheScreenSleep()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 100_000);
+        _ = await computer.ListAsync(new Sent("Orchard", [Sent.File("game.exe", 3)]));
+        Tick();
+        Assert.Equal((ReceiveStep.FolderChanged, true), (page.Step, _rig.ScreenStaysOn));
+        var code = Server.Code;
+
+        Hide(page);
+        _rig.Ui.RunUntil(() => page.Closing.IsCompleted, Token);
+        Tick();
+
+        Assert.Equal((ReceiveServerState.Closed, false), (Server.State, _rig.ScreenStaysOn));
+        Assert.Equal(TransferStep.None, _phone.Transfer.Status.Step);
+        Assert.Equal(100_000, _phone.Transfer.Status.Have);
+        Assert.NotEqual(code, Server.Code);
+        var again = Show();
+        computer.At(again.Address);
+        var answer = await computer.StateAsync();
+        Assert.Equal("code", answer.Step);
+    }
+
+    [Fact]
+    public async Task TheScreenStaysOnUntilNothingMovesForTenMinutes()
+    {
+        var sent = Orchard();
+        var page = Show();
+        Assert.True(_rig.ScreenStaysOn);
+        var computer = await ConnectAsync();
+        var answer = await computer.ListAsync(sent);
+        Tick();
+
+        Tick(TimeSpan.FromMinutes(10) - TimeSpan.FromSeconds(1));
+        Assert.True(_rig.ScreenStaysOn);
+        Tick(TimeSpan.FromSeconds(1));
+        Assert.Equal((ReceiveStep.CutOff, true), (page.Step, _rig.ScreenStaysOn));
+
+        // The step changed to "cut off" in the first of these minutes, and the ten count from
+        // there.
+        Tick(TimeSpan.FromMinutes(1));
+        Assert.False(_rig.ScreenStaysOn);
+
+        _ = await computer.NextAsync(sent, answer, 100_000);
+        Tick();
+        Assert.True(_rig.ScreenStaysOn);
+    }
+
+    [Fact]
+    public async Task ABrowserThatOnlyAsksDoesNotKeepTheScreenOn()
+    {
+        var page = Show();
+        var computer = await ConnectAsync();
+        Tick();
+        for (var minute = 0; minute < 11; minute++)
+        {
+            _ = await computer.StateAsync();
+            Tick(TimeSpan.FromMinutes(1));
+        }
+
+        Assert.Equal((ReceiveStep.Connected, false), (page.Step, _rig.ScreenStaysOn));
+    }
+
+    // A folder of a megabyte, so that a part of it leaves the transfer unfinished.
+    private static Sent Orchard() => new(
+        "Orchard", [Sent.File("game.exe", 999_000), Sent.File("data/a.bin", 1_000)]);
+
+    private ReceiveViewModel Begin()
+    {
+        var page = new ReceiveViewModel(_phone, Workspace.Log);
+        _pages.Add(page);
+        _ = _rig.Ui.Begin(() =>
+        {
+            page.NotifyShown();
+            return Task.CompletedTask;
+        });
+        return page;
+    }
+
+    // The page as the sheet shows it, once it has got over its first moment.
+    private ReceiveViewModel Show()
+    {
+        var page = Begin();
+        _rig.Ui.RunUntil(() => page.Step != ReceiveStep.Opening && _rig.Dispatcher.Pending == 0, Token);
+        return page;
+    }
+
+    private void Hide(ReceiveViewModel page) => _ = _rig.Ui.Begin(() =>
+    {
+        page.NotifyHidden();
+        return Task.CompletedTask;
+    });
+
+    private void Press(Paneport.Core.ViewModels.Shelf.ShelfMenuItem button) => _ = _rig.Ui.Begin(() =>
+    {
+        button.Command.Execute(null);
+        return Task.CompletedTask;
+    });
+
+    // Time passes second by second, and after each the UI thread does what that brought, as it does
+    // in the app.
+    private void Tick(TimeSpan? time = null)
+    {
+        var second = TimeSpan.FromSeconds(1);
+        for (var left = time ?? second; left > TimeSpan.Zero; left -= second)
+        {
+            _rig.Time.Advance(left < second ? left : second);
+            _rig.Ui.RunUntil(() => _rig.Dispatcher.Pending == 0, Token);
+        }
+    }
+
+    // A computer's browser at the address that the phone listens on.
+    private PageSender Computer()
+    {
+        var computer = new PageSender(Server.Address!);
+        _senders.Add(computer);
+        return computer;
+    }
+
+    private async Task<PageSender> ConnectAsync()
+    {
+        var computer = Computer();
+        var answer = await computer.TypeAsync(Server.Code);
+        Assert.Equal((HttpStatusCode.OK, computer.Secret.Length), (answer.Status, 64));
+        return computer;
+    }
+
+    // The gate that the recovery of the disk waits for, taken as the file manager takes it.
+    private IDisposable Enter()
+    {
+        var entered = Workspace.Gate.EnterAsync(Token);
+        Assert.True(entered.IsCompletedSuccessfully);
+        return entered.Result;
+    }
+
+    // What the app leaves when it ends after everything has arrived and before the move.
+    private void LeaveWhole()
+    {
+        var list = new TransferList
+        {
+            Format = TransferList.CurrentFormat,
+            Kind = TransferList.FolderKind,
+            Name = "Orchard",
+            Files = [new TransferFile("game.exe", 3, 1_000)],
+        };
+        Directory.CreateDirectory(Path.Combine(Workspace.New, "Orchard"));
+        File.WriteAllBytes(Workspace.InNew("Orchard/game.exe"), [1, 2, 3]);
+        File.WriteAllBytes(Path.Combine(Workspace.Receiving, "whole.json"), list.ToBytes());
+    }
+}

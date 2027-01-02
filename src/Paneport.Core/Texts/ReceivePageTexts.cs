@@ -69,15 +69,20 @@ public static class ReceivePageTexts
         "{name} is not complete: {have} of {total}. Choose the same folder again to go on.",
         "上次没传完：{name}，{have} / {total}。再选一次同一个文件夹，就会接着传。");
 
+    /// <summary>A zip that the phone has in part.</summary>
+    public static string UnfinishedZip => UiLanguage.Pick(
+        "{name} is not complete: {have} of {total}. Choose the same zip again to go on.",
+        "上次没传完：{name}，{have} / {total}。再选一次同一个压缩包，就会接着传。");
+
     /// <summary>While the data goes to the phone.</summary>
     public static string Sending => UiLanguage.Pick(
         "Sending, {have} of {total}. Keep this page open and the computer awake.",
         "正在发送，{have} / {total}。别关这个网页，也别让电脑睡眠。");
 
-    /// <summary>The phone waits for the player's answer.</summary>
+    /// <summary>The phone waits for the player's answer about a folder or a zip.</summary>
     public static string AnswerOnPhone => UiLanguage.Pick(
-        "This folder is not the same as before. Answer on the phone.",
-        "这个文件夹和上次的不一样。在手机上选要不要重新传。");
+        "This is not the same as before. Answer on the phone.",
+        "这次选的和上次的不一样。在手机上选要不要重新传。");
 
     /// <summary>The player said no to sending files again.</summary>
     public static string Kept => UiLanguage.Pick("The phone kept what has arrived.", "手机保留了已经收到的部分。");
@@ -87,10 +92,10 @@ public static class ReceivePageTexts
         "The phone can't be reached. Trying again. Check that its page is still open.",
         "连不上手机，正在重试。看看手机上的接收页面还开着没有。");
 
-    /// <summary>The browser could not read a file that it had listed.</summary>
+    /// <summary>The browser could not read a file that it had listed, or the zip.</summary>
     public static string FileChanged => UiLanguage.Pick(
-        "A file changed while it was sent. Choose the folder again; what was sent stays.",
-        "有文件在发送时变了。再选一次文件夹，已经发过的不用重来。");
+        "A file changed while it was sent. Choose the folder or the zip again; what was sent stays.",
+        "有文件在发送时变了。再选一次文件夹或压缩包，已经发过的不用重来。");
 
     /// <summary>A name that Windows refuses.</summary>
     public static string BadName => UiLanguage.Pick(

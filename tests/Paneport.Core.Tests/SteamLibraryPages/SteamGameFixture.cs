@@ -7,6 +7,7 @@ using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Receiving;
 using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
@@ -22,8 +23,13 @@ internal sealed class SteamGameFixture : IDisposable
     private readonly TemporaryFolder _steamFolder = new();
 
     // With dock, the launch flow has the Dock path; without a pinned build it is as the app ships today.
-    // With workspace, the flow is that of an app over a container that a test has prepared.
-    public SteamGameFixture(bool dock = false, bool pinned = true, ImportWorkspace? workspace = null)
+    // With workspace, the flow is that of an app over a container that a test has prepared. With
+    // receiver, the app can receive from a computer; whoever gives it disposes it.
+    public SteamGameFixture(
+        bool dock = false,
+        bool pinned = true,
+        ImportWorkspace? workspace = null,
+        Func<ImportWorkspace, FileWorkGate, FileReceiver>? receiver = null)
     {
         Workspace = workspace ?? new();
         Fakes = new FakeServices { UserDefaults = Workspace.UserDefaults };
@@ -71,6 +77,7 @@ internal sealed class SteamGameFixture : IDisposable
             Input = new FakeGameInput(),
             Exit = Session,
             CreateRedactor = () => new PersonalDataRedactor([]),
+            FileReceiver = receiver?.Invoke(Workspace, FileGate),
         };
     }
 

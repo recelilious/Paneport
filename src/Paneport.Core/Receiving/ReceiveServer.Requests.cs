@@ -362,12 +362,18 @@ internal sealed partial class ReceiveServer
                 answer = answer with { Error = error.Word, File = reply.File };
                 status = error.Status;
             }
-            else if (head.Path == "/list")
+
+            if (head.Path == "/list")
             {
                 lock (_lock)
                 {
-                    _hasToldDone = false;
-                    Publish();
+                    // Unless a new code ended the session meanwhile.
+                    if (_work == work)
+                    {
+                        _hasList = reply.Refusal is null;
+                        _hasToldDone &= !_hasList;
+                        Publish();
+                    }
                 }
             }
 

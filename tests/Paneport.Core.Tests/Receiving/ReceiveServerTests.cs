@@ -845,6 +845,60 @@ public sealed class ReceiveServerTests
             () => rig.Server.Status.LastHeard == rig.Time.GetTimestamp(), "the bytes of the part");
     }
 
+    // The page of the app goes by these to tell whether a transfer is under way.
+    [Fact]
+    public async Task TheStatusSaysWhetherTheLastListOfThisSessionWasTaken()
+    {
+        await using var rig = await ReceiveRig.OpenAsync();
+        var secret = await rig.SignInAsync();
+        rig.Transfer.Status = s_receiving;
+        Assert.False(rig.Server.Status.HasList);
+
+        _ = await rig.SendAsync("POST", "/list", "{}", secret);
+        await Wait.UntilAsync(() => rig.Server.Status.HasList, "the list");
+
+        // A list that is refused makes the page let go of the one before.
+        rig.Transfer.OnList = (_, _) =>
+            Task.FromResult(new TransferReply(s_receiving, TransferRefusal.OtherFolder));
+        _ = await rig.SendAsync("POST", "/list", "{}", secret);
+        await Wait.UntilAsync(() => !rig.Server.Status.HasList, "the refusal");
+
+        rig.Transfer.OnList = null;
+        _ = await rig.SendAsync("POST", "/list", "{}", secret);
+        await Wait.UntilAsync(() => rig.Server.Status.HasList, "the second list");
+        rig.Server.NewCode();
+        Assert.False(rig.Server.Status.HasList);
+    }
+
+    [Fact]
+    public async Task ANewCodeForgetsThatTheSessionBeforeWasToldDone()
+    {
+        await using var rig = await ReceiveRig.OpenAsync();
+        var secret = await rig.SignInAsync();
+        rig.Transfer.Status = new TransferStatus { Step = TransferStep.Done, Name = "Orchard" };
+        _ = await rig.SendAsync("GET", "/state", session: secret);
+        await Wait.UntilAsync(() => rig.Server.Status.HasToldDone, "the answer with done");
+
+        rig.Server.NewCode();
+
+        Assert.False(rig.Server.Status.HasToldDone);
+    }
+
+    [Fact]
+    public async Task TheAnswerSaysThatWhatItNamesIsAZip()
+    {
+        await using var rig = await ReceiveRig.OpenAsync();
+        var secret = await rig.SignInAsync();
+        rig.Transfer.Status = new TransferStatus { Name = "Orchard.zip", IsZip = true };
+
+        var zip = await rig.SendAsync("GET", "/state", session: secret);
+        rig.Transfer.Status = new TransferStatus { Name = "Orchard" };
+        var folder = await rig.SendAsync("GET", "/state", session: secret);
+
+        Assert.Contains("\"zip\":true", Encoding.UTF8.GetString(zip.Body), StringComparison.Ordinal);
+        Assert.DoesNotContain("zip", Encoding.UTF8.GetString(folder.Body), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task TheLogHoldsCountsAndNothingOfWhoOrWhat()
     {

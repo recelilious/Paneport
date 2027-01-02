@@ -123,6 +123,16 @@ public sealed partial class ReceivePageTests
     }
 
     [Fact]
+    public void ASentenceThatAlsoStandsForAZipDoesNotSpeakOfAFolderAlone()
+    {
+        foreach (var text in (string[])[ReceivePageTexts.AnswerOnPhone, ReceivePageTexts.FileChanged])
+        {
+            Assert.Equal(
+                text.Contains("folder", StringComparison.Ordinal), text.Contains("zip", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
     public void TheTextsComeInTheAppsLanguage()
     {
         using var english = JsonDocument.Parse(Read("/texts"));

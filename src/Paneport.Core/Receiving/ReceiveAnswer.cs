@@ -26,6 +26,11 @@ internal sealed record ReceiveAnswer
 
     public string? Name { get; init; }
 
+    /// <summary>
+    /// Gets true when what is named is a zip, so that the page does not speak of a folder.
+    /// </summary>
+    public bool? Zip { get; init; }
+
     public long? At { get; init; }
 
     public long? Until { get; init; }
@@ -58,6 +63,7 @@ internal sealed record ReceiveAnswer
             },
             List = asks || receives ? status.List : null,
             Name = status.Name,
+            Zip = named && status.IsZip ? true : null,
             At = receives ? status.At : null,
             Until = receives ? status.Until : null,
             Have = named ? status.Have : null,

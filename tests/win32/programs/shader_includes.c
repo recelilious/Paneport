@@ -83,7 +83,7 @@ struct includes {
 static void expect(struct includes *includes, const char *what, bool is, bool wanted) {
     if (includes->wrong_value) {
         includes->wrong_value = false;
-        wanted = !wanted;
+        wanted = (!wanted) != 0;
     }
     if (is != wanted) {
         char text[160];
@@ -129,10 +129,11 @@ static void compile_file(struct includes *includes, const wchar_t *name, wchar_t
     ID3D10Blob *errors = NULL;
     const HRESULT result = D3DCompileFromFile(path, NULL, D3D_COMPILE_STANDARD_FILE_INCLUDE, "main",
                                               "ps_4_0", 0U, 0U, &code, &errors);
-    if ((SUCCEEDED(result) != 0) != wanted) {
+    const bool succeeded = SUCCEEDED(result) != 0;
+    if (succeeded != wanted) {
         explain(includes, result, errors);
     }
-    expect(includes, "the call succeeded", SUCCEEDED(result) != 0, wanted);
+    expect(includes, "the call succeeded", succeeded, wanted);
     expect(includes, "there is code", code != NULL, wanted);
     release(code);
     release(errors);
@@ -319,7 +320,7 @@ int main(int argc, char **argv) {
             return 2;
         }
     }
-    struct pp_test_run run = {"shader_includes", 0U, false};
+    static struct pp_test_run run = {"shader_includes", 0U, false};
     includes.run = &run;
     pp_test_line(&run, "shader_includes: an %s build", PP_TEST_ARCHITECTURE);
     wchar_t before[MAX_PATH];

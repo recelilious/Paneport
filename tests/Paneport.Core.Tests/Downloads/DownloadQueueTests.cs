@@ -188,6 +188,22 @@ public sealed class DownloadQueueTests
     }
 
     [Fact]
+    public async Task ACheckThatFetchesAgainStartsItsCountOver()
+    {
+        using var harness = new RunHarness();
+        await using var queue = new DownloadQueue(harness.Env);
+        var entry = new QueueEntry(Queued(Program), new RateWindow(harness.Clock));
+        var sink = new EntrySink(queue, entry);
+        sink.Finishing();
+        sink.ReadBack(1500);
+        Assert.Equal(1500, entry.ReadBack);
+
+        sink.FetchingAgain();
+
+        Assert.Equal(0, entry.ReadBack);
+    }
+
+    [Fact]
     public async Task ACommitThatTheUserDidNotStartFinishesInTheBackground()
     {
         using var harness = new RunHarness();
@@ -200,5 +216,56 @@ public sealed class DownloadQueueTests
 
         Assert.Single(harness.Saved);
         Assert.Equal(Program.ContentOf("bin\\game.exe"), File.ReadAllBytes(Path.Combine(harness.InstallFolder, "bin", "game.exe")));
+    }
+
+    [Theory]
+    [InlineData("\"PausedByUser\"", "\"SomethingOfALaterBuild\"")]
+    [InlineData("\"format\": 1", "\"format\": 2")]
+    public async Task ARecordThatCannotBeReadKeepsItsFolderAndShowsAsFailed(string known, string later)
+    {
+        using var harness = new RunHarness();
+        var record = Queued(Program);
+        record.State = DownloadState.Paused;
+        record.Reason = DownloadStopReason.PausedByUser;
+        await harness.Download.SaveRecordAsync(record, Token);
+        var path = Path.Combine(harness.Download.Path, DownloadFolder.RecordName);
+        var text = await File.ReadAllTextAsync(path, Token);
+        Assert.Contains(known, text, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(path, text.Replace(known, later, StringComparison.Ordinal), Token);
+        var fetched = Path.Combine(harness.Download.FilesPath, "pack.dat");
+        Directory.CreateDirectory(harness.Download.FilesPath);
+        await File.WriteAllTextAsync(fetched, "hours of a download", Token);
+
+        await using var queue = new DownloadQueue(harness.Env);
+        await queue.LoadAsync(Token);
+
+        Assert.True(File.Exists(fetched));
+        var view = Assert.Single(queue.Snapshot());
+        Assert.Equal(
+            (RunHarness.AppId, record.Name, EntryStatus.Failed, false, true),
+            (view.AppId, view.Name, view.Status, view.IsUpdate, view.IsUnreadable));
+        Assert.Equal(DownloadTexts.Other, view.Note);
+
+        // Nothing but a new download writes over what a later build may still read.
+        Assert.False(await queue.ResumeAsync(RunHarness.AppId));
+        await queue.PauseAsync(RunHarness.AppId, DownloadStopReason.SignedOut, relabel: true);
+        Assert.Contains(later, await File.ReadAllTextAsync(path, Token), StringComparison.Ordinal);
+
+        await queue.CancelAsync(RunHarness.AppId);
+
+        Assert.False(Directory.Exists(harness.Download.Path));
+        Assert.Empty(queue.Snapshot());
+    }
+
+    [Fact]
+    public async Task AFolderWithoutARecordIsDeleted()
+    {
+        using var harness = new RunHarness();
+        Directory.CreateDirectory(harness.Download.FilesPath);
+        await using var queue = new DownloadQueue(harness.Env);
+
+        await queue.LoadAsync(Token);
+
+        Assert.False(Directory.Exists(harness.Download.Path));
     }
 }

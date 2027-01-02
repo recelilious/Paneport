@@ -65,13 +65,13 @@ public static class SaveTexts
         "Some registry entries could not be read and were not copied.",
         "注册表里有些内容读不出来，没有拷贝。");
 
-    /// <summary>The games of whose folder nothing was taken, with their names already joined.</summary>
+    /// <summary>The games of whose folder nothing or not all that they wrote was taken, with their names already joined.</summary>
     /// <param name="names">The names.</param>
     /// <param name="canBeShared">Whether the Files page can share their files, which it cannot for a Steam game.</param>
     public static string GamesNotRead(string names, bool canBeShared) => UiLanguage.Pick(
-        $"Nothing was copied from the folder of these games: {names}. Paneport could not tell their saves from the other files."
+        $"Not everything was copied from the folder of these games: {names}. Paneport could not tell their saves from the other files."
             + (canBeShared ? " You can share them from the Files page." : string.Empty),
-        $"这些游戏的文件夹没有拷贝：{names}。Paneport 分不清里面哪些是存档"
+        $"这些游戏的文件夹没有全部拷贝：{names}。Paneport 分不清里面哪些是存档"
             + (canBeShared ? "，可以在“文件”页里自己共享出来。" : "。"));
 
     /// <summary>Where to find the export.</summary>

@@ -13,7 +13,8 @@ namespace Paneport.Core.Downloads;
 // covers all downloads of the user that follow and ends when none is left to run, also while the
 // queue is held: a game that holds it counts on iOS suspending the app in the background, which an
 // open task prevents. Progress goes to
-// the system at most once a second. When the system ends the task, the active download is paused,
+// the system at most once a second, and counts each byte twice: when it is written and when it is read
+// back before the commit. When the system ends the task, the active download is paused,
 // nothing starts until the app is in the foreground again, and the task is finished within two
 // seconds, whatever a fetch does. An expiry in the foreground pauses the active download only: the
 // next one goes on, but asks for no new task until the user starts or resumes a download or the
@@ -30,7 +31,7 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     private readonly ProgressThrottle _throttle;
     private readonly Lock _lock = new();
     private readonly HashSet<uint> _tracked = [];
-    private readonly Dictionary<uint, (long Written, long Total)> _last = [];
+    private readonly Dictionary<uint, (long Written, long ReadBack, long Total)> _last = [];
     private readonly Func<IReadOnlyList<EntryView>> _snapshot;
     private Task _expiry = Task.CompletedTask;
     private bool _foreground;
@@ -41,6 +42,7 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     private object _request = new();
     private long _doneWritten;
     private long _doneTotal;
+    private long _doneReadBack;
     private long _completed;
     private long _all;
     private string _title = string.Empty;
@@ -160,6 +162,7 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
                 _last.Clear();
                 _doneWritten = 0;
                 _doneTotal = 0;
+                _doneReadBack = 0;
             }
             else
             {
@@ -268,13 +271,14 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
         {
             present.Add(view.AppId);
             _tracked.Add(view.AppId);
-            _last[view.AppId] = (view.Written, view.Total ?? 0);
+            _last[view.AppId] = (view.Written, view.ReadBack, view.Total ?? 0);
         }
 
         foreach (var id in _tracked.Where(id => !present.Contains(id)).ToList())
         {
             _doneWritten += _last[id].Written;
             _doneTotal += _last[id].Total;
+            _doneReadBack += _last[id].ReadBack;
             _tracked.Remove(id);
             _last.Remove(id);
         }
@@ -290,8 +294,11 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
         _subtitle = current is { WaitsFor: not DownloadWait.None and var waitsFor } ? DownloadTexts.WaitingFor(waitsFor)
             : running.Count > 1 ? DownloadTexts.MoreWaiting(percent, running.Count - 1)
             : string.Create(CultureInfo.InvariantCulture, $"{percent}%");
-        _completed = written;
-        _all = total;
+
+        // The system may end a task whose progress stands still, so the read-back before the commit
+        // counts too; the percentage in the text stays that of the bytes written.
+        _completed = written + _doneReadBack + _last.Values.Sum(static v => v.ReadBack);
+        _all = 2 * total;
 
         // While the queue is held only a commit that has begun goes on; the waiting ones do not count.
         var goesOn = isHeld ? running.Exists(static v => v.Status == EntryStatus.Active) : running.Count > 0;

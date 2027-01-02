@@ -105,6 +105,7 @@ internal sealed class FileWorkspace : IDisposable
         CopyHold = CopyHold,
         PhoneLanguage = PhoneLanguage,
         LastUsed = KeepsNoTimes ? null : Uses,
+        Time = Time,
         ClassifyAgain = appId =>
         {
             Classified.Add(appId);
@@ -159,6 +160,8 @@ internal sealed class FileWorkspace : IDisposable
 
     // When each title came, as the app's store keeps it; AddAddedTitle notes it.
     public KeptTimes Uses { get; } = new();
+
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 
     // An app that keeps no such times.
     public bool KeepsNoTimes { get; init; }
@@ -353,9 +356,9 @@ internal sealed class KeptTimes : ILastUsedStore
     public bool ReadFailed { get; set; }
 
     // Notes that a title came at a time.
-    public void Keep(TitleId id, DateTimeOffset arrived)
+    public void Keep(TitleId id, DateTimeOffset arrived, bool isUncertain = false)
     {
-        _uses[id] = new LastUse(null, arrived);
+        _uses[id] = new LastUse(null, arrived) { ArrivedIsUncertain = isUncertain };
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

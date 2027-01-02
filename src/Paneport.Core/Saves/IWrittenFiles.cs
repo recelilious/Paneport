@@ -35,7 +35,8 @@ public sealed record WrittenFiles(TitleId Title, string Name, string Folder, IRe
 {
     /// <summary>
     /// Gets whether the files that came with the title cannot be told from the others. Then there are no entries,
-    /// and nothing is counted.
+    /// and nothing is counted. Of an added title whose time of arrival is uncertain, the entries are what is later
+    /// than that time, and the title may have written more.
     /// </summary>
     public bool IsUnknown { get; init; }
 

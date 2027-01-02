@@ -84,6 +84,25 @@ internal sealed class DownloadRecord
         return JsonSerializer.SerializeToUtf8Bytes(this, DownloadRecordJsonContext.Default.DownloadRecord);
     }
 
+    // The name alone, of a file that is JSON but no record of this build.
+    internal static string? ParseName(ReadOnlyMemory<byte> utf8)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(utf8);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("name", out var name)
+                && name.ValueKind == JsonValueKind.String
+                ? name.GetString()
+                : null;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        {
+            // InvalidOperationException: the text holds half of a surrogate pair.
+            return null;
+        }
+    }
+
     internal static DownloadRecord? Parse(ReadOnlySpan<byte> utf8)
     {
         DownloadRecord? record;

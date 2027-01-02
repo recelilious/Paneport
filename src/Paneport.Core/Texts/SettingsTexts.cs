@@ -100,8 +100,9 @@ public static class SettingsTexts
 
     /// <summary>What signing out does, asked before it.</summary>
     public static string SignOutQuestion => UiLanguage.Pick(
-        "Downloads stop. Installed games stay. You need to sign in again to install or update games.",
-        "下载会停下，装好的游戏还在。以后要安装或更新游戏，得重新登录。");
+        "Downloads stop. Installed games stay, but a game that needs Steam starts only while you are signed in. "
+        + "You need to sign in again to install or update games.",
+        "下载会停下，装好的游戏还在，但需要 Steam 的游戏只有登录着才能启动。以后要安装或更新游戏，得重新登录。");
 
     /// <summary>The button that signs out.</summary>
     public static string SignOut => UiLanguage.Pick("Sign out", "退出登录");

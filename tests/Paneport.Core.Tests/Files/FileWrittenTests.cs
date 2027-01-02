@@ -324,6 +324,42 @@ public sealed class FileWrittenTests : IDisposable
         Assert.Equal(["game", "game/saves", "game/saves/file1.save", "newer.sav"], written.Entries.Select(entry => entry.Path));
     }
 
+    // The phone's clock was ahead at the import and is right now.
+    [Fact]
+    public async Task AnAddedTitleWhoseArrivalIsStillToComeIsUnknown()
+    {
+        var time = new FakeTimeProvider();
+        using var workspace = new FileWorkspace { Time = time };
+        var folder = workspace.AddAddedTitle();
+        var title = TitleId.Local("lantern");
+        workspace.Uses.Keep(title, time.GetUtcNow().AddDays(5));
+        Date(Write(folder, "slot.sav"), time.GetUtcNow());
+        using var manager = workspace.Manager();
+
+        var written = Assert.Single(await manager.ListWrittenAsync(title, Token));
+
+        Assert.True(written.IsUnknown);
+        Assert.Empty(written.Entries);
+    }
+
+    // A play before the arrival: one of the two times came from a wrong clock.
+    [Fact]
+    public async Task OfAnAddedTitleWithAnUncertainArrivalWhatIsLaterIsTakenAndTheTitleIsNamed()
+    {
+        var folder = _workspace.AddAddedTitle();
+        var title = TitleId.Local("lantern");
+        var came = DateTimeOffset.UtcNow.AddDays(-5);
+        _workspace.Uses.Keep(title, came, isUncertain: true);
+        Date(Write(folder, "before.sav"), came.AddDays(-1));
+        Date(Write(folder, "after.sav"), came.AddDays(1));
+        using var manager = _workspace.Manager();
+
+        var written = Assert.Single(await manager.ListWrittenAsync(title, Token));
+
+        Assert.True(written.IsUnknown);
+        Assert.Equal(["after.sav"], Files(written));
+    }
+
     [Theory]
     [InlineData("no store")]
     [InlineData("no entry")]

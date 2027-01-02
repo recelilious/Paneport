@@ -51,7 +51,10 @@ public sealed class SteamSettingsPageTests
         harness.Click(SteamPageKit.Button(page, "SignOutOfSteam"));
 
         Assert.True(SteamPageKit.IsShown(page, "SignOutConfirmation"));
-        Assert.Contains("Downloads stop. Installed games stay. You need to sign in again to install or update games.", ShellHarness.TextsIn(page));
+        Assert.Contains(
+            "Downloads stop. Installed games stay, but a game that needs Steam starts only while you are signed in. "
+            + "You need to sign in again to install or update games.",
+            ShellHarness.TextsIn(page));
         Assert.Empty(fakes.SteamLibrary.Calls);
 
         harness.Click(SteamPageKit.Button(page, "ConfirmSignOut"));

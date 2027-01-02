@@ -221,7 +221,7 @@ public sealed class DownloadQueueTests
     [Theory]
     [InlineData("\"PausedByUser\"", "\"SomethingOfALaterBuild\"")]
     [InlineData("\"format\": 1", "\"format\": 2")]
-    public async Task ARecordThatCannotBeReadKeepsItsFolderWithoutAnEntry(string known, string later)
+    public async Task ARecordThatCannotBeReadKeepsItsFolderAndShowsAsFailed(string known, string later)
     {
         using var harness = new RunHarness();
         var record = Queued(Program);
@@ -240,11 +240,21 @@ public sealed class DownloadQueueTests
         await queue.LoadAsync(Token);
 
         Assert.True(File.Exists(fetched));
-        Assert.Empty(queue.Snapshot());
+        var view = Assert.Single(queue.Snapshot());
+        Assert.Equal(
+            (RunHarness.AppId, record.Name, EntryStatus.Failed, false, true),
+            (view.AppId, view.Name, view.Status, view.IsUpdate, view.IsUnreadable));
+        Assert.Equal(DownloadTexts.Other, view.Note);
+
+        // Nothing but a new download writes over what a later build may still read.
+        Assert.False(await queue.ResumeAsync(RunHarness.AppId));
+        await queue.PauseAsync(RunHarness.AppId, DownloadStopReason.SignedOut, relabel: true);
+        Assert.Contains(later, await File.ReadAllTextAsync(path, Token), StringComparison.Ordinal);
 
         await queue.CancelAsync(RunHarness.AppId);
 
         Assert.False(Directory.Exists(harness.Download.Path));
+        Assert.Empty(queue.Snapshot());
     }
 
     [Fact]

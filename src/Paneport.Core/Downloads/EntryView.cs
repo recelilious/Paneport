@@ -21,4 +21,5 @@ internal sealed record EntryView(
     bool Finishing,
     long DepotBytes,
     int Waiters,
-    DownloadWait WaitsFor);
+    DownloadWait WaitsFor,
+    bool IsUnreadable = false);

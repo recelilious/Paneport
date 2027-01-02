@@ -135,8 +135,10 @@ public sealed class SteamLibraryResumeTests
         Assert.Equal(8, workspace.Server.ChunkCalls);
     }
 
-    [Fact]
-    public async Task AnInstallGoesOnFromWhatADownloadWithAnUnreadableRecordHolds()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADownloadWithAnUnreadableRecordGoesOnFromWhatItHolds(bool fromDownloadsPage)
     {
         await using var workspace = new LibraryWorkspace();
         var depot = Even();
@@ -156,11 +158,13 @@ public sealed class SteamLibraryResumeTests
 
         var second = await workspace.StartAsync();
         using var secondWatcher = new StateWatcher(second);
-        Assert.Null(second.State.DownloadOf(AppId));
+        Assert.Equal(LibraryTexts.SteamApp(AppId), second.State.DownloadOf(AppId)!.Name);
 
         // Too little for the whole title, enough for what is missing and the reserve.
         workspace.Free = FreeSpace.Needed(4000);
-        Assert.Equal(InstallAnswer.Accepted, await second.InstallAsync(AppId, CancellationToken.None));
+        Assert.Equal(
+            InstallAnswer.Accepted,
+            fromDownloadsPage ? await second.ResumeAsync(AppId, CancellationToken.None) : await second.InstallAsync(AppId, CancellationToken.None));
         await secondWatcher.WhenAsync(state => state.IsFinished(AppId));
 
         Assert.Equal(4, workspace.Server.ChunkCalls - fetchedBefore);

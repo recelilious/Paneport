@@ -60,6 +60,13 @@ internal sealed class DownloadFolder
         return DownloadRecord.Parse(bytes);
     }
 
+    // The title's name in a record that LoadRecordAsync cannot read, as one of a later build, or null.
+    internal async Task<string?> LoadNameAsync(CancellationToken cancellationToken)
+    {
+        var bytes = await _files.ReadAllBytesAsync(System.IO.Path.Combine(Path, RecordName), cancellationToken).ConfigureAwait(false);
+        return DownloadRecord.ParseName(bytes);
+    }
+
     // Writes the record through a temporary file and replaces the old one in one step.
     internal async Task SaveRecordAsync(DownloadRecord record, CancellationToken cancellationToken)
     {

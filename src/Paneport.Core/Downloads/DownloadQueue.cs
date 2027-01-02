@@ -88,9 +88,15 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
             if (record is null && folder.HasRecord)
             {
                 // A later build may have written a value that this one does not know, and what was
-                // fetched must outlast the way back. The folder gets no entry; an install or an update
-                // of the title writes a new record over this one.
+                // fetched must outlast the way back. It shows as a failed download, so that the player
+                // can cancel it or ask for it again, which writes a new record over this one.
                 _log.Write(LogLevel.Warning, LogSource, string.Create(CultureInfo.InvariantCulture, $"The record of app {appId}'s download cannot be read; its folder stays."));
+                var stand = await StandInAsync(folder, appId, cancellationToken).ConfigureAwait(false);
+                lock (_lock)
+                {
+                    _entries.Add(stand);
+                }
+
                 continue;
             }
 
@@ -405,6 +411,30 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
         && !string.IsNullOrWhiteSpace(record.Name)
         && (record.Kind != DownloadKind.Update || _env.InstalledOf(appId) is not null);
 
+    // The entry of a download whose record cannot be read. What it holds is only to be shown: nothing
+    // runs on it or saves it.
+    private async Task<QueueEntry> StandInAsync(DownloadFolder folder, uint appId, CancellationToken cancellationToken)
+    {
+        var installed = _env.InstalledOf(appId);
+        var name = installed?.Name ?? await folder.LoadNameAsync(cancellationToken).ConfigureAwait(false);
+        var record = new DownloadRecord
+        {
+            AppId = appId,
+            Name = string.IsNullOrWhiteSpace(name) ? LibraryTexts.SteamApp(appId) : name,
+            InstallFolder = installed?.InstallFolder ?? string.Empty,
+            Kind = installed is null ? DownloadKind.Install : DownloadKind.Update,
+            StartedByUser = true,
+            State = DownloadState.Failed,
+            Reason = DownloadStopReason.Other,
+        };
+        return new QueueEntry(record, new RateWindow(_env.Time))
+        {
+            Status = EntryStatus.Failed,
+            Note = DownloadTexts.ForReason(record.Reason),
+            IsUnreadable = true,
+        };
+    }
+
     private void DeleteQuietly(DownloadFolder folder)
     {
         try
@@ -436,7 +466,8 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
             entry.Finishing,
             entry.Record.Depots.Sum(static depot => (long)Math.Min(depot.Size, long.MaxValue / 64)),
             entry.Waiters,
-            waitsFor);
+            waitsFor,
+            entry.IsUnreadable);
     }
 
     // A run that has everything only reads it back and installs it, which needs no network. Called without the lock.

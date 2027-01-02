@@ -89,6 +89,38 @@ public sealed class SteamLibraryUpdateTests
         Assert.False(UpdateCheck.StartsUpdatesByItself);
     }
 
+    // A later build left the folder of an update, and Steam gives the installed version again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUpdateWithAnUnreadableRecordAndNothingNewerCanBeEnded(bool byCancel)
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (first, watcher) = await InstalledAsync(workspace);
+        watcher.Dispose();
+        await first.DisposeAsync();
+        Directory.CreateDirectory(workspace.DownloadFolder());
+        await File.WriteAllTextAsync(Path.Combine(workspace.DownloadFolder(), "download.json"), "{\"format\": 2}", Token);
+
+        var library = await workspace.StartAsync();
+        var view = Assert.Single(library.Queue.Snapshot());
+        Assert.Equal((EntryStatus.Failed, true, library.State.TitleOf(AppId)!.Name), (view.Status, view.IsUpdate, view.Name));
+
+        if (byCancel)
+        {
+            await library.CancelAsync(AppId);
+        }
+        else
+        {
+            Assert.Equal(LibraryTexts.AlreadyInstalled, (await library.ResumeAsync(AppId, CancellationToken.None)).Message);
+        }
+
+        Assert.Empty(library.Queue.Snapshot());
+        Assert.False(Directory.Exists(workspace.DownloadFolder()));
+        Assert.Equal(s_save, ReadTree(workspace.InstallFolder())["saves/slot1.dat"]);
+        Assert.False(library.IsUpdatePending(AppId));
+    }
+
     [Fact]
     public async Task AnUpdateAfterTheTapFetchesOnlyTheChangedChunksAndKeepsWhatThePlayerMade()
     {

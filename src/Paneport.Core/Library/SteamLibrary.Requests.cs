@@ -32,8 +32,14 @@ public sealed partial class SteamLibrary
         await WhenOpenAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
         using (await _gates.EnterAsync(appId, cancellationToken).ConfigureAwait(false))
         {
-            return await ResumeCoreAsync(appId).ConfigureAwait(false);
+            if (_queue.ViewOf(appId) is not { IsUnreadable: true })
+            {
+                return await ResumeCoreAsync(appId).ConfigureAwait(false);
+            }
         }
+
+        // Its record cannot be read, so it is asked for anew and goes on from what its folder holds.
+        return await EnqueueAsync(appId, startedByUser: true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -67,7 +73,8 @@ public sealed partial class SteamLibrary
                 return signedOut;
             }
 
-            if (_queue.ViewOf(appId) is { } existing)
+            var existing = _queue.ViewOf(appId);
+            if (existing is { IsUnreadable: false })
             {
                 return existing.Status is EntryStatus.Paused or EntryStatus.Failed
                     ? await ResumeCoreAsync(appId).ConfigureAwait(false)
@@ -112,6 +119,12 @@ public sealed partial class SteamLibrary
             {
                 // Steam went back to the installed version, or the list was older than the install.
                 await _installed.SetUpdateNeededAsync(appId, false, cancellationToken).ConfigureAwait(false);
+                if (existing is not null)
+                {
+                    // Nothing goes on from a download that cannot be read.
+                    await _queue.CancelAsync(appId).ConfigureAwait(false);
+                }
+
                 return InstallAnswer.Refused(LibraryTexts.AlreadyInstalled);
             }
 
@@ -121,9 +134,9 @@ public sealed partial class SteamLibrary
                 return InstallAnswer.Refused(LibraryTexts.FolderTaken);
             }
 
-            // A folder that has a record and no entry holds part of the download already, so that only
-            // the run can tell how much is still to write.
-            if (installed is null && !new DownloadFolder(_options.Files, _options.Folders.DownloadOf(appId)).HasRecord
+            // A download whose record cannot be read holds part of the title already, so that only the
+            // run can tell how much is still to write.
+            if (installed is null && existing is null
                 && choice.TotalSize is { } total && total <= long.MaxValue
                 && !SpaceIsEnough((long)total, out var refusal))
             {

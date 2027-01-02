@@ -12,6 +12,9 @@ internal sealed class QueueEntry(DownloadRecord record, RateWindow rate)
 
     internal EntryStatus Status { get; set; }
 
+    // The folder's record cannot be read, and this one stands in for it. Only a new record replaces it.
+    internal bool IsUnreadable { get; init; }
+
     // What a stopped download says: why it stopped or failed. Null for none.
     internal string? Note { get; set; }
 

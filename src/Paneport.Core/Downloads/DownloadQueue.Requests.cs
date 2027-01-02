@@ -12,15 +12,23 @@ internal sealed partial class DownloadQueue
     // Puts a new download at the end of its group and saves its record, which creates the folder.
     // False when the title already has an entry, or when isAllowed says no. It is asked while the
     // queue is locked, so a sign-out that came before is seen, and one that comes after finds the entry.
+    // The entry of a download whose record cannot be read gives way to the new one.
     internal async Task<bool> AddAsync(DownloadRecord record, CancellationToken cancellationToken, Func<bool>? isAllowed = null)
     {
         QueueEntry entry;
+        QueueEntry? unreadable;
         DownloadRecord save;
         lock (_lock)
         {
-            if (_entries.Exists(e => e.AppId == record.AppId) || isAllowed?.Invoke() == false)
+            unreadable = _entries.Find(e => e.AppId == record.AppId);
+            if (unreadable is { IsUnreadable: false } || isAllowed?.Invoke() == false)
             {
                 return false;
+            }
+
+            if (unreadable is not null)
+            {
+                _entries.Remove(unreadable);
             }
 
             record.State = DownloadState.Queued;
@@ -41,6 +49,10 @@ internal sealed partial class DownloadQueue
             lock (_lock)
             {
                 _entries.Remove(entry);
+                if (unreadable is not null)
+                {
+                    _entries.Add(unreadable);
+                }
             }
 
             Raise(ChangeKind.Structure, record.AppId);
@@ -129,14 +141,14 @@ internal sealed partial class DownloadQueue
     }
 
     // Puts a paused or failed download back to the end of its group. False when the title has no
-    // such download.
+    // such download, or only one whose record cannot be read.
     internal async Task<bool> ResumeAsync(uint appId)
     {
         QueueEntry entry;
         DownloadRecord save;
         lock (_lock)
         {
-            if (_entries.Find(e => e.AppId == appId) is not { Status: EntryStatus.Paused or EntryStatus.Failed } found)
+            if (_entries.Find(e => e.AppId == appId) is not { Status: EntryStatus.Paused or EntryStatus.Failed, IsUnreadable: false } found)
             {
                 return false;
             }
@@ -231,8 +243,7 @@ internal sealed partial class DownloadQueue
 
     // Deletes a download with its folder. An active run is stopped first, and a commit that has
     // begun is awaited. An install whose commit began and then failed may have moved its files to the
-    // library already, and those go too. A title without an entry may still have a folder, whose
-    // record could not be read; it goes as well.
+    // library already, and those go too.
     internal async Task CancelAsync(uint appId)
     {
         while (true)

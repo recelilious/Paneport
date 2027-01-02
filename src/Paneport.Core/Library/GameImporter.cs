@@ -804,6 +804,14 @@ public sealed partial class GameImporter : IDisposable
         var buffer = new byte[BufferSize];
         long copied = 0;
         Directory.CreateDirectory(staging);
+
+        // The folders first, also the empty ones: a game may expect one, such as for its saves.
+        foreach (var folder in new DirectoryInfo(candidate.SourceFolder).EnumerateDirectories("*", TreeWithoutLinks()))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(Path.Combine(staging, Relative(candidate.SourceFolder, folder.FullName)));
+        }
+
         foreach (var file in FilesOf(candidate.SourceFolder))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -861,14 +869,17 @@ public sealed partial class GameImporter : IDisposable
 
     private static bool IsLink(FileSystemInfo entry) => (entry.Attributes & FileAttributes.ReparsePoint) != 0;
 
-    // The files of a folder. Links are left out: what they point at is not part of the game.
+    // The files of a folder.
     private static IEnumerable<FileInfo> FilesOf(string folder) =>
-        new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            AttributesToSkip = FileAttributes.ReparsePoint,
-            IgnoreInaccessible = false,
-        });
+        new DirectoryInfo(folder).EnumerateFiles("*", TreeWithoutLinks());
+
+    // Everything below a folder. Links are left out: what they point at is not part of the game.
+    private static EnumerationOptions TreeWithoutLinks() => new()
+    {
+        RecurseSubdirectories = true,
+        AttributesToSkip = FileAttributes.ReparsePoint,
+        IgnoreInaccessible = false,
+    };
 
     private static async Task<string> HashAsync(string file, CancellationToken cancellationToken)
     {

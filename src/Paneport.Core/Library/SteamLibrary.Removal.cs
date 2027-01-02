@@ -99,11 +99,16 @@ public sealed partial class SteamLibrary
                 await TryAsync(() => step(cancellationToken)).ConfigureAwait(false);
             }
 
-            // 3. The saved sign-in is deleted and the session signed off, whatever came before,
+            // 3. The list's cache goes before the saved sign-in does: the app can end right after
+            // that, and the next start would show the list of an account that is signed out. The
+            // last deletion reports a failure.
+            await TryAsync(_sync.DeleteCacheAsync).ConfigureAwait(false);
+
+            // 4. The saved sign-in is deleted and the session signed off, whatever came before,
             // also when the caller gave up waiting meanwhile.
             tokenFailed = !await TryAsync(() => _options.Steam.SignOutAsync(CancellationToken.None)).ConfigureAwait(false);
 
-            // 4. What came in while the steps ran goes again, and the cache goes last, so that no
+            // 5. What came in while the steps ran goes again, and the cache goes last, so that no
             // save can come after it.
             await ForgetListAsync(cancellationToken).ConfigureAwait(false);
             await PauseAllAsync(relabel: false).ConfigureAwait(false);

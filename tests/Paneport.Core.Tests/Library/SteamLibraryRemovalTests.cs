@@ -353,7 +353,7 @@ public sealed class SteamLibraryRemovalTests
     }
 
     private static string SaveKeptIn(LibraryWorkspace workspace) =>
-        Path.Combine(workspace.Folders.KeptOf(AppId), "1", "Lantern Test App", "save.dat");
+        Path.Combine(workspace.Folders.KeptOf(AppId), "1", "save.dat");
 
     [Fact]
     public async Task CancellingAnInstallThatFailedAfterItsFilesWereMovedDeletesThemAndKeepsWhatIsTheUsers()

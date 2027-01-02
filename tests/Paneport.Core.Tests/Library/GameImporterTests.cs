@@ -73,6 +73,26 @@ public sealed class GameImporterTests : IDisposable
         Assert.Empty(_workspace.Staging());
     }
 
+    // A game may expect a folder that it came with, such as one for its saves. The move, which keeps
+    // them by itself, is the control.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEmptyFolderOfTheGameComesAlong(bool moved)
+    {
+        var source = moved ? _workspace.InImport("Lantern", "clean") : _workspace.Outside("Lantern", "clean");
+        Directory.CreateDirectory(Path.Combine(source, "Save"));
+        Directory.CreateDirectory(Path.Combine(source, "user", "slots"));
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        Assert.Equal(moved, candidate.Moves);
+
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", "Lantern", null, Token);
+
+        var installed = _workspace.Importer.InstallFolderOf(id);
+        Assert.True(Directory.Exists(Path.Combine(installed, "Save")));
+        Assert.True(Directory.Exists(Path.Combine(installed, "user", "slots")));
+    }
+
     [Fact]
     public async Task AFolderWithALinkIsCopiedWithoutIt()
     {

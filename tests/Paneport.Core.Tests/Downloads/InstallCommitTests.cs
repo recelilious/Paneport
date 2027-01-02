@@ -22,7 +22,7 @@ public sealed class InstallCommitTests
             .AddFile("data\\a.pak", 2000, seed: 2)
             .AddFolder("empty");
 
-    private static KeepAside Keep(TemporaryFolder folder) => new(folder.FileOf("kept"), null);
+    private static KeepAside Keep(TemporaryFolder folder, string target) => new(folder.FileOf("kept"), target, null);
 
     private static void Stage(TemporaryFolder folder, SyntheticDepot depot)
     {
@@ -39,7 +39,7 @@ public sealed class InstallCommitTests
         Stage(folder, depot);
         var target = folder.FileOf("library/steamapps/common/Game");
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder, target));
 
         Assert.False(Directory.Exists(folder.FileOf("dl/files")));
         Assert.Equal(depot.ContentOf("bin\\game.exe"), File.ReadAllBytes(Path.Combine(target, "bin", "game.exe")));
@@ -52,11 +52,11 @@ public sealed class InstallCommitTests
         using var folder = new TemporaryFolder();
         Stage(folder, Game());
         var target = folder.FileOf("library/steamapps/common/Game");
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder, target));
         var before = ReadTree(target);
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder));
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder, target));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder, target));
 
         AssertSameTree(before, ReadTree(target));
     }
@@ -72,7 +72,7 @@ public sealed class InstallCommitTests
         File.WriteAllText(Path.Combine(target, "old", "deeper", "x.bin"), "x");
         File.WriteAllText(Path.Combine(target, "bin"), "a file where a folder goes");
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder, target));
 
         Assert.Equal(["bin/game.exe", "data/a.pak"], ReadTree(target).Keys);
     }
@@ -85,7 +85,7 @@ public sealed class InstallCommitTests
         var target = folder.FileOf("library/steamapps/common/Game");
         Directory.CreateDirectory(Path.Combine(target, "old"));
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder, target));
 
         Assert.False(Directory.Exists(Path.Combine(target, "old")));
         Assert.True(File.Exists(Path.Combine(target, "bin", "game.exe")));
@@ -100,9 +100,9 @@ public sealed class InstallCommitTests
         Directory.CreateDirectory(target);
         File.WriteAllText(Path.Combine(target, "mine.txt"), "mine");
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder, target));
 
-        Assert.Equal("mine", File.ReadAllText(folder.FileOf("kept/1/Game/mine.txt")));
+        Assert.Equal("mine", File.ReadAllText(folder.FileOf("kept/1/mine.txt")));
         Assert.True(File.Exists(Path.Combine(target, "bin", "game.exe")));
         Assert.False(Directory.Exists(folder.FileOf("dl/files")));
     }
@@ -113,7 +113,7 @@ public sealed class InstallCommitTests
         using var folder = new TemporaryFolder();
 
         Assert.Throws<DirectoryNotFoundException>(() =>
-            InstallCommit.MoveInstall(folder.FileOf("dl/files"), folder.FileOf("common/Game"), targetIsLeftover: false, Keep(folder)));
+            InstallCommit.MoveInstall(folder.FileOf("dl/files"), folder.FileOf("common/Game"), targetIsLeftover: false, Keep(folder, folder.FileOf("common/Game"))));
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed class InstallCommitTests
             Assert.Skip("This system does not let the test create links.");
         }
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder, target));
 
         Assert.Equal("keep", File.ReadAllText(outside.FileOf("precious.txt")));
         Assert.False(Directory.Exists(Path.Combine(target, "linked")));
@@ -188,7 +188,7 @@ public sealed class InstallCommitTests
 
         public string Staged => _folder.FileOf("dl/files");
 
-        public void Apply() => InstallCommit.ApplyUpdate(Staged, Target, Plan.Deletions, Plan.IsInstalledFile, new KeepAside(_folder.FileOf("kept"), null));
+        public void Apply() => InstallCommit.ApplyUpdate(Staged, Target, Plan.Deletions, Plan.IsInstalledFile, new KeepAside(_folder.FileOf("kept"), Target, null));
 
         public string Snapshot() =>
             string.Join(
@@ -357,7 +357,7 @@ public sealed class InstallCommitTests
             WriteAll(staged, plan, current);
         }
 
-        InstallCommit.ApplyUpdate(folder.FileOf("dl/files"), target, plan.Deletions, plan.IsInstalledFile, Keep(folder));
+        InstallCommit.ApplyUpdate(folder.FileOf("dl/files"), target, plan.Deletions, plan.IsInstalledFile, Keep(folder, target));
 
         Assert.Equal(["one/y.bin", "two"], ReadTree(target).Keys);
     }
@@ -464,7 +464,7 @@ public sealed class InstallCommitTests
         using var folder = new TemporaryFolder();
         var deletions = new PlanDeletions(["../outside.txt"], []);
 
-        Assert.Throws<ArgumentException>(() => InstallCommit.ApplyUpdate(folder.FileOf("none"), folder.FileOf("target"), deletions, isInstalled: null, Keep(folder)));
+        Assert.Throws<ArgumentException>(() => InstallCommit.ApplyUpdate(folder.FileOf("none"), folder.FileOf("target"), deletions, isInstalled: null, Keep(folder, folder.FileOf("target"))));
     }
 
     [Fact]

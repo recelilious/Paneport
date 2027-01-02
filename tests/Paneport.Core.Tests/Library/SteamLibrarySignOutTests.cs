@@ -105,6 +105,47 @@ public sealed class SteamLibrarySignOutTests
         Assert.Equal(LibraryTexts.SignInNotDeleted, failure.Message);
     }
 
+    // The app can end right after the saved sign-in is gone, and the next start must not show the list.
+    [Fact]
+    public async Task ASignOutThatIsCutShortAfterTheSavedSignInWentLeavesNoList()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        var first = await workspace.StartAsync();
+        using (var watcher = new StateWatcher(first))
+        {
+            await watcher.WhenAsync(state => state.SyncedAt is not null && !state.IsSyncing);
+        }
+
+        await first.SyncAsync(Token);
+        Assert.True(File.Exists(CachePath(workspace)));
+
+        // What the storage holds at the moment in which the saved sign-in is gone. The real service
+        // says so before it waits for the logoff.
+        byte[]? left = null;
+        workspace.Steam.StatusChanged += (_, _) =>
+        {
+            if (workspace.Steam.Status.SignInSaved == false)
+            {
+                left = File.Exists(CachePath(workspace)) ? File.ReadAllBytes(CachePath(workspace)) : null;
+            }
+        };
+        await first.SignOutAsync(Token);
+        await first.DisposeAsync();
+
+        // The next start finds that state.
+        if (left is not null)
+        {
+            await File.WriteAllBytesAsync(CachePath(workspace), left, Token);
+        }
+
+        var second = await workspace.StartAsync();
+
+        Assert.True(workspace.Steam.Status is { State: SteamSessionState.SignedOut, SignInSaved: false });
+        Assert.Empty(second.State.Titles);
+    }
+
     // The steps delete what belongs to the titles, such as their covers, and a page must not ask for it again.
     [Fact]
     public async Task TheListIsGoneBeforeTheStepsOfASignOutRun()

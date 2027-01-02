@@ -285,7 +285,7 @@ The recent rates cover the newest frames whose times add up to about five second
 
 ## 8. The session record and its export
 
-**The record.** `SessionMonitor` follows the controller from `Starting` to the end. `SessionRecorder` writes one JSON object per line to `Library/Caches/Paneport/sessions/<start>-<title id>.jsonl`, flushed every half second, and at once when the host's lines bring a captured one (below) or an error, so a record survives the relaunch and a crash up to its last flush. The folder keeps the ten newest records. iOS may purge caches when storage runs short, so an export that matters should be made soon after the session.
+**The record.** `SessionMonitor` follows the controller from `Starting` to the end. `SessionRecorder` writes one JSON object per line to `Library/Caches/Paneport/sessions/<start>-<title id>.jsonl`, flushed every half second, and at once when the host's lines bring a captured one (below) or an error, so a record survives the relaunch and a crash up to its last flush. The folder keeps the ten newest records. The file `newest.record` beside them names the record that was made last, which counts as the newest whatever its name says, because the names come from the phone's clock, which can have been ahead. iOS may purge caches when storage runs short, so an export that matters should be made soon after the session.
 
 | `type` | Members |
 |---|---|

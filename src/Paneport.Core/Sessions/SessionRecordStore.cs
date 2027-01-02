@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -37,6 +38,9 @@ public sealed class SessionRecordStore
     /// was told already, or the app was there when the record stopped.
     /// </summary>
     public const string NoticedFileName = "unfinished.noticed";
+
+    /// <summary>The file that keeps the name of the record that was made last.</summary>
+    public const string NewestFileName = "newest.record";
 
     private const string ExportFolderName = "export";
     private const string ExportPrefix = "paneport-";
@@ -82,9 +86,12 @@ public sealed class SessionRecordStore
                 return [];
             }
 
-            // The names start with the time, so their order is the order of the sessions.
+            // The names start with the time, so their order is the order of the sessions. A clock that was
+            // ahead breaks that order, so the record that was made last comes first whatever its name.
+            var newest = ReadNewest();
             return [.. Directory.EnumerateFiles(_folder, "*" + Extension)
-                .OrderByDescending(Path.GetFileName, StringComparer.Ordinal)];
+                .OrderByDescending(path => Path.GetFileName(path) == newest)
+                .ThenByDescending(Path.GetFileName, StringComparer.Ordinal)];
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -105,7 +112,8 @@ public sealed class SessionRecordStore
         try
         {
             Directory.CreateDirectory(_folder);
-            var name = $"{header.StartedUtc.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}-{header.TitleId}";
+            var name = string.Create(
+                CultureInfo.InvariantCulture, $"{header.StartedUtc.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}-{header.TitleId}");
             var path = Path.Combine(_folder, name + Extension);
             for (var number = 2; File.Exists(path); number++)
             {
@@ -113,6 +121,7 @@ public sealed class SessionRecordStore
             }
 
             var recorder = new SessionRecorder(path, header, _log);
+            NoteNewest(path);
             Prune();
             return recorder;
         }
@@ -242,8 +251,9 @@ public sealed class SessionRecordStore
         var folder = Path.Combine(_folder, ExportFolderName);
         Directory.CreateDirectory(folder);
         var name = record is null ? "app" : "session-" + Path.GetFileNameWithoutExtension(record);
-        var export = Path.Combine(
-            folder, $"{ExportPrefix}{name}-{now.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}{ExportExtension}");
+        var export = Path.Combine(folder, string.Create(
+            CultureInfo.InvariantCulture,
+            $"{ExportPrefix}{name}-{now.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}{ExportExtension}"));
         await File.WriteAllLinesAsync(export, lines, cancellationToken).ConfigureAwait(false);
         PruneExports(folder, export);
         return export;
@@ -352,6 +362,35 @@ public sealed class SessionRecordStore
     }
 
     private string NoticedPath => Path.Combine(_folder, NoticedFileName);
+
+    private string NewestPath => Path.Combine(_folder, NewestFileName);
+
+    // Null where no record was noted, as in the folder of an older build.
+    private string? ReadNewest()
+    {
+        try
+        {
+            return File.Exists(NewestPath) ? File.ReadAllText(NewestPath) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the name of the newest session record failed with {exception.GetType().Name}.");
+            return null;
+        }
+    }
+
+    private void NoteNewest(string record)
+    {
+        try
+        {
+            File.WriteAllText(NewestPath, Path.GetFileName(record));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The session has its record all the same.
+            _log.Write(LogLevel.Warning, LogSource, $"Noting the newest session record failed with {exception.GetType().Name}.");
+        }
+    }
 
     private async Task<bool> WasNoticedAsync(string record, CancellationToken cancellationToken) =>
         File.Exists(NoticedPath)

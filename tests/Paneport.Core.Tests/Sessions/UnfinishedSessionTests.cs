@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using Paneport.Core.Controls;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
@@ -116,6 +117,55 @@ public sealed class UnfinishedSessionTests : IDisposable
         recorder.Flush();
 
         Assert.Null(await store.TakeUnfinishedAsync(Token));
+    }
+
+    [Fact]
+    public void TheRecordMadeLastIsTheNewestWhateverTheNamesSay()
+    {
+        var ahead = Write("20270123T110000Z-local-orchard", Header);
+        using var recorder = Store().Create(SessionOfThisRun);
+
+        Assert.Equal([recorder!.Path, ahead], Store().List());
+    }
+
+    // A calendar of the region must not give the name another year, and a clock that was ahead must not
+    // have the new record deleted as the oldest.
+    [Theory]
+    [InlineData("th-TH")]
+    [InlineData("ar-SA")]
+    public void TheNewRecordStaysAndBearsTheYearOfTheSessionInAnyRegion(string region)
+    {
+        for (var number = 0; number < SessionRecordStore.Kept; number++)
+        {
+            Write($"25690101T0000{number:00}Z-local-orchard", Header);
+        }
+
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(region);
+            using var recorder = Store().Create(SessionOfThisRun);
+
+            Assert.StartsWith("20261223T110000Z", Path.GetFileName(recorder!.Path), StringComparison.Ordinal);
+            Assert.Equal(SessionRecordStore.Kept, Store().List().Count);
+            Assert.Equal(recorder.Path, Store().List()[0]);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Fact]
+    public void AFailedNoteOfTheNewestRecordLeavesTheRecording()
+    {
+        // No file can be written where a folder stands.
+        Directory.CreateDirectory(_folder.FileOf(SessionRecordStore.NewestFileName));
+
+        using var recorder = Store().Create(SessionOfThisRun);
+
+        Assert.Equal([recorder!.Path], Store().List());
+        Assert.Contains(_log.Lines, line => line.Message.StartsWith("Noting the newest session record failed", StringComparison.Ordinal));
     }
 
     // The record stops at a write that fails, and what the session does later is missing in it.

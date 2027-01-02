@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+namespace Paneport.Core.Receiving;
+
+/// <summary>Where the server stands.</summary>
+internal enum ReceiveServerState
+{
+    /// <summary>It does not listen.</summary>
+    Closed,
+
+    /// <summary>It listens, and no computer has typed the code.</summary>
+    Waiting,
+
+    /// <summary>It listens, and one browser has the session.</summary>
+    Connected,
+
+    /// <summary>The code was wrong too many times, so it listens no more until another code is asked for.</summary>
+    TooManyCodes,
+}
+
+/// <summary>How the server stands at one moment.</summary>
+/// <param name="State">Where it stands.</param>
+/// <param name="Address">What the player types, such as "http://" and an address with its port, or null while closed.
+/// </param>
+/// <param name="Code">The code that a computer has to type.</param>
+/// <param name="LastHeard">TimeProvider timestamp of the last bytes from the connected browser, or 0.</param>
+/// <param name="HasToldDone">Whether an answer with the step done went out whole since the last list.</param>
+internal sealed record ReceiveServerStatus(
+    ReceiveServerState State, string? Address, string Code, long LastHeard, bool HasToldDone);

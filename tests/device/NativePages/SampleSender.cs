@@ -16,9 +16,9 @@ internal sealed record SampleLoad(string Name, IReadOnlyList<(string Path, byte[
 
     public long Total => Files.Sum(file => (long)file.Bytes.Length);
 
-    // Zeros, for a picture that shows amounts.
+    // Zeros, for a picture that shows amounts. The phone takes no folder without a program.
     public static SampleLoad Large(string name) => new(
-        name, [("data.pak", new byte[38_000_000]), ("sound.pak", new byte[26_000_000])]);
+        name, [($"{name}.exe", new SyntheticImage().Build()), ("data.pak", new byte[64_000_000])]);
 
     // A folder that the sheet takes, with a program in it.
     public static SampleLoad Game(string name) => new(
@@ -81,10 +81,14 @@ internal sealed class SampleSender(string address) : IDisposable
         _secret = TextOf("secret");
     }
 
-    public Task ListAsync(SampleLoad load)
+    public async Task ListAsync(SampleLoad load)
     {
         _load = load;
-        return PostAsync("/list", ListOf(load));
+        await PostAsync("/list", ListOf(load));
+        if (Error.Length > 0)
+        {
+            throw new InvalidOperationException($"The phone refused the list: {Error}.");
+        }
     }
 
     // Sends so many bytes more, or all that the phone waits for. It ends when the phone takes no more.

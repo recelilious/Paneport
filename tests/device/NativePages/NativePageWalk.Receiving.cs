@@ -195,8 +195,24 @@ internal sealed partial class NativePageWalk
             model.ProgressText,
         ];
         return OverTheList<ReceiveController>() is not { View: { } view } ? "the page is not there"
-            : TextsDiffer(view, wanted)
+            : TextsDiffer(view, wanted) ?? AddressIsHidden(view)
                 ?? OffersDiffer(view, model.MainButton, model.SecondButton) ?? HoldDiffers(model.AsksToLeave);
+    }
+
+    // The player types the address and the code on the computer, so both are there without scrolling.
+    private static string? AddressIsHidden(UIView view)
+    {
+        if (AllIn<AddressCard>(view).FirstOrDefault() is not { } card || ScrollAround(card, view) is not { } scroll)
+        {
+            return null;
+        }
+
+        view.LayoutIfNeeded();
+        var place = card.ConvertRectToView(card.Bounds, scroll);
+        var shown = scroll.AdjustedContentInset.InsetRect(scroll.Bounds);
+        return shown.Inset(-1, -1).Contains(place) ? null
+            : $"the address and the code lie from {place.Top} to {place.Bottom}, and the page shows "
+                + $"{shown.Top} to {shown.Bottom}";
     }
 
     private string? UnzippingDiffers() =>

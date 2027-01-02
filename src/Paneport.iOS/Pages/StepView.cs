@@ -42,9 +42,12 @@ internal sealed class StepView : UIView
         var content = _scroll.ContentLayoutGuide;
         var sides = ReadableContentGuide;
 
-        // Without a button the stack would be as tall as it liked.
+        // Without a button the stack would be as tall as it liked. The words take what the buttons leave, also while
+        // they are hidden: with a height of their own they would take it from the content.
         var nothing = _buttons.HeightAnchor.ConstraintEqualTo(0);
-        nothing.Priority = 1;
+        nothing.Priority = 100;
+        _words.SetContentHuggingPriority(1, UILayoutConstraintAxis.Vertical);
+        _words.SetContentCompressionResistancePriority(1, UILayoutConstraintAxis.Vertical);
         _scrolling = _scroll.BottomAnchor.ConstraintEqualTo(SafeAreaLayoutGuide.BottomAnchor);
         _standing =
         [

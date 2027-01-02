@@ -51,8 +51,11 @@ internal sealed class FileBarView : UIView
                     actions.Value[at].Command.Run();
                 }
             };
-            _selection.AddArrangedSubview(_buttons[index]);
         }
+
+        // Two and two, so that with the largest texts the pairs can stand one below the other.
+        _selection.AddArrangedSubview(PairOf(_buttons[0], _buttons[1]));
+        _selection.AddArrangedSubview(PairOf(_buttons[2], _buttons[3]));
 
         var stack = new UIStackView([_held, _selection])
         {
@@ -100,13 +103,15 @@ internal sealed class FileBarView : UIView
             _buttons[index].Enabled = item.Command.CanExecute(null);
         }
 
+        // With the largest texts four buttons do not fit beside one another.
+        var largest = Styles.HasLargestTexts;
+        _selection.Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
         if (ticking || bar is null)
         {
             return;
         }
 
         // With the largest texts the buttons stand below what the bar says.
-        var largest = Styles.HasLargestTexts;
         _held.Axis = largest ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
         _text.Text = bar.Text;
         var cancel = UIButtonConfiguration.PlainButtonConfiguration;
@@ -119,4 +124,7 @@ internal sealed class FileBarView : UIView
         put.ButtonSize = UIButtonConfigurationSize.Medium;
         _put.Configuration = put;
     }
+
+    private static UIStackView PairOf(UIButton first, UIButton second) =>
+        new([first, second]) { Distribution = UIStackViewDistribution.FillEqually };
 }

@@ -204,6 +204,29 @@ public sealed class FileLastUsedStoreTests
         Assert.Equal(2, store.Snapshot.Count);
     }
 
+    // The clock was ahead at the arrival. A Steam title's time only orders the shelf, so it stays.
+    [Fact]
+    public async Task APlayBeforeTheArrivalOfAnAddedProgramDropsThatTime()
+    {
+        var steam = TitleId.Steam(4100000100);
+        var clock = new FakeTimeProvider();
+        clock.Advance(TimeSpan.FromDays(5));
+        var ahead = clock.GetUtcNow();
+        var right = _time.GetUtcNow();
+        using var store = new FileLastUsedStore(s_folder, _files, clock, _log);
+        await store.ArrivedAsync(s_orchard);
+        await store.ArrivedAsync(steam);
+        using var later = Open();
+
+        await later.PlayedAsync(s_orchard);
+        await later.PlayedAsync(steam);
+
+        using var next = Open();
+        await next.LoadAsync(Token);
+        Assert.Equal(new LastUse(right, null), next.Snapshot[s_orchard]);
+        Assert.Equal(new LastUse(right, ahead), next.Snapshot[steam]);
+    }
+
     [Fact]
     public async Task AnImportArrivesAndARemovedProgramIsForgotten()
     {

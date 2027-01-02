@@ -93,7 +93,16 @@ public sealed class FileLastUsedStore : ILastUsedStore, IDisposable
         var now = _time.GetUtcNow();
         return ChangeAsync(titles =>
         {
-            titles[id] = titles.GetValueOrDefault(id) with { Played = now };
+            var use = titles.GetValueOrDefault(id) with { Played = now };
+
+            // An added title that came later than it was played came while the clock was ahead. The time is
+            // dropped, so that the title does not count as known once that time has passed.
+            if (id.SteamAppId is null && use.Arrived > now)
+            {
+                use = use with { Arrived = null };
+            }
+
+            titles[id] = use;
             return true;
         });
     }

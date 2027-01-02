@@ -192,7 +192,9 @@ public sealed partial class FileManager
             arrived = uses.Snapshot.GetValueOrDefault(place.Title!).Arrived;
         }
 
-        if (arrived is not { } came)
+        // A time of arrival that is still to come was taken from a clock that was ahead. The files of the
+        // import carry such times too, so nothing tells them from what was written since.
+        if (arrived is not { } came || came > _options.Time.GetUtcNow())
         {
             return nothing with { IsUnknown = true };
         }

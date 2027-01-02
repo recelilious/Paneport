@@ -63,6 +63,9 @@ public sealed class FileManagerOptions
     /// </summary>
     public ILastUsedStore? LastUsed { get; init; }
 
+    /// <summary>Gets the clock, against which a kept time of arrival is held.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
     /// <summary>Gets what keeps the device at work during a run, or null where it needs no such thing.</summary>
     public ICopyHold? CopyHold { get; init; }
 

@@ -324,6 +324,24 @@ public sealed class FileWrittenTests : IDisposable
         Assert.Equal(["game", "game/saves", "game/saves/file1.save", "newer.sav"], written.Entries.Select(entry => entry.Path));
     }
 
+    // The phone's clock was ahead at the import and is right now.
+    [Fact]
+    public async Task AnAddedTitleWhoseArrivalIsStillToComeIsUnknown()
+    {
+        var time = new FakeTimeProvider();
+        using var workspace = new FileWorkspace { Time = time };
+        var folder = workspace.AddAddedTitle();
+        var title = TitleId.Local("lantern");
+        workspace.Uses.Keep(title, time.GetUtcNow().AddDays(5));
+        Date(Write(folder, "slot.sav"), time.GetUtcNow());
+        using var manager = workspace.Manager();
+
+        var written = Assert.Single(await manager.ListWrittenAsync(title, Token));
+
+        Assert.True(written.IsUnknown);
+        Assert.Empty(written.Entries);
+    }
+
     [Theory]
     [InlineData("no store")]
     [InlineData("no entry")]

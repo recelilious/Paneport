@@ -142,6 +142,27 @@ public sealed class SteamLibraryUpdateTests
         Assert.Equal(V2().ContentOf("data\\a.pak"), tree["data/a.pak"]);
     }
 
+    // The game wrote over two small files that it came with; the update changes one and drops the other.
+    [Fact]
+    public async Task AnUpdateDoesNotLoseTheProgressInAFileThatItChangesOrDrops()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (library, watcher) = await InstalledAsync(workspace);
+        using var _ = watcher;
+        await File.WriteAllBytesAsync(Path.Combine(workspace.InstallFolder(), "data", "a.pak"), s_save, Token);
+        await File.WriteAllBytesAsync(Path.Combine(workspace.InstallFolder(), "old", "gone.txt"), s_save, Token);
+        workspace.Offer(V2(), build: 200);
+        await library.SyncAsync(Token);
+
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(AppId) && !state.TitleOf(AppId)!.IsUpdatePending);
+
+        var tree = ReadTree(workspace.InstallFolder());
+        Assert.Equal(V2().ContentOf("data\\a.pak"), tree["data/a.pak"]);
+        Assert.Equal(s_save, tree["old/gone.txt"]);
+        Assert.Equal(s_save, await File.ReadAllBytesAsync(Path.Combine(workspace.Folders.KeptOf(AppId), "1", "a.pak"), Token));
+    }
+
     [Fact]
     public async Task AFileOfThePlayerWhereTheUpdateAddsOneIsKeptAside()
     {

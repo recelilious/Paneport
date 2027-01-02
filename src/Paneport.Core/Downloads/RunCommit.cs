@@ -17,8 +17,8 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         var (manifests, applyDone) = await ReadNewManifestsAsync(versions, installedFolder).ConfigureAwait(false);
 
         // An update's plan is made here only to know what it deletes and which files were there
-        // before, which the old and the new manifests alone say. When the old ones are missing or
-        // damaged, nothing is deleted.
+        // before, which the old and the new manifests alone say. The old ones also say which of those
+        // files were changed since. When they are missing or damaged, nothing is deleted.
         InstalledFiles? old = null;
         if (record.Kind == DownloadKind.Update && !applyDone)
         {
@@ -43,7 +43,13 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         else if (!applyDone)
         {
             await StepAsync(CommitStep.ApplyUpdate).ConfigureAwait(false);
-            InstallCommit.ApplyUpdate(staged, target, plan.Deletions, old is null ? null : plan.IsInstalledFile, Keep());
+            InstallCommit.ApplyUpdate(
+                staged,
+                target,
+                plan.Deletions,
+                old is null ? null : plan.IsInstalledFile,
+                Keep(),
+                old is null ? null : InstallCommit.ChangedSince(target, old.Manifests));
         }
 
         await StepAsync(CommitStep.ReplaceManifests).ConfigureAwait(false);

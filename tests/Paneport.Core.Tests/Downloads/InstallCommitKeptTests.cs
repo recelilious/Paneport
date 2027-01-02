@@ -82,7 +82,7 @@ public sealed class InstallCommitKeptTests
     }
 
     // D1: a file of the user, or one that the game made, stands where the new version adds a file. A
-    // file that the old version had is Paneport's, also when somebody changed it.
+    // program file that the old version had is Paneport's, also when somebody changed it.
     [Fact]
     public void AFileThatTheOldVersionDidNotHaveIsMovedAsideForTheNewFileOfItsName()
     {
@@ -103,6 +103,159 @@ public sealed class InstallCommitKeptTests
         Assert.Equal(current.ContentOf("bin\\game.exe"), File.ReadAllBytes(Path.Combine(target, "bin", "game.exe")));
         Assert.Equal(["1/mods.cfg"], ReadTree(folder.FileOf("kept")).Keys);
         Assert.Equal("mine", File.ReadAllText(folder.FileOf("kept/1/mods.cfg")));
+    }
+
+    // Applies the update with what the old manifests say, as the commit does.
+    private static void Apply(TemporaryFolder folder, string target, SyntheticDepot old, InstallPlan plan) =>
+        InstallCommit.ApplyUpdate(
+            Staged(folder),
+            target,
+            plan.Deletions,
+            plan.IsInstalledFile,
+            new KeepAside(folder.FileOf("kept"), null),
+            InstallCommit.ChangedSince(target, [old.Manifest()]));
+
+    [Fact]
+    public void AChangedFileStaysWhenTheNewVersionDropsItAndIsKeptWhenItChangesIt()
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile("save\\dropped.dat", 300, seed: 1).AddFile("save\\changed.dat", 300, seed: 2);
+        var current = new SyntheticDepot(manifestId: 2).AddFile("save\\changed.dat", 300, seed: 3);
+        var target = folder.FileOf("common/Game");
+        old.WriteTo(target);
+        File.WriteAllText(Path.Combine(target, "save", "dropped.dat"), "mine");
+        File.WriteAllText(Path.Combine(target, "save", "changed.dat"), "forty hours");
+        var plan = Stage(folder, target, old, current);
+
+        Apply(folder, target, old, plan);
+        Apply(folder, target, old, plan);
+
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(target, "save", "dropped.dat")));
+        Assert.Equal(current.ContentOf("save\\changed.dat"), File.ReadAllBytes(Path.Combine(target, "save", "changed.dat")));
+        Assert.Equal(["1/changed.dat"], ReadTree(folder.FileOf("kept")).Keys);
+        Assert.Equal("forty hours", File.ReadAllText(folder.FileOf("kept/1/changed.dat")));
+    }
+
+    [Fact]
+    public void UntouchedFilesAreReplacedAndDeletedAndNothingIsKept()
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile("dropped.dat", 300, seed: 1).AddFile("changed.dat", 300, seed: 2);
+        var current = new SyntheticDepot(manifestId: 2).AddFile("changed.dat", 300, seed: 3);
+        var target = folder.FileOf("common/Game");
+        old.WriteTo(target);
+        var plan = Stage(folder, target, old, current);
+
+        Apply(folder, target, old, plan);
+
+        Assert.Equal(["changed.dat"], ReadTree(target).Keys);
+        Assert.False(Directory.Exists(folder.FileOf("kept")));
+    }
+
+    [Theory]
+    [InlineData("bin\\game.exe")]
+    [InlineData("bin\\engine.DLL")]
+    [InlineData("bin\\driver.sys")]
+    [InlineData("steam_appid.txt")]
+    public void AChangedProgramFileAndTheAppIdFileAreAlwaysReplacedAndDeleted(string name)
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile(name, 300, seed: 1).AddFile("gone\\" + name, 300, seed: 2);
+        var current = new SyntheticDepot(manifestId: 2).AddFile(name, 300, seed: 3);
+        var target = folder.FileOf("common/Game");
+        old.WriteTo(target);
+        File.WriteAllText(InstallPath.Combine(target, name.Replace('\\', '/')), "patched");
+        File.WriteAllText(InstallPath.Combine(target, "gone/" + name.Replace('\\', '/')), "patched");
+        var plan = Stage(folder, target, old, current);
+
+        Apply(folder, target, old, plan);
+
+        Assert.Equal([name.Replace('\\', '/')], ReadTree(target).Keys);
+        Assert.False(Directory.Exists(folder.FileOf("kept")));
+    }
+
+    [Fact]
+    public void ADroppedFileThatHoldsAProgramUnderAnotherNameIsDeleted()
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile("plugin.asi", 300, seed: 1);
+        var current = new SyntheticDepot(manifestId: 2).AddFile("other.bin", 10, seed: 2);
+        var target = folder.FileOf("common/Game");
+        old.WriteTo(target);
+        var image = new byte[128];
+        "MZ"u8.CopyTo(image);
+        image[0x3C] = 64;
+        "PE"u8.CopyTo(image.AsSpan(64));
+        File.WriteAllBytes(Path.Combine(target, "plugin.asi"), image);
+        var plan = Stage(folder, target, old, current);
+
+        Apply(folder, target, old, plan);
+
+        Assert.Equal(["other.bin"], ReadTree(target).Keys);
+    }
+
+    // The limit holds for the file on the disk and for what the manifest gives.
+    [Theory]
+    [InlineData(300, (1024 * 1024) + 1)]
+    [InlineData((1024 * 1024) + 1, 300)]
+    public void AChangedFileOverTheLimitIsReplacedAndDeleted(int installed, int written)
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile("dropped.dat", installed, seed: 1).AddFile("changed.dat", installed, seed: 2);
+        var current = new SyntheticDepot(manifestId: 2).AddFile("changed.dat", 400, seed: 3);
+        var target = folder.FileOf("common/Game");
+        old.WriteTo(target);
+        File.WriteAllBytes(Path.Combine(target, "dropped.dat"), new byte[written]);
+        File.WriteAllBytes(Path.Combine(target, "changed.dat"), new byte[written]);
+        var plan = Stage(folder, target, old, current);
+
+        Apply(folder, target, old, plan);
+
+        Assert.Equal(["changed.dat"], ReadTree(target).Keys);
+        Assert.False(Directory.Exists(folder.FileOf("kept")));
+    }
+
+    // A file that was left as the player's gives way to a folder of its name, and the other way round.
+    [Fact]
+    public void AChangedFileWhosePathTheNewVersionNeedsIsMovedAside()
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile("one", 10, seed: 1).AddFile("two\\x.bin", 10, seed: 2);
+        var current = new SyntheticDepot(manifestId: 2).AddFile("one\\y.bin", 10, seed: 3).AddFile("two", 10, seed: 4);
+        var target = folder.FileOf("common/Game");
+        old.WriteTo(target);
+        File.WriteAllText(Path.Combine(target, "one"), "mine");
+        File.WriteAllText(Path.Combine(target, "two", "x.bin"), "also mine");
+        var plan = Stage(folder, target, old, current);
+
+        Apply(folder, target, old, plan);
+        Apply(folder, target, old, plan);
+
+        Assert.Equal(["one/y.bin", "two"], ReadTree(target).Keys);
+        Assert.Equal(["also mine", "mine"], ReadTree(folder.FileOf("kept")).Values.Select(System.Text.Encoding.UTF8.GetString).Order(StringComparer.Ordinal));
+    }
+
+    // The commit was cut short after it had replaced one file and put another aside, with that one's
+    // new file still to move. What was replaced is Steam's and differs from the old manifest.
+    [Fact]
+    public void AnUpdateThatStoppedAfterAReplacementKeepsNothingOfSteamsWhenItRunsAgain()
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile("a.dat", 300, seed: 1).AddFile("b.dat", 300, seed: 2);
+        var current = new SyntheticDepot(manifestId: 2).AddFile("a.dat", 300, seed: 3).AddFile("b.dat", 300, seed: 4);
+        var target = folder.FileOf("common/Game");
+        old.WriteTo(target);
+        File.WriteAllText(Path.Combine(target, "b.dat"), "mine");
+        var plan = Stage(folder, target, old, current);
+        File.Move(Path.Combine(Staged(folder), "a.dat"), Path.Combine(target, "a.dat"), overwrite: true);
+        new KeepAside(folder.FileOf("kept"), null).Move(Path.Combine(target, "b.dat"));
+
+        Apply(folder, target, old, plan);
+
+        Assert.Equal(current.ContentOf("a.dat"), File.ReadAllBytes(Path.Combine(target, "a.dat")));
+        Assert.Equal(current.ContentOf("b.dat"), File.ReadAllBytes(Path.Combine(target, "b.dat")));
+        Assert.Equal(["1/b.dat"], ReadTree(folder.FileOf("kept")).Keys);
+        Assert.Equal("mine", File.ReadAllText(folder.FileOf("kept/1/b.dat")));
     }
 
     [Fact]

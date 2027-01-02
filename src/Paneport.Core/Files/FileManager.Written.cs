@@ -16,8 +16,9 @@ namespace Paneport.Core.Files;
 // whose a file is. It only reads.
 public sealed partial class FileManager
 {
-    // A file of Steam's up to this size is held against the manifests. A larger one is never opened.
-    private const int SmallFileBytes = 1024 * 1024;
+    // A file of Steam's up to this size is held against the manifests, here and by the commit of an
+    // update. A larger one is never opened.
+    internal const int SmallFileBytes = 1024 * 1024;
 
     // An app manifest keeps the time of the last update in whole seconds, and the files of the update
     // itself were written within that second or before it.

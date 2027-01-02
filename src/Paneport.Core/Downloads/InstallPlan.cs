@@ -228,7 +228,7 @@ internal sealed class InstallPlan
 
     // By its name, a file of which a start without Steam asks that it is the one that Steam gave
     // (ProgramFilesCheck): with another size an update writes it again.
-    private static bool MustBeAsSteamGaveIt(string path) =>
+    internal static bool MustBeAsSteamGaveIt(string path) =>
         PlaceRules.IsProgramFile(PlaceRules.Key(path))
         || string.Equals(Path.GetFileName(path), FolderClassifier.AppIdFileName, StringComparison.OrdinalIgnoreCase);
 

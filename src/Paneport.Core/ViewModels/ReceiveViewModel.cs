@@ -67,11 +67,14 @@ public sealed partial class ReceiveViewModel : PageViewModel
 
     private bool _away;
 
-    // Whether the transfer waits for room or for an answer. And from when the browser's silence
-    // counts at the earliest: the app came back, or that wait ended.
+    // Whether the transfer waits for room or for an answer, or does its last step. And from when
+    // the browser's silence counts at the earliest: the app came back, or that wait ended.
     private bool _waits;
     private long _resumed;
     private long? _doneSince;
+
+    // The list of the question that the page shows, which is the one that the player answers.
+    private int _question;
 
     // The list whose bytes the speed counts, and how many it had at the last look.
     private int _list;
@@ -179,6 +182,9 @@ public sealed partial class ReceiveViewModel : PageViewModel
     // never fails.
     internal Task Closing { get; private set; } = Task.CompletedTask;
 
+    // Ends once the question for the free space that is under way is answered. It never fails.
+    internal Task AskingForRoom { get; private set; } = Task.CompletedTask;
+
     private bool IsInBackground => _options.Presence is { Current: AppPresence.Background };
 
     /// <inheritdoc/>
@@ -192,7 +198,7 @@ public sealed partial class ReceiveViewModel : PageViewModel
         var showing = ++_showing;
 
         // A folder that arrived while no page was open waits in the Import folder, and is listed
-        // there.
+        // there. A zip that did is named by the sheet.
         _receiver.Transfer.ForgetArrival();
         Arrived = null;
         _away = IsInBackground;
@@ -239,8 +245,36 @@ public sealed partial class ReceiveViewModel : PageViewModel
         if (showing == _showing)
         {
             Look();
+            AskForRoom();
         }
     });
+
+    // While room is missing the page asks for it itself: the computer may be gone, and then nobody
+    // else would. One question at a time.
+    private void AskForRoom()
+    {
+        if (AskingForRoom.IsCompleted && _receiver.Transfer.Status.Short > 0)
+        {
+            AskingForRoom = AskForRoomAsync(_showing);
+        }
+    }
+
+    // Off the UI thread, which a slow volume must not hold.
+    private async Task AskForRoomAsync(int showing)
+    {
+        try
+        {
+            var seen = await Task.Run(_receiver.Transfer.Look);
+            if (showing == _showing && seen.Short == 0)
+            {
+                Look();
+            }
+        }
+        catch (Exception exception)
+        {
+            Warn("Asking for the free space", exception);
+        }
+    }
 
     private void OnPresenceChanged(object? sender, EventArgs e)
     {
@@ -374,7 +408,7 @@ public sealed partial class ReceiveViewModel : PageViewModel
         // A list of an earlier session is still awaited by the transfer, but nothing of it is under
         // way.
         var sends = connected && server.HasList && transfer.Step == TransferStep.Receiving;
-        var waits = transfer.Step == TransferStep.Asking || transfer.Short > 0;
+        var waits = transfer.Step == TransferStep.Asking || transfer.Short > 0 || transfer.IsEnding;
         if (_waits && !waits)
         {
             _resumed = _options.Time.GetTimestamp();
@@ -395,8 +429,16 @@ public sealed partial class ReceiveViewModel : PageViewModel
             LeaveQuestion = sends ? ReceiveTexts.LeaveQuestion : string.Empty,
         };
         var room = transfer.Short > 0 ? ReceiveTexts.NoRoom(LibraryText.Size(transfer.Short)) : string.Empty;
+
+        // The browser waits quietly for the answer to its last part, however long the phone takes.
+        if (transfer.IsEnding)
+        {
+            return named with { Text = ReceiveTexts.Finishing };
+        }
+
         if (transfer.Step == TransferStep.Asking)
         {
+            _question = transfer.List;
             // What was written last counts as not there after a new start, so more can go than "has
             // arrived".
             var arrived = LibraryText.Size(Math.Max(transfer.Have, transfer.Lost));
@@ -412,7 +454,7 @@ public sealed partial class ReceiveViewModel : PageViewModel
 
         if (connected && transfer.Short > 0)
         {
-            var full = named with { Step = ReceiveStep.NoRoom, Text = room };
+            var full = named with { Step = ReceiveStep.NoRoom, Text = room, Main = _newCode };
             return (sends && !stands) || transfer.Name is not { } unfinished
                 ? full
                 : full with
@@ -616,11 +658,11 @@ public sealed partial class ReceiveViewModel : PageViewModel
 
     [RelayCommand]
     private Task SendAgainAsync() =>
-        DoAsync("Answering the question", () => _receiver.Transfer.AnswerAsync(sendAgain: true));
+        DoAsync("Answering the question", () => _receiver.Transfer.AnswerAsync(_question, sendAgain: true));
 
     [RelayCommand]
     private Task NotNowAsync() =>
-        DoAsync("Answering the question", () => _receiver.Transfer.AnswerAsync(sendAgain: false));
+        DoAsync("Answering the question", () => _receiver.Transfer.AnswerAsync(_question, sendAgain: false));
 
     [RelayCommand]
     private Task DeleteAsync() => DoAsync("Deleting", _receiver.Transfer.DeleteAsync);

@@ -64,7 +64,8 @@ public sealed partial class ImportViewModel : PageViewModel
     public bool CanReceive => _games.FileReceiver is not null;
 
     /// <summary>
-    /// Gets the line about an unfinished transfer from a computer, or an empty text.
+    /// Gets the line about an unfinished transfer from a computer, or about a zip that has arrived
+    /// from one, or an empty text.
     /// </summary>
     [ObservableProperty]
     public partial string UnfinishedText { get; private set; } = string.Empty;
@@ -72,6 +73,9 @@ public sealed partial class ImportViewModel : PageViewModel
     /// <summary>Gets the page that receives from a computer while it is open, or null.</summary>
     [ObservableProperty]
     public partial ReceiveViewModel? Receiving { get; private set; }
+
+    // Ends once the sheet has read again what a closed receiving page left.
+    internal Task Rereading { get; private set; } = Task.CompletedTask;
 
     /// <summary>Gets whether a folder was chosen and read.</summary>
     [ObservableProperty]
@@ -207,7 +211,7 @@ public sealed partial class ImportViewModel : PageViewModel
         receiving.NotifyHidden();
         Receiving = null;
         ShowUnfinished();
-        _ = ShowUnfinishedAfterAsync(receiving.Closing);
+        Rereading = RereadAsync(receiving.Closing);
     }
 
     [RelayCommand]
@@ -362,15 +366,23 @@ public sealed partial class ImportViewModel : PageViewModel
     private void ShowUnfinished()
     {
         var status = _games.FileReceiver?.Transfer.Status;
-        UnfinishedText = status is { Name: { } name } && status.Step != TransferStep.Done
-            ? ReceiveTexts.RowUnfinished(name, LibraryText.Size(status.Have), LibraryText.Size(status.Total))
-            : string.Empty;
+        UnfinishedText = status switch
+        {
+            // A folder that has arrived is listed below, and no list of the sheet holds a zip.
+            { Step: TransferStep.Done, IsZip: true, ArrivedAt: { } path } =>
+                ReceiveTexts.RowZipArrived(System.IO.Path.GetFileName(path)),
+            { Step: not TransferStep.Done, Name: { } name } =>
+                ReceiveTexts.RowUnfinished(name, LibraryText.Size(status.Have), LibraryText.Size(status.Total)),
+            _ => string.Empty,
+        };
     }
 
-    // What was still written while the server closed counts too.
-    private async Task ShowUnfinishedAfterAsync(Task closing)
+    // What was still written while the server closed counts too, and an end that ran then has moved
+    // what arrived into the Import folder.
+    private async Task RereadAsync(Task closing)
     {
         await closing;
+        ListFolders();
         ShowUnfinished();
     }
 

@@ -143,6 +143,12 @@ internal sealed record TransferStatus
     /// <summary>Gets how many bytes have to be freed before it can go on, or 0.</summary>
     public long Short { get; init; }
 
+    /// <summary>
+    /// Gets whether everything has arrived and the phone is bringing it into the Import folder,
+    /// while the step is still <see cref="TransferStep.Receiving"/>.
+    /// </summary>
+    public bool IsEnding { get; init; }
+
     /// <summary>Gets the full path in the Import folder once it is done, or null.</summary>
     public string? ArrivedAt { get; init; }
 }

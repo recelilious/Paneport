@@ -47,6 +47,9 @@ internal sealed class ReceiverRig : IAsyncDisposable
     // The ports to try; [0] takes any free one.
     public IReadOnlyList<int> Ports { get; set; } = [0];
 
+    // Runs on the thread that asks for the free space, before it is given.
+    public Action? AsksForRoom { get; set; }
+
     public static CancellationToken Token => TestContext.Current.CancellationToken;
 
     // One start of the app over the container. Nothing is taken again unless a test says so.
@@ -59,7 +62,11 @@ internal sealed class ReceiverRig : IAsyncDisposable
                 Workspace.Container, new PhysicalFileSystem(), Workspace.Marks, Workspace.Log),
             Gate = Workspace.Gate,
             GameRuns = () => Workspace.GameRuns,
-            FreeBytes = _ => Workspace.FreeBytes,
+            FreeBytes = _ =>
+            {
+                AsksForRoom?.Invoke();
+                return Workspace.FreeBytes;
+            },
             Address = Address,
             Dispatcher = Dispatcher,
             Time = Time,

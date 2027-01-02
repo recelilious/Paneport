@@ -404,23 +404,26 @@ The app cannot tell whether only it ended or the phone went down. When the phone
 
 The view model is built (`ReceiveViewModel`). The iPhone page that shows it is S8.5.29.
 
-**How it gets there.** The head makes one `FileReceiver`, which holds the one transfer and the one server, and puts it into `GameServices`. It calls `RecoverAsync` at the start. The page that adds a program (`ImportViewModel`) then offers to receive, shows a grey line about an unfinished transfer, and opens and closes the page. A folder that has arrived closes it and goes on as a folder that the player chose. The files are then only moved into the library, so a game needs its room once.
+**How it gets there.** The head makes one `FileReceiver`, which holds the one transfer and the one server, and puts it into `GameServices`. It calls `RecoverAsync` at the start. The page that adds a program (`ImportViewModel`) then offers to receive, shows a grey line about an unfinished transfer, and opens and closes the page. A folder that has arrived closes it and goes on as a folder that the player chose. The files are then only moved into the library, so a game needs its room once. Once the page is closed and an end that still ran is over, the sheet reads its folders again, so a folder that arrived as the page was closed is listed. A zip is in no list of the sheet, so while the step is `done` the grey line says that it has arrived, with its name in `Documents/Import/`. The button that unpacks it comes with S8.5.29.
 
-**It looks.** The server and the transfer each publish one status object (`ReceiveServerStatus`, `TransferStatus`) and raise no events. The server's says when the browser was last heard, and when bytes of a list or a part last came. The page reads both once a second, so a fast transfer never floods it. It listens only while it is shown, and closes the server inside the handler that says that the app went to the background, not later, because iOS suspends the app soon after. In front again it listens again. Leaving the page closes the server, makes a new code, which ends the session, and answers an open question with "no".
+**It looks.** The server and the transfer each publish one status object (`ReceiveServerStatus`, `TransferStatus`) and raise no events. The server's says when the browser was last heard, and when bytes of a list or a part last came. The page reads both once a second, so a fast transfer never floods it. It listens only while it is shown, and closes the server inside the handler that says that the app went to the background, not later, because iOS suspends the app soon after. In front again it listens again. Leaving the page closes the server, makes a new code, which ends the session, and answers an open question with "no". An answer of the player counts only for the question that the page shows: when another list has taken its place meanwhile, nothing happens, and the next look shows the new question.
+
+**A computer that is gone** asks nothing, so while room is missing the page asks for the free space itself, once a second, off the UI thread and never twice at once.
 
 The first row that holds decides what is shown:
 
 | Holds | Step | Listens | Says, and offers |
 |---|---|---|---|
-| A Windows session starts or runs | `ProgramRuns` | No | Nothing can be received now |
 | The app is in the background | As before | No | |
+| A Windows session starts or runs | `ProgramRuns` | No | Nothing can be received now |
 | Too many wrong codes | `TooManyCodes` | No | "Receive again", which makes a new code |
 | The phone has no address | `NoNetwork` | No | The phone is not connected to Wi-Fi |
 | No port could be opened | `NotOpened` | No | "Receive again" |
 | A zip is complete | `ZipArrived` | Yes | Its name. No button until S8.5.29 |
 | A folder is complete | `Receiving` | Yes | Everything has arrived. The sheet goes on once the browser was told, or after 5 s |
-| The transfer asks | `FolderChanged` | Yes | How much must be sent again; with too little room also how much is missing. "Send them again", "Not now" |
-| Too little room, and a computer is connected | `NoRoom` | Yes | How much to free. With a transfer unfinished and nothing being sent, also "Delete what has arrived" |
+| Everything has arrived and the end of the transfer runs | `Receiving` | Yes | Everything is here, and the files are being put in place. Name, bar and amounts. The browser waits quietly for the answer to its last part, so how long it is silent does not count |
+| The transfer asks | `FolderChanged` | Yes | How much of what has arrived will be deleted; with too little room also how much is missing. "Go on", "Not now" |
+| Too little room, and a computer is connected | `NoRoom` | Yes | How much to free. "New code". With a transfer unfinished and nothing being sent, also "Delete what has arrived" |
 | A list of this session is taken, and the browser was not heard for over 10 s | `CutOff` | Yes | It comes back by itself. "New code" |
 | A list of this session is taken, and for over 20 s no bytes of a list or a part came, though the browser still asks | `Connected` | Yes | As in the row of `Connected`, with the unfinished line and its button. The browser's page was loaded again, let the folder go, or waits |
 | A list of this session is taken | `Receiving` | Yes | Name, bar, amounts and the time left |
@@ -429,7 +432,7 @@ The first row that holds decides what is shown:
 | Else | `Waiting` | Yes | The address and the code, that both need the same Wi-Fi and not a public one, and what to look at when the address does not open |
 
 - With an unfinished transfer, `Connected`, `AddressChanged` and `Waiting` also say which, and offer "Delete what has arrived", which is asked about first.
-- "Nothing is being sent" means that no list of this session is taken, or that no bytes of a list or a part have come for over 20 s. Those 20 s, like the 10 s of `CutOff`, begin again when the app comes back and when the phone stops waiting for room or for the player's answer.
+- "Nothing is being sent" means that no list of this session is taken, or that no bytes of a list or a part have come for over 20 s. Those 20 s, like the 10 s of `CutOff`, begin again when the app comes back, when the phone stops waiting for room or for the player's answer, and when an end of the transfer is over that did not complete it.
 - Leaving while files arrive asks: stop receiving? What has arrived is kept.
 - `KeepAwake` keeps the screen on. The hold is given back after ten minutes in which the step, the server's state and the amount that has arrived did not change, and taken again at the next change. A browser that only asks does not count.
 - A write that fails for another reason than room has no step of its own: the page shows `Receiving` without progress, and the browser's page says that the phone could not store the files.

@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Receiving;
 using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
@@ -259,6 +261,56 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Assert.Equal(sendAgain ? "0 B of 801.0 KB" : string.Empty, page.ProgressText);
     }
 
+    [Theory]
+    [InlineData(false, "This folder is not the same as before.")]
+    [InlineData(true, "This zip is not the same as before.")]
+    public async Task TheQuestionSaysThatWhatNoLongerFitsIsDeleted(bool zip, string before)
+    {
+        var name = zip ? "Orchard.zip" : "Orchard";
+        var file = zip ? name : "game.exe";
+        var page = Show();
+        var computer = await ConnectAsync();
+        var sent = new Sent(name, [Sent.File(file, 1_000)], zip);
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 400);
+        _ = await computer.ListAsync(new Sent(name, [Sent.File(file, 900, 2_000, 1)], zip));
+        Tick();
+
+        var what = " Of the 400 B that arrived, 400 B no longer fit and will be deleted. What is missing is then sent.";
+        Assert.Equal(before + what, page.Text);
+        Assert.Equal("Go on", page.MainButton!.Text);
+    }
+
+    // The browser was loaded again and chose another version just before the tap.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAnswerCountsOnlyForTheQuestionThatThePageShows(bool goOn)
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 999_500);
+        _ = await computer.ListAsync(
+            new Sent("Orchard", [sent.Files[0], Sent.File("data/a.bin", 1_000, 2_000, 1)]));
+        Tick();
+        Assert.Equal(ReceiveTexts.Differs(false, "500 B", "999.5 KB"), page.Text);
+
+        // Another question takes the place of that one, and the page has not looked yet.
+        var other = await computer.ListAsync(
+            new Sent("Orchard", [Sent.File("game.exe", 999_000, 2_000, 1), sent.Files[1]]));
+        Assert.Equal("asking", other.Step);
+        Answer(goOn ? page.MainButton! : page.SecondButton!);
+
+        var status = _phone.Transfer.Status;
+        Assert.Equal((TransferStep.Asking, 999_500L), (status.Step, status.Have));
+        Assert.Equal(ReceiveStep.FolderChanged, page.Step);
+        Assert.Equal(ReceiveTexts.Differs(false, "999.0 KB", "999.5 KB"), page.Text);
+
+        // Now the player has read it, and the answer counts.
+        Answer(goOn ? page.MainButton! : page.SecondButton!);
+        Assert.Equal(goOn ? ReceiveStep.Receiving : ReceiveStep.Connected, page.Step);
+    }
+
     [Fact]
     public async Task TheQuestionStaysOnAFullPhoneAndSaysWhatIsMissing()
     {
@@ -292,11 +344,73 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         var missing = LibraryText.Size(_phone.Transfer.Status.Short);
         Assert.Equal((ReceiveStep.NoRoom, ReceiveTexts.NoRoom(missing)), (page.Step, page.Text));
         Assert.Equal((string.Empty, string.Empty), (page.Name, page.LeaveQuestion));
+        Assert.Equal(ReceiveTexts.NewCode, page.MainButton!.Text);
 
         Workspace.FreeBytes = long.MaxValue / 2;
         _ = await computer.StateAsync();
         Tick();
         Assert.Equal(ReceiveStep.Connected, page.Step);
+    }
+
+    // Its tab is closed or it sleeps, so nothing but the phone itself can find out about the room.
+    [Fact]
+    public async Task WithTheComputerGoneThePhoneSeesByItselfThatThereIsRoomAgain()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        var answer = await computer.ListAsync(sent);
+        Workspace.FreeBytes = 0;
+        Assert.Equal("noSpace", (await computer.NextAsync(sent, answer, 100_000)).Error);
+        computer.Dispose();
+
+        Tick(TimeSpan.FromMinutes(10));
+        Assert.Equal((ReceiveStep.NoRoom, ReceiveTexts.NewCode), (page.Step, page.MainButton!.Text));
+        _rig.Ui.RunUntil(() => page.AskingForRoom.IsCompleted, Token);
+
+        Workspace.FreeBytes = long.MaxValue / 2;
+        Tick();
+        _rig.Ui.RunUntil(() => page.Step != ReceiveStep.NoRoom, Token);
+
+        // The computer's silence counts from there.
+        Assert.Equal(ReceiveStep.Receiving, page.Step);
+        Tick(TimeSpan.FromSeconds(11));
+        Assert.Equal(ReceiveStep.CutOff, page.Step);
+    }
+
+    [Fact]
+    public async Task TheFreeSpaceIsAskedForOffTheUiThreadOnceAtATimeAndNotForAPageThatWasLeft()
+    {
+        var page = Show();
+        var computer = await ConnectAsync();
+        Workspace.FreeBytes = 0;
+        _ = await computer.ListAsync(Orchard());
+
+        // A volume that is slow to answer.
+        using var answered = new ManualResetEventSlim();
+        var asked = new ConcurrentQueue<int>();
+        var ui = Environment.CurrentManagedThreadId;
+        _rig.AsksForRoom = () =>
+        {
+            asked.Enqueue(Environment.CurrentManagedThreadId);
+            if (Environment.CurrentManagedThreadId != ui)
+            {
+                _ = answered.Wait(TimeSpan.FromSeconds(20), Token);
+            }
+        };
+        Tick(TimeSpan.FromSeconds(5));
+        Assert.True(SpinWait.SpinUntil(() => !asked.IsEmpty, TimeSpan.FromSeconds(20)));
+        Assert.NotEqual(ui, Assert.Single(asked));
+        Assert.False(page.AskingForRoom.IsCompleted);
+
+        Hide(page);
+        var changed = new List<string?>();
+        page.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        Workspace.FreeBytes = long.MaxValue / 2;
+        answered.Set();
+        _rig.Ui.RunUntil(() => page.AskingForRoom.IsCompleted && page.Closing.IsCompleted, Token);
+
+        Assert.Empty(changed);
     }
 
     [Theory]
@@ -334,6 +448,47 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         _rig.Ui.RunUntil(() => page.Step == ReceiveStep.Connected, Token);
 
         Workspace.AssertNothingLeft();
+    }
+
+    // The browser waits quietly for the answer to its last part, and the move waits for its turn
+    // here.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhileThePhoneOnlyFinishesItSaysSoHoweverLongTheComputerIsSilent(bool fails)
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        var answer = await computer.ListAsync(sent);
+        using var held = Enter();
+        var last = computer.NextAsync(sent, answer);
+        await ReceiverRig.UntilAsync(() => _phone.Transfer.Status.IsEnding);
+
+        Tick(TimeSpan.FromMinutes(1));
+
+        Assert.Equal((ReceiveStep.Receiving, ReceiveTexts.Finishing), (page.Step, page.Text));
+        Assert.Equal(("1.0 MB of 1.0 MB", null, 1.0), (page.ProgressText, page.MainButton, page.Progress));
+        if (fails)
+        {
+            // A file where the Import folder should be.
+            Directory.Delete(Workspace.Imported);
+            File.WriteAllBytes(Workspace.Imported, []);
+        }
+
+        held.Dispose();
+        Assert.Equal(fails ? "failed" : null, (await last).Error);
+        Assert.False(_phone.Transfer.Status.IsEnding);
+        Tick();
+
+        Assert.Equal(
+            (ReceiveStep.Receiving, fails ? ReceiveTexts.Receiving : ReceiveTexts.Arrived), (page.Step, page.Text));
+        if (fails)
+        {
+            // The browser's time begins anew, and one that says nothing more is cut off after all.
+            Tick(TimeSpan.FromSeconds(11));
+            Assert.Equal(ReceiveStep.CutOff, page.Step);
+        }
     }
 
     [Fact]
@@ -691,6 +846,14 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         button.Command.Execute(null);
         return Task.CompletedTask;
     });
+
+    // Presses a button that answers, and waits until the answer has been dealt with.
+    private void Answer(Paneport.Core.ViewModels.Shelf.ShelfMenuItem button)
+    {
+        var command = (IAsyncRelayCommand)button.Command;
+        Press(button);
+        _rig.Ui.RunUntil(() => command.ExecutionTask!.IsCompleted, Token);
+    }
 
     // Time passes second by second, and after each the UI thread does what that brought, as it does
     // in the app.

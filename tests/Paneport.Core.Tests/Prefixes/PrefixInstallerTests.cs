@@ -146,7 +146,7 @@ public sealed class PrefixInstallerTests
                 "drive_c/windows/system32/",
                 "drive_c/windows/system32/a.dll=a2",
                 "drive_c/windows/system32/new.dll=new",
-                "drive_c/windows/win.ini=ini2",
+                "drive_c/windows/win.ini=ini1",
                 "paneport-template.json=" + File.ReadAllText(Path.Combine(workspace.Template, TemplateMarker.FileName)),
                 "system.reg=edited system",
                 "user.reg=edited user",
@@ -164,7 +164,7 @@ public sealed class PrefixInstallerTests
         PrefixWorkspace.Write(workspace.Prefix, "drive_c/users/paneport/save.dat", "progress");
         workspace.MakeTemplate(2, s_version2, Windows);
 
-        var failed = await workspace.Install(new FlakyPrefixFiles(failAfterCopies: 2));
+        var failed = await workspace.Install(new FlakyPrefixFiles(failAfterCopies: 1));
 
         Assert.Equal(PrefixInstallOutcome.Failed, failed.Outcome);
         Assert.True(TemplateMarker.TryParse(File.ReadAllBytes(Path.Combine(workspace.Prefix, TemplateMarker.FileName)), out var stillOld, out _));
@@ -175,11 +175,61 @@ public sealed class PrefixInstallerTests
         Assert.Equal(PrefixInstallOutcome.Updated, result.Outcome);
         var expected = PrefixWorkspace.Tree(workspace.Template);
         var actual = PrefixWorkspace.Tree(workspace.Prefix);
-        Assert.Equal(expected.Where(entry => entry.StartsWith(Windows, StringComparison.Ordinal)), actual.Where(entry => entry.StartsWith(Windows, StringComparison.Ordinal)));
+        static bool replaced(string entry) => entry.StartsWith(Windows, StringComparison.Ordinal) && !entry.Contains("win.ini", StringComparison.Ordinal);
+        Assert.Equal(expected.Where(replaced), actual.Where(replaced));
+        Assert.Contains("drive_c/windows/win.ini=ini1", actual);
         Assert.Contains("drive_c/users/paneport/save.dat=progress", actual);
         Assert.Contains(expected.Single(entry => entry.StartsWith("paneport-template.json", StringComparison.Ordinal)), actual);
         Assert.DoesNotContain(actual, entry => entry.Contains(".paneport-tmp", StringComparison.Ordinal));
         Assert.DoesNotContain(actual, entry => entry.Contains("old.dll", StringComparison.Ordinal));
+    }
+
+    // Games keep settings and scores in the profile files of the Windows folder (WriteProfileString).
+    [Theory]
+    [InlineData("win.ini")]
+    [InlineData("system.ini")]
+    [InlineData("OTHER.INI")]
+    public async Task AnUpdateKeepsAProfileFileOfTheWindowsFolderThatThePrefixHas(string name)
+    {
+        using var workspace = new PrefixWorkspace();
+        var path = Windows + name;
+        workspace.MakeTemplate(1, new Dictionary<string, string>(s_version1) { [path] = "first" }, Windows);
+        await workspace.Install();
+        PrefixWorkspace.Write(workspace.Prefix, path, "highscore=9000");
+        workspace.MakeTemplate(2, new Dictionary<string, string>(s_version2) { [path] = "second" }, Windows);
+
+        var result = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Updated, result.Outcome);
+        Assert.Contains(path + "=highscore=9000", PrefixWorkspace.Tree(workspace.Prefix));
+
+        // A template without the file does not take it either.
+        var version3 = new Dictionary<string, string>(s_version2);
+        version3.Remove(path);
+        workspace.MakeTemplate(3, version3, Windows);
+
+        await workspace.Install();
+
+        Assert.Contains(path + "=highscore=9000", PrefixWorkspace.Tree(workspace.Prefix));
+    }
+
+    [Fact]
+    public async Task AnUpdateWritesAMissingProfileFileAndReplacesAnIniFileFurtherDown()
+    {
+        using var workspace = new PrefixWorkspace();
+        var version1 = new Dictionary<string, string>(s_version1) { ["drive_c/windows/inf/setup.ini"] = "first" };
+        workspace.MakeTemplate(1, version1, Windows);
+        await workspace.Install();
+        File.Delete(Path.Combine(workspace.Prefix, "drive_c", "windows", "win.ini"));
+        var version2 = new Dictionary<string, string>(s_version2) { ["drive_c/windows/inf/setup.ini"] = "second" };
+        workspace.MakeTemplate(2, version2, Windows);
+
+        await workspace.Install();
+
+        var tree = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.Contains("drive_c/windows/win.ini=ini2", tree);
+        Assert.Contains("drive_c/windows/inf/setup.ini=second", tree);
+        Assert.DoesNotContain(tree, entry => entry.Contains(".paneport-tmp", StringComparison.Ordinal));
     }
 
     [Fact]

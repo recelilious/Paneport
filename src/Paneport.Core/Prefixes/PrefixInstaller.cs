@@ -12,10 +12,11 @@ namespace Paneport.Core.Prefixes;
 /// <summary>
 /// The prefix installer of docs/design/runtime-ios.md section 7. A first install copies the
 /// template into a staging folder next to the target, writes the marker last and renames the
-/// folder. An update replaces only the folders that the template's marker names, file by file, adds
-/// the parts of the registry that it names, and rewrites the installed marker last. A prefix
-/// without a valid marker is never touched. It also deletes the prefix of a title's own when the
-/// player removes the title with it, which its turns keep apart from an install.
+/// folder. An update replaces only the folders that the template's marker names, file by file and
+/// without the .ini files of the Windows folder that the prefix has, adds the parts of the registry
+/// that it names, and rewrites the installed marker last. A prefix without a valid marker is never
+/// touched. It also deletes the prefix of a title's own when the player removes the title with it,
+/// which its turns keep apart from an install.
 /// </summary>
 /// <remarks>
 /// The log names paths relative to the app container only. A failure is logged and reported with the
@@ -32,6 +33,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 
     private const string LogSource = nameof(PrefixInstaller);
     private const string TemporarySuffix = ".paneport-tmp";
+    private const string WindowsFolder = "drive_c/windows/";
     private const long Mebibyte = 1024 * 1024;
 
     private readonly string _containerRoot;
@@ -143,6 +145,13 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 
     private static string Resolve(string root, string relative) =>
         Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+
+    // The profile files directly in the Windows folder, such as win.ini. Games keep settings and
+    // scores in them, so an update leaves those that a prefix has.
+    private static bool IsProfileFile(string path) =>
+        path.StartsWith(WindowsFolder, StringComparison.OrdinalIgnoreCase)
+        && path.IndexOf('/', WindowsFolder.Length) < 0
+        && path.EndsWith(".ini", StringComparison.OrdinalIgnoreCase);
 
     // The rename is the whole of the commit: before it nothing has changed, and after it the title
     // has no Windows files of its own, however far the deletion gets.
@@ -386,6 +395,11 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var destination = Resolve(target, entry.Path);
+            if (IsProfileFile(entry.Path) && _files.FileExists(destination))
+            {
+                continue;
+            }
+
             if (entry.Kind == PrefixEntryKind.File)
             {
                 var temporary = destination + TemporarySuffix;
@@ -405,9 +419,9 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 
         // What the previous template put here and the new one no longer has goes, and so do the
         // temporary files of an interrupted update. Nothing else under those folders is touched: the
-        // files that a guest or a runtime component installed there are not on the list. A folder goes
-        // once it is empty. A prefix with no list (made before the list existed) loses nothing but
-        // temporary files.
+        // files that a guest or a runtime component installed there are not on the list. A profile
+        // file of the Windows folder stays even when it is on it. A folder goes once it is empty. A
+        // prefix with no list (made before the list existed) loses nothing but temporary files.
         var owned = OwnedPaths(templateEntries, materialized);
         var previous = new HashSet<string>(StringComparer.Ordinal);
         var listPath = Path.Combine(target, TemplateFileList.FileName);
@@ -423,7 +437,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         var leftovers = present.Values
             .Where(entry => entry.Kind == PrefixEntryKind.File && entry.Path.EndsWith(TemporarySuffix, StringComparison.Ordinal))
             .Select(entry => entry.Path);
-        foreach (var path in dropped.Where(path => !path.EndsWith('/')).Concat(leftovers))
+        foreach (var path in dropped.Where(path => !path.EndsWith('/') && !IsProfileFile(path)).Concat(leftovers))
         {
             cancellationToken.ThrowIfCancellationRequested();
 

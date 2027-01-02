@@ -722,6 +722,10 @@ static void taken_textures(struct refusals *refusals) {
 static void refused_textures(struct refusals *refusals) {
     for (unsigned index = 0U; index < sizeof texture_cases / sizeof texture_cases[0]; index++) {
         const D3D11_TEXTURE2D_DESC description = texture_description(&texture_cases[index]);
+        // Microsoft's software device makes textures of any size that fits into memory.
+        if (refusals->warp && (description.Width > 16384U || description.Height > 16384U)) {
+            continue;
+        }
         ID3D11Texture2D *texture = NULL;
         const HRESULT result =
             ID3D11Device_CreateTexture2D(refusals->gpu.device, &description, NULL, &texture);
@@ -1357,6 +1361,7 @@ static void generate_for_blocks(struct refusals *refusals) {
 }
 
 // Windows does not promise this texture on every device, so what happens is only printed.
+// GenerateMips of it removes Microsoft's software device, so that one leaves it out.
 static void generate_for_integers(struct refusals *refusals) {
     static uint32_t words[3][MIPPED_SIDE * MIPPED_SIDE];
     D3D11_SUBRESOURCE_DATA data[3];
@@ -1372,8 +1377,10 @@ static void generate_for_integers(struct refusals *refusals) {
         .MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS,
     };
     struct pp_quads_texture texture = {NULL, NULL, NULL};
-    const HRESULT result =
-        ID3D11Device_CreateTexture2D(refusals->gpu.device, &description, data, &texture.texture);
+    const HRESULT result = refusals->warp
+                               ? E_NOTIMPL
+                               : ID3D11Device_CreateTexture2D(refusals->gpu.device, &description,
+                                                              data, &texture.texture);
     const char *levels = "not tried";
     pp_test_line(refusals->run, "info: refusals: %s: the integer texture with the flag: 0x%08lX",
                  refusals->step, (unsigned long)result);

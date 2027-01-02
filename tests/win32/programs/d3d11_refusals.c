@@ -849,6 +849,12 @@ static void try_views(struct refusals *refusals, const char *kind_name, ID3D11Te
     expect_result(refusals, part, make(refusals, (ID3D11Resource *)texture, &last), S_OK);
 }
 
+// Windows gives E_INVALIDARG for these, and the DXMT fork E_FAIL. Either will do: the view is
+// refused.
+static void refused_buffer_view(struct refusals *refusals, const char *part, HRESULT result) {
+    refused(refusals, part, result, result == E_FAIL ? E_FAIL : E_INVALIDARG);
+}
+
 static void refused_buffer_views(struct refusals *refusals) {
     static const struct {
         const char *name;
@@ -879,8 +885,8 @@ static void refused_buffer_views(struct refusals *refusals) {
             refusals->gpu.device, (ID3D11Resource *)buffer, &written, &unordered);
         PP_QUADS_RELEASE(view);
         PP_QUADS_RELEASE(unordered);
-        refused(refusals, formats[index].name, first, E_INVALIDARG);
-        refused(refusals, formats[index].name, second, E_INVALIDARG);
+        refused_buffer_view(refusals, formats[index].name, first);
+        refused_buffer_view(refusals, formats[index].name, second);
     }
     PP_QUADS_RELEASE(buffer);
 }

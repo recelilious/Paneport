@@ -55,6 +55,14 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 recelilious and the Paneport contributors"
 SPDX-License-Identifier = "MIT"
 
+# The copyright lines of the files of Mesa that the Vulkan test builds, which the notices take whole,
+# so it cannot hold a header. The list is ours; those files are not in this repository.
+[[annotations]]
+path = "eng/release/texts/Mesa.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2027 recelilious and the Paneport contributors"
+SPDX-License-Identifier = "MIT"
+
 # A registry file that reg.exe imports byte for byte, so it cannot hold a header.
 [[annotations]]
 path = "tests/win32/programs/registry_import.reg"

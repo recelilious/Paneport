@@ -1,22 +1,27 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Net;
 using Paneport.Core.Controls;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Memory;
+using Paneport.Core.Receiving;
 using Paneport.Core.Sessions;
+using Paneport.IOS;
 
 namespace Paneport.DeviceTest.NativePages;
 
 // The phone as the samples have it. The preparation, a game and its end go as the walk and the pictures say, and the
 // time can be put forward. Nothing real opens, runs or closes. What it measures is the running app's.
-internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntimeHost, IUrlOpener, IAppExit
+internal sealed class SamplePhone(IRuntimeHost running)
+    : TimeProvider, IRuntimeHost, IUrlOpener, IAppExit, ILocalAddressSource
 {
     // The program that SampleRuntime starts.
     public const ulong Program = 7;
 
     private JitStatus _jit;
+    private int _parts;
     private TimeSpan _skipped;
 
     public event EventHandler<HostEventInfo>? EventReceived;
@@ -49,6 +54,19 @@ internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntime
     // The control presets of the player's own, of which the walk shares one with all programs.
     public ControlPresetStore? Presets { get; set; }
 
+    // Where a computer reaches it, which is the Mac itself, or null without a Wi-Fi.
+    public LocalAddress? Address { get; set; } = new(IPAddress.Loopback, 8);
+
+    LocalAddress? ILocalAddressSource.Current => Address;
+
+    public long FreeBytes { get; set; } = 64_000_000_000;
+
+    // Its app's way to the background and back.
+    public AppLifecycle Lifecycle { get; } = new();
+
+    // After so many parts of files a work on them waits, where a picture shows it; null lets it run.
+    public int? PartsUntilTheWorkWaits { get; set; }
+
     // Whether the helper app opens, and how often it was asked for.
     public bool HasTheHelper { get; set; } = true;
 
@@ -68,6 +86,18 @@ internal sealed class SamplePhone(IRuntimeHost running) : TimeProvider, IRuntime
     public int EventCount => 0;
 
     public HostEventInfo? LastEvent => null;
+
+    // The file manager asks this before each part of a file. No game runs, and a work that waited ends with a yes.
+    public bool WaitsOrRuns()
+    {
+        if (PartsUntilTheWorkWaits is not { } parts || ++_parts < parts)
+        {
+            return false;
+        }
+
+        Thread.Sleep(TimeSpan.FromSeconds(30));
+        return true;
+    }
 
     public void GoTo(JitState state)
     {

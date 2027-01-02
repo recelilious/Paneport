@@ -696,37 +696,46 @@ public sealed partial class ReceiveViewModel : PageViewModel, IQuestionSource
     [RelayCommand]
     private void Leave()
     {
-        if (AsksToLeave)
+        if (!AsksToLeave)
         {
-            Ask(ReceiveTexts.LeaveQuestion, ReceiveTexts.ArrivedIsKept, ReceiveTexts.Stop, Close, ReceiveTexts.KeepReceiving, false);
+            _close?.Execute(null);
             return;
         }
 
-        Close();
+        Question = new TitleQuestion(
+            ReceiveTexts.LeaveQuestion,
+            ReceiveTexts.ArrivedIsKept,
+            ReceiveTexts.Stop,
+            Answer(() => _close?.Execute(null)),
+            ReceiveTexts.KeepReceiving,
+            Answer(() => { }),
+            IsDestructive: false);
     }
-
-    private void Close() => _close?.Execute(null);
 
     [RelayCommand]
     private void AskToDelete()
     {
-        if (_deletes.Length > 0)
+        if (_deletes.Length == 0)
         {
-            Ask(ReceiveTexts.DeleteQuestion, _deletes, FileTexts.Delete, () => _ = DeleteAsync(), CommonTexts.KeepIt, true);
+            return;
         }
+
+        Question = new TitleQuestion(
+            ReceiveTexts.DeleteQuestion,
+            _deletes,
+            FileTexts.Delete,
+            Answer(() => _ = DoAsync("Deleting", _receiver.Transfer.DeleteAsync)),
+            CommonTexts.KeepIt,
+            Answer(() => { }),
+            IsDestructive: true);
     }
 
-    private Task DeleteAsync() => DoAsync("Deleting", _receiver.Transfer.DeleteAsync);
-
-    private void Ask(string title, string text, string yes, Action goOn, string no, bool deletes)
+    // An answer takes the question away first.
+    private RelayCommand Answer(Action then) => new(() =>
     {
-        ICommand answer(Action? then) => new RelayCommand(() =>
-        {
-            Question = null;
-            then?.Invoke();
-        });
-        Question = new TitleQuestion(title, text, yes, answer(goOn), no, answer(null), deletes);
-    }
+        Question = null;
+        then();
+    });
 
     // The step last, so that whoever follows it finds the rest in place.
     private void Apply(View view)

@@ -22,27 +22,6 @@ public sealed class FileUnzipTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static byte[] Zip(Encoding? names, params (string Name, string Content)[] entries)
-    {
-        using var stream = new MemoryStream();
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true, names))
-        {
-            foreach (var (name, content) in entries)
-            {
-                var entry = archive.CreateEntry(name);
-                if (content.Length > 0)
-                {
-                    using var writer = new StreamWriter(entry.Open());
-                    writer.Write(content);
-                }
-            }
-        }
-
-        return stream.ToArray();
-    }
-
-    private static byte[] Zip(params (string Name, string Content)[] entries) => Zip(null, entries);
-
     // Writes a number into the header of the only entry, in the local header and in the directory.
     private static byte[] Patch(byte[] zip, int local, int directory, int value, int length)
     {
@@ -86,6 +65,7 @@ public sealed class FileUnzipTests
 
         Assert.Null(result.Refusal);
         Assert.Equal((2, 3L), (plan.Files, plan.Bytes));
+        Assert.Equal(At(workspace.Imported, "pack 2"), result.Folder);
         Assert.Equal("a", File.ReadAllText(At(workspace.Imported, "pack 2/a.txt")));
         Assert.Equal("bb", File.ReadAllText(At(workspace.Imported, "pack 2/sub/b.txt")));
         Assert.True(Directory.Exists(At(workspace.Imported, "pack 2/empty")));
@@ -101,6 +81,7 @@ public sealed class FileUnzipTests
         var (_, result) = await UnzipAsync(workspace, Zip(("Top/a.txt", "a"), ("Top\\b.txt", "b")));
 
         Assert.Null(result.Refusal);
+        Assert.Equal(At(workspace.Imported, "Top"), result.Folder);
         Assert.True(File.Exists(At(workspace.Imported, "Top/a.txt")));
         Assert.True(File.Exists(At(workspace.Imported, "Top/b.txt")));
         Assert.False(Directory.Exists(At(workspace.Imported, "pack")));

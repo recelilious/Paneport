@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Receiving;
 using Paneport.Core.Sessions;
@@ -21,6 +22,9 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
     private readonly List<PageSender> _senders = [];
     private readonly List<ReceiveViewModel> _pages = [];
     private FileReceiver _phone = null!;
+
+    // How often the page was closed by its way back.
+    private int _closed;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -57,8 +61,8 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Assert.Equal((Server.Address, Server.Code), (page.Address, page.Code));
         Assert.StartsWith($"http://{ReceiverRig.Own.Address}:", page.Address, StringComparison.Ordinal);
         Assert.Equal((ReceiveTexts.SameNetwork, ReceiveTexts.Help), (page.Note, page.Help));
-        Assert.Equal((null, null, string.Empty), (page.MainButton, page.SecondButton, page.LeaveQuestion));
-        Assert.Equal((string.Empty, string.Empty), (page.UnfinishedText, page.DeleteQuestion));
+        Assert.Equal((null, null, false), (page.MainButton, page.SecondButton, page.AsksToLeave));
+        Assert.Equal((string.Empty, null), (page.UnfinishedText, page.Question));
     }
 
     [Fact]
@@ -68,7 +72,8 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         var page = Show();
         var computer = await ConnectAsync();
         Tick();
-        Assert.Equal((ReceiveStep.Connected, ReceiveTexts.Connected), (page.Step, page.Text));
+        Assert.Equal(
+            (ReceiveStep.Connected, ReceiveTexts.Connected, ReceiveTexts.ChooseThere), (page.Step, page.Text, page.Note));
         Assert.Equal((ReceiveTexts.NewCode, null), (page.MainButton!.Text, page.SecondButton));
         Assert.Equal((string.Empty, string.Empty, string.Empty), (page.Address, page.Code, page.Help));
 
@@ -79,16 +84,16 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Assert.Equal((ReceiveStep.Receiving, "Orchard"), (page.Step, page.Name));
         Assert.Equal(ReceiveTexts.Receiving, page.Text);
         Assert.Equal((0.1, "100.0 KB of 1.0 MB"), (page.Progress, page.ProgressText));
-        Assert.Equal(ReceiveTexts.LeaveQuestion, page.LeaveQuestion);
+        Assert.True(page.AsksToLeave);
         Assert.Null(page.Arrived);
 
         _ = await computer.FinishAsync(sent, answer);
         await ReceiverRig.UntilAsync(() => Server.HasToldDone);
         Tick();
 
-        Assert.Equal("Orchard", page.Arrived!.Name);
-        Assert.Equal(Path.Combine(Workspace.Imported, "Orchard"), page.Arrived.Path);
-        Assert.Equal((ReceiveStep.Receiving, 1.0, string.Empty), (page.Step, page.Progress, page.LeaveQuestion));
+        Assert.Equal(
+            new ArrivedFiles("Orchard", Path.Combine(Workspace.Imported, "Orchard"), IsZip: false), page.Arrived);
+        Assert.Equal((ReceiveStep.Receiving, 1.0, false), (page.Step, page.Progress, page.AsksToLeave));
         Workspace.AssertArrived(sent);
     }
 
@@ -128,9 +133,11 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Assert.Equal(ReceiveStep.Receiving, page.Step);
         Tick(TimeSpan.FromSeconds(1));
 
-        Assert.Equal((ReceiveStep.CutOff, ReceiveTexts.CutOff, "Orchard"), (page.Step, page.Text, page.Name));
+        Assert.Equal(
+            (ReceiveStep.CutOff, ReceiveTexts.CutOff, ReceiveTexts.ComesBack, "Orchard"),
+            (page.Step, page.Text, page.Note, page.Name));
         Assert.Equal(("100.0 KB of 1.0 MB", ReceiveTexts.NewCode), (page.ProgressText, page.MainButton!.Text));
-        Assert.Equal(ReceiveTexts.LeaveQuestion, page.LeaveQuestion);
+        Assert.True(page.AsksToLeave);
 
         _ = await computer.StateAsync();
         Tick();
@@ -154,15 +161,18 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Assert.Equal((ReceiveStep.Receiving, null), (page.Step, page.SecondButton));
         Tick();
 
-        Assert.Equal((ReceiveStep.Connected, ReceiveTexts.Connected), (page.Step, page.Text));
+        // The line about the unfinished folder says what to choose on the computer.
+        Assert.Equal((ReceiveStep.Connected, string.Empty), (page.Step, page.Note));
         Assert.Equal(ReceiveTexts.Unfinished(false, "Orchard"), page.UnfinishedText);
         Assert.Equal(ReceiveTexts.DeleteArrived, page.SecondButton!.Text);
-        Assert.Equal(ReceiveTexts.DeleteQuestion("Orchard", "100.0 KB"), page.DeleteQuestion);
-        Assert.Equal(string.Empty, page.LeaveQuestion);
+        Assert.False(page.AsksToLeave);
+        Press(page.SecondButton);
+        Assert.NotNull(page.Question);
 
+        // It goes on after all, and what was asked about is no longer there to delete.
         _ = await computer.NextAsync(sent, answer, 100_000);
         Tick();
-        Assert.Equal((ReceiveStep.Receiving, null), (page.Step, page.SecondButton));
+        Assert.Equal((ReceiveStep.Receiving, null, null), (page.Step, page.SecondButton, page.Question));
     }
 
     [Fact]
@@ -201,9 +211,8 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Assert.NotEqual(code, Server.Code);
         var unfinished = ReceiveTexts.Unfinished(false, "Orchard");
         Assert.Equal((ReceiveStep.Waiting, unfinished), (page.Step, page.UnfinishedText));
-        Assert.Equal(ReceiveTexts.DeleteQuestion("Orchard", "100.0 KB"), page.DeleteQuestion);
         Assert.True(page.SecondButton!.IsDestructive);
-        Assert.Equal(string.Empty, page.LeaveQuestion);
+        Assert.False(page.AsksToLeave);
 
         _ = await ConnectAsync();
         Tick();
@@ -224,10 +233,22 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         var unfinished = ReceiveTexts.Unfinished(true, "Orchard.zip");
         Assert.Equal((ReceiveStep.Connected, unfinished), (page.Step, page.UnfinishedText));
         Assert.Equal(ReceiveTexts.DeleteArrived, page.SecondButton!.Text);
+
+        // The button only asks.
         Press(page.SecondButton);
+        var question = page.Question!;
+        Assert.Equal(
+            (ReceiveTexts.DeleteQuestion, ReceiveTexts.SentFromTheStart("Orchard.zip", "400 B"), true),
+            (question.Title, question.Text, question.IsDestructive));
+        Press(question.No);
+        Tick();
+        Assert.Equal((null, 400L, unfinished), (page.Question, _phone.Transfer.Status.Have, page.UnfinishedText));
+
+        Press(page.SecondButton);
+        Press(page.Question!.Yes);
         _rig.Ui.RunUntil(() => page.UnfinishedText.Length == 0, Token);
 
-        Assert.Equal((ReceiveStep.Connected, null, string.Empty), (page.Step, page.SecondButton, page.DeleteQuestion));
+        Assert.Equal((ReceiveStep.Connected, null, null), (page.Step, page.SecondButton, page.Question));
         Workspace.AssertNothingLeft();
     }
 
@@ -249,8 +270,9 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         // The player takes their time, and the browser's time to send begins with the answer.
         Tick(TimeSpan.FromSeconds(30));
         _ = await computer.StateAsync();
-        Assert.Equal(ReceiveTexts.Differs(false, "100.0 KB", "100.0 KB"), page.Text);
-        Assert.Equal(string.Empty, page.Note);
+        Assert.Equal(
+            (ReceiveTexts.Differs(false), ReceiveTexts.WhatGoes("Orchard", "100.0 KB", "100.0 KB")),
+            (page.Text, page.Note));
         Assert.Equal(
             (ReceiveTexts.SendAgain, ReceiveTexts.NotNow), (page.MainButton!.Text, page.SecondButton!.Text));
 
@@ -262,8 +284,8 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false, "This folder is not the same as before.")]
-    [InlineData(true, "This zip is not the same as before.")]
+    [InlineData(false, "This folder is not the same as before")]
+    [InlineData(true, "This zip is not the same as before")]
     public async Task TheQuestionSaysThatWhatNoLongerFitsIsDeleted(bool zip, string before)
     {
         var name = zip ? "Orchard.zip" : "Orchard";
@@ -275,8 +297,9 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         _ = await computer.ListAsync(new Sent(name, [Sent.File(file, 900, 2_000, 1)], zip));
         Tick();
 
-        var what = " Of the 400 B that arrived, 400 B no longer fit and will be deleted. What is missing is then sent.";
-        Assert.Equal(before + what, page.Text);
+        var what =
+            $"Of the 400 B of {name} that arrived, 400 B no longer fit and will be deleted. What is missing is then sent.";
+        Assert.Equal((before, what), (page.Text, page.Note));
         Assert.Equal("Go on", page.MainButton!.Text);
     }
 
@@ -293,7 +316,7 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         _ = await computer.ListAsync(
             new Sent("Orchard", [sent.Files[0], Sent.File("data/a.bin", 1_000, 2_000, 1)]));
         Tick();
-        Assert.Equal(ReceiveTexts.Differs(false, "500 B", "999.5 KB"), page.Text);
+        Assert.Equal(ReceiveTexts.WhatGoes("Orchard", "500 B", "999.5 KB"), page.Note);
 
         // Another question takes the place of that one, and the page has not looked yet.
         var other = await computer.ListAsync(
@@ -304,7 +327,7 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         var status = _phone.Transfer.Status;
         Assert.Equal((TransferStep.Asking, 999_500L), (status.Step, status.Have));
         Assert.Equal(ReceiveStep.FolderChanged, page.Step);
-        Assert.Equal(ReceiveTexts.Differs(false, "999.0 KB", "999.5 KB"), page.Text);
+        Assert.Equal(ReceiveTexts.WhatGoes("Orchard", "999.0 KB", "999.5 KB"), page.Note);
 
         // Now the player has read it, and the answer counts.
         Answer(goOn ? page.MainButton! : page.SecondButton!);
@@ -323,11 +346,13 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Workspace.FreeBytes = 0;
         Tick();
 
+        var asked = page.Note;
         Press(page.MainButton!);
-        _rig.Ui.RunUntil(() => page.Note.Length > 0, Token);
+        _rig.Ui.RunUntil(() => page.Note != asked, Token);
 
         Assert.Equal((ReceiveStep.FolderChanged, ReceiveTexts.SendAgain), (page.Step, page.MainButton!.Text));
-        Assert.Equal(ReceiveTexts.NoRoom(LibraryText.Size(_phone.Transfer.Status.Short)), page.Note);
+        Assert.Equal(
+            asked + " " + ReceiveTexts.AlsoShort(LibraryText.Size(_phone.Transfer.Status.Short)), page.Note);
     }
 
     [Fact]
@@ -342,8 +367,9 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Tick();
 
         var missing = LibraryText.Size(_phone.Transfer.Status.Short);
-        Assert.Equal((ReceiveStep.NoRoom, ReceiveTexts.NoRoom(missing)), (page.Step, page.Text));
-        Assert.Equal((string.Empty, string.Empty), (page.Name, page.LeaveQuestion));
+        Assert.Equal(
+            (ReceiveStep.NoRoom, ReceiveTexts.NoRoom, ReceiveTexts.FreeToGoOn(missing)), (page.Step, page.Text, page.Note));
+        Assert.Equal((string.Empty, false), (page.Name, page.AsksToLeave));
         Assert.Equal(ReceiveTexts.NewCode, page.MainButton!.Text);
 
         Workspace.FreeBytes = long.MaxValue / 2;
@@ -443,8 +469,9 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         }
 
         Assert.Equal((ReceiveStep.NoRoom, ReceiveTexts.DeleteArrived), (page.Step, page.SecondButton!.Text));
-        Assert.Equal(ReceiveTexts.DeleteQuestion("Orchard", "100.0 KB"), page.DeleteQuestion);
         Press(page.SecondButton);
+        Assert.Equal(ReceiveTexts.SentFromTheStart("Orchard", "100.0 KB"), page.Question!.Text);
+        Press(page.Question.Yes);
         _rig.Ui.RunUntil(() => page.Step == ReceiveStep.Connected, Token);
 
         Workspace.AssertNothingLeft();
@@ -468,7 +495,7 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Tick(TimeSpan.FromMinutes(1));
 
         Assert.Equal((ReceiveStep.Receiving, ReceiveTexts.Finishing), (page.Step, page.Text));
-        Assert.Empty(page.LeaveQuestion);
+        Assert.False(page.AsksToLeave);
         Assert.Equal(("1.0 MB of 1.0 MB", null, 1.0), (page.ProgressText, page.MainButton, page.Progress));
         if (fails)
         {
@@ -493,7 +520,7 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AZipThatHasArrivedIsSaidAndStays()
+    public async Task AZipThatHasArrivedGoesOnAsAFolderDoes()
     {
         var sent = new Sent("Orchard.zip", [Sent.File("Orchard.zip", 1_000)], isZip: true);
         var page = Show();
@@ -501,11 +528,78 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         _ = await computer.FinishAsync(sent, await computer.ListAsync(sent));
         await ReceiverRig.UntilAsync(() => Server.HasToldDone);
 
-        Tick(TimeSpan.FromSeconds(6));
+        Tick();
 
-        Assert.Equal((ReceiveStep.ZipArrived, ReceiveTexts.ZipArrived), (page.Step, page.Text));
-        Assert.Equal((null, null, null), (page.Arrived, page.MainButton, page.SecondButton));
-        Assert.NotEqual(ReceiveServerState.Closed, Server.State);
+        Assert.Equal((ReceiveStep.Receiving, ReceiveTexts.Arrived), (page.Step, page.Text));
+        Assert.Equal(
+            new ArrivedFiles("Orchard.zip", Path.Combine(Workspace.Imported, "Orchard.zip"), IsZip: true), page.Arrived);
+    }
+
+    [Fact]
+    public async Task LeavingWhileFilesArriveAsksFirstAndOnlyTheYesCloses()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 100_000);
+        Tick();
+
+        Press(page.LeaveCommand);
+        var question = page.Question!;
+        Assert.Equal(
+            (ReceiveTexts.LeaveQuestion, ReceiveTexts.ArrivedIsKept, false),
+            (question.Title, question.Text, question.IsDestructive));
+        Press(question.No);
+        Assert.Equal((null, 0), (page.Question, _closed));
+
+        // It stays while the files go on to arrive, and the yes closes the page.
+        Press(page.LeaveCommand);
+        Tick();
+        Assert.NotNull(page.Question);
+        Press(page.Question.Yes);
+        Assert.Equal((null, 1), (page.Question, _closed));
+    }
+
+    [Fact]
+    public async Task LeavingAsksNothingWhereItStopsNothing()
+    {
+        var sent = Orchard();
+        var page = Show();
+        Press(page.LeaveCommand);
+        Assert.Equal((null, 1), (page.Question, _closed));
+
+        var computer = await ConnectAsync();
+        var answer = await computer.ListAsync(sent);
+        Tick();
+        Press(page.LeaveCommand);
+        Assert.NotNull(page.Question);
+
+        // The last part came while the question was open. The phone brings that to its end by itself.
+        using (Enter())
+        {
+            var last = computer.NextAsync(sent, answer);
+            await ReceiverRig.UntilAsync(() => _phone.Transfer.Status.IsEnding);
+            Tick();
+            Assert.Null(page.Question);
+            Press(page.LeaveCommand);
+            Assert.Equal((null, 2), (page.Question, _closed));
+            Assert.False(last.IsCompleted);
+        }
+    }
+
+    [Fact]
+    public async Task AQuestionGoesWithThePage()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.ListAsync(sent);
+        Tick();
+        Press(page.LeaveCommand);
+
+        Hide(page);
+
+        Assert.Null(page.Question);
     }
 
     [Fact]
@@ -529,7 +623,8 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         _rig.Address.Current = null;
         var page = Show();
 
-        Assert.Equal((ReceiveStep.NoNetwork, ReceiveTexts.NoNetwork), (page.Step, page.Text));
+        Assert.Equal(
+            (ReceiveStep.NoNetwork, ReceiveTexts.NoNetwork, ReceiveTexts.ConnectIt), (page.Step, page.Text, page.Note));
         Assert.Equal(ReceiveServerState.Closed, Server.State);
 
         _rig.Address.Current = ReceiverRig.Own;
@@ -582,7 +677,9 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         var page = Show();
         _rig.Ui.RunUntil(() => page.Step == ReceiveStep.NotOpened, Token);
 
-        Assert.Equal((ReceiveTexts.NotOpened, ReceiveTexts.ReceiveAgain), (page.Text, page.MainButton!.Text));
+        Assert.Equal(
+            (ReceiveTexts.NotOpened, ReceiveTexts.TryOrReopen, ReceiveTexts.ReceiveAgain),
+            (page.Text, page.Note, page.MainButton!.Text));
         Tick();
         Assert.Equal(ReceiveStep.NotOpened, page.Step);
 
@@ -628,7 +725,9 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         await ReceiverRig.UntilAsync(() => Server.State == ReceiveServerState.TooManyCodes);
         Tick();
 
-        Assert.Equal((ReceiveStep.TooManyCodes, ReceiveTexts.TooManyCodes), (page.Step, page.Text));
+        Assert.Equal(
+            (ReceiveStep.TooManyCodes, ReceiveTexts.TooManyCodes, ReceiveTexts.HasStopped),
+            (page.Step, page.Text, page.Note));
         Assert.Equal((ReceiveTexts.ReceiveAgain, string.Empty), (page.MainButton!.Text, page.Address));
 
         Press(page.MainButton);
@@ -652,8 +751,10 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Workspace.GameRuns = true;
         Tick();
 
-        Assert.Equal((ReceiveStep.ProgramRuns, ReceiveTexts.ProgramRuns), (page.Step, page.Text));
-        Assert.Equal((ReceiveServerState.Closed, string.Empty), (Server.State, page.LeaveQuestion));
+        Assert.Equal(
+            (ReceiveStep.ProgramRuns, ReceiveTexts.ProgramRuns, ReceiveTexts.OnceItHasEnded),
+            (page.Step, page.Text, page.Note));
+        Assert.Equal((ReceiveServerState.Closed, false), (Server.State, page.AsksToLeave));
         held.SendTheRest();
         _ = await Assert.ThrowsAsync<HttpRequestException>(() => part);
         Assert.Equal(100, _phone.Transfer.Status.Have);
@@ -704,7 +805,7 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
     public void LeavingWhileThePhoneIsAboutToListenListensToNothing()
     {
         // Recovery moves what an ended run left, and waits for the gate to do so.
-        LeaveWhole();
+        Workspace.LeaveWhole();
         var held = Enter();
         var page = Begin();
         Assert.Equal(ReceiveStep.Opening, page.Step);
@@ -818,7 +919,7 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
 
     private ReceiveViewModel Begin()
     {
-        var page = new ReceiveViewModel(_phone, Workspace.Log);
+        var page = new ReceiveViewModel(_phone, Workspace.Log, new RelayCommand(() => _closed++));
         _pages.Add(page);
         _ = _rig.Ui.Begin(() =>
         {
@@ -842,9 +943,11 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         return Task.CompletedTask;
     });
 
-    private void Press(Paneport.Core.ViewModels.Shelf.ShelfMenuItem button) => _ = _rig.Ui.Begin(() =>
+    private void Press(Paneport.Core.ViewModels.Shelf.ShelfMenuItem button) => Press(button.Command);
+
+    private void Press(ICommand command) => _ = _rig.Ui.Begin(() =>
     {
-        button.Command.Execute(null);
+        command.Execute(null);
         return Task.CompletedTask;
     });
 
@@ -890,20 +993,5 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         var entered = Workspace.Gate.EnterAsync(Token);
         Assert.True(entered.IsCompletedSuccessfully);
         return entered.Result;
-    }
-
-    // What the app leaves when it ends after everything has arrived and before the move.
-    private void LeaveWhole()
-    {
-        var list = new TransferList
-        {
-            Format = TransferList.CurrentFormat,
-            Kind = TransferList.FolderKind,
-            Name = "Orchard",
-            Files = [new TransferFile("game.exe", 3, 1_000)],
-        };
-        Directory.CreateDirectory(Path.Combine(Workspace.New, "Orchard"));
-        File.WriteAllBytes(Workspace.InNew("Orchard/game.exe"), [1, 2, 3]);
-        File.WriteAllBytes(Path.Combine(Workspace.Receiving, "whole.json"), list.ToBytes());
     }
 }

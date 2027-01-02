@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.IO.Compression;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text;
 using Paneport.Core.Compat;
 using Paneport.Core.Downloads;
 using Paneport.Core.Files;
@@ -123,6 +125,28 @@ internal sealed class FileWorkspace : IDisposable
         File.WriteAllText(path, content ?? relative);
         return path;
     }
+
+    // An archive of these files and folders; names says how their names are written in it.
+    public static byte[] Zip(Encoding? names, params (string Name, string Content)[] entries)
+    {
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true, names))
+        {
+            foreach (var (name, content) in entries)
+            {
+                var entry = archive.CreateEntry(name);
+                if (content.Length > 0)
+                {
+                    using var writer = new StreamWriter(entry.Open());
+                    writer.Write(content);
+                }
+            }
+        }
+
+        return stream.ToArray();
+    }
+
+    public static byte[] Zip(params (string Name, string Content)[] entries) => Zip(null, entries);
 
     public static string At(string root, string relative) =>
         Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));

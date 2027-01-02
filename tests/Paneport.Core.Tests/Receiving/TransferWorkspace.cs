@@ -49,6 +49,21 @@ internal sealed class TransferWorkspace : IDisposable
     // A file below new/, by its path with '/' between the names.
     public string InNew(string relative) => Path.Combine([New, .. relative.Split('/')]);
 
+    // What the app leaves when it ends after the folder Orchard has arrived and before the move.
+    public void LeaveWhole()
+    {
+        var list = new TransferList
+        {
+            Format = TransferList.CurrentFormat,
+            Kind = TransferList.FolderKind,
+            Name = "Orchard",
+            Files = [new TransferFile("game.exe", 3, 1_000)],
+        };
+        Directory.CreateDirectory(Path.Combine(New, "Orchard"));
+        File.WriteAllBytes(InNew("Orchard/game.exe"), [1, 2, 3]);
+        File.WriteAllBytes(Path.Combine(Receiving, "whole.json"), list.ToBytes());
+    }
+
     public Transfer Create(IFileOps? files = null) => new(
         new TransferOptions
         {

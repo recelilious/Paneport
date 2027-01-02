@@ -20,8 +20,8 @@
 # one is on the screen, the app writes it to Library/Caches/Paneport/native-page.txt, or what failed
 # (tests/device/NativePages). The script takes the picture and removes that file, and the app shows
 # the next page. The pages "walk", "first-start-walk", "play-walk", "files-walk", "presets-walk",
-# "without-steam-walk" and "game-walk-landscape" work the pages first, as a player would, and fail
-# when a step shows something else than it should. A page that reports an error fails the script,
+# "without-steam-walk", "receive-walk" and "game-walk-landscape" work the pages first, as a player
+# would, and fail when a step shows something else than it should. A page that reports an error fails the script,
 # and so does an app that ends early or takes more memory than any page needs. A page that does not
 # come while nothing says why gets a second try. The simulated iPhone is deleted at the end, also
 # the one that it was given. It never downloads a runtime. Bash 3.2 (C-0010 section 1).
@@ -66,6 +66,8 @@ title_pages="$title_pages title-without-steam title-without-steam-question title
 title_pages="$title_pages title-protected title-older-download title-older-download-menu"
 title_pages="$title_pages title-signed-out title-out-of-reach title-connecting"
 title_pages="$title_pages waiting-title-connecting waiting-title-out-of-reach waiting-title-sign-in"
+receive_pages="add-unfinished receive receive-unfinished receive-connected receive-files receive-leave"
+receive_pages="$receive_pages receive-changed receive-no-room receive-no-wifi unzip unzip-working unzip-no-room"
 downloads_pages="downloads downloads-end downloads-question downloads-empty"
 downloads_pages="$downloads_pages waiting-downloads-connecting waiting-downloads-out-of-reach"
 downloads_pages="$downloads_pages waiting-downloads-sign-in waiting-downloads-wifi"
@@ -78,12 +80,12 @@ play_pages="$play_pages game-end-without-steam game-end-browser-engine"
 file_pages="files folder folder-select folder-paste folder-menu folder-question folder-empty folder-conflict"
 file_pages="$file_pages folder-busy"
 preset_pages="presets presets-menu presets-code presets-import presets-defaults"
-upright_pages="$shelf_pages $title_pages $downloads_pages $settings_pages $start_pages $play_pages $file_pages"
-upright_pages="$upright_pages $preset_pages"
+upright_pages="$shelf_pages $title_pages $receive_pages $downloads_pages $settings_pages $start_pages $play_pages"
+upright_pages="$upright_pages $file_pages $preset_pages"
 # On a phone that lies on its side. The simulator's picture then lies on its side too.
 landscape_pages="shelf-landscape empty-landscape title-landscape downloads-landscape settings-landscape"
 landscape_pages="$landscape_pages first-start-landscape sign-in-landscape prepare-landscape game-end-landscape"
-landscape_pages="$landscape_pages defaults-landscape heat-landscape folder-landscape"
+landscape_pages="$landscape_pages defaults-landscape heat-landscape folder-landscape receive-unfinished-landscape"
 # A game turns the phone, so its pages come last.
 game_pages="game-landscape game-starting-landscape game-hot-landscape game-menu-landscape game-menu-bright-landscape"
 game_pages="$game_pages game-menu-controller-landscape game-menu-developer-landscape game-question-landscape"
@@ -98,7 +100,7 @@ game_pages="$game_pages game-keyboard-more-landscape game-keyboard-top-landscape
 game_pages="$game_pages game-check-landscape game-old-landscape"
 game_pages="$game_pages game-adjust-button-landscape game-adjust-shape-landscape game-tall-landscape"
 landscape_pages="$landscape_pages $game_pages"
-walks="walk first-start-walk play-walk files-walk presets-walk without-steam-walk game-walk-landscape"
+walks="walk first-start-walk play-walk files-walk presets-walk without-steam-walk receive-walk game-walk-landscape"
 
 usage="usage: eng/mac/take-native-pictures.sh [--device <file>] [--budget <seconds>] [--pages <names>] <app> <folder>"
 budget=2000
@@ -583,7 +585,8 @@ pictures dark en '' $upright_pages game-hot-landscape game-menu-landscape game-m
 pictures light zh '' $walks
 text_size=UICTContentSizeCategoryAccessibilityL
 pictures light zh -large-text shelf empty covers title title-without-steam-on title-older-download \
-    title-out-of-reach waiting-title-sign-in add-program downloads waiting-downloads-sign-in settings defaults \
+    title-out-of-reach waiting-title-sign-in add-program add-unfinished receive-unfinished receive-files \
+    receive-changed unzip downloads waiting-downloads-sign-in settings defaults \
     heat-custom first-start sign-in sign-in-download \
     input-check prepare game-end last-run files folder folder-busy game-menu-landscape game-hot-landscape \
     game-adjust-landscape game-adjust-one-landscape game-menu-presets-landscape game-menu-pasted-landscape

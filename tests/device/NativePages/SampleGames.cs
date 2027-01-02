@@ -5,12 +5,14 @@ using System.Security.Cryptography;
 using Paneport.Core;
 using Paneport.Core.Compat;
 using Paneport.Core.Controls;
+using Paneport.Core.Files;
 using Paneport.Core.Heat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Memory;
+using Paneport.Core.Receiving;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Storage;
@@ -26,7 +28,6 @@ namespace Paneport.DeviceTest.NativePages;
 // Steam, and that start goes the same way. On a browser engine, no started game shows a picture.
 internal static class SampleGames
 {
-    private const long FreeBytes = 64_000_000_000;
     private const string RecordsFolderName = "sessions";
 
     public static GameServices Create(
@@ -37,6 +38,7 @@ internal static class SampleGames
         ISettingsStore settings,
         IUserDefaultsStore userDefaults,
         IUiDispatcher dispatcher,
+        FileWorkGate gate,
         Func<RootViewController?>? screen,
         SampleSteamGames? steamGames,
         bool onAnEngine)
@@ -60,7 +62,7 @@ internal static class SampleGames
             storage.PathOf(StorageLayout.Controls), new PhysicalFileSystem(), running.Log);
         phone.Presets = presets;
         var importer = new GameImporter(
-            container, storage, compat, _ => FreeBytes, running.Log, presets: presets,
+            container, storage, compat, _ => phone.FreeBytes, running.Log, presets: presets,
             gameCheckFolder: Path.Combine(folder, GameCheck.FolderName));
 
         SaveTheGameCheck(reviewed, Path.Combine(folder, GameCheck.FolderName));
@@ -141,6 +143,20 @@ internal static class SampleGames
             Exit = phone,
             Picker = games.Picker,
             CreateRedactor = games.CreateRedactor,
+            FileReceiver = new FileReceiver(new FileReceiverOptions
+            {
+                ContainerRoot = container,
+                Storage = storage,
+                Gate = gate,
+                GameRuns = static () => false,
+                FreeBytes = _ => phone.FreeBytes,
+                Address = phone,
+                Dispatcher = dispatcher,
+                Time = TimeProvider.System,
+                Log = running.Log,
+                Presence = new DevicePresence(phone.Lifecycle),
+                Awake = ScreenAwake.Shared,
+            }),
         };
     }
 

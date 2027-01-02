@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.IO.Compression;
+using Paneport.Core.Files;
 using Paneport.Core.Receiving;
 using Paneport.Core.Tests.Library;
 using Paneport.Core.Tests.Receiving;
@@ -126,22 +128,132 @@ public sealed class AddingTests : IAsyncDisposable
         _ = await Assert.ThrowsAsync<HttpRequestException>(() => last);
     }
 
-    // The app's page did not look in time, so only the sheet can say where the zip went.
+    // The app's page did not look in time, so the sheet lists where the zip went.
     [Fact]
-    public async Task AZipThatArrivedAsThePageWasClosedIsNamedByTheSheet()
+    public async Task AZipThatArrivedAsThePageWasClosedIsListed()
     {
+        using var files = Files();
+        _fixture.Fakes.Files = files;
         var sent = new Sent("Orchard.zip", [Sent.File("Orchard.zip", 1_000)], isZip: true);
         var adding = await OpenAsync();
+        Assert.Empty(adding.Zips);
         using var computer = await ConnectAsync(adding);
         _ = await computer.FinishAsync(sent, await computer.ListAsync(sent));
 
         adding.CloseReceivingCommand.Execute(null);
         await adding.Rereading.WaitAsync(TimeSpan.FromSeconds(30), Token);
 
-        const string Row = "The zip has arrived: Orchard.zip";
-        Assert.Equal(Row, adding.UnfinishedText);
+        Assert.Equal(("Orchard.zip", string.Empty), (Assert.Single(adding.Zips).Name, adding.UnfinishedText));
+        Assert.Empty(adding.Folders);
         _fixture.Shelf.CloseAddingCommand.Execute(null);
-        Assert.Equal(Row, (await OpenAsync()).UnfinishedText);
+        Assert.Equal("Orchard.zip", Assert.Single((await OpenAsync()).Zips).Name);
+    }
+
+    [Fact]
+    public async Task AZipThatArrivesIsUnpackedAndBecomesThePageOfTheProgram()
+    {
+        using var files = Files();
+        _fixture.Fakes.Files = files;
+        var zip = ZipInImport();
+        var sent = new Sent("Orchard.zip", [new SentFile("Orchard.zip", File.ReadAllBytes(zip), 1_000)], isZip: true);
+        File.Delete(zip);
+        var adding = await OpenAsync();
+        using var computer = await ConnectAsync(adding);
+        _ = await computer.FinishAsync(sent, await computer.ListAsync(sent));
+        await ReceiverRig.UntilAsync(() => Phone.Server.Status.HasToldDone);
+
+        _dispatcher.KeepsAwaits = true;
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var ui = new FakeUiThread(_dispatcher);
+        ui.RunUntil(() => adding.Unzipping is { Step: UnzipStep.Ready }, Token);
+
+        // The page of the zip is there alone, and the sheet lists it below.
+        Assert.Null(adding.Receiving);
+        Assert.Equal("Orchard.zip", adding.Unzipping!.Name);
+        _ = ui.Begin(() =>
+        {
+            adding.Unzipping.Button!.Command.Execute(null);
+            return Task.CompletedTask;
+        });
+        ui.RunUntil(() => adding.HasCandidate && !adding.IsBusy && adding.Rereading.IsCompleted, Token);
+
+        Assert.Null(adding.Unzipping);
+        Assert.Equal(("Orchard", SyntheticFolderProgram), (Assert.Single(adding.Folders).Name, adding.SelectedProgram));
+        Assert.Empty(adding.Zips);
+        Assert.False(File.Exists(zip));
+    }
+
+    [Fact]
+    public async Task NothingClosesTheSheetWhileAZipIsUnpacked()
+    {
+        using var files = Files();
+        _fixture.Fakes.Files = files;
+        _ = ZipInImport();
+        var adding = await OpenAsync();
+        _dispatcher.KeepsAwaits = true;
+        var ui = new FakeUiThread(_dispatcher);
+        _ = ui.Begin(() =>
+        {
+            adding.UnzipCommand.Execute(Assert.Single(adding.Zips));
+            return Task.CompletedTask;
+        });
+        var page = adding.Unzipping!;
+        var held = new List<bool>();
+        page.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(UnzipViewModel.Step) && page.IsUnpacking)
+            {
+                _fixture.Shelf.CloseAddingCommand.Execute(null);
+                adding.CloseUnzippingCommand.Execute(null);
+                held.Add(adding.IsAtWork && _fixture.Shelf.Adding == adding && adding.Unzipping == page);
+            }
+        };
+        ui.RunUntil(() => page.Step == UnzipStep.Ready, Token);
+
+        // One page at a time.
+        adding.ReceiveCommand.Execute(null);
+        Assert.Null(adding.Receiving);
+        _ = ui.Begin(() =>
+        {
+            page.Button!.Command.Execute(null);
+            return Task.CompletedTask;
+        });
+        ui.RunUntil(() => adding.HasCandidate && !adding.IsBusy, Token);
+
+        Assert.Equal([true], held);
+        _fixture.Shelf.CloseAddingCommand.Execute(null);
+        Assert.Null(_fixture.Shelf.Adding);
+    }
+
+    [Fact]
+    public async Task ThePageOfAZipClosesAndGoesWithTheSheet()
+    {
+        using var files = Files();
+        _fixture.Fakes.Files = files;
+        _ = ZipInImport();
+        var adding = await OpenAsync();
+        var zip = Assert.Single(adding.Zips);
+
+        adding.UnzipCommand.Execute(zip);
+        Assert.NotNull(adding.Unzipping);
+        adding.Unzipping.LeaveCommand.Execute(null);
+        Assert.Null(adding.Unzipping);
+        Assert.Single(adding.Zips);
+
+        adding.UnzipCommand.Execute(zip);
+        _fixture.Shelf.CloseAddingCommand.Execute(null);
+        Assert.Equal((null, null), (_fixture.Shelf.Adding, adding.Unzipping));
+    }
+
+    [Fact]
+    public async Task WithoutAFileManagerNoZipIsListed()
+    {
+        _ = ZipInImport();
+
+        var adding = await OpenAsync();
+
+        Assert.False(adding.CanUnzip);
+        Assert.Empty(adding.Zips);
     }
 
     [Fact]
@@ -246,7 +358,7 @@ public sealed class AddingTests : IAsyncDisposable
 
     private const string SyntheticFolderProgram = "game.exe";
 
-    private FileReceiver Receiver(ImportWorkspace workspace, Paneport.Core.Files.FileWorkGate gate) => new(
+    private FileReceiver Receiver(ImportWorkspace workspace, FileWorkGate gate) => new(
         new FileReceiverOptions
         {
             ContainerRoot = workspace.Root,
@@ -260,6 +372,28 @@ public sealed class AddingTests : IAsyncDisposable
             Log = workspace.Log,
             Ports = [0],
         });
+
+    // The file manager over the container of the sheet, which unpacks a zip and deletes it.
+    private FileManager Files() => new(new FileManagerOptions
+    {
+        ContainerRoot = _games.Workspace.Root,
+        Storage = _games.Workspace.Storage,
+        AddedTitles = _games.Workspace.Library,
+        AddedFolderOf = id => Path.Combine(_games.Workspace.Root, id.ToString()),
+        GameRuns = () => false,
+        Gate = _games.FileGate,
+        FreeBytes = _ => null,
+        Log = _games.Workspace.Log,
+    });
+
+    // The game of the other tests as a zip in the Import folder, and not as a folder.
+    private string ZipInImport()
+    {
+        var folder = _games.Workspace.InImport("Orchard", "clean");
+        ZipFile.CreateFromDirectory(folder, folder + ".zip", CompressionLevel.Fastest, includeBaseDirectory: true);
+        Directory.Delete(folder, recursive: true);
+        return folder + ".zip";
+    }
 
     private async Task<ImportViewModel> OpenAsync()
     {

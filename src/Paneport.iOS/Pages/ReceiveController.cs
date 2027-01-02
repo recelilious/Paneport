@@ -57,8 +57,8 @@ internal sealed class ReceiveController : StepPageController, IAskingPage
         }
         else
         {
-            var below = string.Join("\n\n", new[] { _model.Note, _model.UnfinishedText }.Where(text => text.Length > 0));
-            Page.Show(_model.Text, below, SymbolOf(step));
+            string[] below = [.. new[] { _model.Note, _model.UnfinishedText }.Where(text => text.Length > 0)];
+            Page.Show(_model.Text, string.Join("\n\n", below), SymbolOf(step));
         }
 
         if (_step != step)

@@ -21,8 +21,6 @@ internal static class SampleFiles
     public const string Picture = "harbor map.png";
     public const string Text = "notes.txt";
 
-    private const long FreeBytes = 64_000_000_000;
-
     // A PNG of one gray point.
     private const string Point =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==";
@@ -30,7 +28,13 @@ internal static class SampleFiles
     public static IFilePages Pages() => new SilentPages();
 
     public static FileManager Create(
-        string container, ILibraryService added, GameImporter importer, ISteamLibrary steam, ILog log)
+        string container,
+        ILibraryService added,
+        GameImporter importer,
+        ISteamLibrary steam,
+        SamplePhone phone,
+        FileWorkGate gate,
+        ILog log)
     {
         Write(container);
         return new FileManager(new FileManagerOptions
@@ -40,8 +44,9 @@ internal static class SampleFiles
             AddedTitles = added,
             AddedFolderOf = importer.InstallFolderOf,
             SteamLibrary = steam,
-            GameRuns = static () => false,
-            FreeBytes = static _ => FreeBytes,
+            GameRuns = phone.WaitsOrRuns,
+            Gate = gate,
+            FreeBytes = _ => phone.FreeBytes,
             Log = log,
         });
     }

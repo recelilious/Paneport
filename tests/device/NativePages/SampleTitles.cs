@@ -42,6 +42,11 @@ internal static class SampleTitles
     // The folder that waits to be added.
     public static string WaitingFolder => Named("Kite Harbor", "风筝港");
 
+    // The folder that a computer sends, and the one in the zip that it sends.
+    public static string Received => Named("Tidewater Loom", "潮水织机");
+
+    public static string Zipped => Named("Lamp Moth Atlas", "灯蛾图鉴");
+
     public static string FoundText => Named("moon", "月");
 
     public static string MissingText => Named("glass whale", "琉璃鲸");

@@ -151,16 +151,18 @@ internal sealed partial class NativePageWalk
 
     // Answers as a tap on a button does: UIKit takes the alert away, once it has come, and runs the button's
     // action at once, before the page can ask again.
-    private async Task AnswerAsync(IQuestionSource page, Action<IAskingPage> tap, string answer)
+    // asking is the page that shows the question, where that is not the one of the tab.
+    private async Task AnswerAsync(
+        IQuestionSource page, Action<IAskingPage> tap, string answer, IAskingPage? asking = null)
     {
         await UntilAsync(
             () => Alert() is not { ViewIfLoaded.Window: not null } alert ? "no question shows"
                 : alert.GetTransitionCoordinator() is not null ? "the question still comes"
                 : QuestionDiffers(alert, page.Question),
             $"The question whose answer is {answer}");
-        if (Alert() is { } shown && Page() is IAskingPage asking)
+        if (Alert() is { } shown && (asking ?? Page() as IAskingPage) is { } asked)
         {
-            shown.DismissViewController(true, () => tap(asking));
+            shown.DismissViewController(true, () => tap(asked));
         }
 
         await UntilAsync(

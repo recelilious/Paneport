@@ -81,6 +81,7 @@ internal static class NativePageShow
     private static bool IsPage(string name) => TitlePictures.Has(Upright(name)) || SettingsPictures.Has(Upright(name))
         || StartPictures.Has(Upright(name)) || PlayPictures.Has(Upright(name)) || FilePictures.Has(Upright(name))
         || GamePictures.Has(Upright(name)) || PresetPictures.Has(Upright(name)) || DownloadPictures.Has(Upright(name))
+        || ReceivePictures.Has(Upright(name))
         || Upright(name) is "shelf" or "scrolled" or "covers" or "covers-end" or "empty" or "search" or "nothing-found"
             or "walk";
 
@@ -136,6 +137,8 @@ internal static class NativePageShow
                     await page.Root.DismissViewControllerAsync(false);
                 }
 
+                // The phone listens while the page that receives is open.
+                page.Frame.Shelf.CloseAddingCommand.Execute(null);
                 page = Make(name);
                 window.RootViewController = page.Root;
                 await ShowAsync(page);
@@ -201,6 +204,15 @@ internal static class NativePageShow
         else if (TitlePictures.Has(name))
         {
             await TitlePictures.OpenAsync(name, frame, controller);
+        }
+
+        if (name == ReceivePictures.Walk)
+        {
+            await new NativePageWalk(services, frame, controller, steam, Append).RunReceivingAsync();
+        }
+        else if (ReceivePictures.Has(name))
+        {
+            await ReceivePictures.OpenAsync(name, services, frame, controller);
         }
 
         if (DownloadPictures.Has(name))

@@ -6,6 +6,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Tests.Files;
 using Paneport.Core.Tests.Library;
+using Paneport.Core.Tests.Receiving;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -189,6 +190,21 @@ public sealed class AppStartTests
         await files.RecoverAsync();
         await files.Cleared;
         Assert.Empty(workspace.StagingEntries());
+    }
+
+    // docs/design/receiving.md section 5: what was whole as the app ended comes to the Import folder at the start.
+    [Fact]
+    public async Task TheStartBringsAnArrivedFolderToItsPlace()
+    {
+        await using var rig = new ReceiverRig();
+        rig.Workspace.LeaveWhole();
+        var fakes = new FakeServices();
+        var start = new AppStart(
+            fakes.Memory, (tick, interval) => new FakeTimer(tick, interval), receiver: rig.Create());
+
+        Assert.True(start.TryStart());
+
+        await ReceiverRig.UntilAsync(() => File.Exists(Path.Combine(rig.Workspace.Imported, "Orchard", "game.exe")));
     }
 
     private static AppStart Start(

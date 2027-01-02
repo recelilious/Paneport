@@ -301,6 +301,27 @@ public sealed class GameImporterTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_workspace.Importer.InstallFolderOf(id), "game.exe")));
     }
 
+    // docs/design/receiving.md section 8: the sheet offers to unpack these.
+    [Fact]
+    public void TheZipsOfTheImportFolderAreListedByName()
+    {
+        var folder = _workspace.Importer.ImportFolder;
+        Assert.Empty(_workspace.Importer.ImportableZips());
+        foreach (var name in new[] { "meadow.ZIP", "Lantern.zip", ".hidden.zip", "notes.txt", "pack.7z" })
+        {
+            File.WriteAllBytes(Path.Combine(folder, name), []);
+        }
+
+        Directory.CreateDirectory(Path.Combine(folder, "folder.zip"));
+
+        Assert.Equal(
+            [Path.Combine(folder, "Lantern.zip"), Path.Combine(folder, "meadow.ZIP")],
+            _workspace.Importer.ImportableZips());
+
+        Directory.Delete(folder, recursive: true);
+        Assert.Empty(_workspace.Importer.ImportableZips());
+    }
+
     [Fact]
     public async Task TheImportFolderItselfAndFoldersWithoutAProgramAreRefused()
     {

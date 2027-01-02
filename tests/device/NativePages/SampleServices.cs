@@ -5,6 +5,7 @@ using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Files;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Launch;
@@ -44,8 +45,9 @@ internal static class SampleServices
         var steamGames = TitlePictures.ShowsAStartWithoutSteam(page) || page == PlayPictures.EndWithoutSteam
             ? new SampleSteamGames { IsChosen = page is TitlePictures.WithoutSteamOn or PlayPictures.EndWithoutSteam }
             : null;
+        var gate = new FileWorkGate();
         var games = SampleGames.Create(
-            running, phone, jit, folder, settings, userDefaults, dispatcher, screen, steamGames,
+            running, phone, jit, folder, settings, userDefaults, dispatcher, gate, screen, steamGames,
             onAnEngine: page == PlayPictures.EndOnAnEngine);
         if (PlayPictures.HasACutGame(page))
         {
@@ -61,7 +63,7 @@ internal static class SampleServices
         var added = new ImportedLibrary(games.Compat, games.Importer, running.Log);
         ILibraryService library = empty ? new NewPhoneLibrary(added) : added;
         var files = SampleFiles.Create(
-            Path.Combine(folder, "container"), library, games.Importer, steam, running.Log);
+            Path.Combine(folder, "container"), library, games.Importer, steam, phone, gate, running.Log);
         return new AppServices(
             host: phone,
             library: library,

@@ -77,7 +77,7 @@ internal abstract class StepPageController : UIViewController
         }
 
         sheet.ModalInPresentation = isHeld;
-        sheet.InteractivePopGestureRecognizer.Enabled = !isHeld;
+        sheet.InteractivePopGestureRecognizer?.Enabled = !isHeld;
         sheet.InteractiveContentPopGestureRecognizer.Enabled = !isHeld;
     }
 

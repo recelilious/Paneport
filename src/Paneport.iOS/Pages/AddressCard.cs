@@ -60,7 +60,7 @@ internal sealed class AddressCard : UIView
     }
 
     // What every address begins with is there to be typed, and steps back behind what the player looks for.
-    private static NSAttributedString AddressText(string address)
+    private static NSMutableAttributedString AddressText(string address)
     {
         var text = new NSMutableAttributedString(address, new UIStringAttributes
         {

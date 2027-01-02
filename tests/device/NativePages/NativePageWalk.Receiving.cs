@@ -215,7 +215,7 @@ internal sealed partial class NativePageWalk
     private string? HoldDiffers(bool held) =>
         Sheet() is not { } sheet ? "no sheet shows"
         : sheet.ModalInPresentation != held ? "a swipe down does not do what it should"
-        : sheet.InteractivePopGestureRecognizer.Enabled == held
+        : sheet.InteractivePopGestureRecognizer?.Enabled == held
             || sheet.InteractiveContentPopGestureRecognizer.Enabled == held
             ? "a swipe to the side does not do what it should"
         : null;

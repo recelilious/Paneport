@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.7 |
-| Date | 2026-12-31 |
+| Version | 1.8 |
+| Date | 2027-01-02 |
 | Owner | recelilious |
 
 This contract fixes which languages each part of Paneport uses and how code in them is written.
@@ -18,6 +18,7 @@ This contract fixes which languages each part of Paneport uses and how code in t
 | UI markup | AXAML | Avalonia 12 |
 | Player's pages on the iPhone | C# with UIKit | No storyboard, XIB or SwiftUI file |
 | Web site for players, in `docs/site/` alone | HTML, CSS and JavaScript | As current browsers have them, Safari on the iPhone first; no framework and no package |
+| Page with which a computer's browser sends files to the app (C-0004 section 4), in `src/Paneport.Core/Receiving/Page/` alone | HTML, CSS and JavaScript | As current browsers on a computer have them; no framework and no package |
 | Native host | C, with Objective-C where Apple APIs need it | C17; Objective-C with ARC |
 | Dock host and check program | C | C17, built as Windows programs with llvm-mingw |
 | Code inside the forks | The upstream project's language and standard | As upstream |
@@ -26,6 +27,8 @@ This contract fixes which languages each part of Paneport uses and how code in t
 | Build and configuration files | CMake, MSBuild XML, GitHub Actions YAML, JSON and JSON Schema (draft 2020-12), Xcode configuration files | Versions pinned under C-0009 section 2 |
 
 **The web site.** It loads nothing from another server, and its texts and links work without JavaScript. A page holds no code of its own: what runs in a browser is in `docs/site/site.js`, and what it looks like in `docs/site/site.css`, by the rules in `docs/site/README.md`. `tools/BuildSite.cs`, which the `checks` job runs (C-0011 section 4), refuses a page with code of its own and anything that would load from another server.
+
+**The page for sending files.** It is one page, which the app itself gives to the browser, and it does nothing but send the files that the user chose. It loads nothing from another server and has no code outside its one JavaScript file. A unit test checks both. The app shows none of its own pages with it.
 
 Our own code and scripts are never written in Swift, Kotlin, Python or Rust. Build tools that the forks require, such as Meson for DXMT, may run on the macOS build host.
 
@@ -115,3 +118,4 @@ SPDX-License-Identifier: MIT
 | 1.5 | 2026-12-24 | Accepted by recelilious, together with C-0001 1.3, C-0004 1.8 and C-0011 1.13. Comes from recelilious's decision of 2026-12-22 that the pages the player sees use Apple's own controls. Section 1: a row for them. They are C# with UIKit, without storyboard, XIB or SwiftUI files. |
 | 1.6 | 2026-12-31 | Accepted by recelilious, together with C-0004 1.13, C-0008 1.8, C-0009 1.8 and C-0011 1.15. Comes from recelilious's request of 2026-12-23 for a program inside Windows that shows which input arrives, and its plan of 2026-12-30. Section 1: the check program is C17, like the Dock host. |
 | 1.7 | 2026-12-31 | Accepted by recelilious, together with C-0003 1.17, C-0004 1.14, C-0011 1.17 and C-0012 1.3. Comes from recelilious's request of 2026-12-31 for a web site for players. Section 1: a row for the site, the only place for HTML, CSS and JavaScript, and what it may load and run. Section 6: its pages and posts carry no header lines. |
+| 1.8 | 2027-01-02 | Accepted by recelilious, together with C-0004 1.16. Comes from stage S8.5.28. Section 1: a row and a paragraph for the page with which a computer's browser sends files to the app, the second place for HTML, CSS and JavaScript beside the web site. |

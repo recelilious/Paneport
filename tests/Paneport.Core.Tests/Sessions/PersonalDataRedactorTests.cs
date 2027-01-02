@@ -82,6 +82,74 @@ public sealed class PersonalDataRedactorTests
         Assert.Equal(number, _redactor.Redact(number));
     }
 
+    // The short form of a Steam ID where the userdata folder or a label names it. The number is made
+    // up, and stands after the start of each row.
+    [Theory]
+    [InlineData(@"open D:\Steam\userdata\", @"\570\remote\save.dat")]
+    [InlineData("open Steam/UserData/", "/570/remote")]
+    [InlineData(@"open D:\\Steam\\userdata\\", @"\\570")]
+    [InlineData("userdata//", "")]
+    [InlineData("AccountID: ", ", level 3")]
+    [InlineData("account id ", " signed in")]
+    [InlineData("account_id=", ".")]
+    [InlineData("\"accountid\"\t\t\"", "\"")]
+    [InlineData(@"{\""accountid\"":", "}")]
+    [InlineData("m_unAccountID = '", "'")]
+    public void AnAccountNumberIsRemovedAndWhatStandsAroundItStays(string before, string after)
+    {
+        var number = "1234" + "5678";
+
+        Assert.Equal($"{before}<steamid>{after}", _redactor.Redact(before + number + after));
+    }
+
+    [Theory]
+    [InlineData("U:1:", "")]
+    [InlineData("[U:1:", "]")]
+    [InlineData("[U:1:", ":2]")]
+    [InlineData("U:1:", ":2")]
+    public void AShortSteamIdIsRemovedWithOrWithoutBrackets(string start, string end)
+    {
+        var id = start + "1234" + "5678" + end;
+
+        Assert.Equal("user <steamid> joined", _redactor.Redact($"user {id} joined"));
+    }
+
+    [Theory]
+    [InlineData("0x0", "")]
+    [InlineData("0X0", "")]
+    [InlineData("0x", "")]
+    [InlineData("0", "")]
+    [InlineData("", "")]
+    [InlineData("id_0", "_full")]
+    public void ASteamIdInHexadecimalIsRemoved(string start, string end)
+    {
+        var digits = "11000" + "01" + "00bc614e";
+        var kept = start.StartsWith("id_", StringComparison.Ordinal) ? "id_" : string.Empty;
+
+        foreach (var written in new[] { digits, digits.ToUpperInvariant() })
+        {
+            Assert.Equal($"owner {kept}<steamid>{end} left", _redactor.Redact($"owner {start}{written}{end} left"));
+        }
+    }
+
+    // Each row is joined from its two parts.
+    [Theory]
+    [InlineData("the account id is not known, ", "try 2 more times")]
+    [InlineData("account 3 of 4, ", "2 accounts")]
+    [InlineData("accountid=unknown ", "userdata\\anonymous\\570")]
+    [InlineData("userdata: 12 files, ", "D:\\userdata.old\\570")]
+    [InlineData("account id ", "1.2.3")]
+    [InlineData("GPU:1:2 and ", "CPU:1:4")]
+    [InlineData("hash ab0110000", "100bc614e9f")]
+    [InlineData("hash 0x0110000", "100bc614ez")]
+    [InlineData("mapped at 0x110000", "000")]
+    public void WhatIsNoAccountNumberStays(string start, string rest)
+    {
+        var line = start + rest;
+
+        Assert.Equal(line, _redactor.Redact(line));
+    }
+
     private static bool IsPath(string value) =>
         value.StartsWith("C:", StringComparison.Ordinal) || value[0] is '/' or '\\';
 

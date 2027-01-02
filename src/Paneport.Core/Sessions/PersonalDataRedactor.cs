@@ -72,6 +72,7 @@ public sealed partial class PersonalDataRedactor
         text = Udid().Replace(text, "<udid>");
         text = LongHex().Replace(text, "<hex>");
         text = SteamNumbers().Replace(text, "<steamid>");
+        text = AccountNumber().Replace(text, "${label}<steamid>");
         text = LongNumber().Replace(text, "<number>");
 
         // The device's paths first: the profile rule would otherwise cut one at its user folder and
@@ -143,9 +144,22 @@ public sealed partial class PersonalDataRedactor
     private static partial Regex LongHex();
 
     // Only digits bound a number: an underscore is a word character, so \b would let one pass in a file
-    // name such as "765..._full.png".
-    [GeneratedRegex(@"(?<![0-9])7656119[0-9]{10}(?![0-9])|(?<![A-Za-z0-9])STEAM_[0-5]:[01]:[0-9]+|\[U:1:[0-9]+\]")]
+    // name such as "765..._full.png". The 64-bit ID in hexadecimal starts with 0110000, with or
+    // without "0x" and the leading zero; inside a longer word or hash, those digits are no ID.
+    [GeneratedRegex(
+        @"(?<![0-9])7656119[0-9]{10}(?![0-9])|(?<![A-Za-z0-9])STEAM_[0-5]:[01]:[0-9]+"
+        + @"|\[U:1:[0-9]+(?::[0-9]+)?\]|(?<![A-Za-z0-9])U:1:[0-9]+(?::[0-9]+)?(?![A-Za-z0-9])"
+        + @"|(?<![A-Za-z0-9])(?:0[xX])?0?110000[0-9A-Fa-f]{9,}(?![A-Za-z0-9])")]
     private static partial Regex SteamNumbers();
+
+    // The short form of a Steam ID, which gives the ID by a fixed sum, where something names it: the
+    // folder of an account in Steam's userdata, whose folders of apps below it stay, or a label. The
+    // separators may be doubled and the quotes escaped, as in a written-out string. A number with
+    // dots, such as a version or an address, is not one.
+    [GeneratedRegex(
+        @"(?<label>(?:(?<![A-Za-z0-9])userdata[/\\]+|account[ _]?id[\s:=""'\\]+))[0-9]+(?![A-Za-z0-9]|\.[0-9])",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex AccountNumber();
 
     // Manifest request codes and other long identifiers.
     // A full stop ends the number too, unless a digit follows it.

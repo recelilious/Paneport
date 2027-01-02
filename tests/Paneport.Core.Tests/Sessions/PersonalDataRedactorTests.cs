@@ -140,7 +140,11 @@ public sealed class PersonalDataRedactorTests
     [InlineData("Connecting to ", ". Please wait")]
     [InlineData("Connecting...", "")]
     [InlineData("peer_", "_27015")]
-    public void AnAddressBesideDotsOrUnderscoresIsRemoved(string before, string after)
+    [InlineData(@"a\n", "")]
+    [InlineData(@"a\r", "")]
+    [InlineData(@"a\t", "")]
+    [InlineData("host%3A", "")]
+    public void AnAddressBesideDotsUnderscoresOrEscapesIsRemoved(string before, string after)
     {
         var address = "203.0." + "113.7";
 

@@ -168,8 +168,9 @@ public sealed partial class PersonalDataRedactor
     private static partial Regex DevicePath();
 
     // Dots and underscores may stand beside an address, as at the end of a sentence. A letter, a digit
-    // or a dot with a digit beyond it may not: that is a version or a longer number.
-    [GeneratedRegex(@"(?<![A-Za-z0-9]|[0-9]\.)(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![A-Za-z0-9]|\.[0-9])")]
+    // or a dot with a digit beyond it may not: that is a version or a longer number. The letter or
+    // digits of an escape, such as a line break written as \n or %3A, are no part of a word.
+    [GeneratedRegex(@"(?:(?<=\\[nrt]|%[0-9A-Fa-f]{2})|(?<![A-Za-z0-9]|[0-9]\.))(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![A-Za-z0-9]|\.[0-9])")]
     private static partial Regex IPv4();
 
     // Four or more groups with single or double colons; a time of day has three.

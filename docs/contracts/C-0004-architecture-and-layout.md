@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.16 |
+| Version | 1.17 |
 | Date | 2027-01-02 |
 | Owner | recelilious |
 
@@ -171,7 +171,7 @@ All paths are inside the app container.
 **Saves.** Save files are not backed up, neither those inside the prefixes nor those in a game's own folder. Until cloud saves work (C-0007 section 7), the app tells the user so and offers to export them to `Documents/Saves/`. recelilious decided on 2026-12-17 (plan decision D10) that an export is enough until then, and on 2027-01-01 that it also takes the files that the games wrote themselves.
 
 - The export copies the user folder of a prefix (`C:\users\<name>` inside it), without the data folders of Valve's client (C-0007 section 3), and what a game wrote into its own folder. Each export makes a new folder of `Documents/Saves/` for each prefix, and one for each title that has something to copy, named for it and the time of the export. It copies into a staging folder of `Library/Caches/Paneport/` first, and renames that folder into `Documents/Saves/` in one step, only when the copy is whole. The Files app shows the folder, so the user can copy it elsewhere. Paneport sets no exclusion mark on `Documents/Saves/`, so the user's backup settings decide whether it is backed up.
-- **From a title's folder** it takes the files that did not come with the title and those that changed since it came. Files that the user added are among them, because nothing tells them apart. It leaves out program files, caches, logs and the files of Valve's client.
+- **From a title's folder** it takes the files that did not come with the title and those that changed since it came. Files that the user added are among them, because nothing tells them apart. It leaves out program files, caches, logs and the files of Valve's client. It also takes what an install or an update of a Steam title moved out of the way, under the same rules, into a folder of its own inside the title's export. Where several files were moved together, one of more than 1 MiB that no manifest names stays in the app and is counted.
 - **A file that Steam installed,** which is one that the manifests of the title name, those of an unfinished update too, is taken only when it is no program file, is not larger than 1 MiB, and its content is no longer what the manifests give. So settings and progress that a game wrote over one of its own small files come along, and the game's data stays in the app (C-0001 section 5). The app says how many larger files look changed and were not taken.
 - **Where the app cannot tell** which files came with a title, for example because a manifest cannot be read, it takes nothing from that title's folder and says so.
 - **Before a title is removed,** the player's page of the title offers to export its saves first.
@@ -226,3 +226,4 @@ All paths are inside the app container.
 | 1.14 | 2026-12-31 | Accepted by recelilious, together with C-0003 1.17, C-0011 1.17 and C-0012 1.3. Comes from recelilious's request of 2026-12-31 for a web site for players. Section 3: its folder, `docs/site/`. |
 | 1.15 | 2027-01-01 | Accepted by recelilious. Comes from recelilious's decision of 2027-01-01 that an export of the saves also takes the files that the games wrote themselves. Section 4: the export also takes the new and the changed files of the titles' own folders, and in a second step the registry entries of programs and three more places of drive `C:`. A file that Steam installed leaves the app only when it is no program file, is not larger than 1 MiB and has changed. Before a title is removed, its page offers to export its saves. The row of `Documents/Saves/` and the file manager's rule on game files say so too. |
 | 1.16 | 2027-01-02 | Accepted by recelilious, together with C-0010 1.8. Comes from recelilious's question of 2027-01-01 whether files can be received over the local network, and their decision to put it into the plan (S8.5.28). Section 4: `Documents/Import/` also takes what a computer sends, an unfinished transfer has a folder of its own, and a paragraph holds the rules. |
+| 1.17 | 2027-01-02 | Accepted by recelilious. Comes from the look over the whole app before the first public package, which found that the export left out, without a word, what an install or an update of a Steam title had moved aside. Section 4: the export of the saves takes that too. |

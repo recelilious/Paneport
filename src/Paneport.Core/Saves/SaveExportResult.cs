@@ -17,8 +17,8 @@ public sealed record ExportedSaves(string SourceName, string FolderName, int Fil
 /// <summary>What an export did.</summary>
 /// <param name="Exports">
 /// The folders that it made: one for each prefix with a user folder or something else that an export takes, and one
-/// for each title whose own folder holds something to copy. An export of one title leaves out a prefix of which
-/// everything came with it.
+/// for each title whose own folder holds something to copy, or of which something was put aside. An export of one
+/// title leaves out a prefix of which everything came with it.
 /// </param>
 /// <param name="SkippedLinks">How many symbolic links it left out, which it never follows.</param>
 public sealed record SaveExportResult(IReadOnlyList<ExportedSaves> Exports, int SkippedLinks)

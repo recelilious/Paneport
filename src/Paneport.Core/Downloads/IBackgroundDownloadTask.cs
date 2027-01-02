@@ -32,8 +32,8 @@ public interface IBackgroundDownloadTask
     bool TryBegin(object request, string title, string subtitle, Action expired);
 
     /// <summary>Tells the system how far the downloads are. Without a task it does nothing.</summary>
-    /// <param name="completed">The bytes that are written.</param>
-    /// <param name="total">The bytes to write in all.</param>
+    /// <param name="completed">The bytes that are written and those that were read back before the commit.</param>
+    /// <param name="total">Twice the bytes to write in all, since each is read back once.</param>
     /// <param name="title">What is downloaded.</param>
     /// <param name="subtitle">How far it is.</param>
     void Report(long completed, long total, string title, string subtitle);

@@ -167,8 +167,14 @@ public sealed partial class PresetsPageViewModel : RowsPageViewModel, IRefusalSo
     private async Task ChangeAsync(Func<Task<bool>> change, Task before)
     {
         await before;
-        _note = await change() ? string.Empty : ControlPresetTexts.NotSaved;
+        var changed = await change();
+        _note = changed ? string.Empty : ControlPresetTexts.NotSaved;
         await ReadAgainAsync();
+        if (!changed)
+        {
+            // Only the kind is chosen on a control that has moved already.
+            _kind.ShowChosenAgain();
+        }
     }
 
     private void DisableTouchMouse(bool disabled)

@@ -34,6 +34,9 @@ public sealed partial class ChoiceRowViewModel : RowViewModel
         }
     }
 
+    // A view's control may already show a choice that was then not taken.
+    internal void ShowChosenAgain() => OnPropertyChanged(nameof(Chosen));
+
     /// <summary>Takes the player's choice.</summary>
     /// <param name="index">The number of the choice, from 0.</param>
     public void Choose(int index)

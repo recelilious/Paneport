@@ -27,6 +27,9 @@ internal sealed class GameMenuRow : UIStackView
     private readonly UIView _control;
     private IReadOnlyList<IReadOnlyList<ShelfMenuItem>>? _menu;
 
+    // The limit of a button whose title is cut, if the row has one.
+    private readonly NSLayoutConstraint? _widest;
+
     public GameMenuRow(RowViewModel row, int least = Least)
     {
         _row = row;
@@ -40,16 +43,25 @@ internal sealed class GameMenuRow : UIStackView
             _ => throw new NotSupportedException(row.GetType().Name),
         };
 
+        if (row is SettingRowViewModel or ButtonRowViewModel { OpensPage: true })
+        {
+            _widest = _control.WidthAnchor.ConstraintLessThanOrEqualTo(WidestValue);
+        }
+
         _name.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
         _detail.SetContentHuggingPriority(1, UILayoutConstraintAxis.Horizontal);
         AddArrangedSubview(new UIStackView([_name, _detail]) { Axis = UILayoutConstraintAxis.Vertical });
         AddArrangedSubview(_control);
+
+        // VoiceOver hears the name once: the control says it, all but a choice, whose segments do not.
+        _name.IsAccessibilityElement = _control is ChoiceView;
         HeightAnchor.ConstraintGreaterThanOrEqualTo(least).Active = true;
         Arrange();
         _follower.Start(row);
     }
 
-    // With the largest texts the control stands below the name. Beside it, the texts give way to the control.
+    // With the largest texts the control stands below the name, as wide as its title needs. Beside it, the texts give
+    // way to the control.
     public void Arrange()
     {
         var largest = Styles.HasLargestTexts;
@@ -59,6 +71,11 @@ internal sealed class GameMenuRow : UIStackView
         var stays = largest ? (float)UILayoutPriority.DefaultHigh : 1;
         _name.SetContentCompressionResistancePriority(stays, UILayoutConstraintAxis.Horizontal);
         _detail.SetContentCompressionResistancePriority(stays, UILayoutConstraintAxis.Horizontal);
+        if (_widest is { } widest)
+        {
+            widest.Active = !largest;
+        }
+
         Draw();
     }
 
@@ -135,7 +152,6 @@ internal sealed class GameMenuRow : UIStackView
         var button = UIButton.GetButton(configuration, null);
         button.ShowsMenuAsPrimaryAction = true;
         button.SetContentHuggingPriority(MoreThanTheStack, UILayoutConstraintAxis.Horizontal);
-        button.WidthAnchor.ConstraintLessThanOrEqualTo(WidestValue).Active = true;
         button.HeightAnchor.ConstraintGreaterThanOrEqualTo(Smallest).Active = true;
         return button;
     }
@@ -159,7 +175,6 @@ internal sealed class GameMenuRow : UIStackView
             configuration, UIAction.Create(string.Empty, null, null, _ => row.Command.Run()));
         button.SetContentHuggingPriority(MoreThanTheStack, UILayoutConstraintAxis.Horizontal);
         button.WidthAnchor.ConstraintGreaterThanOrEqualTo(WidthOfAButton).Active = true;
-        button.WidthAnchor.ConstraintLessThanOrEqualTo(WidestValue).Active = row.OpensPage;
         button.HeightAnchor.ConstraintGreaterThanOrEqualTo(Smallest).Active = true;
         return button;
     }

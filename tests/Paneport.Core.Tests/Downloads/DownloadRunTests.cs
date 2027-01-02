@@ -68,6 +68,25 @@ public sealed class DownloadRunTests
     }
 
     [Fact]
+    public async Task TheReadBackAndTheFlushAfterItTellHowFarTheyAre()
+    {
+        var (harness, record, _) = Prepared();
+        using (harness)
+        {
+            var outcome = await new DownloadRun(harness.Env, record, harness.Sink).RunAsync(Token);
+
+            Assert.True(outcome.Succeeded);
+            var told = harness.Sink.ReadBacks;
+
+            // Once for each chunk as the count grows, then once for each of the two files flushed.
+            var chunks = DownloadTestSupport.PlanOf(Game()).Chunks.Count;
+            Assert.Equal(chunks + 2, told.Count);
+            Assert.Equal(told.Order(), told);
+            Assert.Equal([harness.Sink.Total, harness.Sink.Total, harness.Sink.Total], told.TakeLast(3));
+        }
+    }
+
+    [Fact]
     public async Task AManifestThatIsDamagedBeforeTheCommitIsFetchedAgain()
     {
         var (harness, record, depot) = Prepared();

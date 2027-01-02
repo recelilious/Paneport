@@ -65,13 +65,13 @@ public static class SaveTexts
         "Some registry entries could not be read and were not copied.",
         "注册表里有些内容读不出来，没有拷贝。");
 
-    /// <summary>The games of whose folder nothing was taken, with their names already joined.</summary>
+    /// <summary>The games of whose folder nothing or not all that they wrote was taken, with their names already joined.</summary>
     /// <param name="names">The names.</param>
     /// <param name="canBeShared">Whether the Files page can share their files, which it cannot for a Steam game.</param>
     public static string GamesNotRead(string names, bool canBeShared) => UiLanguage.Pick(
-        $"Nothing was copied from the folder of these games: {names}. Paneport could not tell their saves from the other files."
+        $"Not everything was copied from the folder of these games: {names}. Paneport could not tell their saves from the other files."
             + (canBeShared ? " You can share them from the Files page." : string.Empty),
-        $"这些游戏的文件夹没有拷贝：{names}。Paneport 分不清里面哪些是存档"
+        $"这些游戏的文件夹没有全部拷贝：{names}。Paneport 分不清里面哪些是存档"
             + (canBeShared ? "，可以在“文件”页里自己共享出来。" : "。"));
 
     /// <summary>Where to find the export.</summary>
@@ -99,12 +99,15 @@ public static class SaveTexts
         $"{Counted(links, "link")} {(links == 1 ? "was" : "were")} not copied.",
         string.Create(CultureInfo.InvariantCulture, $"有 {links} 个链接没有拷贝。"));
 
-    /// <summary>The changed files of games that stayed in the app, because they are too large.</summary>
+    /// <summary>
+    /// The files of games that look changed, or that lie among others that were put aside, and stayed in the app
+    /// because they are too large.
+    /// </summary>
     public static string LargeFilesStay(int files) => UiLanguage.Pick(
         files == 1
-            ? "1 large file of a game has changed and was not copied."
-            : string.Create(CultureInfo.InvariantCulture, $"{files} large files of games have changed and were not copied."),
-        string.Create(CultureInfo.InvariantCulture, $"有 {files} 个改过的游戏大文件没有拷贝。"));
+            ? "1 large file of a game may have changed and was not copied."
+            : string.Create(CultureInfo.InvariantCulture, $"{files} large files of games may have changed and were not copied."),
+        string.Create(CultureInfo.InvariantCulture, $"有 {files} 个游戏大文件可能改过，没有拷贝。"));
 
     /// <summary>How many folders were whole when an export stopped.</summary>
     public static string FoldersWhole(int done, int all) => UiLanguage.Pick(

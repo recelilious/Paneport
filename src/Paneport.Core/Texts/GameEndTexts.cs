@@ -70,13 +70,14 @@ public static class GameEndTexts
     /// <param name="name">The library's file name.</param>
     /// <returns>The text.</returns>
     public static string FileMayBeMissing(string name) => UiLanguage.Pick(
-        $"A file may be missing: {name}. The game's files may be incomplete; you can add it again from a complete copy.",
-        $"可能是缺了这个文件：{name}。游戏文件可能不全，可以重新导入试试。");
+        $"A file may be missing: {name}. The game's files may be incomplete; "
+        + "if you have a complete copy, remove this game and add that copy.",
+        $"可能是缺了这个文件：{name}。游戏文件可能不全。如果你有完整的一份，先删掉现在这个，再导入那一份。");
 
     /// <summary>The same where the log named none.</summary>
     public static string FilesMayBeIncomplete => UiLanguage.Pick(
-        "The game's files may be incomplete. You can add it again from a complete copy.",
-        "可能是游戏文件不全，可以重新导入试试。");
+        "The game's files may be incomplete. If you have a complete copy, remove this game and add that copy.",
+        "可能是游戏文件不全。如果你有完整的一份，先删掉现在这个，再导入那一份。");
 
     /// <summary>The same for a program that carries Steam's copy protection.</summary>
     public static string CopyProtectionMayHaveStopped => UiLanguage.Pick(

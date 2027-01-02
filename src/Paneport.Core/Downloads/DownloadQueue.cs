@@ -62,7 +62,8 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     internal Func<uint, Task>? FinishedHandler { get; set; }
 
     // Reads the entries from the folders of the downloads and starts the worker. A folder without a
-    // readable record is deleted, and so is an update of a title that is not installed.
+    // record is deleted, and so is one whose record cannot be used, such as an update of a title that
+    // is not installed.
     internal async Task LoadAsync(CancellationToken cancellationToken)
     {
         var folders = new List<(uint AppId, DownloadFolder Folder)>();
@@ -84,6 +85,21 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var record = await folder.LoadRecordAsync(cancellationToken).ConfigureAwait(false);
+            if (record is null && folder.HasRecord)
+            {
+                // A later build may have written a value that this one does not know, and what was
+                // fetched must outlast the way back. It shows as a failed download, so that the player
+                // can cancel it or ask for it again, which writes a new record over this one.
+                _log.Write(LogLevel.Warning, LogSource, string.Create(CultureInfo.InvariantCulture, $"The record of app {appId}'s download cannot be read; its folder stays."));
+                var stand = await StandInAsync(folder, appId, cancellationToken).ConfigureAwait(false);
+                lock (_lock)
+                {
+                    _entries.Add(stand);
+                }
+
+                continue;
+            }
+
             if (record is null || !IsUsable(record, appId))
             {
                 _log.Write(LogLevel.Warning, LogSource, string.Create(CultureInfo.InvariantCulture, $"The download of app {appId} cannot be read and is deleted."));
@@ -240,7 +256,11 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     // The run fetches again what its check found damaged, so it has not got everything any more.
     internal void FetchAgain(QueueEntry entry)
     {
-        Update(entry, ChangeKind.Structure, () => entry.Finishing = false);
+        Update(entry, ChangeKind.Structure, () =>
+        {
+            entry.Finishing = false;
+            entry.ReadBack = 0;
+        });
         StopWhatWaitsForWifi();
     }
 
@@ -391,6 +411,30 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
         && !string.IsNullOrWhiteSpace(record.Name)
         && (record.Kind != DownloadKind.Update || _env.InstalledOf(appId) is not null);
 
+    // The entry of a download whose record cannot be read. What it holds is only to be shown: nothing
+    // runs on it or saves it.
+    private async Task<QueueEntry> StandInAsync(DownloadFolder folder, uint appId, CancellationToken cancellationToken)
+    {
+        var installed = _env.InstalledOf(appId);
+        var name = installed?.Name ?? await folder.LoadNameAsync(cancellationToken).ConfigureAwait(false);
+        var record = new DownloadRecord
+        {
+            AppId = appId,
+            Name = string.IsNullOrWhiteSpace(name) ? LibraryTexts.SteamApp(appId) : name,
+            InstallFolder = installed?.InstallFolder ?? string.Empty,
+            Kind = installed is null ? DownloadKind.Install : DownloadKind.Update,
+            StartedByUser = true,
+            State = DownloadState.Failed,
+            Reason = DownloadStopReason.Other,
+        };
+        return new QueueEntry(record, new RateWindow(_env.Time))
+        {
+            Status = EntryStatus.Failed,
+            Note = DownloadTexts.ForReason(record.Reason),
+            IsUnreadable = true,
+        };
+    }
+
     private void DeleteQuietly(DownloadFolder folder)
     {
         try
@@ -416,12 +460,14 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
             entry.Record.Phase,
             entry.Written,
             entry.Total,
+            entry.ReadBack,
             entry.Status == EntryStatus.Active ? entry.Rate.PerSecond() : 0,
             NoteOf(entry, waitsFor),
             entry.Finishing,
             entry.Record.Depots.Sum(static depot => (long)Math.Min(depot.Size, long.MaxValue / 64)),
             entry.Waiters,
-            waitsFor);
+            waitsFor,
+            entry.IsUnreadable);
     }
 
     // A run that has everything only reads it back and installs it, which needs no network. Called without the lock.

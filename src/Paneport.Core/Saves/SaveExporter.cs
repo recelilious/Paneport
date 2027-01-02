@@ -21,7 +21,8 @@ namespace Paneport.Core.Saves;
 /// file that Windows can import, and what programs wrote in <c>C:\users\Public</c>, <c>C:\ProgramData</c>
 /// and <c>C:\windows</c>, all without what came with the prefix. It only reads the prefixes and the
 /// titles' folders: nothing inside one changes, and no symbolic link is followed or copied. What Valve's
-/// client keeps that can hold a sign-in or names the account stays out (C-0007 section 3).
+/// client keeps that can hold a sign-in or names the account stays out (C-0007 section 3). What an install
+/// or an update put aside from a title goes into a folder of its own inside the title's.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -62,6 +63,9 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     /// exports, one for each run.
     /// </summary>
     public const string StagingFolderName = "save-export";
+
+    // The folder, inside a title's, of what an install or an update put aside from it.
+    private const string PutAsideFolderName = "kept";
 
     private const string LogSource = nameof(SaveExporter);
     private const long ReportEveryBytes = 1024 * 1024;
@@ -201,8 +205,17 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             : await _written.ListWrittenAsync(title, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         sources.AddRange(written
-            .Where(game => game.Entries.Any(entry => entry.Kind == PrefixEntryKind.File))
-            .Select(game => new Source(game.Name, game.Folder, game.Entries) { Title = game.Title }));
+            .GroupBy(game => game.Title)
+            .Where(games => games.Any(game => game.Entries.Any(entry => entry.Kind == PrefixEntryKind.File)))
+            .Select(games => new Source(
+                games.First().Name,
+                games.First().Folder,
+                games.FirstOrDefault(game => !game.IsPutAside)?.Entries ?? [])
+            {
+                Title = games.Key,
+                PutAside = [.. games.Where(game => game.IsPutAside
+                    && game.Entries.Any(entry => entry.Kind == PrefixEntryKind.File))],
+            }));
         IReadOnlyList<string> unknown =
             [.. written.Where(game => game.IsUnknown).Select(game => game.Name).Distinct(StringComparer.Ordinal)];
         var shareable = written.Where(game => game.IsUnknown).All(game => game.Title.Source == TitleSource.Local);
@@ -431,22 +444,33 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     }
 
     // Copies a source into a new staging folder: its folders and files, and beside them what else it takes of
-    // its prefix, drive_c and registry.reg, each under another name where the user folder has that one.
+    // its prefix, drive_c and registry.reg, or what was put aside from its title, kept, each under another name
+    // where the folder has that one.
     // Returns how many files and bytes it copied: the bytes read, which differ from the listing's sizes for a
     // file that changed since.
     private (int Files, long Bytes) Copy(Source source, string staging, Tally tally, CancellationToken cancellationToken)
     {
         CreateNewFolder(staging);
         var (files, bytes) = CopyEntries(source.Folder, source.Entries, staging, tally, cancellationToken);
+
+        // The names at the top of the user folder or the title's folder, a link's too.
+        var given = source.Entries.Where(entry => !entry.Path.Contains('/', StringComparison.Ordinal))
+            .Select(entry => PlaceRules.Key(entry.Path))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var aside in source.PutAside)
+        {
+            var kept = Path.Combine(staging, UniqueName(staging, PutAsideFolderName, given));
+            _files.CreateDirectory(kept);
+            var (more, moreBytes) = CopyEntries(aside.Folder, aside.Entries, kept, tally, cancellationToken);
+            files += more;
+            bytes += moreBytes;
+        }
+
         if (source.Extra is not { } extra)
         {
             return (files, bytes);
         }
 
-        // The names at the top of the user folder, a link's too.
-        var given = source.Entries.Where(entry => !entry.Path.Contains('/', StringComparison.Ordinal))
-            .Select(entry => PlaceRules.Key(entry.Path))
-            .ToHashSet(StringComparer.Ordinal);
         if (extra.Entries.Count > 0)
         {
             var driveC = Path.Combine(staging, UniqueName(staging, "drive_c", given));
@@ -552,12 +576,16 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
 
         public string DriveC { get; init; } = string.Empty;
 
+        // What was put aside from the title, for each app that has something to copy there.
+        public IReadOnlyList<WrittenFiles> PutAside { get; init; } = [];
+
         public long Bytes => All.Where(entry => entry.Kind == PrefixEntryKind.File).Sum(entry => entry.Length)
             + (Extra?.Registry?.Length ?? 0);
 
         public int Links => All.Count(entry => entry.Kind == PrefixEntryKind.Symlink);
 
-        private IEnumerable<PrefixEntry> All => Extra is null ? Entries : Entries.Concat(Extra.Entries);
+        private IEnumerable<PrefixEntry> All =>
+            Entries.Concat(PutAside.SelectMany(aside => aside.Entries)).Concat(Extra?.Entries ?? []);
     }
 
     // Counts the bytes copied and reports them: when a megabyte or a number of files has passed since

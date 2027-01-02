@@ -176,6 +176,19 @@ jobs:
           eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
             build/native/ios-device-test/paneport_host.framework
 
+      # Each fork at the commit that the tag records, at depth 1, and of their own submodules those
+      # whose license texts the notices take and the one that DXMT's build includes, as the ios job
+      # fetches them. The notices of the app come from these sources in every run, so the fetch does
+      # not depend on a cache: the build steps below are skipped where their caches have the pieces.
+      - name: Fetch the forks, and the submodules of theirs that this job reads
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
+        run: |
+          git submodule update --init --depth 1 external/Paneport-wine external/Paneport-FEX external/Paneport-dxmt
+          git -C external/Paneport-FEX submodule update --init --depth 1 External/fmt External/xxhash \
+            External/range-v3 External/unordered_dense External/rpmalloc Source/Common/cpp-optparse
+          git -C external/Paneport-dxmt submodule update --init --depth 1 include/native/directx
+          git submodule status
+
       # The Wine runtime of the app (C-0009 section 4): the PE modules, FEX's module, the template
       # prefix and the Unix side for iOS. Each comes from the entry that the builds or the ios job
       # saved under the exact key of the tagged tree. A run of a tag reads only the caches of its own

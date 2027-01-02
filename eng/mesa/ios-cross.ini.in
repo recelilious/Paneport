@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
+# SPDX-License-Identifier: MIT
+
+# Meson's cross file for Mesa on iOS. eng/mac/build-kosmickrisp.sh fills in the names between @ signs.
+# The system is darwin, not ios: Mesa takes its Apple branches only for that name, and the subsystem
+# says which Apple system it is.
+
+[binaries]
+c = ['xcrun', '-sdk', 'iphoneos', 'clang']
+cpp = ['xcrun', '-sdk', 'iphoneos', 'clang++']
+objc = ['xcrun', '-sdk', 'iphoneos', 'clang']
+ar = ['xcrun', '-sdk', 'iphoneos', 'ar']
+strip = ['xcrun', '-sdk', 'iphoneos', 'strip']
+# Mesa looks for Python by this name first, and needs the one with its modules.
+python3.16 = '@PYTHON@'
+
+[properties]
+needs_exe_wrapper = true
+# An empty folder, so that no library of the Mac is found for the iPhone.
+pkg_config_libdir = '@EMPTY@'
+
+# include/ stands in for an SDK header that refuses to compile for iOS. The prefix maps keep the
+# runner's folders out of the library.
+[built-in options]
+c_args = ['-target', 'arm64-apple-ios26.0', '-I@REPO@/eng/mesa/include', '-ffile-prefix-map=@REPO@/=', '-ffile-prefix-map=@WORK@/=']
+cpp_args = ['-target', 'arm64-apple-ios26.0', '-I@REPO@/eng/mesa/include', '-ffile-prefix-map=@REPO@/=', '-ffile-prefix-map=@WORK@/=']
+objc_args = ['-target', 'arm64-apple-ios26.0', '-I@REPO@/eng/mesa/include', '-ffile-prefix-map=@REPO@/=', '-ffile-prefix-map=@WORK@/=']
+# Without a window platform no file of Mesa links Metal or QuartzCore. -Wl keeps Meson from joining
+# the two -framework options. The header pad leaves room for the framework's install name.
+c_link_args = ['-target', 'arm64-apple-ios26.0', '-Wl,-framework,Metal', '-Wl,-framework,QuartzCore', '-Wl,-headerpad_max_install_names']
+cpp_link_args = ['-target', 'arm64-apple-ios26.0', '-Wl,-framework,Metal', '-Wl,-framework,QuartzCore', '-Wl,-headerpad_max_install_names']
+objc_link_args = ['-target', 'arm64-apple-ios26.0', '-Wl,-framework,Metal', '-Wl,-framework,QuartzCore', '-Wl,-headerpad_max_install_names']
+
+[host_machine]
+system = 'darwin'
+subsystem = 'ios'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'

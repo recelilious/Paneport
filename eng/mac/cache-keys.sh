@@ -48,6 +48,11 @@
 # Wine, FEX and DXMT, whose modules system32 holds, of the script, of eng/mac/strip-modules.sh, which
 # it runs, and of the list of the names of Windows fonts that it imports. Raising the version by hand
 # makes a new template, as does any change of either script, of that list or of one of those builds.
+#
+# The key kosmickrisp is build/kosmickrisp, Mesa's Vulkan driver for the probe of the device test app
+# (eng/mac/build-kosmickrisp.sh): the pins of the macOS image, of Xcode and of the tools that build
+# it, the script, which holds the pins of Mesa and of Homebrew's bottles, eng/mesa/, and the probe's
+# shaders, whose header the build makes.
 
 set -euo pipefail
 
@@ -113,6 +118,10 @@ wine_commit=$(git rev-parse HEAD:external/Paneport-wine)
 dxmt_commit=$(git rev-parse HEAD:external/Paneport-dxmt)
 dxmt=$({ echo "$llvm $wine_commit $wine"; pins llvm-mingw meson; cat eng/mac/build-dxmt.sh; } | digest)
 dxmt_ios=$({ echo "$llvm $wine_commit $wine_ios"; pins meson; cat eng/mac/build-dxmt.sh; } | digest)
+kosmickrisp=$({ pins macos-runner-image xcode python meson ninja bison flex; cat eng/mac/build-kosmickrisp.sh
+    find eng/mesa src/native/host/vulkan/shaders -type f | LC_ALL=C sort | while IFS= read -r file; do
+        shasum -a 256 "$file"
+    done; } | digest)
 template_version=$(tr -d '[:space:]' < eng/template-version.txt)
 template=$({ echo "$wine"; echo "$fex"; echo "$dxmt_commit $dxmt"; git rev-parse HEAD:external/Paneport-FEX; cat eng/mac/make-template-prefix.sh eng/mac/strip-modules.sh eng/fonts/windows-font-names.reg; } | digest)
 {
@@ -125,4 +134,5 @@ template=$({ echo "$wine"; echo "$fex"; echo "$dxmt_commit $dxmt"; git rev-parse
     echo "dxmt=runtime-dxmt-$dxmt_commit-$dxmt"
     echo "dxmt_ios=ios-dxmt-unix-$dxmt_commit-$dxmt_ios"
     echo "template=runtime-template-$(git rev-parse HEAD:external/Paneport-wine)-v$template_version-$template"
+    echo "kosmickrisp=ios-kosmickrisp-$kosmickrisp"
 }

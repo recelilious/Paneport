@@ -116,10 +116,11 @@ internal sealed class DownloadRun
             // The files are read back before anything moves, and every chunk of the plan must be
             // there: a chunk that fails the check or was never written is fetched again, a few
             // rounds at most, and then the download fails and nothing reaches the library.
+            var readBack = new ReadBackProgress(_sink);
             for (var round = 0; ; round++)
             {
                 _sink.Finishing();
-                await staged.VerifyAsync(null, cancellationToken).ConfigureAwait(false);
+                await staged.VerifyAsync(readBack, cancellationToken).ConfigureAwait(false);
                 var missing = staged.MissingChunks();
                 if (missing.Count == 0)
                 {
@@ -140,7 +141,7 @@ internal sealed class DownloadRun
 
             // Once, before the phase is saved: the files and the journal are on storage, not only
             // in the cache that the read-back went through (section 8).
-            staged.FlushToDisk(cancellationToken);
+            staged.FlushToDisk(cancellationToken, flushed: readBack.Repeat);
         }
 
         // The manifests are whole once more before they are needed after a stop.
@@ -212,6 +213,20 @@ internal sealed class DownloadRun
         return file.Exists ? file.Length : null;
     }
 
+    // Hands the check's count to the sink on the thread that reads, which System.Progress would not.
+    private sealed class ReadBackProgress(IRunSink sink) : IProgress<long>
+    {
+        private long _bytes;
+
+        public void Report(long value)
+        {
+            _bytes = value;
+            sink.ReadBack(value);
+        }
+
+        public void Repeat() => sink.ReadBack(_bytes);
+    }
+
     // Keeps the run's own account of what is still to write, for the words of a disk error.
     private sealed class TrackingSink(IRunSink inner, DownloadRun run, long total) : IRunSink
     {
@@ -229,6 +244,8 @@ internal sealed class DownloadRun
         public void Waiting(int change) => inner.Waiting(change);
 
         public void Finishing() => inner.Finishing();
+
+        public void ReadBack(long bytes) => inner.ReadBack(bytes);
 
         public void FetchingAgain() => inner.FetchingAgain();
 

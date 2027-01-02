@@ -132,7 +132,7 @@ public sealed class SteamLibraryBackgroundTests
 
         // The report that waited has the progress of the moment.
         Assert.Equal(4000, workspace.Background.Reports[1].Completed);
-        Assert.Equal(7000, workspace.Background.Reports[1].Total);
+        Assert.Equal(14000, workspace.Background.Reports[1].Total);
         hold.Release();
         await watcher.WhenAsync(state => state.IsFinished(AppId));
     }

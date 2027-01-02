@@ -131,6 +131,6 @@ public static class AddTexts
 
     /// <summary>The game was added before.</summary>
     public static string AlreadyInLibrary => UiLanguage.Pick(
-        "This game is already in the library.",
-        "这个游戏已经在书架上了。");
+        "This game is already in the library. To add another copy, remove the one in the library first.",
+        "这个游戏已经在书架上了。要再添加一份，得先删掉书架上的这个。");
 }

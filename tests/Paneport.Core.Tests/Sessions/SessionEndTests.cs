@@ -795,12 +795,15 @@ public sealed class SessionEndTests : IDisposable
         await EndAsync(1);
 
         Assert.Equal(
-            "The game's files may be incomplete. You can add it again from a complete copy. "
+            "The game's files may be incomplete. If you have a complete copy, remove this game and add that copy. "
             + "You can also choose another program on the game's page.",
             _controller.MayBeIncompleteNote);
         using (EnglishTexts.Chinese())
         {
-            Assert.Equal("可能是游戏文件不全，可以重新导入试试。也可以在游戏页面换一个程序试试。", _controller.MayBeIncompleteNote);
+            Assert.Equal(
+                "可能是游戏文件不全。如果你有完整的一份，先删掉现在这个，再导入那一份。"
+                + "也可以在游戏页面换一个程序试试。",
+                _controller.MayBeIncompleteNote);
         }
     }
 
@@ -823,7 +826,7 @@ public sealed class SessionEndTests : IDisposable
     [InlineData(1, 5, false, "This game may use DirectX 9, which Paneport does not support yet.")]
     [InlineData(0xC0000005, 5, false, "This game may use DirectX 9, which Paneport does not support yet.")]
     [InlineData(1, 600, false, "This game may use DirectX 9, which Paneport does not support yet.")]
-    [InlineData(1, 5, true, "The game's files may be incomplete. You can add it again from a complete copy.")]
+    [InlineData(1, 5, true, "The game's files may be incomplete. If you have a complete copy, remove this game and add that copy.")]
     [InlineData(1, 600, true, null)]
     [InlineData(0, 5, true, null)]
     public async Task AGameThatNamesDirectX9AndShowsNothingMayUseIt(long code, int seconds, bool presented, string? guess)

@@ -283,6 +283,24 @@ public sealed class PresetsPageTests : IDisposable
     }
 
     [Fact]
+    public async Task AKindThatCannotBeKeptIsShownAsBefore()
+    {
+        var page = await OpenAsync(null);
+        var kind = Assert.IsType<ChoiceRowViewModel>(page.Groups[0].Rows[0]);
+        var before = kind.Chosen;
+
+        // As iOS's segments, which show what was tapped until the row raises an event.
+        var segments = 1 - before;
+        kind.PropertyChanged += (_, _) => segments = kind.Chosen;
+        _workspace.UserDefaults.SaveFailure = new IOException("The test fails.");
+        kind.Choose(segments);
+        await page.Changed;
+
+        Assert.Equal("The change could not be saved.", page.Groups[^1].Footer);
+        Assert.Equal((before, before), (kind.Chosen, segments));
+    }
+
+    [Fact]
     public async Task TheTitlesSettingsHaveACardOfThePresetInUse()
     {
         var navigator = new Core.Tests.FakeNavigator();

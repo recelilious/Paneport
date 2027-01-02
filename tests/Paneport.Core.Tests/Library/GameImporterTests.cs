@@ -9,6 +9,7 @@ using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.Controls;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Library;
@@ -610,8 +611,34 @@ public sealed class GameImporterTests : IDisposable
         Assert.Equal(["-windowed"], title.Effective.Executable.Arguments!);
 
         var twice = await _workspace.Importer.InspectAsync(_workspace.Outside("again", "clean"), Token);
-        await Assert.ThrowsAsync<ImportException>(
+        var refusal = await Assert.ThrowsAsync<ImportException>(
             () => _workspace.Importer.ImportAsync(twice, "game.exe", "Lantern", null, Token));
+
+        // The refusal names the way on.
+        Assert.Equal(AddTexts.AlreadyInLibrary, refusal.Message);
+        Assert.Contains("remove the one in the library first", refusal.Message, StringComparison.Ordinal);
+        using var chinese = EnglishTexts.Chinese();
+        Assert.Contains("得先删掉", AddTexts.AlreadyInLibrary, StringComparison.Ordinal);
+    }
+
+    // A game that no review names is added beside the first, and one that a review names is refused while
+    // the first is there, so the advice after a game is to remove the first and then to add the copy.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AGameAddedAgainStandsBesideTheFirstAndTheAdviceSaysToRemoveThatBefore(bool chinese)
+    {
+        var first = await _workspace.ImportAsync("Lantern", "clean");
+        var copy = await _workspace.Importer.InspectAsync(_workspace.Outside("Lantern", "clean"), Token);
+        var again = await _workspace.Importer.ImportAsync(copy, "game.exe", "Lantern", null, Token);
+
+        Assert.Equal(("local-lantern", "local-lantern-2"), (first.ToString(), again.ToString()));
+        Assert.Equal(2, _workspace.Installed().Length);
+
+        using var language = chinese ? EnglishTexts.Chinese() : null;
+        var order = chinese ? "完整的一份.*删掉.*导入" : "complete copy.*remove.*add";
+        Assert.Matches(order, GameEndTexts.FilesMayBeIncomplete);
+        Assert.Matches(order, GameEndTexts.FileMayBeMissing("example.dll"));
     }
 
     [Fact]

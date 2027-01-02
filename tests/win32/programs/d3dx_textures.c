@@ -1745,6 +1745,12 @@ static void draw_list(struct check *check, struct sprites *sprites, struct sprit
     }
 }
 
+// The memory that the list of sprites ends with, and what stays unmapped behind it: each a page of
+// any host. Wine gives a host's page the access of all its pages of 4 KiB together, so a guard of
+// one such page would stay readable where the host's are larger.
+#define LIST_BYTES 0x10000U
+#define GUARD_BYTES 0x10000U
+
 // A sprite object that draws in batches of two gets a list of four sprites, which ends where
 // readable memory ends: a read behind the list faults.
 static void draw_sprites(struct check *check) {
@@ -1752,12 +1758,10 @@ static void draw_sprites(struct check *check) {
     if (create == NULL) {
         return;
     }
-    SYSTEM_INFO system;
-    GetSystemInfo(&system);
-    const size_t page = system.dwPageSize;
-    uint8_t *pages = VirtualAlloc(NULL, page * 2U, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    DWORD protection = 0U;
-    if (pages == NULL || VirtualProtect(pages + page, page, PAGE_NOACCESS, &protection) == 0) {
+    uint8_t *memory = VirtualAlloc(NULL, LIST_BYTES + GUARD_BYTES, MEM_RESERVE, PAGE_NOACCESS);
+    const bool mapped = (memory != NULL &&
+                         VirtualAlloc(memory, LIST_BYTES, MEM_COMMIT, PAGE_READWRITE) != NULL) != 0;
+    if (!mapped) {
         report(check, "the list", "has no memory");
     }
     static const uint32_t white_texel = 0xFFFFFFFFU;
@@ -1803,9 +1807,9 @@ static void draw_sprites(struct check *check) {
             made(check, "CreateRasterizerState",
                  ID3D10Device_CreateRasterizerState(check->device10, &both_faces, &rasterizer)) &&
             made(check, "D3DX10CreateSprite", create(check->device10, 2U, &sprites))) != 0;
-    if (good && pages != NULL && protection != 0U) {
+    if (good && mapped) {
         struct sprite_data *list =
-            (struct sprite_data *)(void *)(pages + page - (SPRITES * sizeof *list));
+            (struct sprite_data *)(void *)(memory + LIST_BYTES - (SPRITES * sizeof *list));
         fill_sprites(list, white);
         ID3D10Device_RSSetState(check->device10, rasterizer);
         draw_list(check, sprites, list, target, view);
@@ -1819,8 +1823,8 @@ static void draw_sprites(struct check *check) {
     release(target);
     release(white);
     release(texture);
-    if (pages != NULL) {
-        (void)VirtualFree(pages, 0U, MEM_RELEASE);
+    if (memory != NULL) {
+        (void)VirtualFree(memory, 0U, MEM_RELEASE);
     }
 }
 

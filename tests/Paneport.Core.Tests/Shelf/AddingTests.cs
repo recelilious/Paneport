@@ -115,6 +115,7 @@ public sealed class AddingTests : IAsyncDisposable
         adding.CloseReceivingCommand.Execute(null);
 
         Assert.Empty(adding.Folders);
+        Assert.Equal(ReceiveTexts.Finishing, adding.UnfinishedText);
         held.Dispose();
         await adding.Rereading.WaitAsync(TimeSpan.FromSeconds(30), Token);
         Assert.Equal("Orchard", Assert.Single(adding.Folders).Name);

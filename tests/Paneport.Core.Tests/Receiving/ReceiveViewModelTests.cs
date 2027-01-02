@@ -468,6 +468,7 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Tick(TimeSpan.FromMinutes(1));
 
         Assert.Equal((ReceiveStep.Receiving, ReceiveTexts.Finishing), (page.Step, page.Text));
+        Assert.Empty(page.LeaveQuestion);
         Assert.Equal(("1.0 MB of 1.0 MB", null, 1.0), (page.ProgressText, page.MainButton, page.Progress));
         if (fails)
         {

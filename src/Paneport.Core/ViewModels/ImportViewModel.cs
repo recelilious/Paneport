@@ -368,6 +368,8 @@ public sealed partial class ImportViewModel : PageViewModel
         var status = _games.FileReceiver?.Transfer.Status;
         UnfinishedText = status switch
         {
+            { IsEnding: true } => ReceiveTexts.Finishing,
+
             // A folder that has arrived is listed below, and no list of the sheet holds a zip.
             { Step: TransferStep.Done, IsZip: true, ArrivedAt: { } path } =>
                 ReceiveTexts.RowZipArrived(System.IO.Path.GetFileName(path)),

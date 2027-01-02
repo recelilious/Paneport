@@ -431,9 +431,10 @@ public sealed partial class ReceiveViewModel : PageViewModel
         var room = transfer.Short > 0 ? ReceiveTexts.NoRoom(LibraryText.Size(transfer.Short)) : string.Empty;
 
         // The browser waits quietly for the answer to its last part, however long the phone takes.
+        // Leaving the page stops nothing any more, so it asks nothing.
         if (transfer.IsEnding)
         {
-            return named with { Text = ReceiveTexts.Finishing };
+            return named with { Text = ReceiveTexts.Finishing, LeaveQuestion = string.Empty };
         }
 
         if (transfer.Step == TransferStep.Asking)

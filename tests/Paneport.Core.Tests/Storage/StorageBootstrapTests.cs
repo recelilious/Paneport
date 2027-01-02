@@ -54,6 +54,7 @@ public sealed partial class StorageBootstrapTests
                 $"{Root}/Library/Application Support/Paneport/files",
                 $"{Root}/Library/Application Support/Paneport/library",
                 $"{Root}/Library/Application Support/Paneport/prefixes",
+                $"{Root}/Library/Application Support/Paneport/receiving",
                 $"{Root}/Library/Application Support/Paneport/runtime",
                 $"{Root}/Library/Caches/Paneport",
             ],

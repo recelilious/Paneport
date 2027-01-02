@@ -89,6 +89,18 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
 
     internal ReceiveServerStatus Status => _status;
 
+    // The connections that are served, and those that were dropped and have not ended yet.
+    internal int Served
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _listening?.Connections.Count ?? 0;
+            }
+        }
+    }
+
     // The buffers that wait for a connection.
     internal int KeptBuffers
     {

@@ -475,7 +475,10 @@ public sealed partial class ReceiveViewModel : PageViewModel, IQuestionSource
             };
         }
 
-        if (connected && transfer.Short > 0)
+        // A list that was refused for its room counts while its browser asks whether there is some
+        // now. Once the player lets that folder go there, the browser is silent.
+        var silent = _options.Time.GetElapsedTime(Math.Max(server.LastHeard, _resumed)) > s_silence;
+        if (connected && transfer.Short > 0 && (transfer.Name is not null || !silent))
         {
             var full = named with
             {
@@ -493,7 +496,7 @@ public sealed partial class ReceiveViewModel : PageViewModel, IQuestionSource
                 };
         }
 
-        if (sends && _options.Time.GetElapsedTime(Math.Max(server.LastHeard, _resumed)) > s_silence)
+        if (sends && silent)
         {
             return named with
             {

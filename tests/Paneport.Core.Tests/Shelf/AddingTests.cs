@@ -128,6 +128,30 @@ public sealed class AddingTests : IAsyncDisposable
         _ = await Assert.ThrowsAsync<HttpRequestException>(() => last);
     }
 
+    // The whole sheet was closed then, and another one opened. Its loading does not wait for the end.
+    [Fact]
+    public async Task ASheetThatIsOpenedWhileAnEndRunsListsTheFolderAfterwards()
+    {
+        var sent = new Sent("Orchard", [Sent.File("game.exe", 1_000)]);
+        var first = await OpenAsync();
+        using var computer = await ConnectAsync(first);
+        var answer = await computer.ListAsync(sent);
+        using var held = await _games.FileGate.EnterAsync(Token);
+        var last = computer.NextAsync(sent, answer);
+        await ReceiverRig.UntilAsync(() => Phone.Transfer.Status.IsEnding);
+        _fixture.Shelf.CloseAddingCommand.Execute(null);
+
+        var adding = await OpenAsync().WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        Assert.NotSame(first, adding);
+        Assert.Empty(adding.Folders);
+        Assert.Equal(ReceiveTexts.Finishing, adding.UnfinishedText);
+        held.Dispose();
+        await adding.Rereading.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        Assert.Equal(("Orchard", string.Empty), (Assert.Single(adding.Folders).Name, adding.UnfinishedText));
+        _ = await Assert.ThrowsAsync<HttpRequestException>(() => last);
+    }
+
     // The app's page did not look in time, so the sheet lists where the zip went.
     [Fact]
     public async Task AZipThatArrivedAsThePageWasClosedIsListed()

@@ -93,7 +93,7 @@ public sealed partial class ImportViewModel : PageViewModel
     [ObservableProperty]
     public partial UnzipViewModel? Unzipping { get; private set; }
 
-    // Ends once the sheet has read again what a closed receiving page left.
+    // Ends once the sheet has read again what a closed receiving page left, or an end that ran as the sheet was opened.
     internal Task Rereading { get; private set; } = Task.CompletedTask;
 
     /// <summary>Gets whether a folder was chosen and read.</summary>
@@ -177,6 +177,14 @@ public sealed partial class ImportViewModel : PageViewModel
         // That can have moved a folder which was complete into the Import folder.
         ListFolders();
         ShowUnfinished();
+
+        // So can the end of a transfer that an earlier sheet left. It can take a while, and the sheet has loaded
+        // without it: until then no other one could be opened.
+        var atWork = receiver.Transfer.SettleAsync();
+        if (!atWork.IsCompleted)
+        {
+            Rereading = RereadAsync(atWork);
+        }
     }
 
     /// <inheritdoc/>
@@ -457,9 +465,9 @@ public sealed partial class ImportViewModel : PageViewModel
 
     // What was still written while the server closed counts too, and an end that ran then has moved
     // what arrived into the Import folder.
-    private async Task RereadAsync(Task closing)
+    private async Task RereadAsync(Task before)
     {
-        await closing;
+        await before;
         ListFolders();
         ShowUnfinished();
     }

@@ -61,6 +61,15 @@ internal sealed class ReceiveRig : IAsyncDisposable
 
     public Task<RawClient> ConnectAsync() => RawClient.ConnectAsync(Port);
 
+    // Reads to the end of a connection that made room for another one, and waits until the server is done with it. With
+    // eight such ones left the server refuses the next newcomer, and a test can connect faster than they end.
+    public async Task<byte[]> MadeRoomAsync(RawClient client)
+    {
+        var rest = await client.ReadToEndAsync();
+        await Wait.UntilAsync(() => Server.Served <= 8, "the end of the dropped connections");
+        return rest;
+    }
+
     // A request's head. The session header is left out only for null.
     public string Head(
         string method, string target, long? length = null, string? session = "", params string[] lines)

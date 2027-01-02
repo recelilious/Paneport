@@ -45,7 +45,7 @@ internal sealed class PageOverTheList(UIViewController list, ImportViewModel mod
             // The page before may have held the sheet. The next one says for itself whether it does.
             sheet.ModalInPresentation = false;
             sheet.InteractivePopGestureRecognizer?.Enabled = true;
-            sheet.InteractiveContentPopGestureRecognizer.Enabled = true;
+            sheet.InteractiveContentPopGestureRecognizer?.Enabled = true;
         }
 
         if (!_retries)

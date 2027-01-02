@@ -378,6 +378,27 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Assert.Equal(ReceiveStep.Connected, page.Step);
     }
 
+    // The player let the folder go in the browser, so there is nothing to free space for.
+    [Fact]
+    public async Task ARefusedFolderNeedsNoRoomOnceItsBrowserIsSilent()
+    {
+        var page = Show();
+        var computer = await ConnectAsync();
+        Workspace.FreeBytes = 0;
+        Assert.Equal("noSpace", (await computer.ListAsync(Orchard())).Error);
+        Tick(TimeSpan.FromSeconds(9));
+        _ = await computer.StateAsync();
+        Tick(TimeSpan.FromSeconds(9));
+        Assert.Equal(ReceiveStep.NoRoom, page.Step);
+
+        Tick(TimeSpan.FromSeconds(2));
+        Assert.Equal((ReceiveStep.Connected, ReceiveTexts.ChooseThere), (page.Step, page.Note));
+
+        Assert.Equal("noSpace", (await computer.ListAsync(Orchard())).Error);
+        Tick();
+        Assert.Equal(ReceiveStep.NoRoom, page.Step);
+    }
+
     // Its tab is closed or it sleeps, so nothing but the phone itself can find out about the room.
     [Fact]
     public async Task WithTheComputerGoneThePhoneSeesByItselfThatThereIsRoomAgain()

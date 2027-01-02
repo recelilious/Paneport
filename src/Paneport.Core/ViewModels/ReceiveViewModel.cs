@@ -348,20 +348,19 @@ public sealed partial class ReceiveViewModel : PageViewModel, IQuestionSource
         {
             // An address that the phone has left is tried afresh when it comes back.
             _refused = null;
-            StopListening();
-            Apply(new View(ReceiveStep.NoNetwork, ReceiveTexts.NoNetwork) { Note = ReceiveTexts.ConnectIt });
-            return null;
+            return ShowUnreachable(new View(ReceiveStep.NoNetwork, ReceiveTexts.NoNetwork)
+            {
+                Note = ReceiveTexts.ConnectIt,
+            });
         }
 
         if (address == _refused)
         {
-            StopListening();
-            Apply(new View(ReceiveStep.NotOpened, ReceiveTexts.NotOpened)
+            return ShowUnreachable(new View(ReceiveStep.NotOpened, ReceiveTexts.NotOpened)
             {
                 Note = ReceiveTexts.TryOrReopen,
                 Main = _receiveAgain,
             });
-            return null;
         }
 
         _refused = null;
@@ -392,6 +391,20 @@ public sealed partial class ReceiveViewModel : PageViewModel, IQuestionSource
 
         _doneSince = null;
         Apply(ViewOf(server, transfer));
+        return null;
+    }
+
+    // No computer reaches the phone. What is there already needs none, and goes on all the same.
+    private ArrivedFiles? ShowUnreachable(View view)
+    {
+        StopListening();
+        var transfer = _receiver.Transfer.Status;
+        if (transfer.Step == TransferStep.Done)
+        {
+            return ShowDone(_receiver.Server.Status, transfer);
+        }
+
+        Apply(view);
         return null;
     }
 

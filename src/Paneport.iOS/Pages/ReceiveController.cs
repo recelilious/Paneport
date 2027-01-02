@@ -43,7 +43,7 @@ internal sealed class ReceiveController : StepPageController, IAskingPage
         if (_model.Address.Length > 0)
         {
             _text.Font = Styles.Font(UIFontTextStyle.Body);
-            _address.Show(_model.Address, _model.Code);
+            _address.Show(_model.Address, _model.Code, inLines: HasLargestTexts);
             _unfinished.Text = _model.UnfinishedText;
             _help.Text = _model.Help;
             Page.Show([_text, _address, _unfinished, _note, _help]);

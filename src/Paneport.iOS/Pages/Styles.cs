@@ -17,6 +17,10 @@ internal static class Styles
     public static bool HasLargestTexts =>
         UIApplication.SharedApplication.GetPreferredContentSizeCategory().IsAccessibilityCategory();
 
+    public static bool AreLargest(UITraitCollection traits) =>
+        UIContentSizeCategoryExtensions.GetValue(new NSString(traits.PreferredContentSizeCategory))
+            .IsAccessibilityCategory();
+
     public static UIFont Font(UIFontTextStyle style) => UIFont.GetPreferredFontForTextStyle(style)!;
 
     public static UIFont Bold(UIFontTextStyle style)

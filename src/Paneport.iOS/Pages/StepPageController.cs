@@ -22,13 +22,15 @@ internal abstract class StepPageController : UIViewController
         _model = model;
         _leave = leave;
         _closed = closed;
-        _follower = new ModelFollower(Draw);
+        _follower = new ModelFollower(Redraw);
         NavigationItem.Title = model.Header;
         NavigationItem.LargeTitleDisplayMode = UINavigationItemLargeTitleDisplayMode.Never;
         NavigationItem.BackAction = UIAction.Create(string.Empty, null, null, _ => leave.Run());
     }
 
     protected StepView Page { get; } = new();
+
+    protected bool HasLargestTexts => Styles.AreLargest(TraitCollection);
 
     // What the way back does, also for a swipe that the sheet does not follow.
     public void Leave() => _leave.Run();
@@ -39,8 +41,8 @@ internal abstract class StepPageController : UIViewController
     {
         base.ViewDidLoad();
         RegisterForTraitChanges(
-            [typeof(UITraitPreferredContentSizeCategory)],
-            static (environment, _) => (environment as StepPageController)?.Draw());
+            [typeof(UITraitPreferredContentSizeCategory), typeof(UITraitVerticalSizeClass)],
+            static (environment, _) => (environment as StepPageController)?.Redraw());
     }
 
     public override void ViewWillAppear(bool animated)
@@ -53,7 +55,7 @@ internal abstract class StepPageController : UIViewController
     public override void ViewDidAppear(bool animated)
     {
         base.ViewDidAppear(animated);
-        Draw();
+        Redraw();
     }
 
     public override void ViewDidDisappear(bool animated)
@@ -67,6 +69,13 @@ internal abstract class StepPageController : UIViewController
     }
 
     protected abstract void Draw();
+
+    private void Redraw()
+    {
+        Page.ButtonsScroll =
+            HasLargestTexts || TraitCollection.VerticalSizeClass == UIUserInterfaceSizeClass.Compact;
+        Draw();
+    }
 
     // While something is under way, neither a swipe down nor one to the side takes the page away.
     protected void Hold(bool isHeld)

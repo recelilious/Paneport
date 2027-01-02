@@ -58,11 +58,11 @@ public sealed class PhoneAddressSourceTests
             Assert.True(answered.Wait(TimeSpan.FromSeconds(20), Token));
             return seen;
         });
-        Assert.Null(source.Current);
         Assert.True(SpinWait.SpinUntil(() => !threads.IsEmpty, TimeSpan.FromSeconds(20)));
         Assert.NotEqual(asking, threads.First());
 
-        // Asked again while it looked, so it looks once more.
+        // Asked while it looks, it says nothing yet and looks once more.
+        Assert.Null(source.Current);
         answered.Release(2);
         await source.Looking.WaitAsync(Token);
         Assert.Equal(2, threads.Count);

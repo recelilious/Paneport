@@ -20,6 +20,9 @@ internal static class ReceivePictures
 
     private static readonly string s_address = $"http://{string.Join('.', 192, 168, 1, 23)}:8080";
 
+    // None is longer.
+    private static readonly string s_longest = $"http://{string.Join('.', 192, 168, 100, 123)}:8080";
+
     private static SampleSender? s_computer;
 
     public static bool Has(string name) => name is Walk or "add-unfinished" or "receive" or "receive-unfinished"
@@ -64,7 +67,7 @@ internal static class ReceivePictures
         await ReceiveAsync(adding, ReceiveStep.Waiting);
         if (name == "receive")
         {
-            await ShowTheAddressAsync(controller);
+            await ShowTheAddressAsync(controller, s_address);
             return;
         }
 
@@ -107,7 +110,7 @@ internal static class ReceivePictures
                 {
                     await Task.Delay(700);
                     await ReceiveAsync(adding, ReceiveStep.Waiting);
-                    await ShowTheAddressAsync(controller);
+                    await ShowTheAddressAsync(controller, s_longest);
                 }
 
                 break;
@@ -131,13 +134,13 @@ internal static class ReceivePictures
     private static Task UntilAsync(ImportViewModel adding, ReceiveStep step) =>
         NativePageShow.UntilAsync(() => adding.Receiving?.Step == step, $"The page at {step}");
 
-    private static async Task ShowTheAddressAsync(FrameController controller)
+    private static async Task ShowTheAddressAsync(FrameController controller, string address)
     {
         AddressCard? card = null;
         await NativePageShow.UntilAsync(
             () => (card = CardIn(Presenting.Topmost(controller).View!)) is { Window: not null }, "The address");
         await Task.Delay(700);
-        card!.Show(s_address, Code);
+        card!.Show(address, Code, Styles.AreLargest(card.TraitCollection));
     }
 
     private static AddressCard? CardIn(UIView view) =>

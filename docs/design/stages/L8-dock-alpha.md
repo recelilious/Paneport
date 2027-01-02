@@ -77,7 +77,7 @@ Back to the [development plan](../development-plan.md).
 | S8.5.26 | The shape, the size and the place of the picture beside the controls | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-preview` | 2026-12-31 |
 | S8.5.27 | Copying and pasting presets in a game | Small | In progress: only the run on the iPhone is left | `feat/m8-5-preset-preview` | 2026-12-31 |
 | S8.5.28 | Receiving game files over the local network | Small | In progress: the receiver and the page for the browser are built; the page on the iPhone is S8.5.29 | `work/batch-29` | 2027-01-02 |
-| S8.5.29 | The page for receiving files on the iPhone | Small | Planned | | |
+| S8.5.29 | The page for receiving files on the iPhone | Small | In progress: only the run on the iPhone is left | `feat/s8-5-29-receive-page` | 2027-01-02 |
 | S8.5.30 | What the games wrote into their own folders in the export of saves | Medium | In progress: only the run on the iPhone is left | [#312](https://github.com/recelilious/Paneport/pull/312) | 2027-01-01 |
 | S8.5.31 | The registry and three more places in the export of saves | Small | In progress: only the run on the iPhone is left | [#313](https://github.com/recelilious/Paneport/pull/313) | 2027-01-01 |
 | M8.6 | Games from Steam without Steam | Medium | In progress | `feat/m8-6-without-steam` | 2026-12-31 |
@@ -1539,6 +1539,11 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** Unit tests of what is taken and refused, of the disk after an end of the app at each change, of the whole way over the loopback address with a sender of our own, and of the view model ([receiving.md](../receiving.md) section 10). No automated test runs the browser's script.
   - **Left.** Everything on the iPhone is S8.5.29: the entry, the page, the phone's address, the way to the background and back, and the button that unpacks a zip. No player can use the receiver before that.
   - **Not yet verified on device.** All of it. Nothing of this stage has run on a phone, over a real network or with Safari.
+- **2027-01-02 (UTC), branch `feat/s8-5-29-receive-page` on top of `work/batch-29`: S8.5.29, the page for receiving files on the iPhone.** Claude designed and built it.
+  - **Done.** The sheet that adds a program has a row "Receive from a computer" with a gray line about what is unfinished. It opens a page of the same sheet that shows the address and the code in large digits, then the files that arrive, and each of the other states of [receiving.md](../receiving.md) section 8 in iOS's own form. Leaving while files arrive asks, and so does deleting what has arrived. Zips in the Import folder are listed in the sheet too, and have a page of their own with one button, which unpacks the zip, deletes it once its folder is whole, and goes on with that folder; too little room is said before. The app finds its address by itself and never takes that of mobile data or of a VPN. It closes the server as it goes to the background, brings a transfer that was whole to its end at the next start, and keeps the screen on while files arrive.
+  - **Decided here.** recelilious was told of the button and that its line says what becomes of the zip. Beyond that, the page of a zip is there for every zip of the Import folder and not only for one that a computer sent, because the sheet listed none before. A zip that has arrived opens that page by itself, as a folder opens its program. In Chinese the code is called 配对码 now: 代码, as it was, is also the word for program code.
+  - **Verification.** VERIFICATION
+  - **Not yet verified on device.** All of it on a real network: that iOS asks for no permission, the address with the VPN on and off and over the phone's own hotspot, the way to the background and back while a part arrives, the speed, and a zip with Chinese names from a real computer.
 
 ## M8.6 Games from Steam without Steam
 

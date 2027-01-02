@@ -81,6 +81,8 @@ internal sealed partial class NativePageWalk
                 ? "nothing is unfinished"
                 : ReceivingDiffers(ReceiveStep.Waiting),
             "The page with an unfinished folder");
+        var page = OverTheList<ReceiveController>()!;
+        await EnlargeAsync(page, "The address, the code and the unfinished folder", () => page.View);
         using var computer = new SampleSender(Receiving().Address);
         await computer.TypeAsync(Receiving().Code);
         await computer.ListAsync(folder);

@@ -637,6 +637,23 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Assert.Equal(ReceiveServerState.Closed, Server.State);
     }
 
+    // The Wi-Fi went right after the last part, and nobody has to send anything any more.
+    [Fact]
+    public async Task WhatHasArrivedGoesOnWithoutANetwork()
+    {
+        _rig.Workspace.LeaveWhole();
+        _rig.Address.Current = null;
+        var page = Show();
+        Assert.Equal(ReceiveStep.NoNetwork, page.Step);
+
+        await _phone.RecoverAsync();
+        Tick();
+        Assert.Equal((ReceiveStep.Receiving, ReceiveTexts.Arrived, null), (page.Step, page.Text, page.Arrived));
+        Tick(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("Orchard", page.Arrived!.Name);
+    }
+
     [Fact]
     public async Task AnotherAddressIsShownWithANewCodeUntilAComputerConnects()
     {

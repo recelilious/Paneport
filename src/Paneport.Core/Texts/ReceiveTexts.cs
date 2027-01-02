@@ -40,9 +40,8 @@ public static class ReceiveTexts
 
     /// <summary>The phone changed networks, so the address and the code are others.</summary>
     public static string AddressChanged => UiLanguage.Pick(
-        "The network changed, and so did the address. Open the new one on the computer and type the new code. "
-        + "What has arrived is kept.",
-        "网络变了，地址也换了。在电脑上打开新地址，再输入新的配对码。已经收到的都还在。");
+        "The address changed. Open the new one on the computer and type the new code. What has arrived is kept.",
+        "地址变了。在电脑上打开新地址，再输入新的配对码。已经收到的都还在。");
 
     /// <summary>A computer typed the code.</summary>
     public static string Connected => UiLanguage.Pick("The computer is connected", "电脑连上了");

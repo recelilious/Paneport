@@ -43,13 +43,15 @@ internal sealed class AddressCard : UIView
         ]);
     }
 
-    public void Show(string address, string code)
+    // An address is one line, as large as fits. With the largest texts it takes as many lines as it needs.
+    public void Show(string address, string code, bool inLines)
     {
-        // An address is one line, as large as fits. With the largest texts it takes as many as it needs.
-        var largest = Styles.HasLargestTexts;
-        _address.Lines = largest ? 0 : 1;
-        _address.AdjustsFontSizeToFitWidth = !largest;
-        _address.AttributedText = AddressText(address);
+        _address.Lines = inLines ? 0 : 1;
+        _address.AdjustsFontSizeToFitWidth = !inLines;
+
+        // A line that may wrap does not shrink, whatever the number of lines.
+        _address.AttributedText = AddressText(
+            address, inLines ? UILineBreakMode.CharacterWrap : UILineBreakMode.TailTruncation);
         _address.AccessibilityValue = address;
         _code.AttributedText = new NSAttributedString(
             code.Length == 6 ? $"{code[..3]} {code[3..]}" : code,
@@ -60,7 +62,7 @@ internal sealed class AddressCard : UIView
     }
 
     // What every address begins with is there to be typed, and steps back behind what the player looks for.
-    private static NSMutableAttributedString AddressText(string address)
+    private static NSMutableAttributedString AddressText(string address, UILineBreakMode breaks)
     {
         var text = new NSMutableAttributedString(address, new UIStringAttributes
         {
@@ -69,7 +71,7 @@ internal sealed class AddressCard : UIView
             ParagraphStyle = new NSMutableParagraphStyle
             {
                 Alignment = UITextAlignment.Center,
-                LineBreakMode = UILineBreakMode.CharacterWrap,
+                LineBreakMode = breaks,
             },
         });
         if (address.StartsWith(Scheme, StringComparison.Ordinal))

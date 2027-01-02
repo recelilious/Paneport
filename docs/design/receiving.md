@@ -421,9 +421,9 @@ The first row that holds decides what is shown:
 | The app is in the background | As before | No | |
 | A Windows session starts or runs | `ProgramRuns` | No | Nothing can be received now |
 | Too many wrong codes | `TooManyCodes` | No | "Receive again", which makes a new code |
+| Everything is there | `Receiving` | Where it can | Everything has arrived. The sheet goes on once the browser was told, or after 5 s |
 | The phone has no address | `NoNetwork` | No | The phone is not connected to Wi-Fi |
 | No port could be opened | `NotOpened` | No | "Receive again" |
-| Everything is there | `Receiving` | Yes | Everything has arrived. The sheet goes on once the browser was told, or after 5 s |
 | Everything has arrived and the end of the transfer runs | `Receiving` | Yes | Everything is here, and the files are being put in place. Name, bar and amounts. The browser waits quietly for the answer to its last part, so how long it is silent does not count. Leaving the page asks nothing then, as the end goes on |
 | The transfer asks | `FolderChanged` | Yes | How much of what has arrived will be deleted; with too little room also how much is missing. "Go on", "Not now" |
 | Too little room, and a computer is connected | `NoRoom` | Yes | How much to free. "New code". With a transfer unfinished and nothing being sent, also "Delete what has arrived" |
@@ -445,7 +445,7 @@ The first row that holds decides what is shown:
 - **While it waits**, a card holds the address and the code, as large as fits and in digits of one width, the code in two groups of three. VoiceOver reads the code digit by digit. With the largest texts the address takes two lines. Around the card stand one sentence, the unfinished transfer and the help.
 - **While something is under way**, a card holds the name, the bar and the amounts.
 - **Every other step** is iOS's page for missing content: a symbol, a heading and a line.
-- At most two buttons stand at the end of the sheet, where a thumb reaches them. One is filled only where it is what the player wants next. "New code" is gray, and the one that deletes is red.
+- At most two buttons stand at the end of the sheet, where a thumb reaches them. With the largest texts, and on a phone on its side, they scroll with a card, which would have too little room above them. One is filled only where it is what the player wants next. "New code" is gray, and the one that deletes is red.
 - **The sheet** covers the shelf and is modal, so nothing behind it can change the page. While files arrive, a swipe down asks as the back button does, and a swipe to the side does nothing. Closing the sheet closes the page, and with it the server.
 
 **The page of a zip** (`UnzipViewModel`) is there for every zip that lies in `Documents/Import/` itself, however it came there. The sheet lists them below the folders.

@@ -172,7 +172,7 @@ public sealed partial class SavesSection : ObservableObject
             : string.Empty;
 
         // The saves that came with an added game are never taken, so the export of that one says it each time.
-        // Of a folder that could not be told apart, nothing at all was taken, which is said already.
+        // Of a folder that could not be told apart, it is said already that not everything was taken.
         var oldSaves = title is { Source: TitleSource.Local } && result.UnknownTitles.Count == 0
             ? SaveTexts.OldSavesStay
             : string.Empty;

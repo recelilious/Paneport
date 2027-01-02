@@ -453,6 +453,27 @@ public sealed class SaveExporterTitlesTests : IDisposable
         Assert.Equal("second", File.ReadAllText(FileWorkspace.At(kept, "2/save/profile.dat")));
     }
 
+    // Nothing else tells the player that it is there.
+    [Fact]
+    public async Task ALargeFileAmongOthersThatWerePutAsideStaysAndIsCounted()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.InstallDepots(new SyntheticDepot(FileWorkspace.Depot, FileWorkspace.Manifest)
+            .AddFile("save/profile.dat", 100));
+        var kept = workspace.Folders.KeptOf(FileWorkspace.App);
+        FileWorkspace.Write(kept, "1/old/slot.sav", "a save");
+        await File.WriteAllBytesAsync(FileWorkspace.At(kept, "1/old/world.pak"), new byte[(1024 * 1024) + 1], Token);
+        using var manager = workspace.Manager();
+        using var exporter = new SaveExporter(
+            workspace.Container, new PhysicalPrefixFiles(), _ => long.MaxValue / 2, _workspace.Clock, workspace.Log,
+            work: workspace.Gate, written: manager, downloads: _steam);
+
+        var result = await exporter.ExportAsync(TitleId.Steam(FileWorkspace.App), null, Token);
+
+        Assert.Equal((1, 1), (Assert.Single(result.Exports).Files, result.LargeFilesLeft));
+        Assert.True(File.Exists(FileWorkspace.At(kept, "1/old/world.pak")));
+    }
+
     private static string Repeat(string text, int count) => string.Concat(Enumerable.Repeat(text, count));
 
     private SaveExporter Exporter(IPrefixFiles? files = null, FileWorkGate? work = null, ICopyHold? awake = null) =>

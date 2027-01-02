@@ -99,12 +99,15 @@ public static class SaveTexts
         $"{Counted(links, "link")} {(links == 1 ? "was" : "were")} not copied.",
         string.Create(CultureInfo.InvariantCulture, $"有 {links} 个链接没有拷贝。"));
 
-    /// <summary>The changed files of games that stayed in the app, because they are too large.</summary>
+    /// <summary>
+    /// The files of games that look changed, or that lie among others that were put aside, and stayed in the app
+    /// because they are too large.
+    /// </summary>
     public static string LargeFilesStay(int files) => UiLanguage.Pick(
         files == 1
-            ? "1 large file of a game has changed and was not copied."
-            : string.Create(CultureInfo.InvariantCulture, $"{files} large files of games have changed and were not copied."),
-        string.Create(CultureInfo.InvariantCulture, $"有 {files} 个改过的游戏大文件没有拷贝。"));
+            ? "1 large file of a game may have changed and was not copied."
+            : string.Create(CultureInfo.InvariantCulture, $"{files} large files of games may have changed and were not copied."),
+        string.Create(CultureInfo.InvariantCulture, $"有 {files} 个游戏大文件可能改过，没有拷贝。"));
 
     /// <summary>How many folders were whole when an export stopped.</summary>
     public static string FoldersWhole(int done, int all) => UiLanguage.Pick(

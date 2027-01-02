@@ -241,6 +241,132 @@ public sealed class TransferListTests
     public void AnOwnFileThatCouldReachElsewhereOrIsNotWholeIsNotRead(string json) =>
         Assert.Null(TransferList.ReadOwn(Encoding.UTF8.GetBytes(json)));
 
+    [Fact]
+    public void EmptyFoldersFollowTheRulesOfTheFiles()
+    {
+        var list = Read(WithFolders("saves", "data/slots", "data/Other", "果园/空"))!;
+
+        Assert.Equal(["saves", "data/slots", "data/Other", "果园/空"], list.Folders);
+        Assert.Equal("Orchard/data/slots", list.PathInNew(list.Folders[1]));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("../saves")]
+    [InlineData("/saves")]
+    [InlineData("saves/")]
+    [InlineData(@"saves\one")]
+    [InlineData("CON")]
+    [InlineData("saves.")]
+    public void AnEmptyFolderWithABadNameIsRefused(string folder) =>
+        Assert.Equal((TransferRefusal.BadName, folder), Refused(WithFolders(folder)));
+
+    [Fact]
+    public void AnEmptyFolderOfMoreThan950BytesOnThePhoneIsTooLong()
+    {
+        var folder = new string('a', 200);
+        var json = WithFolders(folder);
+
+        // What is left of the 950 bytes for the folder new/ itself.
+        var room = TransferList.MaxPathBytes - folder.Length - "/Orchard/".Length;
+        Assert.NotNull(TransferList.Read(json, new string('p', room), out _, out _));
+        Assert.Null(TransferList.Read(json, new string('p', room + 1), out var refusal, out var file));
+        Assert.Equal((TransferRefusal.PathTooLong, folder), (refusal, file));
+    }
+
+    // "data/one.bin" is a file of the list beside "a.exe".
+    [Theory]
+    [InlineData("saves", "saves")]
+    [InlineData("saves", "Saves")]
+    [InlineData("data/one.bin", null)]
+    [InlineData("data/ONE.bin", null)]
+    [InlineData("data/one.bin/below", null)]
+    [InlineData("Data/saves", null)]
+    [InlineData("DATA", null)]
+    [InlineData("é", "é")]
+    public void AnEmptyFolderThatIsAnotherNameOfSomethingIsRefused(string first, string? second)
+    {
+        var (refusal, file) = Refused(WithFolders(second is null ? [first] : [first, second]));
+
+        Assert.Equal((TransferRefusal.SameNames, second ?? first), (refusal, file));
+    }
+
+    [Fact]
+    public void AZipHasNoFolders()
+    {
+        var zip = new
+        {
+            kind = "zip",
+            name = "Orchard.zip",
+            files = new[] { new { path = "Orchard.zip", size = 1, time = 1 } },
+            folders = new[] { "saves" },
+        };
+
+        Assert.Equal(TransferRefusal.BadList, Refused(JsonSerializer.SerializeToUtf8Bytes(zip)).Refusal);
+    }
+
+    [Fact]
+    public void EmptyFoldersCountWithTheFilesAndAreNoProgram()
+    {
+        var folders = Enumerable.Range(0, TransferList.MaxFiles - 1).Select(i => $"e{i}").ToArray();
+        var program = new TransferFile("a.exe", 1, 1);
+
+        Assert.NotNull(Read(Json("folder", "Orchard", [program], folders)));
+        Assert.Equal(
+            TransferRefusal.TooManyFiles, Refused(Json("folder", "Orchard", [program], [.. folders, "f"])).Refusal);
+        Assert.Equal(TransferRefusal.NoProgram, Refused(Json("folder", "Orchard", [], ["saves"])).Refusal);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"folder","name":"O","files":[{"path":"a.exe","size":1,"time":1}],"folders":null}""")]
+    [InlineData("""{"kind":"folder","name":"O","files":[{"path":"a.exe","size":1,"time":1}],"folders":[null]}""")]
+    [InlineData("""{"kind":"folder","name":"O","files":[{"path":"a.exe","size":1,"time":1}],"folders":[1]}""")]
+    [InlineData("""{"kind":"folder","name":"O","files":[{"path":"a.exe","size":1,"time":1}],"choice":1}""")]
+    [InlineData("""{"kind":"folder","name":"O","files":[{"path":"a.exe","size":1,"time":1}],"choice":""}""")]
+    [InlineData("""{"kind":"folder","name":"O","files":[{"path":"a.exe","size":1,"time":1}],"choice":"0123"}""")]
+    [InlineData(
+        """{"kind":"folder","name":"O","files":[{"path":"a.exe","size":1,"time":1}],"choice":"0123456789abcdeg"}""")]
+    public void FoldersAndAChoiceThatCannotBeReadAreABadList(string json) =>
+        Assert.Equal((TransferRefusal.BadList, (string?)null), Refused(Encoding.UTF8.GetBytes(json)));
+
+    // A list of format 1 that was written before there were folders and choices.
+    [Fact]
+    public void AnOwnFileWithoutFoldersStillReads()
+    {
+        var own = TransferList.ReadOwn(
+            """{"format":1,"kind":"folder","name":"O","files":[{"path":"a.exe","size":1,"time":1}]}"""u8);
+
+        Assert.NotNull(own);
+        Assert.Empty(own.Folders);
+        Assert.Null(own.Choice);
+        Assert.True(own.IsSame(Read(Json("folder", "O", new TransferFile("a.exe", 1, 1)))!));
+    }
+
+    [Fact]
+    public void OtherEmptyFoldersMakeAnotherListAndAnotherChoiceDoesNot()
+    {
+        var list = Read(WithFolders("saves", "logs"))!;
+
+        Assert.True(TransferList.ReadOwn(list.ToBytes())!.IsSame(list));
+        Assert.False(list.IsSame(Read(WithFolders("saves"))!));
+        Assert.False(list.IsSame(Read(WithFolders("saves", "dumps"))!));
+        var chosen = Read(WithFolders("saves", "logs"))!;
+        chosen.Choice = "0123456789ABCDEF";
+        Assert.True(list.IsSame(chosen));
+    }
+
+    private static byte[] Json(string kind, string name, TransferFile[] files, string[] folders) =>
+        JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            kind,
+            name,
+            files = files.Select(file => new { path = file.Path, size = file.Size, time = file.Time }),
+            folders,
+        });
+
+    private static byte[] WithFolders(params string[] folders) =>
+        Json("folder", "Orchard", [new TransferFile("a.exe", 1, 1), new TransferFile("data/one.bin", 1, 1)], folders);
+
     private static byte[] Json(string kind, string name, params TransferFile[] files) =>
         JsonSerializer.SerializeToUtf8Bytes(new
         {

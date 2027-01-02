@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
@@ -10,7 +11,8 @@ namespace Paneport.Core.Receiving;
 /// <summary>
 /// One connection of a browser: its requests one after another, each answered before the next is read. It has one
 /// buffer for its whole life, so that no sender makes it grow, and every wait for the sender has a limit. One call
-/// works at a time; only <see cref="Drop"/> may come from another thread.
+/// works at a time; only <see cref="Drop"/> may come from another thread. Once it is disposed and no call runs, the
+/// buffer may serve another connection.
 /// </summary>
 internal sealed class HttpConnection : IPartBytes, IDisposable
 {
@@ -35,7 +37,7 @@ internal sealed class HttpConnection : IPartBytes, IDisposable
 
     private readonly Socket _socket;
     private readonly TimeProvider _time;
-    private readonly byte[] _buffer = new byte[BufferSize];
+    private readonly byte[] _buffer;
 
     // The limit of the wait, and that limit together with the token of whoever waits.
     private CancellationTokenSource? _limit;
@@ -47,11 +49,24 @@ internal sealed class HttpConnection : IPartBytes, IDisposable
     private int _end;
     private volatile bool _dropped;
 
-    internal HttpConnection(Socket socket, TimeProvider time)
+    internal HttpConnection(Socket socket, TimeProvider time, byte[]? buffer = null)
     {
         _socket = socket;
         _time = time;
+        _buffer = buffer ?? new byte[BufferSize];
     }
+
+    /// <summary>Gets the buffer, to hand it on.</summary>
+    internal byte[] Buffer => _buffer;
+
+    /// <summary>Gets the address of the computer that it came from.</summary>
+    internal IPAddress From { get; init; } = IPAddress.None;
+
+    /// <summary>
+    /// Gets or sets whether an answer of it said that everything has arrived. Only the task that serves it uses
+    /// this.
+    /// </summary>
+    internal bool SaidDone { get; set; }
 
     /// <summary>
     /// Gets why there was no head: 400, 408 or 431, which is to be answered, or 0 where the connection just ended.

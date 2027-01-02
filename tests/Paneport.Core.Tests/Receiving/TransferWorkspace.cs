@@ -147,6 +147,13 @@ internal sealed class TransferWorkspace : IDisposable
         {
             Assert.Equal(file.Content, File.ReadAllBytes(Path.Combine([root, .. file.Path.Split('/')])));
         }
+
+        // The folders with nothing in them are those that the list names.
+        var empty = Directory.GetDirectories(root, "*", SearchOption.AllDirectories)
+            .Where(path => !Directory.EnumerateFileSystemEntries(path).Any())
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(sent.Folders.Order(StringComparer.Ordinal), empty);
     }
 
     // What the app may never leave: a folder in Import that is not one of the whole ones.
@@ -184,15 +191,26 @@ internal sealed class Sent(string name, IReadOnlyList<SentFile> files, bool isZi
 
     public bool IsZip { get; } = isZip;
 
+    // The folders that hold nothing, and the number of the player's choice. Both may be left out of a list.
+    public IReadOnlyList<string> Folders { get; init; } = [];
+
+    public string? Choice { get; init; }
+
     // The line of all files of the list laid end to end.
     public byte[] Line { get; } = [.. files.SelectMany(file => file.Content)];
 
-    public byte[] Json { get; } = JsonSerializer.SerializeToUtf8Bytes(new
+    public byte[] Json => JsonSerializer.SerializeToUtf8Bytes(new
     {
-        kind = isZip ? "zip" : "folder",
-        name,
-        files = files.Select(file => new { path = file.Path, size = (long)file.Content.Length, time = file.Time }),
+        kind = IsZip ? "zip" : "folder",
+        name = Name,
+        choice = Choice,
+        files = Files.Select(file => new { path = file.Path, size = (long)file.Content.Length, time = file.Time }),
+        folders = Folders,
     });
+
+    // The same files and folders as another choice of the player, or with other folders.
+    public Sent As(string? choice, params string[] folders) =>
+        new(Name, Files, IsZip) { Choice = choice, Folders = folders };
 
     // A file whose bytes tell its path and version apart from every other one.
     public static SentFile File(string path, int size, long time = 1_000, int version = 0)

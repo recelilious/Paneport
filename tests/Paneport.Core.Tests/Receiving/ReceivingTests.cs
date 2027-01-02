@@ -48,7 +48,59 @@ public sealed class ReceivingTests : IAsyncLifetime
         Assert.Equal("Orchard", done.Text("name"));
         Workspace.AssertArrived(sent);
         Workspace.AssertNothingLeft();
-        Assert.True(_phone.Server.Status.HasToldDone);
+        await ReceiverRig.UntilAsync(() => _phone.Server.Status.HasToldDone);
+    }
+
+    // The end takes long, the browser loses the answer to its last part, and its list is there before the end.
+    [Fact]
+    public async Task AListThatWaitsForTheEndIsAnsweredWithDone()
+    {
+        var sent = Sent.Orchard().As("0123456789abcdef");
+        var computer = await ConnectAsync();
+        var answer = await computer.ListAsync(sent);
+        Task<PageAnswer> part;
+        Task<PageAnswer> list;
+        using (await Workspace.Gate.EnterAsync(Token))
+        {
+            part = computer.NextAsync(sent, answer);
+            await ReceiverRig.UntilAsync(() => _phone.Transfer.Status.Have == sent.Line.Length);
+            _rig.Time.Advance(TimeSpan.FromSeconds(1));
+            list = computer.ListAsync(sent);
+            await ReceiverRig.UntilAsync(() => _phone.Server.Status.LastTaken == _rig.Time.GetTimestamp());
+        }
+
+        var done = await list;
+
+        Assert.Equal(("done", "Orchard"), (done.Step, done.Text("name")));
+        _ = await Assert.ThrowsAsync<HttpRequestException>(() => part);
+        Assert.Equal(TransferStep.Done, _phone.Transfer.Status.Step);
+        Workspace.AssertArrived(sent);
+        Workspace.AssertNothingLeft();
+    }
+
+    // The app's page went on, the player opened it again and typed the new code, and the browser still has the folder.
+    [Fact]
+    public async Task AListThatIsSentAgainUnderANewCodeIsAnsweredWithDone()
+    {
+        var sent = Sent.Orchard().As("0123456789abcdef", "saves");
+        var computer = await ConnectAsync();
+        _ = await computer.FinishAsync(sent, await computer.ListAsync(sent));
+        _phone.Transfer.ForgetArrival();
+        _phone.Server.NewCode();
+
+        Assert.Equal("choose", (await computer.TypeAsync(_phone.Server.Status.Code)).Step);
+        var done = await computer.ListAsync(sent);
+
+        Assert.Equal(("done", "Orchard"), (done.Step, done.Text("name")));
+        await ReceiverRig.UntilAsync(() => _phone.Server.Status.HasToldDone);
+        Assert.Equal(TransferStatus.Nothing, _phone.Transfer.Status);
+        Workspace.AssertArrived(sent);
+        Workspace.AssertNothingLeft();
+
+        // The same folder chosen again is wanted again.
+        var again = sent.As("fedcba9876543210", "saves");
+        _ = await computer.FinishAsync(again, await computer.ListAsync(again));
+        TransferWorkspace.AssertHolds(Path.Combine(Workspace.Imported, "Orchard 2"), again);
     }
 
     [Theory]

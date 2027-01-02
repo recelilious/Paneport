@@ -102,6 +102,12 @@ internal sealed partial class Transfer
                 return new TransferReply(ShowReceiving());
             }
 
+            // Only now, because whatever is empty was deleted above.
+            foreach (var folder in list.Folders)
+            {
+                _folder.MakeEmptyFolder(list.PathInNew(folder));
+            }
+
             _folder.Freeze();
             string arrived;
             using (await _options.Gate.EnterAsync(CancellationToken.None).ConfigureAwait(false))
@@ -176,6 +182,7 @@ internal sealed partial class Transfer
             Total = total,
             ArrivedAt = destination,
         };
+        _arrived = list.Choice is { } choice ? (choice, done) : null;
         _ = Show(done, 0);
     }
 }

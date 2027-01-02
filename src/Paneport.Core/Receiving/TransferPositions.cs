@@ -50,6 +50,9 @@ internal sealed class TransferPositions
     // The files with bytes that are not on the disk yet.
     internal int Absent { get; private set; }
 
+    // Not a byte of any file is on the disk. Have can be 0 without that, where bytes are taken again.
+    internal bool HoldsNothing => _heldSum == 0;
+
     internal long StartOf(int index) => _starts[index];
 
     internal long HaveOf(int index) => _have[index];

@@ -879,6 +879,25 @@ public sealed class ReceiveServerTests
         Assert.False(rig.Server.Status.HasList);
     }
 
+    // A connection that the server closes at once can lose the answer that is on its way.
+    [Fact]
+    public async Task TheBrowserIsToldDoneOnlyOnceTheConnectionOfThatAnswerHasEnded()
+    {
+        await using var rig = await ReceiveRig.OpenAsync();
+        var secret = await rig.SignInAsync();
+        rig.Transfer.Status = new TransferStatus { Step = TransferStep.Done, Name = "Orchard" };
+        using var client = await rig.ConnectAsync();
+
+        await client.SendAsync(rig.Head("GET", "/state", session: secret));
+        var answer = await client.ReadAnswerAsync();
+
+        Assert.Equal("close", answer!.Headers["Connection"]);
+        Assert.Empty(await client.ReadToEndAsync());
+        Assert.False(rig.Server.Status.HasToldDone);
+        client.Dispose();
+        await Wait.UntilAsync(() => rig.Server.Status.HasToldDone, "the answer with done");
+    }
+
     [Fact]
     public async Task ANewCodeForgetsThatTheSessionBeforeWasToldDone()
     {

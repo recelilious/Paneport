@@ -32,6 +32,9 @@ internal sealed partial class Transfer : ITransfer, IDisposable
     private TransferPositions? _unfinished;
     private TransferList? _asked;
 
+    // What arrived last in this run of the app: the number of the choice that it came from, and what was said then.
+    private (string Choice, TransferStatus Done)? _arrived;
+
     // False until the disk could be read.
     private bool _read;
 
@@ -260,10 +263,11 @@ internal sealed partial class Transfer : ITransfer, IDisposable
     private long Short(long need) =>
         need > 0 && _options.FreeBytes(_options.ContainerRoot) is { } free && need > free ? need - free : 0;
 
-    // No list is taken: the status says what lies on the phone, if anything.
+    // No list is taken: the status says what lies on the phone, if anything. A transfer of which nothing has
+    // arrived gives way to any other, so it is not spoken of.
     private TransferStatus ShowIdle(long need = 0, long missing = 0)
     {
-        var status = _unfinished is { } positions
+        var status = _unfinished is { HoldsNothing: false } positions
             ? new TransferStatus
             {
                 Name = positions.List.Name,

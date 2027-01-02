@@ -53,8 +53,10 @@ public sealed class TransferRecoveryTests
 
             using var transfer = workspace.Create();
             await transfer.RecoverAsync();
+            // A transfer of which nothing has arrived is not spoken of.
+            var expected = cut > 0 ? ("Orchard", (long)sent.Line.Length) : ((string?)null, 0L);
             Assert.Equal(
-                (TransferStep.None, "Orchard", (long)cut, (long)sent.Line.Length),
+                (TransferStep.None, expected.Item1, (long)cut, expected.Item2),
                 (transfer.Status.Step, transfer.Status.Name, transfer.Status.Have, transfer.Status.Total));
 
             var reply = await ListAsync(transfer, sent);
@@ -78,6 +80,35 @@ public sealed class TransferRecoveryTests
 
         // The list, the folders, the empty files and the end are all among the changes that were ended at.
         Assert.True(changes > 12, $"{changes} changes");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEndOfTheAppAtEveryChangeLosesNoEmptyFolder(bool after)
+    {
+        var sent = Sent.Orchard().As(null, "saves", "data/slots");
+        var changes = await EndAtEveryChangeAsync(after, sent, async (_, transfer, stop) =>
+            await BrowseAsync(transfer, sent, stop));
+
+        Assert.True(changes > 12, $"{changes} changes");
+    }
+
+    // The number of the choice is kept with a transfer that the next run brings to its end.
+    [Fact]
+    public async Task WhatTheNextRunMovesIsKnownByItsChoice()
+    {
+        var sent = Sent.Orchard().As("0123456789abcdef", "saves");
+        using var workspace = new TransferWorkspace();
+        await LeaveWholeAsync(workspace, sent);
+        using var transfer = workspace.Create();
+        await transfer.RecoverAsync();
+        transfer.ForgetArrival();
+
+        var reply = await ListAsync(transfer, sent);
+
+        Assert.Equal(TransferStep.Done, reply.Status.Step);
+        workspace.AssertArrived(sent);
     }
 
     [Theory]

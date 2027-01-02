@@ -50,6 +50,7 @@ internal static class ReceivePage
             ["chooseZip"] = ReceivePageTexts.ChooseZip,
             ["browserAsks"] = ReceivePageTexts.BrowserAsks,
             ["zipNeedsRoom"] = ReceivePageTexts.ZipNeedsRoom,
+            ["emptyFolders"] = ReceivePageTexts.EmptyFolders,
             ["onlyOne"] = ReceivePageTexts.OnlyOne,
             ["otherArchive"] = ReceivePageTexts.OtherArchive,
             ["readingFolder"] = ReceivePageTexts.ReadingFolder,

@@ -89,6 +89,18 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
 
     internal ReceiveServerStatus Status => _status;
 
+    // The buffers that wait for a connection.
+    internal int KeptBuffers
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _listening?.Buffers.Count ?? 0;
+            }
+        }
+    }
+
     /// <summary>Listens. Same: address and port are those of before, so code and session still hold.</summary>
     /// <remarks>
     /// An open server is closed first. After too many wrong codes nothing is opened until <see cref="NewCode"/>, and
@@ -382,19 +394,18 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
                 {
                     Count(listening, "full");
 
-                    // The oldest that has not shown the session makes room, so that strangers who only connect cannot
-                    // keep the player's browser out. Handlers that end too slowly bound this too.
-                    var oldest = listening.Connections.Keys.FirstOrDefault(
-                        other => !other.IsDropped && !other.HasSession);
-                    if (oldest is null || listening.Connections.Count >= 2 * MaxConnections)
+                    // Handlers that end too slowly bound this too.
+                    var other = MakesRoom(listening, remote.Address);
+                    if (other is null || listening.Connections.Count >= 2 * MaxConnections)
                     {
                         return;
                     }
 
-                    oldest.Drop();
+                    other.Drop();
                 }
 
-                var connection = new HttpConnection(socket, _time);
+                _ = listening.Buffers.TryPop(out var buffer);
+                var connection = new HttpConnection(socket, _time, buffer) { From = remote.Address };
                 listening.Connections.Add(connection, Task.Run(() => ServeAsync(listening, connection)));
                 taken = true;
             }
@@ -407,6 +418,16 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
             }
         }
     }
+
+    // The connection whose place a new one takes, under _lock. One that has shown the session never makes room, so
+    // that strangers who only connect cannot keep the player's browser out. Among the others it is the oldest of the
+    // address that holds the most, the new one counted in: a neighbour with one address pushes out their own.
+    private static HttpConnection? MakesRoom(Listening listening, IPAddress newcomer) =>
+        listening.Connections.Keys
+            .Where(other => !other.IsDropped && !other.HasSession)
+            .GroupBy(other => other.From)
+            .MaxBy(same => same.Count() + (same.Key.Equals(newcomer) ? 1 : 0))
+            ?.First();
 
     // One opening of the server, from listening to the last connection.
     private sealed class Listening : IAsyncDisposable
@@ -433,8 +454,12 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
 
         public bool IsEnded => Token.IsCancellationRequested;
 
-        // Under the server's lock, these two. The connections are in the order in which they came.
+        // Under the server's lock, these three. The connections are in the order in which they came.
         public OrderedDictionary<HttpConnection, Task> Connections { get; } = [];
+
+        // Of connections that have ended, for the next ones: a new array of this size for each connection would
+        // keep the collector busy.
+        public Stack<byte[]> Buffers { get; } = new();
 
         public Dictionary<string, int> Refusals { get; } = new(StringComparer.Ordinal);
 

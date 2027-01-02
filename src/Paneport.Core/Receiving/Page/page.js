@@ -27,6 +27,10 @@ const MAC_ICON = /(^|\/)Icon\r$/;
 
 const find = (id) => document.getElementById(id);
 const sleeps = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A number for one choice of the player, by which the phone knows a list of it that has arrived already. Unlike
+// randomUUID, this is there without a secure context.
+const choiceNumber = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 // Lets the page show what has changed. A timer would be held back for a second in a tab that is
 // hidden.
 const breathes = () => new Promise((resolve) => {
@@ -167,7 +171,8 @@ function draw() {
   const unfinished = answer.zip
     ? text("unfinishedZip", { name: answer.name, ...amounts })
     : text("unfinished", { name: answer.name, ...amounts });
-  line("unfinished", view === "choose" && answer.name && note !== text("otherFolder", { name: answer.name })
+  // A transfer of which nothing has arrived gives way to any other, so it is not spoken of.
+  line("unfinished", view === "choose" && answer.have > 0 && note !== text("otherFolder", { name: answer.name })
     ? unfinished
     : "");
   line("name", answer.name ?? "");
@@ -281,12 +286,12 @@ async function turn(answer) {
     await rest(2000);
     return state();
   }
-  if (!chosen && !answer.name && said === partial) {
+  if (!chosen && !(answer.have > 0) && said === partial) {
     said = null;
   }
   // With no folder here and nothing on the phone, the room that was missing is that of a folder that
   // was let go.
-  if (answer.short && (chosen || answer.name)) {
+  if (answer.short && (chosen || answer.have > 0)) {
     // Why the last folder was let go says more than the room, which is that of the unfinished one.
     paint(chosen ? "transfer" : "choose", said ?? text("noRoom", { size: size(answer.short) }), answer);
     await rest(2000);
@@ -305,11 +310,12 @@ async function turn(answer) {
   // The list is received, so a question about it was answered with yes.
   asked = false;
   if (answer.at >= answer.total) {
-    // Everything is there, so only the phone's last step failed: the list again makes it try once
-    // more.
+    // Everything is there and nothing arrived, so the phone's last step failed, and the list again makes it try
+    // once more. The step may only have taken long, so the phone is asked first.
     paint("transfer", text("failed"), answer);
     await rest(10000);
-    return postList();
+    const now = await state();
+    return now?.step === "receiving" && now.list === mine && now.at >= now.total ? postList() : now;
   }
   if (!(answer.at < answer.until)) {
     await rest(2000);
@@ -448,7 +454,7 @@ async function sendPart(answer) {
 }
 
 // Takes what the player chose. The list is made once, here.
-async function take(kind, name, files, paths) {
+async function take(kind, name, files, paths, folders) {
   said = null;
   shown.note = null;
   files = files.filter((file, i) => !MAC_ICON.test(paths[i]));
@@ -457,7 +463,7 @@ async function take(kind, name, files, paths) {
     refuse(text("noProgram"));
     return;
   }
-  if (files.length > LIST_FILES) {
+  if (files.length + folders.length > LIST_FILES) {
     refuse(text("tooManyFiles"));
     return;
   }
@@ -476,7 +482,7 @@ async function take(kind, name, files, paths) {
     entries.push({ path: paths[i], size: files[i].size, time: files[i].lastModified });
   }
   reading = null;
-  const list = new Blob([JSON.stringify({ kind, name, files: entries })]);
+  const list = new Blob([JSON.stringify({ kind, name, choice: choiceNumber(), files: entries, folders })]);
   if (list.size > LIST_BYTES) {
     refuse(text("tooManyFiles"));
     return;
@@ -490,7 +496,7 @@ async function take(kind, name, files, paths) {
 
 async function takeFile(file) {
   if (/\.zip$/i.test(file.name)) {
-    await take("zip", file.name, [file], [file.name]);
+    await take("zip", file.name, [file], [file.name], []);
   } else {
     refuse(ARCHIVES.test(file.name) ? text("otherArchive") : text("onlyOne"));
   }
@@ -507,21 +513,28 @@ const free = () => chosen === null && reading === null && shown.view !== "done";
 
 const fileOf = (entry) => new Promise((resolve, reject) => entry.file(resolve, reject));
 
-// Lists a dropped folder. A browser gives the entries in portions, and is asked until none is left.
-async function walk(folder, prefix, files, paths) {
+// Lists a dropped folder. A browser gives the entries in portions, and is asked until none is left. A folder with
+// nothing in it is noted by itself, as no file's path names it.
+async function walk(folder, prefix, files, paths, folders) {
   const reader = folder.createReader();
-  while (files.length <= LIST_FILES) {
+  let empty = true;
+  while (files.length + folders.length <= LIST_FILES) {
     const entries = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
     if (entries.length === 0) {
+      // The dropped folder itself is not one of them.
+      if (empty && prefix) {
+        folders.push(prefix.slice(0, -1));
+      }
       return;
     }
+    empty = false;
     const here = await Promise.all(entries.map((entry) => (entry.isFile ? fileOf(entry) : null)));
     for (let i = 0; i < entries.length; i++) {
       if (here[i]) {
         files.push(here[i]);
         paths.push(prefix + entries[i].name);
       } else {
-        await walk(entries[i], `${prefix}${entries[i].name}/`, files, paths);
+        await walk(entries[i], `${prefix}${entries[i].name}/`, files, paths, folders);
       }
     }
     reading = files.length;
@@ -540,8 +553,9 @@ async function dropped(entry) {
     } else {
       const files = [];
       const paths = [];
-      await walk(entry, "", files, paths);
-      await take("folder", entry.name, files, paths);
+      const folders = [];
+      await walk(entry, "", files, paths, folders);
+      await take("folder", entry.name, files, paths, folders);
     }
   } catch {
     refuse(text("unreadable"));
@@ -601,7 +615,8 @@ function listen() {
       return;
     }
     const name = files[0]?.webkitRelativePath.split("/")[0] ?? "";
-    take("folder", name, files, files.map((file) => file.webkitRelativePath.slice(name.length + 1)));
+    // The browser names the files of a chosen folder only, so its empty folders stay unknown.
+    take("folder", name, files, files.map((file) => file.webkitRelativePath.slice(name.length + 1)), []);
   });
   find("zip").addEventListener("change", (event) => {
     const file = event.target.files[0];

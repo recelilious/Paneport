@@ -286,6 +286,84 @@ public sealed class ReceiveLimitsTests
         }
     }
 
+    // A neighbour with one address, however many connections they open, while the player's browser loads the page.
+    [Fact]
+    public async Task ANeighbourPushesOutOnlyTheirOwnConnections()
+    {
+        var neighbour = new IPAddress([127, 0, 0, 2]);
+        await using var rig = await ReceiveRig.OpenAsync();
+        var players = new List<RawClient>();
+        var theirs = new List<RawClient>();
+        try
+        {
+            for (var number = 0; number < 3; number++)
+            {
+                players.Add(await rig.ConnectAsync());
+            }
+
+            // Five places are left, so from the sixth on each one takes the place of the oldest of their own.
+            for (var number = 0; number < 20; number++)
+            {
+                theirs.Add(await RawClient.ConnectAsync(rig.Port, neighbour));
+                if (number >= 5)
+                {
+                    Assert.Empty(await theirs[number - 5].ReadToEndAsync());
+                }
+            }
+
+            foreach (var player in players)
+            {
+                Assert.True(await player.IsQuietAsync());
+            }
+
+            // The browser comes back on a new connection, and it is the neighbour who makes room for it.
+            players.Add(await rig.ConnectAsync());
+            Assert.Empty(await theirs[15].ReadToEndAsync());
+            await players[^1].SendAsync(rig.Head("GET", "/state"));
+            Assert.Equal(200, (await players[^1].ReadAnswerAsync())?.Status);
+        }
+        finally
+        {
+            players.ForEach(client => client.Dispose());
+            theirs.ForEach(client => client.Dispose());
+        }
+    }
+
+    // A byte now and then would otherwise hold a place for as long as the stranger likes.
+    [Theory]
+    [InlineData("/list", 1000)]
+    [InlineData("/code", 100)]
+    public async Task ABodyWithoutTheSessionHasTenSecondsInAll(string target, int length)
+    {
+        await using var rig = await ReceiveRig.OpenAsync();
+        using var client = await rig.ConnectAsync();
+        var set = rig.Time.Settings(30);
+        await client.SendAsync(rig.Head("POST", target, length));
+        await rig.Time.SetAsync(30, set + 1);
+
+        rig.Time.Advance(9);
+        await client.SendAsync("x");
+        await rig.Time.SetAsync(30, set + 2);
+        Assert.True(await client.IsQuietAsync());
+        rig.Time.Advance(1);
+
+        Assert.Empty(await client.ReadToEndAsync());
+    }
+
+    // The collector would run all the time if each connection got a buffer of its own.
+    [Fact]
+    public async Task TheBufferOfAConnectionIsHandedOnToTheNext()
+    {
+        await using var rig = await ReceiveRig.OpenAsync();
+        for (var number = 0; number < 20; number++)
+        {
+            Assert.Equal(200, (await rig.SendAsync("GET", "/state")).Status);
+            await Wait.UntilAsync(() => rig.Server.KeptBuffers > 0, "the buffer");
+        }
+
+        Assert.Equal(1, rig.Server.KeptBuffers);
+    }
+
     private static async Task<(RawClient Client, Socket Server)> PairAsync(int receive = 0)
     {
         using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);

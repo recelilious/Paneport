@@ -13,6 +13,14 @@ internal sealed partial class Transfer
     private async Task<TransferReply> ListAsync(TransferList list, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        // The page sends its list again when it did not hear what became of it. This one has arrived, whatever
+        // happened since; a player who chooses the same folder again sends another number.
+        if (_arrived is { } arrived && arrived.Choice == list.Choice)
+        {
+            return new TransferReply(arrived.Done);
+        }
+
         if (_options.GameRuns())
         {
             return new TransferReply(Status, TransferRefusal.ProgramRuns);
@@ -32,7 +40,15 @@ internal sealed partial class Transfer
             ReadDisk();
             if (_unfinished is { } old && (old.List.Name != list.Name || old.List.Kind != list.Kind))
             {
-                return new TransferReply(Status, TransferRefusal.OtherFolder);
+                if (!old.HoldsNothing)
+                {
+                    return new TransferReply(Status, TransferRefusal.OtherFolder);
+                }
+
+                // There is nothing to lose, so it gives way without a question.
+                _folder.Delete();
+                _unfinished = null;
+                _ = ShowIdle();
             }
 
             var change = Compare(list);

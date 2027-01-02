@@ -29,7 +29,9 @@ internal enum ReceiveServerState
 /// TimeProvider timestamp of the last bytes of a list or a part from the connected browser, or 0. A browser that only
 /// asks leaves it where it is.
 /// </param>
-/// <param name="HasToldDone">Whether an answer with the step done went out whole since the last list.</param>
+/// <param name="HasToldDone">
+/// Whether an answer with the step done went out since the last list, and its connection has ended.
+/// </param>
 /// <param name="HasList">
 /// Whether the last list of this session was taken. A transfer that still awaits parts is not under
 /// way without it.

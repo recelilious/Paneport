@@ -102,6 +102,9 @@ internal sealed class TransferFolder(string root, IFileOps files)
         _ = files.CreateFile(path, static _ => 0);
     }
 
+    // Makes a folder that holds nothing, unless it is there.
+    internal void MakeEmptyFolder(string relative) => MakeFolder(PathOf(relative));
+
     // Opens a file to write from a place of it on. What is there behind that place stays: it is written over.
     internal FileStream Open(string relative, long offset, long size)
     {

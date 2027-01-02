@@ -23,6 +23,9 @@ internal sealed partial class ReceiveServer
     private static readonly TimeSpan s_firstByte = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan s_sessionIdle = TimeSpan.FromSeconds(60);
 
+    // For the whole body of a request without the session, however it trickles in.
+    private static readonly TimeSpan s_strangerBody = TimeSpan.FromSeconds(10);
+
     private static string? MethodOf(string path) => path switch
     {
         "/" or "/page.css" or "/page.js" or "/texts" or "/state" => "GET",
@@ -69,7 +72,7 @@ internal sealed partial class ReceiveServer
         int status,
         string contentType,
         ReadOnlyMemory<byte> body,
-        bool known,
+        bool keeps,
         string? allow,
         CancellationToken cancellationToken)
     {
@@ -83,7 +86,7 @@ internal sealed partial class ReceiveServer
             await connection.DropBodyAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        var closes = endless || !known || head!.Closes;
+        var closes = endless || !keeps || head!.Closes;
         await connection.AnswerAsync(status, contentType, body, closes, allow, cancellationToken).ConfigureAwait(false);
         return !closes;
     }
@@ -100,6 +103,13 @@ internal sealed partial class ReceiveServer
                 if (!await AnswerAsync(listening, connection, head).ConfigureAwait(false))
                 {
                     await connection.CloseGentlyAsync().ConfigureAwait(false);
+
+                    // Only now: when the server closes at once, an answer that is still on its way is lost.
+                    if (connection.SaidDone)
+                    {
+                        HasTold(connection);
+                    }
+
                     return;
                 }
 
@@ -128,6 +138,23 @@ internal sealed partial class ReceiveServer
             lock (_lock)
             {
                 _ = listening.Connections.Remove(connection);
+                if (listening.Buffers.Count < MaxConnections)
+                {
+                    listening.Buffers.Push(connection.Buffer);
+                }
+            }
+        }
+    }
+
+    private void HasTold(HttpConnection connection)
+    {
+        lock (_lock)
+        {
+            // One that a new code ended says nothing of the next session.
+            if (!connection.IsDropped)
+            {
+                _hasToldDone = true;
+                Publish();
             }
         }
     }
@@ -223,9 +250,20 @@ internal sealed partial class ReceiveServer
         return SendAsync(connection, head, 200, Now(secret), secret, listening.Token);
     }
 
+    // A stranger's body is read for so long in all and no longer.
+    private async Task AsStrangerAsync(Func<CancellationToken, Task> read, CancellationToken closing)
+    {
+        using var time = new CancellationTokenSource(s_strangerBody, _time);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(closing, time.Token);
+        await read(either.Token).ConfigureAwait(false);
+    }
+
     private async Task<bool> TakeCodeAsync(Listening listening, HttpConnection connection, HttpHead head, int length)
     {
-        var json = await connection.ReadBodyAsync(length, listening.Token).ConfigureAwait(false);
+        byte[] json = [];
+        await AsStrangerAsync(
+            async token => json = await connection.ReadBodyAsync(length, token).ConfigureAwait(false),
+            listening.Token).ConfigureAwait(false);
         string? code;
         try
         {
@@ -457,17 +495,16 @@ internal sealed partial class ReceiveServer
             known = _session.Is(secret);
         }
 
-        var stays = await SendAsync(
-            connection, head, status, Json, answer.ToUtf8(), known, allow, cancellationToken).ConfigureAwait(false);
-        if (answer.Step == "done")
+        if (!known && connection.BodyLeft is > 0 and <= MaxDropped)
         {
-            lock (_lock)
-            {
-                _hasToldDone = true;
-                Publish();
-            }
+            await AsStrangerAsync(connection.DropBodyAsync, cancellationToken).ConfigureAwait(false);
         }
 
-        return stays;
+        // The connection that says done ends with it, in the gentle way.
+        var done = answer.Step == "done";
+        connection.SaidDone |= done;
+        return await SendAsync(
+            connection, head, status, Json, answer.ToUtf8(), known && !done, allow, cancellationToken)
+            .ConfigureAwait(false);
     }
 }

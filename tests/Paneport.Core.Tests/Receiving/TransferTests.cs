@@ -220,6 +220,168 @@ public sealed class TransferTests
         workspace.AssertArrived(sent);
     }
 
+    [Fact]
+    public async Task AGameOfFilesAndEmptyFoldersArrivesWithThem()
+    {
+        var sent = Sent.Orchard().As(null, "saves", "data/deep/slots", "果园/空", "logs/old/2026");
+        using var workspace = new TransferWorkspace();
+        using var transfer = workspace.Create();
+
+        await BrowseAsync(transfer, sent);
+
+        workspace.AssertArrived(sent);
+        workspace.AssertNothingLeft();
+    }
+
+    // A change of the empty folders alone loses nothing, so nothing is asked.
+    [Fact]
+    public async Task AnUnfinishedTransferTakesOtherEmptyFoldersWithoutAQuestion()
+    {
+        var before = Sent.Orchard().As(null, "saves", "logs");
+        var now = before.As(null, "saves", "dumps");
+        using var workspace = new TransferWorkspace();
+        using (var first = workspace.Create())
+        {
+            await ListAsync(first, before);
+            await PartAsync(first, before, most: 40);
+
+            var status = (await ListAsync(first, now)).Status;
+
+            Assert.Equal((TransferStep.Receiving, 40L), (status.Step, status.Have));
+        }
+
+        // The list on the disk is the new one, also for the next run.
+        using var transfer = workspace.Create();
+        await BrowseAsync(transfer, now);
+        workspace.AssertArrived(now);
+        workspace.AssertNothingLeft();
+    }
+
+    [Fact]
+    public async Task OneEmptyFolderMoreThanLastTimeIsATransferOfItsOwn()
+    {
+        var before = Sent.Orchard().As("00000000000000a1");
+        var now = before.As("00000000000000a2", "saves");
+        using var workspace = new TransferWorkspace();
+        using var transfer = workspace.Create();
+        await BrowseAsync(transfer, before);
+
+        await ListAsync(transfer, now);
+        await FinishAsync(transfer, now);
+
+        TransferWorkspace.AssertHolds(Path.Combine(workspace.Imported, "Orchard"), before);
+        TransferWorkspace.AssertHolds(Path.Combine(workspace.Imported, "Orchard 2"), now);
+    }
+
+    // The browser's page did not hear that all had arrived, and sends its list again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheListOfWhatArrivedLastIsAnsweredWithDone(bool wentOn)
+    {
+        var sent = Sent.Orchard().As("0123456789abcdef");
+        using var workspace = new TransferWorkspace();
+        using var transfer = workspace.Create();
+        await BrowseAsync(transfer, sent);
+        if (wentOn)
+        {
+            transfer.ForgetArrival();
+        }
+
+        var seen = transfer.Status;
+        workspace.GameRuns = true;
+
+        var reply = await ListAsync(transfer, sent);
+
+        Assert.Null(reply.Refusal);
+        Assert.Equal(
+            (TransferStep.Done, "Orchard", (long)sent.Line.Length),
+            (reply.Status.Step, reply.Status.Name, reply.Status.Have));
+        Assert.Equal(seen, transfer.Status);
+        workspace.AssertArrived(sent);
+        workspace.AssertNothingLeft();
+    }
+
+    [Theory]
+    [InlineData("0000000000000002")]
+    [InlineData(null)]
+    public async Task TheSameListOfAnotherChoiceIsANewTransfer(string? choice)
+    {
+        var sent = Sent.Orchard().As("0000000000000001");
+        var again = sent.As(choice);
+        using var workspace = new TransferWorkspace();
+        using var transfer = workspace.Create();
+        await BrowseAsync(transfer, sent);
+
+        var reply = await ListAsync(transfer, again);
+
+        Assert.Equal((TransferStep.Receiving, 0L), (reply.Status.Step, reply.Status.Have));
+        await FinishAsync(transfer, again);
+        TransferWorkspace.AssertHolds(Path.Combine(workspace.Imported, "Orchard"), sent);
+        TransferWorkspace.AssertHolds(Path.Combine(workspace.Imported, "Orchard 2"), again);
+    }
+
+    // The page can let a folder go while its list is on its way, which leaves a transfer with nothing in it.
+    [Theory]
+    [InlineData("Meadow", false)]
+    [InlineData("orchard", false)]
+    [InlineData("Orchard", true)]
+    public async Task ATransferOfWhichNothingHasArrivedGivesWay(string name, bool isZip)
+    {
+        var other = new Sent(
+            isZip ? name + ".zip" : name, [Sent.File(isZip ? name + ".zip" : "game.exe", 8)], isZip);
+        using var workspace = new TransferWorkspace();
+        using var transfer = workspace.Create();
+        await ListAsync(transfer, Sent.Orchard());
+
+        var reply = await ListAsync(transfer, other);
+
+        Assert.Equal((null, TransferStep.Receiving, other.Name), (reply.Refusal, reply.Status.Step, reply.Status.Name));
+        await FinishAsync(transfer, other);
+        workspace.AssertArrived(other);
+        workspace.AssertNothingLeft();
+    }
+
+    [Fact]
+    public async Task ATransferOfWhichNothingHasArrivedIsNotSpokenOf()
+    {
+        using var workspace = new TransferWorkspace();
+        using (var first = workspace.Create())
+        {
+            await ListAsync(first, Sent.Orchard());
+        }
+
+        using var transfer = workspace.Create();
+        await transfer.RecoverAsync();
+        Assert.Equal(TransferStatus.Nothing, transfer.Status);
+
+        // Nor does a list for which there is no room name it.
+        workspace.FreeBytes = 0;
+        var reply = await ListAsync(transfer, new Sent("Meadow", [Sent.File("game.exe", 8)]));
+
+        Assert.Equal((TransferRefusal.NoSpace, (string?)null), (reply.Refusal, reply.Status.Name));
+    }
+
+    // After a new start the last bytes are taken again, which can be all of them. They are on the phone still.
+    [Fact]
+    public async Task ATransferWhoseBytesAreAllTakenAgainDoesNotGiveWay()
+    {
+        var sent = Sent.Orchard();
+        using var workspace = new TransferWorkspace { TakenAgain = long.MaxValue };
+        using (var first = workspace.Create())
+        {
+            await ListAsync(first, sent);
+            await PartAsync(first, sent, most: 15);
+        }
+
+        using var transfer = workspace.Create();
+        Assert.Equal(0L, (await ListAsync(transfer, sent)).Status.Have);
+
+        var reply = await ListAsync(transfer, new Sent("Meadow", sent.Files));
+
+        Assert.Equal(TransferRefusal.OtherFolder, reply.Refusal);
+    }
+
     // Only a file is added, so nothing that has arrived would be lost.
     [Fact]
     public async Task AListThatLosesNothingIsTakenAtOnce()

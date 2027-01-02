@@ -49,6 +49,11 @@ public static class ReceivePageTexts
     public static string ZipNeedsRoom => UiLanguage.Pick(
         "A folder is better: a zip needs its room twice.", "选文件夹更省空间：压缩包要占两份。");
 
+    /// <summary>Why a folder with empty folders in it is better dropped.</summary>
+    public static string EmptyFolders => UiLanguage.Pick(
+        "A chosen folder comes without its empty folders. If the game needs them, drag the folder here or send a zip.",
+        "用按钮选文件夹，里面的空文件夹传不过去。游戏需要的话，把文件夹拖进来，或者传 zip。");
+
     /// <summary>More than one thing was dropped, or a single file that is no archive.</summary>
     public static string OnlyOne => UiLanguage.Pick(
         "One folder or one zip at a time.", "一次只能传一个文件夹，或者一个 zip。");

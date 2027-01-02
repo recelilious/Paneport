@@ -94,33 +94,37 @@ A head is refused with `badRequest` when it has a `Transfer-Encoding`, a second 
 ### 4.2 The list
 
 ```json
-{"kind":"folder","name":"Orchard","files":[{"path":"game.exe","size":1048576,"time":1767225600000},{"path":"data/empty.txt","size":0,"time":1767225600000}]}
-{"kind":"zip","name":"Orchard.zip","files":[{"path":"Orchard.zip","size":734003200,"time":1767225600000}]}
+{"kind":"folder","name":"Orchard","choice":"9f3c61a0b27d4e58","files":[{"path":"game.exe","size":1048576,"time":1767225600000},{"path":"data/empty.txt","size":0,"time":1767225600000}],"folders":["saves"]}
+{"kind":"zip","name":"Orchard.zip","choice":"04d1e7b95a8c2f36","files":[{"path":"Orchard.zip","size":734003200,"time":1767225600000}],"folders":[]}
 ```
 
 | Property | Means |
 |---|---|
 | `kind` | `folder` or `zip` |
 | `name` | The top folder's own name, or the zip's |
+| `choice` | 16 hexadecimal digits that the browser's page makes at random when the player chooses the folder or the zip. It may be left out. It is no secret, and it is not logged |
 | `files` | The files in the order in which their bytes are sent |
+| `folders` | The folders that hold nothing at all, each by its path below the top folder. It may be left out, and a zip has none: its own empty folders come out when it is unpacked |
 | `path` | Below the top folder, with `/` between the names; for a zip its name once more |
 | `size` | Bytes |
 | `time` | When the file was changed, in milliseconds since 1970 |
 
 **The files go as one line of bytes.** All files of the list are laid end to end, also those that are there already. `at` is the place of the next missing byte in that line, and `until` how far a part may go without meeting a file that has something. A part begins at `at` and ends at `until` or before it. So no list of missing files crosses the wire, and a transfer's state is two numbers. The browser joins many small files into one part.
 
+**A list that arrived already is not taken again.** The phone keeps the `choice` of the transfer that arrived last, for this run of the app. A list with that number is answered with `done` and the same name, whatever happened since: the app's page took notice of the arrival, a new code, another connection. The browser's page sends such a list when it did not hear that all had arrived. Every other list is a new transfer: a player who chooses the same folder again wants it again.
+
 **A list is checked as a whole, before anything is written** (`TransferList`). The first fault is told:
 
 | Refused | When |
 |---|---|
 | `badList` | It is not this JSON, or a property of a file is missing |
-| `noProgram`, `tooManyFiles` | It has no file, or more than 200,000 |
+| `noProgram`, `tooManyFiles` | It has no file, or more than 200,000 files and empty folders together |
 | `badName` | The top name is no name of Windows, or longer than 240 bytes of UTF-8 |
-| `badList` | A zip's list is not the one file of its own name, ending in `.zip` |
-| `badName`, `pathTooLong` | A path holds a `\`, or the file manager's rules for a path refuse it; `pathTooLong` when it is longer than 1,024 characters |
+| `badList` | A zip's list is not the one file of its own name, ending in `.zip`, or names a folder; or `choice` is not 16 hexadecimal digits |
+| `badName`, `pathTooLong` | A path of a file or a folder holds a `\`, or the file manager's rules for a path refuse it; `pathTooLong` when it is longer than 1,024 characters |
 | `badList` | A size is negative, or the sum passes 64 bits |
 | `pathTooLong` | A path with its place under `receiving/new/` is longer than 950 bytes. iOS takes 1,024 (believed), and the import moves the folder to a place whose path can be longer |
-| `sameNames` | Two names are one for Windows or for the phone, also a folder that is spelled in two ways, or a name is a file and a folder |
+| `sameNames` | Two names are one for Windows or for the phone, also a folder that is spelled in two ways, or a name is a file and a folder. A folder of `folders` may not be named twice, be a file or lie below one |
 | `noProgram` | A folder holds no `.exe` |
 
 A `\` is refused first because `InstallPath.TryParse` takes it for the end of a folder, while a file on a Mac or on Linux may have it in its name. Names are compared as `PathTable` does, without case and in one form of their accents, because APFS takes two forms of "é" for one name.
@@ -162,7 +166,7 @@ POST /data                    {"step":"receiving","list":3,"name":"Orchard","at"
 POST /data, the last part     {"step":"done","name":"Orchard","have":8000000000,"total":8000000000}
 ```
 
-A list of which everything is there, or that holds only empty files, is answered with `done` at once. After `asking` the browser's page asks `GET /state` until the step is `receiving` with the same `list` (the player said yes) or `choose` (said no). `GET /state` with the secret looks at the free space again.
+A list of which everything is there, or that holds only empty files, is answered with `done` at once, and so is the list that arrived last when it comes again (4.2). After `asking` the browser's page asks `GET /state` until the step is `receiving` with the same `list` (the player said yes) or `choose` (said no). `GET /state` with the secret looks at the free space again.
 
 `/texts` gives `{"lang":"en","texts":{...}}` in the app's language, `en` or `zh-CN`. The keys are the property names of `ReceivePageTexts` with a small first letter. The page fills in `{have}`, `{total}`, `{name}`, `{size}`, `{left}` and `{count}`.
 
@@ -181,7 +185,7 @@ The object has `error`, the `step` of the moment and the properties of that step
 | 405 | `badMethod` | With the header `Allow` |
 | 408 | `tooSlow` | The head was begun and was not whole within 10 s |
 | 409 | `busy` | `POST /code` while a browser has the session. No try |
-| 409 | `otherFolder` | Another folder or zip is unfinished, or one of the same name and the other kind |
+| 409 | `otherFolder` | Another folder or zip of which something has arrived is unfinished, or one of the same name and the other kind |
 | 409 | `noList` | The part belongs to no list that is taken, such as after a new start of the app |
 | 409 | `position` | The part does not begin at `at`, or passes `until`. The answer has the right numbers |
 | 411 | `badRequest` | A POST without `Content-Length` |
@@ -232,17 +236,20 @@ Connection: keep-alive | close
 
 `Referrer-Policy` is not `no-referrer`: with it a browser may send `Origin: null` with a POST (read, Fetch), which is refused. There is never an `Access-Control-` header. A connection stays open only for the browser with the session. Every answer without it closes, and so do the page's files.
 
+An answer with the step `done` closes its connection too, in the gentle way of 4.5, and only then does the phone count the browser as told (`HasToldDone`). The app's page closes the server soon after that, and a connection that is closed at once can lose an answer that is still on its way.
+
 ### 4.8 Limits
 
 | What | Limit |
 |---|---|
-| Connections at once | 8. A further one takes the place of the oldest that has not shown the session, and is closed at once when all 8 have shown it |
+| Connections at once | 8. A further one takes the place of one that has not shown the session: of those, the oldest of the address that holds the most, the new one counted in. It is closed at once when all 8 have shown the session |
 | Head of a request | 16 KiB |
 | First byte of a head | 10 s, and 60 s on a connection that has answered the session |
 | Head from its first byte | 10 s |
 | A body that stands still | 30 s |
+| A body of a request without the session | 10 s in all |
 | An answer that is not taken | 30 s |
-| Memory of a connection | One buffer of 256 KiB; a list is also held whole while it is read |
+| Memory of a connection | One buffer of 256 KiB; a list is also held whole while it is read. Up to 8 buffers of ended connections are kept for the next ones, until the server closes: a new array of this size each time would keep the collector busy |
 
 One list or part is taken at a time. A newer `/list` or `/data` of the session ends the one before it, whose connection may be dead without the phone knowing.
 
@@ -250,12 +257,13 @@ One list or part is taken at a time. A newer `/list` or `/data` of the session e
 
 Plain HTML, CSS and JavaScript in `Receiving/Page/`, embedded in the assembly, with no framework and nothing from another server (`ReceivePage`). It has no words of its own: all come from `/texts`, and a file's name is shown as text, never as HTML.
 
-- **Choosing.** A button for a folder (`<input webkitdirectory>`), one for a zip, and a field to drop either onto (`webkitGetAsEntry`). Chrome and Edge give at most 100 entries of a dropped folder at a time, so it is asked until nothing comes (read). Another kind of archive is refused with a sentence that says to unpack it on the computer.
-- **The page's own limits.** 200,000 files and a list of 32 MiB. A part holds at most 8 MiB of at most 256 files; the phone does not count the files of a part.
+- **Choosing.** A button for a folder (`<input webkitdirectory>`), one for a zip, and a field to drop either onto (`webkitGetAsEntry`). Chrome and Edge give at most 100 entries of a dropped folder at a time, so it is asked until nothing comes (read). Another kind of archive is refused with a sentence that says to unpack it on the computer. Each choice gets a number of its own (4.2), from `crypto.getRandomValues`, which works over plain http.
+- **Empty folders.** A dropped folder is walked by the page, so it names the folders that hold nothing. The button for a folder cannot know them, as the browser names files only. A sentence below the buttons says so, and that a drop or a zip brings them.
+- **The page's own limits.** 200,000 files and empty folders, and a list of 32 MiB. A part holds at most 8 MiB of at most 256 files; the phone does not count the files of a part.
 - **The code.** The field sends by itself at six digits. Full-width digits and pasted blanks are taken.
 - **The session.** The secret is kept in the tab's `sessionStorage`, so a page that is loaded again keeps it and no other tab gets it.
 - **One loop, one request at a time.** The next part is read while one is sent.
-- **Letting go.** "Choose something else" forgets the chosen folder and shows the choice again, with the line about the unfinished transfer. What has arrived stays on the phone. A request that is under way goes on to its end, so a list that was on its way can still be taken, as an unfinished transfer with nothing in it.
+- **Letting go.** "Choose something else" forgets the chosen folder and shows the choice again, with the line about the unfinished transfer. What has arrived stays on the phone. A request that is under way goes on to its end, so a list that was on its way can still be taken, as an unfinished transfer with nothing in it, which gives way to whatever comes next (6.1).
 - **A Mac's icon file.** A folder with a picture of its own holds a file named `Icon` with a carriage return. Windows refuses the name, so the page leaves exactly these files out of the list.
 
 | Request | The page gives up after |
@@ -269,14 +277,14 @@ Plain HTML, CSS and JavaScript in `Receiving/Page/`, embedded in the assembly, w
 | No answer, or an `error` that it has no sentence for | Says that the phone is not reached, waits 2 s, asks `GET /state`, without an end |
 | `code` | Forgets the secret, keeps the chosen folder, asks for the code |
 | `busy` | Says so and asks every 2 s |
-| `choose` with no folder chosen | Shows the buttons, and the line about an unfinished transfer when there is a `name`. With `zip` the line says to choose the same zip again. While there is a `name` it asks every 2 s, and a sentence about the unfinished one goes once the phone no longer has it |
+| `choose` with no folder chosen | Shows the buttons, and the line about an unfinished transfer when something of it has arrived (`have`). With `zip` the line says to choose the same zip again. While there is a `name` it asks every 2 s, and a sentence about the unfinished one goes once the phone no longer has it |
 | A chosen folder whose list has not been sent | `POST /list` |
 | `choose` after `asking` | The player said no: says that the phone kept what has arrived, and lets go of the folder |
 | `asking` with its number | "Answer on the phone", asks every 2 s |
-| `short` | Says how much, asks every 2 s and goes on when it is gone. With no folder chosen, a sentence about why the last one was let go, such as that another one is unfinished, stays in its place. With no folder chosen and no `name` it says nothing of room |
+| `short` | Says how much, asks every 2 s and goes on when it is gone. With no folder chosen, a sentence about why the last one was let go, such as that another one is unfinished, stays in its place. With no folder chosen and nothing of which something has arrived it says nothing of room |
 | `receiving` with its number | The next part from `at`. After the same `position` twice it waits 2 s first |
 | Another number, or `noList` | `POST /list` |
-| `receiving` with `at` = `total` | The phone's last step failed: waits 10 s and sends the list again |
+| `receiving` with `at` = `total` | The phone's last step failed, or takes long: waits 10 s, asks `GET /state`, and sends the list again only when the answer still says that everything is there |
 | `programRuns`, `failed` | Says so, waits 10 s, asks again |
 | A list refused for its content | Says so with the name at fault, and lets go of the folder |
 | `done` | "Done", and stops |
@@ -297,7 +305,7 @@ The transfer (`Transfer`, `TransferFolder`) keeps one unfinished transfer in `Li
 | `whole.json` | The list under another name: everything is there, only the move is left |
 | `new/<name>/<path>`, for a zip `new/<name>` | The files that have arrived |
 
-A list on the disk is the list of the wire with `"format":1` in front. **The length of each file is the only record of what has arrived**, so no second record can disagree with the files. No file is given a length ahead of its bytes. Every change but the writing of a part goes through `IFileOps`.
+A list on the disk is the list of the wire with `"format":1` in front; one without `folders` or `choice` is read as well. **The length of each file is the only record of what has arrived**, so no second record can disagree with the files. No file is given a length ahead of its bytes. Every change but the writing of a part goes through `IFileOps`.
 
 ### 6.1 The order of the changes
 
@@ -309,12 +317,14 @@ A list on the disk is the list of the wire with `"format":1` in front. **The len
 4. Rename `draft` to `list.json`. From here on there is a transfer.
 5. Renew the folder's backup mark.
 
+**A transfer of which nothing has arrived gives way.** The browser's page can let a folder go while its list is on its way, and the phone then has a transfer with not a byte in it. Another folder or zip takes its place without a question: it is deleted, and the new transfer begins. While it is not being received the status names nothing, so it is not shown as unfinished.
+
 **A changed list** of the same name and kind:
 
 1. Check. Add up the bytes in `new/` that belong to no file of the new list with the same path, size and time, or that pass its size. That is `lost`.
 2. When `lost` is more than 0, answer `asking`, keep the new list in memory and change nothing. A "yes" goes on; a "no" forgets the new list.
 3. Delete those files, and the folders that this emptied.
-4. Then write `draft` and rename it to `list.json`. The other order would let the new list take an old file of the same size for its own. An equal list writes nothing.
+4. Then write `draft` and rename it to `list.json`. The other order would let the new list take an old file of the same size for its own. An equal list writes nothing. Other empty folders make another list, which loses nothing and so asks nothing.
 
 A "yes" with too little room keeps the question. A "yes" while a program runs does nothing.
 
@@ -325,9 +335,9 @@ A "yes" with too little room keeps the question. A "yes" while a program runs do
 1. Delete below `new/` every link and every file that the list does not name.
 2. Make the empty files of the list.
 3. Compare every length with the list. Where one differs, the phone takes the lengths from the disk and goes on receiving.
-4. Rename `list.json` to `whole.json`.
+4. Make the empty folders of the list, then rename `list.json` to `whole.json`.
 5. Through the `FileWorkGate`: look for a session once more; make `Documents/Import/` if it has gone; rename `new/<name>` into it in one step, under the next free name when the name is taken. A link where the Import folder should be fails the move.
-6. Delete `whole.json` and `new/`. The step is `done`.
+6. Delete `whole.json` and `new/`. The step is `done`, and the list's `choice` is kept (4.2).
 
 Until step 5 `Documents/Import/` shows nothing of the transfer.
 
@@ -386,9 +396,9 @@ The app cannot tell whether only it ended or the phone went down. When the phone
 - **Other web pages in the same browser** get nothing. There is no cookie. The header of our own makes a browser ask first when another page sends such a request (read, Fetch), and the app never agrees. `Host` must be exactly the shown address and port, which stops a foreign name that points at the phone. A request refused for these reasons is no try of the code.
 - **One way.** No request reaches a file outside `receiving/`, gives out what a file holds, or starts a program. So nobody can take a game out of the app this way (C-0001 section 5).
 - **Names and sizes** are checked for the list as a whole (4.2), and no file gets more bytes than its size in the list. No link arises, because only plain files and folders are made.
-- **Bounds** for what a stranger can ask of the phone (4.8). The log counts refusals and writes no line for each, so nobody can fill it.
+- **Bounds** for what a stranger can ask of the phone (4.8). A computer with one address, however many connections it opens and however slowly it sends, pushes out only its own once it holds more than the player's browser. The log counts refusals and writes no line for each, so nobody can fill it.
 
-**What does not protect it.** There is **no encryption**. Others in an open Wi-Fi, and with some effort in one whose password they know, can read everything that is sent: names, files, the code and the session's secret. They can also change it, change the page on its way to the computer, or send files of their own in place of the player's, for example a changed program. That program would then run inside the app when the player starts it. Anyone in the network can also see that the phone listens, open the page, and disturb the receiving with many connections or with ten wrong codes. A connection that has shown the session is never closed for another, so strangers who only connect do not stop a transfer. What is left of that disturbance: one who opens connections faster than the player's browser sends its request on a new one can still close it before it has shown the session. The browser then tries again, a load of the page can come out incomplete, and a code has to be typed again. So the app advises against a public Wi-Fi. A certificate that browsers trust does not exist for an address in a home, and a certificate of our own would only bring a warning that teaches players to click it away.
+**What does not protect it.** There is **no encryption**. Others in an open Wi-Fi, and with some effort in one whose password they know, can read everything that is sent: names, files, the code and the session's secret. They can also change it, change the page on its way to the computer, or send files of their own in place of the player's, for example a changed program. That program would then run inside the app when the player starts it. Anyone in the network can also see that the phone listens, open the page, and disturb the receiving with many connections or with ten wrong codes. A connection that has shown the session is never closed for another, so strangers who only connect do not stop a transfer. What is left of that disturbance: one who uses many addresses, and opens connections faster than the player's browser sends its request on a new one, can still close it before it has shown the session. The browser then tries again, a load of the page can come out incomplete, and a code has to be typed again. So the app advises against a public Wi-Fi. A certificate that browsers trust does not exist for an address in a home, and a certificate of our own would only bring a warning that teaches players to click it away.
 
 ## 8. The page in the app
 
@@ -464,7 +474,7 @@ The tests are in `tests/Paneport.Core.Tests/Receiving/` and use `IPAddress.Loopb
 - **Small files are not flushed to storage** one by one. A phone that loses power shortly after the end can have files in `Documents/Import/` that are not whole (believed).
 - **No check sum** beyond that of the network. A file that changed while its size and time stayed the same is not noticed.
 - **Names** follow Windows. A top name has at most 240 bytes, a path with its place on the phone at most 950, and a transfer at most 200,000 files.
-- **Folders without a file are not sent,** because a browser's list names files only. The times of files are not kept, as with every copy in the app.
+- **Empty folders** come with a dropped folder and with a zip, not with a folder chosen by the button, whose files are all that the browser names. The times of files are not kept, as with every copy in the app.
 - **A zip** needs room for itself and for its contents, so the browser's page recommends the folder. The button that unpacks it comes with S8.5.29; until then the file manager can unpack it ([file-manager.md](file-manager.md) section 5).
 
 ## 12. Assumed, and not checked on an iPhone

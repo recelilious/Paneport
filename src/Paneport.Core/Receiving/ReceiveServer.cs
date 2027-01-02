@@ -61,6 +61,7 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
     private int _codes;
     private bool _exhausted;
     private long _lastHeard;
+    private long _lastTaken;
     private bool _hasToldDone;
     private bool _hasList;
     private volatile ReceiveServerStatus _status;
@@ -83,7 +84,7 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
         _time = time;
         _log = log;
         _ports = ports ?? [.. Enumerable.Range(8080, 10)];
-        _status = new ReceiveServerStatus(ReceiveServerState.Closed, null, _session.Code, 0, false, false);
+        _status = new ReceiveServerStatus(ReceiveServerState.Closed, null, _session.Code, 0, 0, false, false);
     }
 
     internal ReceiveServerStatus Status => _status;
@@ -223,6 +224,7 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
         _codes++;
         _exhausted = false;
         _lastHeard = 0;
+        _lastTaken = 0;
 
         // What the session before was told or has sent says nothing of the next one.
         _hasToldDone = false;
@@ -300,7 +302,8 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
             : _session.IsConnected ? ReceiveServerState.Connected
             : ReceiveServerState.Waiting;
         var address = open is null ? null : "http://" + open.Host;
-        _status = new ReceiveServerStatus(state, address, _session.Code, _lastHeard, _hasToldDone, _hasList);
+        _status = new ReceiveServerStatus(
+            state, address, _session.Code, _lastHeard, _lastTaken, _hasToldDone, _hasList);
     }
 
     // Counted, not written one by one: a stranger could fill the log.
@@ -374,10 +377,21 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
                     return;
                 }
 
-                if (listening.Connections.Count >= MaxConnections)
+                // One that was dropped to make room stays in the table until its handler has ended.
+                if (listening.Connections.Keys.Count(other => !other.IsDropped) >= MaxConnections)
                 {
                     Count(listening, "full");
-                    return;
+
+                    // The oldest that has not shown the session makes room, so that strangers who only connect cannot
+                    // keep the player's browser out. Handlers that end too slowly bound this too.
+                    var oldest = listening.Connections.Keys.FirstOrDefault(
+                        other => !other.IsDropped && !other.HasSession);
+                    if (oldest is null || listening.Connections.Count >= 2 * MaxConnections)
+                    {
+                        return;
+                    }
+
+                    oldest.Drop();
                 }
 
                 var connection = new HttpConnection(socket, _time);
@@ -419,8 +433,8 @@ internal sealed partial class ReceiveServer : IAsyncDisposable
 
         public bool IsEnded => Token.IsCancellationRequested;
 
-        // Under the server's lock, these two.
-        public Dictionary<HttpConnection, Task> Connections { get; } = [];
+        // Under the server's lock, these two. The connections are in the order in which they came.
+        public OrderedDictionary<HttpConnection, Task> Connections { get; } = [];
 
         public Dictionary<string, int> Refusals { get; } = new(StringComparer.Ordinal);
 

@@ -37,6 +37,9 @@ public static class ReceivePageTexts
     /// <summary>The button that chooses a zip.</summary>
     public static string ChooseZip => UiLanguage.Pick("Choose a zip", "选择 zip 压缩包");
 
+    /// <summary>The button that lets the chosen folder or zip go.</summary>
+    public static string ChooseOther => UiLanguage.Pick("Choose something else", "选别的");
+
     /// <summary>Prepares the player for the browser's own question about a folder.</summary>
     public static string BrowserAsks => UiLanguage.Pick(
         "Your browser may ask whether to upload. Say yes: the files go to your phone only.",
@@ -94,8 +97,8 @@ public static class ReceivePageTexts
 
     /// <summary>The browser could not read a file that it had listed, or the zip.</summary>
     public static string FileChanged => UiLanguage.Pick(
-        "A file changed while it was sent. Choose the folder or the zip again; what was sent stays.",
-        "有文件在发送时变了。再选一次文件夹或压缩包，已经发过的不用重来。");
+        "This file can't be read or has changed: {name}. Close what uses it, then choose the folder or the zip again.",
+        "这个文件读不了，或者刚刚改过：{name}。先关掉正在用它的程序，再选一次文件夹或压缩包。");
 
     /// <summary>A name that Windows refuses.</summary>
     public static string BadName => UiLanguage.Pick(

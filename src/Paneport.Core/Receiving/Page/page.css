@@ -85,6 +85,7 @@ progress::-webkit-progress-bar { background: var(--fill); }
 progress::-webkit-progress-value { background: var(--ink); }
 progress::-moz-progress-bar { background: var(--ink); }
 #sending { font-variant-numeric: tabular-nums; }
+#other { margin-top: 24px; }
 
 .large { margin-top: 16px; font-size: 28px; line-height: 1.5; }
 

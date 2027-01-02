@@ -21,6 +21,9 @@ const PORTION = 500;
 // gets it.
 const SESSION = "paneport-session";
 const ARCHIVES = /\.(7z|rar|iso|tar|gz)$/i;
+// A folder from a Mac with a picture of its own holds this file. Windows refuses its name, and it is
+// no file of the game.
+const MAC_ICON = /(^|\/)Icon\r$/;
 
 const find = (id) => document.getElementById(id);
 const sleeps = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -47,6 +50,8 @@ let ahead = null;
 
 // A sentence that stays until the player does something, such as why a folder was refused.
 let said = null;
+// The last such sentence about what the phone has in part, which goes once it has that no more.
+let partial = null;
 // Where the phone refused the last part, so that the same refusal twice is not answered at once.
 let refusedAt = null;
 // Set while the page waits for a code.
@@ -230,7 +235,8 @@ async function turn(answer) {
       letGo(text("tooManyFiles"));
       break;
     case "otherFolder":
-      letGo(text("otherFolder", { name: answer.name }));
+      partial = text("otherFolder", { name: answer.name });
+      letGo(partial);
       break;
     case "badList":
       letGo(text("badList"));
@@ -264,7 +270,8 @@ async function turn(answer) {
     return postList();
   }
   if (chosen && asked && answer.step === "choose") {
-    letGo(text("kept"));
+    partial = text("kept");
+    letGo(partial);
   }
 
   const current = chosen !== null && mine !== 0 && answer.list === mine;
@@ -274,15 +281,22 @@ async function turn(answer) {
     await rest(2000);
     return state();
   }
-  if (answer.short) {
-    paint(chosen ? "transfer" : "choose", text("noRoom", { size: size(answer.short) }), answer);
+  if (!chosen && !answer.name && said === partial) {
+    said = null;
+  }
+  // With no folder here and nothing on the phone, the room that was missing is that of a folder that
+  // was let go.
+  if (answer.short && (chosen || answer.name)) {
+    // Why the last folder was let go says more than the room, which is that of the unfinished one.
+    paint(chosen ? "transfer" : "choose", said ?? text("noRoom", { size: size(answer.short) }), answer);
     await rest(2000);
     return state();
   }
   if (!chosen) {
     paint("choose", said, answer);
-    // With nothing on the phone only the player can change something.
-    await rest(answer.step === "choose" ? undefined : 2000);
+    // With nothing on the phone only the player can change something here. What the phone has in part
+    // can be deleted there.
+    await rest(answer.step === "choose" && !answer.name ? undefined : 2000);
     return chosen ? postList() : state();
   }
   if (!current) {
@@ -347,12 +361,20 @@ async function askCode() {
 
 async function postList() {
   const folder = chosen;
+  // The player can let the folder go while the page waits.
+  if (!folder) {
+    return state();
+  }
   sent = true;
   mine = 0;
   asked = false;
   ahead = null;
   paint("transfer", null, { name: folder.name, have: 0, total: folder.total });
   const answer = await ask("POST", "/list", folder.list, 120000);
+  // What the phone says of a list that was let go is of no use.
+  if (chosen !== folder) {
+    return state();
+  }
   // A refusal can name the list that the phone had before, which is not the one of this folder.
   if (answer && !answer.error && (answer.step === "receiving" || answer.step === "asking")) {
     mine = answer.list;
@@ -363,7 +385,7 @@ async function postList() {
 // Puts the bytes from a position together: at most one part, not past what is missing, and not too
 // many files.
 function read(folder, from, until) {
-  const { files, starts } = folder;
+  const { files, paths, starts } = folder;
   let low = 0;
   let high = files.length;
   while (low < high) {
@@ -383,32 +405,39 @@ function read(folder, from, until) {
       continue;
     }
     const end = Math.min(starts[i] + files[i].size, most);
-    slices.push(files[i].slice(to - starts[i], end - starts[i]));
+    slices.push([paths[i], files[i].slice(to - starts[i], end - starts[i])]);
     to = end;
   }
 
-  // The bytes are read here and not by fetch, so that a file that changed is not taken for a lost
-  // connection. Null stands for that: the failure of a part that is read ahead is looked at only
-  // when the part is wanted. Each slice is read by itself: a browser reads the slices of one blob
-  // one after another, which is slower.
-  const bytes = Promise.all(slices.map((slice) => slice.arrayBuffer())).then(
-    (pieces) => {
-      const whole = new Blob(pieces);
-      return whole.size === to - from ? whole : null;
-    },
-    () => null);
+  // The bytes are read here and not by fetch, so that a file that cannot be read is not taken for a
+  // lost connection. Its path comes in place of the bytes then: the failure of a part that is read
+  // ahead is looked at only when the part is wanted. Each slice is read by itself: a browser reads
+  // the slices of one blob one after another, which is slower.
+  const bytes = Promise.all(slices.map(async ([path, slice]) => {
+    const piece = await slice.arrayBuffer().catch(() => null);
+    if (piece?.byteLength !== slice.size) {
+      throw path;
+    }
+    return piece;
+  })).then((pieces) => new Blob(pieces), (path) => path);
   return { folder, from, to, bytes };
 }
 
 async function sendPart(answer) {
   const folder = chosen;
+  if (!folder) {
+    return state();
+  }
   const ready = ahead?.folder === folder && ahead.from === answer.at && ahead.to <= answer.until;
   const part = ready ? ahead : read(folder, answer.at, answer.until);
   ahead = null;
   paint("transfer", null, answer);
   const bytes = await part.bytes;
-  if (bytes === null) {
-    letGo(text("fileChanged"));
+  if (chosen !== folder) {
+    return state();
+  }
+  if (typeof bytes === "string") {
+    letGo(text("fileChanged", { name: bytes }));
     return state();
   }
   const answered = ask("POST", `/data?list=${mine}&at=${answer.at}`, bytes, 60000);
@@ -422,6 +451,8 @@ async function sendPart(answer) {
 async function take(kind, name, files, paths) {
   said = null;
   shown.note = null;
+  files = files.filter((file, i) => !MAC_ICON.test(paths[i]));
+  paths = paths.filter((path) => !MAC_ICON.test(path));
   if (files.length === 0) {
     refuse(text("noProgram"));
     return;
@@ -450,9 +481,10 @@ async function take(kind, name, files, paths) {
     refuse(text("tooManyFiles"));
     return;
   }
-  chosen = { name, files, starts, total, list };
+  chosen = { name, files, paths, starts, total, list };
   sent = false;
-  draw();
+  // At once, also while a request for the folder before is still under way.
+  paint(shown.view === "choose" ? "transfer" : shown.view, shown.note, { name, total });
   wake();
 }
 
@@ -550,6 +582,15 @@ function listen() {
     give(find("digits").value);
   });
 
+  find("other").addEventListener("click", () => {
+    letGo(null);
+    // Until the phone has answered the list, the name and the numbers are the page's own.
+    if (!shown.answer.step) {
+      shown.answer = {};
+    }
+    paint("choose", null);
+    wake();
+  });
   find("pick-folder").addEventListener("click", () => find("folder").click());
   find("pick-zip").addEventListener("click", () => find("zip").click());
   find("folder").addEventListener("change", (event) => {

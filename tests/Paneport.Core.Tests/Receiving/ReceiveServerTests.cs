@@ -830,10 +830,18 @@ public sealed class ReceiveServerTests
         _ = await rig.SendAsync("GET", "/state", session: secret);
         await Wait.UntilAsync(() => rig.Server.Status.HasToldDone, "the answer with done");
         Assert.Equal(rig.Time.GetTimestamp(), rig.Server.Status.LastHeard);
+        Assert.Equal(0L, rig.Server.Status.LastTaken);
 
         rig.Transfer.Status = s_receiving;
         _ = await rig.SendAsync("POST", "/list", "{}", secret);
         Assert.False(rig.Server.Status.HasToldDone);
+        var listed = rig.Time.GetTimestamp();
+        Assert.Equal(listed, rig.Server.Status.LastTaken);
+
+        // A browser that asks takes nothing there.
+        rig.Time.Advance(1);
+        _ = await rig.SendAsync("GET", "/state", session: secret);
+        Assert.Equal(listed, rig.Server.Status.LastTaken);
 
         // The bytes of a part count as they come, and not only its head.
         using var client = await rig.ConnectAsync();
@@ -842,7 +850,8 @@ public sealed class ReceiveServerTests
         rig.Time.Advance(2);
         await client.SendAsync("12345");
         await Wait.UntilAsync(
-            () => rig.Server.Status.LastHeard == rig.Time.GetTimestamp(), "the bytes of the part");
+            () => rig.Server.Status.LastTaken == rig.Time.GetTimestamp(), "the bytes of the part");
+        Assert.Equal(rig.Time.GetTimestamp(), rig.Server.Status.LastHeard);
     }
 
     // The page of the app goes by these to tell whether a transfer is under way.

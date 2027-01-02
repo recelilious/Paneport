@@ -189,52 +189,26 @@ public sealed class ReceiveLimitsTests
     }
 
     [Fact]
-    public async Task ANinthConnectionIsClosedAtOnce()
+    public async Task ANinthConnectionTakesThePlaceOfTheOldestStranger()
     {
         await using var rig = await ReceiveRig.OpenAsync();
         var clients = new List<RawClient>();
         try
         {
-            for (var number = 0; number < 8; number++)
+            for (var number = 0; number < 9; number++)
             {
                 clients.Add(await rig.ConnectAsync());
             }
 
-            using (var ninth = await rig.ConnectAsync())
-            {
-                Assert.Empty(await ninth.ReadToEndAsync());
-            }
-
-            // The first eight are served.
-            foreach (var client in clients)
+            // The first made room, and the others are served.
+            Assert.Empty(await clients[0].ReadToEndAsync());
+            foreach (var client in clients.Skip(1))
             {
                 Assert.True(await client.IsQuietAsync());
             }
 
-            await clients[7].SendAsync(rig.Head("GET", "/state"));
-            Assert.Equal(200, (await clients[7].ReadAnswerAsync())?.Status);
-            clients[7].Dispose();
-
-            // Its place is free once the server has seen its end.
-            await Wait.UntilAsync(() => rig.Time.Settings(2) >= 1, "the end of the answered one");
-            RawAnswer? answer = null;
-            for (var time = 0; time < 200 && answer is null; time++)
-            {
-                using var next = await rig.ConnectAsync();
-                try
-                {
-                    await next.SendAsync(rig.Head("GET", "/state"));
-                    answer = await next.ReadAnswerAsync();
-                }
-                catch (SocketException)
-                {
-                    // Closed before the request was sent: no place yet.
-                }
-
-                await Task.Delay(10, Token);
-            }
-
-            Assert.Equal(200, answer?.Status);
+            await clients[8].SendAsync(rig.Head("GET", "/state"));
+            Assert.Equal(200, (await clients[8].ReadAnswerAsync())?.Status);
         }
         finally
         {
@@ -242,6 +216,73 @@ public sealed class ReceiveLimitsTests
             {
                 client.Dispose();
             }
+        }
+    }
+
+    // Strangers who only connect, while a part arrives and the player's browser connects anew.
+    [Fact]
+    public async Task AConnectionThatHasShownTheSessionKeepsItsPlace()
+    {
+        await using var rig = await ReceiveRig.OpenAsync();
+        var secret = await rig.SignInAsync();
+        var clients = new List<RawClient>();
+        var strangers = new List<RawClient>();
+
+        async Task<RawClient> openAsync(List<RawClient> among)
+        {
+            var client = await rig.ConnectAsync();
+            clients.Add(client);
+            among.Add(client);
+            return client;
+        }
+
+        async Task<string?> askAsync(RawClient client)
+        {
+            await client.SendAsync(rig.Head("GET", "/state", session: secret));
+            return (await client.ReadAnswerAsync())?.Step;
+        }
+
+        try
+        {
+            var sender = await openAsync([]);
+            await sender.SendAsync(rig.Head("POST", "/data?list=1&at=0", 6, secret) + "abc");
+            await Wait.UntilAsync(() => rig.Transfer.Parts.Count == 1, "the part");
+
+            // Seven places are left, so from the eighth stranger on the oldest makes room.
+            for (var number = 0; number < 30; number++)
+            {
+                _ = await openAsync(strangers);
+                if (number >= 7)
+                {
+                    Assert.Empty(await strangers[number - 7].ReadToEndAsync());
+                }
+            }
+
+            var anew = await openAsync([]);
+            Assert.Empty(await strangers[23].ReadToEndAsync());
+            Assert.Equal("choose", await askAsync(anew));
+            for (var number = 30; number < 50; number++)
+            {
+                _ = await openAsync(strangers);
+                Assert.Empty(await strangers[number - 6].ReadToEndAsync());
+            }
+
+            Assert.Equal("choose", await askAsync(anew));
+            await sender.SendAsync("def");
+            Assert.Equal(200, (await sender.ReadAnswerAsync())?.Status);
+            Assert.Equal("abcdef"u8.ToArray(), rig.Transfer.Received);
+
+            // With the session on all eight, a stranger finds no place.
+            for (var number = 0; number < 6; number++)
+            {
+                Assert.Equal("choose", await askAsync(await openAsync([])));
+            }
+
+            Assert.Empty(await (await openAsync(strangers)).ReadToEndAsync());
+        }
+        finally
+        {
+            clients.ForEach(client => client.Dispose());
         }
     }
 

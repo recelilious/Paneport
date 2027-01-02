@@ -64,6 +64,12 @@ internal sealed class HttpConnection : IPartBytes, IDisposable
     /// <summary>Gets or sets what is called when bytes of a body come in. The next head clears it.</summary>
     internal Action? Heard { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether a request of it had the session's secret, or is being given one. The server's lock
+    /// guards it.
+    /// </summary>
+    internal bool HasSession { get; set; }
+
     /// <summary>Gets whether <see cref="Drop"/> was called, so that nothing of it counts any more.</summary>
     internal bool IsDropped => _dropped;
 

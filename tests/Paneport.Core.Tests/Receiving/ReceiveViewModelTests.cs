@@ -135,6 +135,34 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Assert.Equal(ReceiveStep.Receiving, page.Step);
     }
 
+    // Its page was loaded again, or let the folder go.
+    [Fact]
+    public async Task ABrowserThatAsksAndSendsNothingForTwentySecondsIsOnlyConnected()
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        var answer = await computer.NextAsync(sent, await computer.ListAsync(sent), 100_000);
+        for (var time = 0; time < 10; time++)
+        {
+            Tick(TimeSpan.FromSeconds(2));
+            _ = await computer.StateAsync();
+        }
+
+        Assert.Equal((ReceiveStep.Receiving, null), (page.Step, page.SecondButton));
+        Tick();
+
+        Assert.Equal((ReceiveStep.Connected, ReceiveTexts.Connected), (page.Step, page.Text));
+        Assert.Equal(ReceiveTexts.Unfinished(false, "Orchard"), page.UnfinishedText);
+        Assert.Equal(ReceiveTexts.DeleteArrived, page.SecondButton!.Text);
+        Assert.Equal(ReceiveTexts.DeleteQuestion("Orchard", "100.0 KB"), page.DeleteQuestion);
+        Assert.Equal(string.Empty, page.LeaveQuestion);
+
+        _ = await computer.NextAsync(sent, answer, 100_000);
+        Tick();
+        Assert.Equal((ReceiveStep.Receiving, null), (page.Step, page.SecondButton));
+    }
+
     [Fact]
     public async Task TheTimeForTheRestFollowsTheSpeed()
     {
@@ -215,6 +243,10 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         Tick();
 
         Assert.Equal((ReceiveStep.FolderChanged, "Orchard"), (page.Step, page.Name));
+
+        // The player takes their time, and the browser's time to send begins with the answer.
+        Tick(TimeSpan.FromSeconds(30));
+        _ = await computer.StateAsync();
         Assert.Equal(ReceiveTexts.Differs(false, "100.0 KB", "100.0 KB"), page.Text);
         Assert.Equal(string.Empty, page.Note);
         Assert.Equal(
@@ -265,6 +297,43 @@ public sealed class ReceiveViewModelTests : IAsyncLifetime
         _ = await computer.StateAsync();
         Tick();
         Assert.Equal(ReceiveStep.Connected, page.Step);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFullPhoneOffersToDeleteWhatIsUnfinishedOnceNothingIsSent(bool another)
+    {
+        var sent = Orchard();
+        var page = Show();
+        var computer = await ConnectAsync();
+        _ = await computer.NextAsync(sent, await computer.ListAsync(sent), 100_000);
+        Workspace.FreeBytes = 0;
+        _ = await computer.StateAsync();
+        Tick();
+
+        // The browser holds its folder and waits for room.
+        Assert.Equal((ReceiveStep.NoRoom, null), (page.Step, page.SecondButton));
+
+        if (another)
+        {
+            var other = await computer.ListAsync(new Sent("Meadow", [Sent.File("game.exe", 5)]));
+            Assert.Equal("otherFolder", other.Error);
+            Tick();
+        }
+        else
+        {
+            Tick(TimeSpan.FromSeconds(20));
+            _ = await computer.StateAsync();
+            Tick();
+        }
+
+        Assert.Equal((ReceiveStep.NoRoom, ReceiveTexts.DeleteArrived), (page.Step, page.SecondButton!.Text));
+        Assert.Equal(ReceiveTexts.DeleteQuestion("Orchard", "100.0 KB"), page.DeleteQuestion);
+        Press(page.SecondButton);
+        _rig.Ui.RunUntil(() => page.Step == ReceiveStep.Connected, Token);
+
+        Workspace.AssertNothingLeft();
     }
 
     [Fact]

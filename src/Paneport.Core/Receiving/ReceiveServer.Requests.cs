@@ -154,6 +154,12 @@ internal sealed partial class ReceiveServer
             return RefuseAsync(listening, connection, head, ReceiveError.Foreign);
         }
 
+        // From its first request with the session on, no stranger takes a connection's place.
+        lock (_lock)
+        {
+            connection.HasSession |= _session.Is(secret);
+        }
+
         var method = MethodOf(head.Path);
         if (method is null || (head.Path != "/data" && head.Query.Length > 0))
         {
@@ -258,6 +264,8 @@ internal sealed partial class ReceiveServer
                 last = had > 0 && left == 0;
                 if (secret is not null)
                 {
+                    // Dropped for room before this answer, no browser would get the session.
+                    connection.HasSession = true;
                     Publish();
                     _log.Write(LogLevel.Information, LogSource, "A computer connected.");
                 }
@@ -329,8 +337,8 @@ internal sealed partial class ReceiveServer
 
         try
         {
-            _ = Hear(secret);
-            connection.Heard = () => _ = Hear(secret);
+            _ = Hear(secret, takes: true);
+            connection.Heard = () => _ = Hear(secret, takes: true);
             TransferReply reply;
             try
             {
@@ -393,8 +401,9 @@ internal sealed partial class ReceiveServer
         }
     }
 
-    // Bytes from the browser with the session. False for anyone else.
-    private bool Hear(string secret)
+    // Bytes from the browser with the session, which are those of a list or a part when it takes. False for anyone
+    // else.
+    private bool Hear(string secret, bool takes = false)
     {
         lock (_lock)
         {
@@ -404,6 +413,7 @@ internal sealed partial class ReceiveServer
             }
 
             _lastHeard = _time.GetTimestamp();
+            _lastTaken = takes ? _lastHeard : _lastTaken;
             Publish();
             return true;
         }

@@ -57,6 +57,7 @@ internal static class ReceivePage
             ["unfinished"] = ReceivePageTexts.Unfinished,
             ["unfinishedZip"] = ReceivePageTexts.UnfinishedZip,
             ["sending"] = ReceivePageTexts.Sending,
+            ["chooseOther"] = ReceivePageTexts.ChooseOther,
             ["answerOnPhone"] = ReceivePageTexts.AnswerOnPhone,
             ["kept"] = ReceivePageTexts.Kept,
             ["cutOff"] = ReceivePageTexts.CutOff,

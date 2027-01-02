@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2027-01-02T07:55Z |
+| Claude (Anthropic), for the Paneport project | 2027-01-02T09:47Z |
 
 Back to the [design index](README.md).
 
@@ -49,9 +49,9 @@ This is what the built parts do once the iPhone has its page (S8.5.29).
 | The page in the browser was closed | Asks for a new code in the app, types it, and chooses the same folder again |
 | The phone changed networks, so its address changed | Opens the new address, types the new code and chooses the folder again |
 
-**A folder that changed.** A file counts as the same when its path, size and time of change are the same. When a list would throw away bytes that have arrived, the phone asks first, with their amount. Until the answer nothing is deleted and nothing is received. A file that changes while it is sent stops the browser's page, which asks for the folder again.
+**A folder that changed.** A file counts as the same when its path, size and time of change are the same. When a list would throw away bytes that have arrived, the phone asks first, with their amount. Until the answer nothing is deleted and nothing is received. A file that changes while it is sent, or that the browser cannot read, stops the browser's page, which names the file and asks for the folder or the zip again.
 
-**Another folder** is refused while a transfer is unfinished. The browser's page names the unfinished one. The player finishes it or deletes it in the app. The app never deletes it by itself.
+**Another folder** is refused while a transfer is unfinished. The browser's page names the unfinished one. The player finishes it or deletes it in the app. The app never deletes it by itself. While the browser's page has a folder, sending or waiting, a button lets it go so that something else can be chosen.
 
 ## 3. The address, and what iOS allows
 
@@ -201,7 +201,7 @@ A request that was ended gets no answer: one that a newer list or part replaced,
 
 | Step | Refused as |
 |---|---|
-| 1. At the connection: the computer is near, and fewer than 8 connections are open | Closed without a word |
+| 1. At the connection: the computer is near, and there is a place for it (4.8) | Closed without a word |
 | 2. The head | 400, 408 or 431 |
 | 3. `Host` and `Origin` | `foreign` |
 | 4. A `GET` of anything but `/state`, `/code`, `/list` and `/data`: a file of the page, which needs no session | `noSuchPage` |
@@ -236,7 +236,7 @@ Connection: keep-alive | close
 
 | What | Limit |
 |---|---|
-| Connections at once | 8; a further one is closed at once |
+| Connections at once | 8. A further one takes the place of the oldest that has not shown the session, and is closed at once when all 8 have shown it |
 | Head of a request | 16 KiB |
 | First byte of a head | 10 s, and 60 s on a connection that has answered the session |
 | Head from its first byte | 10 s |
@@ -255,6 +255,8 @@ Plain HTML, CSS and JavaScript in `Receiving/Page/`, embedded in the assembly, w
 - **The code.** The field sends by itself at six digits. Full-width digits and pasted blanks are taken.
 - **The session.** The secret is kept in the tab's `sessionStorage`, so a page that is loaded again keeps it and no other tab gets it.
 - **One loop, one request at a time.** The next part is read while one is sent.
+- **Letting go.** "Choose something else" forgets the chosen folder and shows the choice again, with the line about the unfinished transfer. What has arrived stays on the phone. A request that is under way goes on to its end, so a list that was on its way can still be taken, as an unfinished transfer with nothing in it.
+- **A Mac's icon file.** A folder with a picture of its own holds a file named `Icon` with a carriage return. Windows refuses the name, so the page leaves exactly these files out of the list.
 
 | Request | The page gives up after |
 |---|---|
@@ -267,18 +269,18 @@ Plain HTML, CSS and JavaScript in `Receiving/Page/`, embedded in the assembly, w
 | No answer, or an `error` that it has no sentence for | Says that the phone is not reached, waits 2 s, asks `GET /state`, without an end |
 | `code` | Forgets the secret, keeps the chosen folder, asks for the code |
 | `busy` | Says so and asks every 2 s |
-| `choose` with no folder chosen | Shows the buttons, and the line about an unfinished transfer when there is a `name`. With `zip` the line says to choose the same zip again |
+| `choose` with no folder chosen | Shows the buttons, and the line about an unfinished transfer when there is a `name`. With `zip` the line says to choose the same zip again. While there is a `name` it asks every 2 s, and a sentence about the unfinished one goes once the phone no longer has it |
 | A chosen folder whose list has not been sent | `POST /list` |
 | `choose` after `asking` | The player said no: says that the phone kept what has arrived, and lets go of the folder |
 | `asking` with its number | "Answer on the phone", asks every 2 s |
-| `short` | Says how much, asks every 2 s and goes on when it is gone |
+| `short` | Says how much, asks every 2 s and goes on when it is gone. With no folder chosen, a sentence about why the last one was let go, such as that another one is unfinished, stays in its place. With no folder chosen and no `name` it says nothing of room |
 | `receiving` with its number | The next part from `at`. After the same `position` twice it waits 2 s first |
 | Another number, or `noList` | `POST /list` |
 | `receiving` with `at` = `total` | The phone's last step failed: waits 10 s and sends the list again |
 | `programRuns`, `failed` | Says so, waits 10 s, asks again |
 | A list refused for its content | Says so with the name at fault, and lets go of the folder |
 | `done` | "Done", and stops |
-| A chosen file cannot be read | "A file changed", and lets go of the folder. The phone keeps what it has |
+| A chosen file cannot be read, also one that changed or that another program holds | Names the file, and lets go of the folder. The phone keeps what it has |
 
 The browser asks before a page with a chosen folder is left.
 
@@ -386,7 +388,7 @@ The app cannot tell whether only it ended or the phone went down. When the phone
 - **Names and sizes** are checked for the list as a whole (4.2), and no file gets more bytes than its size in the list. No link arises, because only plain files and folders are made.
 - **Bounds** for what a stranger can ask of the phone (4.8). The log counts refusals and writes no line for each, so nobody can fill it.
 
-**What does not protect it.** There is **no encryption**. Others in an open Wi-Fi, and with some effort in one whose password they know, can read everything that is sent: names, files, the code and the session's secret. They can also change it, change the page on its way to the computer, or send files of their own in place of the player's, for example a changed program. That program would then run inside the app when the player starts it. Anyone in the network can also see that the phone listens, open the page, and disturb the receiving with many connections or with ten wrong codes. So the app advises against a public Wi-Fi. A certificate that browsers trust does not exist for an address in a home, and a certificate of our own would only bring a warning that teaches players to click it away.
+**What does not protect it.** There is **no encryption**. Others in an open Wi-Fi, and with some effort in one whose password they know, can read everything that is sent: names, files, the code and the session's secret. They can also change it, change the page on its way to the computer, or send files of their own in place of the player's, for example a changed program. That program would then run inside the app when the player starts it. Anyone in the network can also see that the phone listens, open the page, and disturb the receiving with many connections or with ten wrong codes. A connection that has shown the session is never closed for another, so strangers who only connect do not stop a transfer. What is left of that disturbance: one who opens connections faster than the player's browser sends its request on a new one can still close it before it has shown the session. The browser then tries again, a load of the page can come out incomplete, and a code has to be typed again. So the app advises against a public Wi-Fi. A certificate that browsers trust does not exist for an address in a home, and a certificate of our own would only bring a warning that teaches players to click it away.
 
 ## 8. The page in the app
 
@@ -394,7 +396,7 @@ The view model is built (`ReceiveViewModel`). The iPhone page that shows it is S
 
 **How it gets there.** The head makes one `FileReceiver`, which holds the one transfer and the one server, and puts it into `GameServices`. It calls `RecoverAsync` at the start. The page that adds a program (`ImportViewModel`) then offers to receive, shows a grey line about an unfinished transfer, and opens and closes the page. A folder that has arrived closes it and goes on as a folder that the player chose. The files are then only moved into the library, so a game needs its room once.
 
-**It looks.** The server and the transfer each publish one status object (`ReceiveServerStatus`, `TransferStatus`) and raise no events. The page reads both once a second, so a fast transfer never floods it. It listens only while it is shown, and closes the server inside the handler that says that the app went to the background, not later, because iOS suspends the app soon after. In front again it listens again. Leaving the page closes the server, makes a new code, which ends the session, and answers an open question with "no".
+**It looks.** The server and the transfer each publish one status object (`ReceiveServerStatus`, `TransferStatus`) and raise no events. The server's says when the browser was last heard, and when bytes of a list or a part last came. The page reads both once a second, so a fast transfer never floods it. It listens only while it is shown, and closes the server inside the handler that says that the app went to the background, not later, because iOS suspends the app soon after. In front again it listens again. Leaving the page closes the server, makes a new code, which ends the session, and answers an open question with "no".
 
 The first row that holds decides what is shown:
 
@@ -408,14 +410,16 @@ The first row that holds decides what is shown:
 | A zip is complete | `ZipArrived` | Yes | Its name. No button until S8.5.29 |
 | A folder is complete | `Receiving` | Yes | Everything has arrived. The sheet goes on once the browser was told, or after 5 s |
 | The transfer asks | `FolderChanged` | Yes | How much must be sent again; with too little room also how much is missing. "Send them again", "Not now" |
-| Too little room, and a computer is connected | `NoRoom` | Yes | How much to free |
+| Too little room, and a computer is connected | `NoRoom` | Yes | How much to free. With a transfer unfinished and nothing being sent, also "Delete what has arrived" |
 | A list of this session is taken, and the browser was not heard for over 10 s | `CutOff` | Yes | It comes back by itself. "New code" |
+| A list of this session is taken, and for over 20 s no bytes of a list or a part came, though the browser still asks | `Connected` | Yes | As in the row of `Connected`, with the unfinished line and its button. The browser's page was loaded again, let the folder go, or waits |
 | A list of this session is taken | `Receiving` | Yes | Name, bar, amounts and the time left |
 | A computer is connected | `Connected` | Yes | Choose the folder there. "New code" |
 | The address is another one than before, and no computer has typed the new code | `AddressChanged` | Yes | The new address and code |
 | Else | `Waiting` | Yes | The address and the code, that both need the same Wi-Fi and not a public one, and what to look at when the address does not open |
 
 - With an unfinished transfer, `Connected`, `AddressChanged` and `Waiting` also say which, and offer "Delete what has arrived", which is asked about first.
+- "Nothing is being sent" means that no list of this session is taken, or that no bytes of a list or a part have come for over 20 s. Those 20 s, like the 10 s of `CutOff`, begin again when the app comes back and when the phone stops waiting for room or for the player's answer.
 - Leaving while files arrive asks: stop receiving? What has arrived is kept.
 - `KeepAwake` keeps the screen on. The hold is given back after ten minutes in which the step, the server's state and the amount that has arrived did not change, and taken again at the next change. A browser that only asks does not count.
 - A write that fails for another reason than room has no step of its own: the page shows `Receiving` without progress, and the browser's page says that the phone could not store the files.
@@ -444,7 +448,7 @@ The tests are in `tests/Paneport.Core.Tests/Receiving/` and use `IPAddress.Loopb
 | Class | Checks |
 |---|---|
 | `HttpHeadTests` | Each kind of head that is taken, and each that is refused |
-| `ReceiveServerTests`, `ReceiveLimitsTests` | The routes, the order of the checks, the code and the session, the headers, each refusal of the transfer, the limits with a clock of the test's own, and closing and opening, against a fake transfer |
+| `ReceiveServerTests`, `ReceiveLimitsTests` | The routes, the order of the checks, the code and the session, the headers, each refusal of the transfer, the limits with a clock of the test's own, which connection makes room for another, and closing and opening, against a fake transfer |
 | `TransferListTests` | The rules of a list |
 | `TransferTests`, `TransferRecoveryTests` | The positions, the questions, the room and the end; a cut at every byte of a small transfer, and an end of the app at every change of the disk |
 | `ReceivePageTests` | The page loads nothing from another server, has no code outside its script and no word of its own, and every text is there in both languages |

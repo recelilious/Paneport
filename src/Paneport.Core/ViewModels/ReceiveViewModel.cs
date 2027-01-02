@@ -25,6 +25,10 @@ public sealed partial class ReceiveViewModel : PageViewModel
     // A browser that sends or waits is heard every few seconds.
     private static readonly TimeSpan s_silence = TimeSpan.FromSeconds(10);
 
+    // A browser that asks and has sent nothing for this long does not hold the folder any more, or
+    // it waits for the player.
+    private static readonly TimeSpan s_idle = TimeSpan.FromSeconds(20);
+
     // How long the browser may take to hear that all has arrived, before the page goes on without
     // that.
     private static readonly TimeSpan s_toldBound = TimeSpan.FromSeconds(5);
@@ -62,7 +66,11 @@ public sealed partial class ReceiveViewModel : PageViewModel
     private bool _moved;
 
     private bool _away;
-    private long _returned;
+
+    // Whether the transfer waits for room or for an answer. And from when the browser's silence
+    // counts at the earliest: the app came back, or that wait ended.
+    private bool _waits;
+    private long _resumed;
     private long? _doneSince;
 
     // The list whose bytes the speed counts, and how many it had at the last look.
@@ -247,7 +255,7 @@ public sealed partial class ReceiveViewModel : PageViewModel
         if (_away)
         {
             _away = false;
-            _returned = _options.Time.GetTimestamp();
+            _resumed = _options.Time.GetTimestamp();
         }
 
         Look();
@@ -366,6 +374,17 @@ public sealed partial class ReceiveViewModel : PageViewModel
         // A list of an earlier session is still awaited by the transfer, but nothing of it is under
         // way.
         var sends = connected && server.HasList && transfer.Step == TransferStep.Receiving;
+        var waits = transfer.Step == TransferStep.Asking || transfer.Short > 0;
+        if (_waits && !waits)
+        {
+            _resumed = _options.Time.GetTimestamp();
+        }
+
+        _waits = waits;
+
+        // The browser still asks, but it let the folder go, was loaded again or waits.
+        var stands = sends
+            && _options.Time.GetElapsedTime(Math.Max(server.LastTaken, _resumed)) > s_idle;
         var have = LibraryText.Size(transfer.Have);
         var total = LibraryText.Size(transfer.Total);
         var named = new View(ReceiveStep.Receiving, string.Empty)
@@ -393,15 +412,22 @@ public sealed partial class ReceiveViewModel : PageViewModel
 
         if (connected && transfer.Short > 0)
         {
-            return named with { Step = ReceiveStep.NoRoom, Text = room };
+            var full = named with { Step = ReceiveStep.NoRoom, Text = room };
+            return (sends && !stands) || transfer.Name is not { } unfinished
+                ? full
+                : full with
+                {
+                    Second = _delete,
+                    DeleteQuestion = ReceiveTexts.DeleteQuestion(unfinished, have),
+                };
         }
 
-        if (sends && _options.Time.GetElapsedTime(Math.Max(server.LastHeard, _returned)) > s_silence)
+        if (sends && _options.Time.GetElapsedTime(Math.Max(server.LastHeard, _resumed)) > s_silence)
         {
             return named with { Step = ReceiveStep.CutOff, Text = ReceiveTexts.CutOff, Main = _newCode };
         }
 
-        if (sends)
+        if (sends && !stands)
         {
             var left = TimeLeft(transfer);
             return named with

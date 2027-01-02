@@ -52,7 +52,7 @@ public sealed class SteamSettingsPageTests
 
         Assert.True(SteamPageKit.IsShown(page, "SignOutConfirmation"));
         Assert.Contains(
-            "Downloads stop. Installed games stay, but some of them start only while you are signed in. "
+            "Downloads stop. Installed games stay, but a game that needs Steam starts only while you are signed in. "
             + "You need to sign in again to install or update games.",
             ShellHarness.TextsIn(page));
         Assert.Empty(fakes.SteamLibrary.Calls);

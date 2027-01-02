@@ -710,6 +710,38 @@ public sealed class FileWrittenTests : IDisposable
         Assert.Equal(["2/steamapps/common/Other/slot.sav"], Files(written));
     }
 
+    // A build before the present layout put single files aside without the folder above them.
+    [Theory]
+    [InlineData("1/config.vdf", false)]
+    [InlineData("1/LoginUsers.vdf", false)]
+    [InlineData("1/data/config.vdf", true)]
+    [InlineData("1/settings.vdf", true)]
+    public async Task AFileOfTheClientThatLostItsFolderStays(string path, bool taken)
+    {
+        Install(Depot1().AddFile("data/pack.dat", 10));
+        Save(_workspace.Folders.KeptOf(App), path);
+
+        Assert.Equal(taken ? [path] : [], (await ListAsync()).SelectMany(Files));
+    }
+
+    [Fact]
+    public async Task APutAsideFolderThatCannotBeReadKeepsNothingOfTheTitlesOwnFolderBack()
+    {
+        Install(Depot1().AddFile("data/pack.dat", 10));
+        Save(_workspace.Game, "slot.sav");
+        var kept = _workspace.Folders.KeptOf(App);
+        Save(kept, "1/old.sav");
+        Save(kept, "2/shut/older.sav");
+        using var shut = DiskOfTheTest.Shut(At(kept, "2/shut"));
+
+        var listed = await ListAsync();
+
+        Assert.Equal([(false, false), (true, true)], listed.Select(written => (written.IsPutAside, written.IsUnknown)));
+        Assert.Equal(["slot.sav"], Files(listed[0]));
+        Assert.Empty(listed[1].Entries);
+        Assert.DoesNotContain(_workspace.Log.Lines, line => line.Message.Contains("shut", StringComparison.Ordinal));
+    }
+
     // A large file among others that were put aside may be data of another build; one by itself is the
     // player's.
     [Fact]

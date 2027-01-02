@@ -111,12 +111,25 @@ public sealed partial class FileManager
             }
 
             large = 0;
-            var aside = Walk(
-                kept,
-                (entry, relative, key) => isWrittenAside(kept, entry, relative, key),
-                cancellationToken,
-                laidOutAs: place.Root);
-            found.Add(nothing with { Folder = kept, Entries = aside, LargeFilesChanged = large, IsPutAside = true });
+            var aside = nothing with { Folder = kept, IsPutAside = true };
+            try
+            {
+                var taken = Walk(
+                    kept,
+                    (entry, relative, key) => isWrittenAside(kept, entry, relative, key),
+                    cancellationToken,
+                    laidOutAs: place.Root);
+                found.Add(aside with { Entries = taken, LargeFilesChanged = large });
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // What was found in the title's own folder is as good as without this one.
+                _options.Log.Write(
+                    LogLevel.Warning,
+                    LogSource,
+                    $"Looking at what was put aside failed with {exception.GetType().Name}.");
+                found.Add(aside with { IsUnknown = true });
+            }
         }
 
         return found;
@@ -331,6 +344,9 @@ public sealed partial class FileManager
         // The folders down to where the walk is, and how many of them the entries hold already.
         var above = new List<string>();
         var listed = 0;
+
+        // What the folders of laidOutAs hold, each read once: many folders of root are laid out after one.
+        var twins = new Dictionary<string, Twin>(StringComparer.Ordinal);
         visit(root, [], besideRenPy: false, way: [], twin: null);
         return entries;
 
@@ -338,16 +354,17 @@ public sealed partial class FileManager
         void visit(string folder, string[] keys, bool besideRenPy, string[] way, string? twin)
         {
             var found = DiskEntry.Read(folder);
-            var there = twin is not null && Directory.Exists(twin) ? DiskEntry.Read(twin) : [];
+            var there = twin is null ? null : twinAt(twin);
             if (way.Length == 0 && WrittenRules.IsValveClient(
-                [.. found.Concat(there).Where(entry => !entry.IsFolder).Select(entry => PlaceRules.Key(entry.Name))]))
+                [.. found.Where(entry => !entry.IsFolder).Select(entry => PlaceRules.Key(entry.Name)), .. there?.Files ?? []]))
             {
                 way = WrittenRules.WayToClientGames;
             }
 
             // It stands beside the folders of this one.
-            var holdsRenPy = found.Concat(there).Any(entry => entry.IsFolder && !rules.IsLink(entry)
-                && WrittenRules.IsRenPyFolder(PlaceRules.Key(entry.Name)));
+            var holdsRenPy = found.Any(entry => entry.IsFolder && !rules.IsLink(entry)
+                && WrittenRules.IsRenPyFolder(PlaceRules.Key(entry.Name)))
+                || there?.Folders.Keys.Any(WrittenRules.IsRenPyFolder) == true;
             foreach (var entry in found)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -373,10 +390,7 @@ public sealed partial class FileManager
                     above.Add(relative);
                     try
                     {
-                        var next = keys.Length == 0
-                            ? laidOutAs
-                            : there.FirstOrDefault(other => other.IsFolder && !rules.IsLink(other)
-                                && PlaceRules.Key(other.Name) == path[^1])?.FullPath;
+                        var next = keys.Length == 0 ? laidOutAs : there?.Folders.GetValueOrDefault(path[^1]);
                         visit(entry.FullPath, path, holdsRenPy, way.Length > 0 ? way[1..] : way, next);
                     }
                     catch (DirectoryNotFoundException) when (!Directory.Exists(entry.FullPath))
@@ -387,7 +401,8 @@ public sealed partial class FileManager
                     above.RemoveRange(depth, above.Count - depth);
                     listed = Math.Min(listed, depth);
                 }
-                else if (!WrittenRules.IsFileOut(path) && isTaken(entry, relative, string.Join('/', path)))
+                else if (!WrittenRules.IsFileOut(path, mayLackFolder: laidOutAs is not null && path.Length == 2)
+                    && isTaken(entry, relative, string.Join('/', path)))
                 {
                     for (; listed < above.Count; listed++)
                     {
@@ -397,6 +412,30 @@ public sealed partial class FileManager
                     entries.Add(new PrefixEntry(relative, PrefixEntryKind.File, Length: entry.Size));
                 }
             }
+        }
+
+        Twin twinAt(string folder)
+        {
+            if (!twins.TryGetValue(folder, out var twin))
+            {
+                twin = new Twin([], new Dictionary<string, string>(StringComparer.Ordinal));
+                foreach (var entry in Directory.Exists(folder) ? DiskEntry.Read(folder) : [])
+                {
+                    var key = PlaceRules.Key(entry.Name);
+                    if (!entry.IsFolder)
+                    {
+                        twin.Files.Add(key);
+                    }
+                    else if (!rules.IsLink(entry))
+                    {
+                        _ = twin.Folders.TryAdd(key, entry.FullPath);
+                    }
+                }
+
+                twins.Add(folder, twin);
+            }
+
+            return twin;
         }
 
         bool isTaken(DiskEntry entry, string relative, string key)
@@ -412,6 +451,9 @@ public sealed partial class FileManager
             }
         }
     }
+
+    // What a folder holds: the keys of its files, and the paths of its folders by their keys, without links.
+    private sealed record Twin(List<string> Files, Dictionary<string, string> Folders);
 
     // Whether a file begins with "MZ", as every Windows program does, under whatever name. A running game
     // may have it open to write.

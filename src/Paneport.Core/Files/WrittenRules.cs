@@ -59,14 +59,15 @@ internal static class WrittenRules
         s_folders.Any(names => EndsWith(path, path.Count, names))
         || (besideRenPy && EndsWith(path, path.Count, s_renPyCache));
 
-    // Whether a file with this path stays out. The folders above it are asked about on their own.
-    internal static bool IsFileOut(IReadOnlyList<string> path)
+    // Whether a file with this path stays out. The folders above it are asked about on their own. One that may
+    // have lost the folder above it stays out by its name alone where Valve's client keeps it in a folder.
+    internal static bool IsFileOut(IReadOnlyList<string> path, bool mayLackFolder = false)
     {
         var name = path[^1];
         return s_names.Contains(name)
             || s_endings.Any(ending => name.EndsWith(ending, StringComparison.Ordinal))
             || ValveCacheTable.Entries.Any(entry => entry.NameMatches(name)
-                && (entry.Folder.Length == 0 || EndsWith(path, path.Count - 1, Keys(entry.Folder))));
+                && (entry.Folder.Length == 0 || mayLackFolder || EndsWith(path, path.Count - 1, Keys(entry.Folder))));
     }
 
     private static string[] Keys(string path) => [.. path.Split('/').Select(PlaceRules.Key)];

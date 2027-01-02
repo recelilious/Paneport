@@ -9,10 +9,12 @@ using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
+using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Shelf;
@@ -132,6 +134,30 @@ public sealed partial class SteamTitlePageTests
             await page.SwitchCommand.ExecuteAsync(false);
             Assert.Equal((false, false, LaunchTexts.NotInSteamLibrary), (page.HasSection, await ChosenAsync(), page.Line));
         }
+    }
+
+    // After a sign-out an installed game that was started without Steam asks for a sign-in, and the
+    // question before the sign-out says so.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AfterASignOutAGameStartedWithoutSteamAsksForASignInAsTheQuestionSaid(bool chinese)
+    {
+        await TriableAsync(chosen: true);
+        _fixture.SignedIn();
+        var before = await OpenAsync();
+        Assert.Equal((TitleAction.Start, true), (before.Action, before.CanAct));
+
+        // What a sign-out leaves: nobody signed in, and the installed title without its place in the list.
+        _fixture.Steam.SignInState = SteamSignInState.SignedOut;
+        _fixture.Steam.Status = new SteamSessionStatus(
+            SteamSessionState.SignedOut, SignInSaved: false, SteamTransport.None, Problem: null);
+        _fixture.Library.Publish(SteamSamples.State([NotInTheList]));
+        var after = await OpenAsync();
+        Assert.Equal((TitleAction.SignIn, TitlePageTexts.SignInToTry), (after.Action, after.Line));
+
+        using var language = chinese ? EnglishTexts.Chinese() : null;
+        Assert.Contains(chinese ? "启动" : "start", SettingsTexts.SignOutQuestion, StringComparison.Ordinal);
     }
 
     // The choice is off.

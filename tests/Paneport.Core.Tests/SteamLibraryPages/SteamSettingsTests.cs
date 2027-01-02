@@ -57,7 +57,10 @@ public sealed class SteamSettingsTests
         page.AskSignOutCommand.Execute(null);
 
         Assert.True(page.ConfirmsSignOut);
-        Assert.Equal("Downloads stop. Installed games stay. You need to sign in again to install or update games.", page.SignOutQuestion);
+        Assert.Equal(
+            "Downloads stop. Installed games stay, but some of them start only while you are signed in. "
+            + "You need to sign in again to install or update games.",
+            page.SignOutQuestion);
         Assert.Empty(fixture.Fakes.SteamLibrary.Calls);
 
         await page.SignOutCommand.ExecuteAsync(null);

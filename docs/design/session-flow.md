@@ -155,8 +155,8 @@ Once the session has ended, whether the game quit, exited or crashed, a prompt c
 **An added game that ends at once** (S8.6.6). When the start of an added program failed, or the program ended soon, and no exact cause of section 3 is known, the page adds below what it says of the end, a crash included, what may be wrong (`GameSessionController.MayBeIncompleteNote`):
 
 - for a program that carries Steam's copy protection, "The game's copy protection may have stopped it.";
-- else, when a captured line named a library as not found, "A file may be missing: NAME. The game's files may be incomplete; you can add it again from a complete copy.";
-- else "The game's files may be incomplete. You can add it again from a complete copy.".
+- else, when a captured line named a library as not found, "A file may be missing: NAME. The game's files may be incomplete; if you have a complete copy, remove this game and add that copy.";
+- else "The game's files may be incomplete. If you have a complete copy, remove this game and add that copy.".
 
 Where the folder holds more than one program, "You can also choose another program on the game's page." follows. There is no note when the player quit, when the host ended the session with a status of its own, when the program ended with 0 and a picture of it was seen, nor for the check program or a Steam game. Where the presents cannot be read, an end with 0 counts as one with a picture. A line that names a library after the end changes the note, and an exact cause that is found then takes it away.
 

@@ -1180,8 +1180,21 @@ static void generate_for_blocks(struct refusals *refusals) {
     pp_quads_release_texture(&texture);
 }
 
-// Windows does not promise this texture on every device, so what happens is only printed.
-// GenerateMips of it removes Microsoft's software device, so that one leaves it out.
+// Whether the device promises GenerateMips for the format.
+static void expect_generation(struct refusals *refusals, const char *part, DXGI_FORMAT format,
+                              bool wanted) {
+    UINT support = 0U;
+    if (succeeded(refusals, "ID3D11Device::CheckFormatSupport",
+                  ID3D11Device_CheckFormatSupport(refusals->gpu.device, format, &support))) {
+        expect_number(refusals, part,
+                      (support & (UINT)D3D11_FORMAT_SUPPORT_MIP_AUTOGEN) != 0U ? 1U : 0U,
+                      wanted ? 1U : 0U);
+    }
+}
+
+// Windows does not promise this texture on every device, so the program only prints what happens;
+// the expected output of the harness says what the DXMT fork does. GenerateMips of it removes
+// Microsoft's software device, so that one leaves it out.
 static void generate_for_integers(struct refusals *refusals) {
     static uint32_t words[3][MIPPED_SIDE * MIPPED_SIDE];
     D3D11_SUBRESOURCE_DATA data[3];
@@ -1222,6 +1235,9 @@ static void generate_for_integers(struct refusals *refusals) {
 static void mips_without_flag(struct refusals *refusals) {
     generate_for_colors(refusals);
     generate_for_blocks(refusals);
+    expect_generation(refusals, "mip generation of R8G8B8A8_UNORM", RGBA, true);
+    expect_generation(refusals, "mip generation of R8G8B8A8_UINT", DXGI_FORMAT_R8G8B8A8_UINT,
+                      false);
     generate_for_integers(refusals);
 }
 

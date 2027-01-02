@@ -1854,7 +1854,7 @@ show_case_details() {
                 engine_addresses | constant_rows) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 compile | compile_*) sed -n -E '/ (us|KiB|bytes)$/s/^compile: /    compile: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 d3d11_load* | x86_d3d11_load*) sed -n -E '/ (us|ms)$/s/^load: /    load: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
-                d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | d3d11_rules* | x86_d3d11_rules* | d3dx_textures* | x86_d3dx_textures* | d3d11_layers_pass | d3d10_* | x86_d3d10_* | direct2d* | x86_direct2d* | swap_chains* | dxgi_calls* | x86_dxgi_calls*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
+                d3d11_draws* | x86_d3d11_draws* | d3d11_scenes* | d3d11_compute* | d3d11_stages* | x86_d3d11_stages* | d3d11_rules* | x86_d3d11_rules* | d3d11_refusals | x86_d3d11_refusals | d3dx_textures* | x86_d3dx_textures* | d3d11_layers_pass | d3d10_* | x86_d3d10_* | direct2d* | x86_direct2d* | swap_chains* | dxgi_calls* | x86_dxgi_calls*) sed -n 's/^info: /    info: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
                 region_* | x86_region_*) sed -n 's/^region: /    region: /p' "$logs/$name/stdout.txt" 2> /dev/null || true ;;
             esac
             ;;

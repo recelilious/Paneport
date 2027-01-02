@@ -304,7 +304,7 @@ What Wine and DXMT write by themselves was looked up in two ways on 2027-01-01. 
 **Limits.**
 
 - Progress that a game keeps in a branch of the table, such as a value below `Software\Microsoft\Windows`, stays in the app.
-- A file in `C:\windows` that a program changed goes back to the template's when an update of the app brings a new template, as before. Only an export from before it has the change.
+- An `.ini` file directly in `C:\windows` stays as the prefix has it ([runtime-ios.md](runtime-ios.md) section 7). Any other file there that a program changed and that the template brings goes back to the template's when an update of the app brings a new template. Only an export from before it has the change.
 - Nothing puts an export back. On a computer a double click on `registry.reg` adds its entries to the registry of that computer and replaces values that are there, also an installation path that the same game wrote. The part below `HKEY_LOCAL_MACHINE` needs an administrator.
 - Of sign-ins only those of Valve's client stay in the app. What another launcher keeps in the user folder, the registry or `ProgramData` comes along, and the settings say so. The table has no list of launchers.
 - Programs that are no games write to the registry and to these folders too, and that comes along.

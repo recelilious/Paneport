@@ -206,6 +206,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_layout_suite")]
     internal static partial int TestJitLayoutSuite(uint probe, byte* text, uint textSize);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_vulkan_probe", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int TestVulkanProbe(string library, string? messages, uint row, uint flags, byte* text, uint textSize);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_self_test")]
     internal static partial int TestJitSelfTest(uint* outcome, long* detail, uint* regions);
 

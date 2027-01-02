@@ -189,6 +189,15 @@ internal static partial class CompositionRoot
             TimeProvider.System,
             log));
 
+        // One probe for the life of the app, so that a second page finds a run that is still going.
+        var vulkanProbe = new VulkanProbe(
+            context.CachesFolder,
+            NSBundle.MainBundle.BundlePath,
+            services.Diagnostics.Build.Commit,
+            services.Diagnostics.Device,
+            redactor,
+            new DeviceFileShare(screen).ShareAsync);
+
         developerPage = navigator =>
         {
             lateNavigator.Pages = navigator;
@@ -271,6 +280,10 @@ internal static partial class CompositionRoot
                         "Overlay gate",
                         "Shows a moving test pattern with an Avalonia overlay over it, for the blend, touch and frame-rate checks of L2 steps 3 to 10.",
                         () => new OverlayGateViewModel(services.Diagnostics, redactor, log)),
+                    new DeveloperEntry(
+                        "Vulkan probe",
+                        "Checks off screen whether the KosmicKrisp driver runs on this phone, and gives a verdict. Not yet verified on device.",
+                        () => vulkanProbe.CreatePage(log)),
                 ],
                 log,
                 () => ReadBuildAndDevice(services, redactor, log));

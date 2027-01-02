@@ -1,6 +1,7 @@
 {
   "version": 1,
   "note": "What a built app must hold (C-0009 section 4), read by tools/CheckBundle.cs. An entry with \"required\": false is checked when the app holds it and not missed when it does not; the stage that brings its piece sets it to true. tools/README.md describes every key.",
+  "testFlavorFrameworks": ["kosmickrisp.framework", "kosmickrisp_fast.framework"],
   "frameworks": [
     {
       "name": "paneport_host.framework",

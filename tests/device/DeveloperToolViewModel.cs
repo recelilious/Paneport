@@ -32,6 +32,9 @@ internal sealed partial class DeveloperToolViewModel : PageViewModel
     [ObservableProperty]
     public partial string Result { get; private set; }
 
+    // For an action that takes minutes and has something to show on the way. Called on the UI thread.
+    public void ShowProgress(string text) => Result = text;
+
     [RelayCommand]
     private async Task RunAsync(DeveloperAction? action, CancellationToken cancellationToken)
     {

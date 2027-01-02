@@ -40,6 +40,7 @@
 #include "thread_role.h"
 #include "tier/tier.h"
 #include "tier/tier_canary.h"
+#include "vulkan/vulkan_probe.h"
 #include "wine_session.h"
 
 #define PP_MEMBER(type, member)                                                                    \
@@ -760,5 +761,22 @@ PP_EXPORT pp_status_t pp_test_steam_token_is_zeroed(uint8_t *zeroed) {
                             "pp_test_steam_token_is_zeroed needs an output.");
     }
     *zeroed = pp_steam_token_storage_is_zero() ? 1U : 0U;
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_vulkan_probe(const char *library, const char *messages, uint32_t row,
+                                           uint32_t flags, char *text, uint32_t text_size) {
+    pp_error_clear();
+    const int result =
+        text_size < 64U ? PP_PROBE_INVALID
+                        : pp_vulkan_probe(library, messages, row, flags, text, (size_t)text_size);
+    if (result == PP_PROBE_BUSY) {
+        return pp_error_set(PP_E_BUSY, "pp_test_vulkan_probe runs one row at a time.");
+    }
+    if (result != PP_PROBE_DONE) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_test_vulkan_probe needs a row, a text of at least 64 bytes and, "
+                            "from K0 on, a library.");
+    }
     return PP_OK;
 }

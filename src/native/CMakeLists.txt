@@ -132,6 +132,39 @@ set(PANEPORT_HOST_TEST_SOURCES
     host/signals/signal_ownership.c host/signals/signal_ports.c host/test_exports.c
     host/tier/tier_canary.c)
 
+# The Vulkan probe of the device test flavor (host/vulkan/vulkan_probe.h): its rows of Metal alone
+# are in every test build. Its Vulkan rows need the headers and the shaders that the driver's build
+# makes, and are left out without them, so that no other build needs anything of Mesa.
+set(PANEPORT_VULKAN_INCLUDE "" CACHE PATH
+    "The Vulkan headers and vulkan_probe_shaders.h; empty to look at build/kosmickrisp/include.")
+if(PANEPORT_TEST_BUILD)
+    set(PANEPORT_VULKAN_PROBE_SOURCES host/vulkan/vulkan_probe.c host/vulkan/vulkan_probe_metal.m)
+    set_source_files_properties(host/vulkan/vulkan_probe_metal.m
+        PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set(vulkan_include "${PANEPORT_VULKAN_INCLUDE}")
+    if(NOT vulkan_include)
+        if(DEFINED ENV{PANEPORT_BUILD_DIR})
+            set(vulkan_include "$ENV{PANEPORT_BUILD_DIR}/kosmickrisp/include")
+        else()
+            set(vulkan_include "${PANEPORT_REPOSITORY_ROOT}/build/kosmickrisp/include")
+        endif()
+    endif()
+    # The iOS simulator has no build of the driver.
+    if(NOT CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator"
+       AND EXISTS "${vulkan_include}/vulkan/vulkan_core.h"
+       AND EXISTS "${vulkan_include}/vulkan_probe_shaders.h")
+        set(vulkan_sources host/vulkan/vulkan_probe_memory.c host/vulkan/vulkan_probe_objects.c
+            host/vulkan/vulkan_probe_render.c host/vulkan/vulkan_probe_vk.c)
+        list(APPEND PANEPORT_VULKAN_PROBE_SOURCES ${vulkan_sources})
+        # -isystem, so that the project's warnings apply to our own code alone.
+        set_source_files_properties(${vulkan_sources}
+            PROPERTIES COMPILE_OPTIONS "-isystem${vulkan_include}")
+        set_property(SOURCE host/vulkan/vulkan_probe.c ${vulkan_sources}
+            APPEND PROPERTY COMPILE_DEFINITIONS PANEPORT_VULKAN_PROBE=1)
+    endif()
+    list(APPEND PANEPORT_HOST_TEST_SOURCES ${PANEPORT_VULKAN_PROBE_SOURCES})
+endif()
+
 find_package(Threads REQUIRED)
 
 # The Wine fork's entry header, include/wine/paneport.h: declarations only, under the fork's
@@ -224,6 +257,15 @@ else()
     message(FATAL_ERROR "PANEPORT_HOST_FORM must be framework, shared or static, not ${PANEPORT_HOST_FORM}.")
 endif()
 
+if(PANEPORT_TEST_BUILD)
+    get_target_property(host_type paneport_host TYPE)
+    if(host_type STREQUAL "STATIC_LIBRARY")
+        target_link_libraries(paneport_host PUBLIC "-framework Metal")
+    else()
+        target_link_libraries(paneport_host PRIVATE "-framework Metal")
+    endif()
+endif()
+
 if(PANEPORT_TESTS)
     if(NOT PANEPORT_HOST_FORM STREQUAL "static" OR NOT PANEPORT_TEST_BUILD)
         message(FATAL_ERROR "The tests need PANEPORT_HOST_FORM=static and PANEPORT_TEST_BUILD=ON.")
@@ -254,6 +296,7 @@ if(PANEPORT_TESTS)
     target_compile_definitions(paneport_host_capturing PUBLIC PANEPORT_TEST_BUILD=1
                                PRIVATE PANEPORT_STDERR_CAPTURE=1)
     target_link_libraries(paneport_host_capturing PUBLIC Threads::Threads "-framework Foundation")
+    target_link_libraries(paneport_host_capturing PUBLIC "-framework Metal")
 
     enable_testing()
     add_subdirectory("${PANEPORT_REPOSITORY_ROOT}/tests/native" "${CMAKE_BINARY_DIR}/tests")

@@ -93,4 +93,29 @@ SPDX-License-Identifier: MIT
           Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And !Exists('$(PaneportTestProgramsDir)/SHA256SUMS')">
     <Error Text="The device test flavor bundles the Win32 test programs, and $(PaneportTestProgramsDir) holds none. Run eng/mac/build-win32-tests.sh x86_64, the same with i686, and eng/mac/stage-test-programs.sh first." />
   </Target>
+
+  <!--
+  KosmicKrisp, the Vulkan driver that the Vulkan probe page opens, with asserts and without them.
+  eng/mac/build-kosmickrisp.sh builds both frameworks. Like the Wine runtime they are bundle resources:
+  the app loads them with dlopen and links neither, and eng/mac/sign-adhoc.sh signs them with the others.
+  Only this flavor bundles them; tools/CheckBundle.cs fails a main app that holds either. Outside CI the
+  flavor builds without them, and the probe then says that the library did not load; in CI the build
+  fails without them. The simulator build never holds them.
+  -->
+  <PropertyGroup>
+    <PaneportKosmicKrispDir Condition="'$(PaneportKosmicKrispDir)' == '' And '$(PANEPORT_BUILD_DIR)' != ''">$(PANEPORT_BUILD_DIR)/kosmickrisp/ios</PaneportKosmicKrispDir>
+    <PaneportKosmicKrispDir Condition="'$(PaneportKosmicKrispDir)' == ''">$(MSBuildThisFileDirectory)../../build/kosmickrisp/ios</PaneportKosmicKrispDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PaneportSimulator)' != 'true' And Exists('$(PaneportKosmicKrispDir)/kosmickrisp.framework') And Exists('$(PaneportKosmicKrispDir)/kosmickrisp_fast.framework')">
+    <BundleResource Include="$(PaneportKosmicKrispDir)/kosmickrisp.framework/**"
+                    Link="Frameworks/kosmickrisp.framework/%(RecursiveDir)%(Filename)%(Extension)" />
+    <BundleResource Include="$(PaneportKosmicKrispDir)/kosmickrisp_fast.framework/**"
+                    Link="Frameworks/kosmickrisp_fast.framework/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="PaneportRequireKosmicKrisp" BeforeTargets="BeforeBuild"
+          Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And (!Exists('$(PaneportKosmicKrispDir)/kosmickrisp.framework/kosmickrisp') Or !Exists('$(PaneportKosmicKrispDir)/kosmickrisp_fast.framework/kosmickrisp_fast'))">
+    <Error Text="The device test flavor bundles KosmicKrisp, and $(PaneportKosmicKrispDir) lacks a framework. Run eng/mac/build-kosmickrisp.sh first." />
+  </Target>
 </Project>

@@ -17,7 +17,7 @@ internal interface ITransfer
     TransferStatus Look();
 
     /// <summary>Takes the list of everything that the computer wants to send, and checks it as a whole.</summary>
-    /// <param name="json">The list in UTF-8 (docs/design/receiving.md section 4). It is not kept after the call.</param>
+    /// <param name="json">The list in UTF-8 (docs/design/receiving.md section 4). It is not kept.</param>
     /// <param name="cancellationToken">Ends the work. What is on the disk then still fits a list that is there.</param>
     /// <returns>
     /// The status, or why the list is refused. A list that would throw away what has arrived is no refusal: the step is
@@ -44,7 +44,7 @@ internal interface IPartBytes
     /// <param name="cancellationToken">Gives the wait up.</param>
     /// <returns>At least one byte. They may be read until the next call.</returns>
     /// <exception cref="OperationCanceledException">
-    /// The wait was given up, the connection ended, or nothing came for too long. All three end the part in the same way.
+    /// The wait was given up, the connection ended, or nothing came for too long. All three end the part alike.
     /// </exception>
     ValueTask<ReadOnlyMemory<byte>> ReadAsync(CancellationToken cancellationToken);
 }
@@ -114,7 +114,9 @@ internal sealed record TransferStatus
     /// <summary>Gets where it stands.</summary>
     public TransferStep Step { get; init; }
 
-    /// <summary>Gets the number of the list that is asked about or taken, from 1 in each run of the app; 0 without one.</summary>
+    /// <summary>
+    /// Gets the number of the list that is asked about or taken, from 1 in each run of the app; 0 without one.
+    /// </summary>
     public int List { get; init; }
 
     /// <summary>Gets the name of the folder or the zip, or null when there is nothing.</summary>

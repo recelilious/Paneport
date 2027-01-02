@@ -16,8 +16,6 @@ namespace Paneport.DeviceTest.NativePages;
 // player on the phone and by a computer's browser. The address is the Mac's own loopback.
 internal sealed partial class NativePageWalk
 {
-    private SamplePhone Phone => (SamplePhone)services.Host;
-
     public async Task RunReceivingAsync()
     {
         var folder = SampleLoad.Game(SampleTitles.Received);
@@ -191,7 +189,8 @@ internal sealed partial class NativePageWalk
         var code = model.Code.Length == 6 ? $"{model.Code[..3]} {model.Code[3..]}" : model.Code;
         string[] wanted =
         [
-            model.Text, model.Note, model.Address, code, model.UnfinishedText, model.Name, model.ProgressText, model.Help,
+            model.Text, model.Note, model.Address, code, model.Help, model.UnfinishedText, model.Name,
+            model.ProgressText,
         ];
         return OverTheList<ReceiveController>() is not { View: { } view } ? "the page is not there"
             : TextsDiffer(view, wanted)

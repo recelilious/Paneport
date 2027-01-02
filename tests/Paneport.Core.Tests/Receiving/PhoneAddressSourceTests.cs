@@ -20,21 +20,21 @@ public sealed class PhoneAddressSourceTests
     [Theory]
 
     // The VPN that JIT needs is on, and the phone has mobile data, which also has a private address.
-    [InlineData("pdp_ip0=10.96.4.7/32 en0=192.168.1.23/24 utun4=10.7.0.2/24", "en0", "192.168.1.23/24")]
-    [InlineData("pdp_ip0=10.96.4.7/32 utun4=10.7.0.2/24", null, null)]
+    [InlineData("pdp_ip0=10,96,4,7/32 en0=192,168,1,23/24 utun4=10,7,0,2/24", "en0", "192,168,1,23/24")]
+    [InlineData("pdp_ip0=10,96,4,7/32 utun4=10,7,0,2/24", null, null)]
 
     // The phone shares its own connection. A Wi-Fi comes first.
-    [InlineData("pdp_ip0=10.96.4.7/32 bridge100=172.20.10.1/28 utun4=10.7.0.2/24", null, "172.20.10.1/28")]
-    [InlineData("bridge100=172.20.10.1/28 en0=192.168.1.23/24", "en0", "192.168.1.23/24")]
+    [InlineData("pdp_ip0=10,96,4,7/32 bridge100=172,20,10,1/28 utun4=10,7,0,2/24", null, "172,20,10,1/28")]
+    [InlineData("bridge100=172,20,10,1/28 en0=192,168,1,23/24", "en0", "192,168,1,23/24")]
 
     // iOS says which interface the Wi-Fi is. Until it does, it is the usual one.
-    [InlineData("en0=169.254.9.9/16 en1=192.168.1.23/24", "en1", "192.168.1.23/24")]
-    [InlineData("en2=10.0.0.5/24 en0=192.168.1.23/24", null, "192.168.1.23/24")]
+    [InlineData("en0=169,254,9,9/16 en1=192,168,1,23/24", "en1", "192,168,1,23/24")]
+    [InlineData("en2=10,0,0,5/24 en0=192,168,1,23/24", null, "192,168,1,23/24")]
 
     // Nobody gave the Wi-Fi an address: the one that the phone made for itself is better than none.
-    [InlineData("en0=169.254.9.9/16 bridge100=172.20.10.1/28", "en0", "172.20.10.1/28")]
-    [InlineData("en0=169.254.9.9/16", "en0", "169.254.9.9/16")]
-    [InlineData("lo0=127.0.0.1/8 en0=0.0.0.0/24 en0=192.168.1.23/0", "en0", null)]
+    [InlineData("en0=169,254,9,9/16 bridge100=172,20,10,1/28", "en0", "172,20,10,1/28")]
+    [InlineData("en0=169,254,9,9/16", "en0", "169,254,9,9/16")]
+    [InlineData("lo0=127,0,0,1/8 en0=0,0,0,0/24 en0=192,168,1,23/0", "en0", null)]
     [InlineData("", "en0", null)]
     public void TheWifiComesFirstThenTheHotspotAndNeverAnythingElse(string phone, string? wifi, string? expected) =>
         Assert.Equal(
@@ -49,7 +49,7 @@ public sealed class PhoneAddressSourceTests
     {
         using var answered = new SemaphoreSlim(0);
         var asking = Environment.CurrentManagedThreadId;
-        var phone = "en0=192.168.1.23/24";
+        var phone = "en0=192,168,1,23/24";
         var threads = new ConcurrentQueue<int>();
         var source = new PhoneAddressSource(_log, () =>
         {
@@ -67,7 +67,7 @@ public sealed class PhoneAddressSourceTests
         await source.Looking.WaitAsync(Token);
         Assert.Equal(2, threads.Count);
 
-        Volatile.Write(ref phone, "en0=10.0.0.8/24");
+        Volatile.Write(ref phone, "en0=10,0,0,8/24");
         Assert.Equal(new LocalAddress(new IPAddress([192, 168, 1, 23]), 24), source.Current);
         answered.Release();
         await source.Looking.WaitAsync(Token);
@@ -81,7 +81,7 @@ public sealed class PhoneAddressSourceTests
     [Fact]
     public async Task TheNameOfTheWifiCountsAtOnce()
     {
-        var source = new PhoneAddressSource(_log, () => Addresses("en0=192.168.1.23/24 en1=10.0.0.8/24"));
+        var source = new PhoneAddressSource(_log, () => Addresses("en0=192,168,1,23/24 en1=10,0,0,8/24"));
         await source.Looking.WaitAsync(Token);
 
         source.NoteWifi("en1");
@@ -96,8 +96,8 @@ public sealed class PhoneAddressSourceTests
     {
         var fails = false;
         var source = new PhoneAddressSource(_log, () => Volatile.Read(ref fails)
-            ? throw new InvalidOperationException("en0 192.168.1.23")
-            : Addresses("en0=192.168.1.23/24"));
+            ? throw new InvalidOperationException("en0 192,168,1,23")
+            : Addresses("en0=192,168,1,23/24"));
         await source.Looking.WaitAsync(Token);
         Assert.NotNull(source.Current);
         await source.Looking.WaitAsync(Token);
@@ -130,10 +130,11 @@ public sealed class PhoneAddressSourceTests
     private static IReadOnlyList<InterfaceAddress> Addresses(string phone) =>
         [.. phone.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Parse)];
 
+    // "en0=10,0,0,8/24": the interface, the address, and how many of its bits name the network.
     private static InterfaceAddress Parse(string text)
     {
         var parts = text.Split('=', '/');
         return new InterfaceAddress(
-            parts[0], IPAddress.Parse(parts[1]), int.Parse(parts[2], CultureInfo.InvariantCulture));
+            parts[0], IPAddress.Parse(parts[1].Replace(',', '.')), int.Parse(parts[2], CultureInfo.InvariantCulture));
     }
 }

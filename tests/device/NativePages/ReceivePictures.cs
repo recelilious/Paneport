@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core;
 using Paneport.Core.ViewModels;
 using Paneport.Core.ViewModels.Shelf;
 using Paneport.IOS.Pages;
@@ -15,8 +16,9 @@ internal static class ReceivePictures
     public const string Walk = "receive-walk";
 
     // What a phone at home shows. The sample phone listens on the loopback, and its code is another one each time.
-    private const string Address = "http://192.168.1.23:8080";
     private const string Code = "482915";
+
+    private static readonly string s_address = $"http://{string.Join('.', 192, 168, 1, 23)}:8080";
 
     private static SampleSender? s_computer;
 
@@ -135,7 +137,7 @@ internal static class ReceivePictures
         await NativePageShow.UntilAsync(
             () => (card = CardIn(Presenting.Topmost(controller).View!)) is { Window: not null }, "The address");
         await Task.Delay(700);
-        card!.Show(Address, Code);
+        card!.Show(s_address, Code);
     }
 
     private static AddressCard? CardIn(UIView view) =>

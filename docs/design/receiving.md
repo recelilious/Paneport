@@ -2,13 +2,13 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2027-01-02T09:47Z |
+| Claude (Anthropic), for the Paneport project | 2027-01-02T11:28Z |
 
 Back to the [design index](README.md).
 
-This document describes stage S8.5.28 (see the [L8 brief](stages/L8-dock-alpha.md)): while one page of the app is open, a browser on a computer in the same local network sends a game's folder or a zip to the phone. Nothing is installed on the computer. The files go into `Documents/Import/`, and the import goes on as it does for any folder there ([session-flow.md](session-flow.md) section 2). It applies the rules "Receiving from a computer" of C-0004 section 4 and the row for the browser's page of C-0010 section 1. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+This document describes the stages S8.5.28 and S8.5.29 (see the [L8 brief](stages/L8-dock-alpha.md)): while one page of the app is open, a browser on a computer in the same local network sends a game's folder or a zip to the phone. Nothing is installed on the computer. The files go into `Documents/Import/`, and the import goes on as it does for any folder there ([session-flow.md](session-flow.md) section 2). It applies the rules "Receiving from a computer" of C-0004 section 4 and the row for the browser's page of C-0010 section 1. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
-**State.** `Paneport.Core` holds the server, the transfer on the disk, the browser's page, the view model of the app's page and the hook in the page that adds a program. The iPhone has no page for it yet: that page, the phone's address and the button that unpacks a zip are stage S8.5.29. No head of the app creates a `FileReceiver`, so no player can use this yet, and nothing here has run on a phone.
+**State.** All of it is built. `Paneport.Core` holds the server, the transfer on the disk, the browser's page, the choice of the phone's address and the view models of the app's two pages (S8.5.28, S8.5.29). The iPhone head holds these pages and what iOS has to tell them. It has run in the iOS simulator, against a sender of our own on the same Mac. Nothing here has run on a phone, and section 12 says what that leaves open.
 
 Facts that come from outside this repository are marked **(read)** in the sources of section 13, **(measured)** on the workstation for the design, or **(believed)**.
 
@@ -31,13 +31,11 @@ For a very large game a cable is steadier, and a player who already has a share 
 
 ## 2. What the player does
 
-This is what the built parts do once the iPhone has its page (S8.5.29).
-
-1. Opens the page for receiving in the app, from the sheet that adds a program. It shows an address and a code of six digits.
+1. Taps "Receive from a computer" in the sheet that adds a program. The page shows an address and a code of six digits.
 2. Opens the address in a browser on the computer and types the code.
 3. Chooses the game's folder or a zip there, or drops one onto the page. A browser may ask whether to upload the folder (believed).
 4. Waits. The app stays on its page with the screen on, and the computer stays awake.
-5. When everything has arrived, the app goes on to the page that adds a program. A zip arrives as one file in `Documents/Import/`.
+5. When everything has arrived, the sheet goes on by itself. A folder becomes the program to add. A zip gets a page of its own first, with one button: it is unpacked beside itself in `Documents/Import/` and then deleted, and the sheet goes on with the folder.
 
 **After a cut** nothing that has arrived is sent again, but for the last 256 MiB in one case (section 6).
 
@@ -57,7 +55,13 @@ This is what the built parts do once the iPhone has its page (S8.5.29).
 
 The app shows `http://` with the phone's address and the port. The `http://` is shown because a browser may otherwise try https first.
 
-- **One address at a time.** The server listens on one IPv4 address, that of the Wi-Fi, else that of the phone's own hotspot. Finding it is the iPhone head's work, behind `ILocalAddressSource`, and is not built (S8.5.29).
+- **One address at a time.** The server listens on one IPv4 address. `PhoneAddressSource` chooses it from the list that .NET has of the phone's interfaces, and takes the first of these that is there:
+  1. An address of the Wi-Fi.
+  2. That of the phone's own hotspot, whose interface is called `bridge100` or the like (believed).
+  3. An address that the phone made for its Wi-Fi itself, because nobody else gave it one.
+- **Never mobile data or a VPN** (`pdp_ip0`, `utun3`), although both can have a private address. JIT needs a VPN on the phone, so one is often on, and no computer reaches the phone there.
+- **Which interface the Wi-Fi is** comes from iOS: `WifiWatch` in the iPhone head holds an `NWPathMonitor` for the Wi-Fi alone, which names it also while a VPN is on. Until it has spoken it is `en0`, as on every iPhone so far (believed).
+- **The UI thread never waits for it.** The page asks once a second. The source answers with what it found last and looks again on a worker thread, and it also looks when iOS says that the Wi-Fi changed. So a change shows a second later at most.
 - **No other address.** The server listens on that address only, never on all of them, so mobile data and a VPN have no address to call.
 - **Which computers.** A computer is heard when its address is in the private ranges of RFC 1918, in the link-local range of RFC 3927, or in the phone's own network. Any other one is closed without a word (`LocalNetwork`).
 - **The port** is 8080, and the next free one up to 8089 when it is taken. The last port is tried first, so the address in the computer's browser stays right.
@@ -400,11 +404,11 @@ The app cannot tell whether only it ended or the phone went down. When the phone
 
 **What does not protect it.** There is **no encryption**. Others in an open Wi-Fi, and with some effort in one whose password they know, can read everything that is sent: names, files, the code and the session's secret. They can also change it, change the page on its way to the computer, or send files of their own in place of the player's, for example a changed program. That program would then run inside the app when the player starts it. Anyone in the network can also see that the phone listens, open the page, and disturb the receiving with many connections or with ten wrong codes. A connection that has shown the session is never closed for another, so strangers who only connect do not stop a transfer. What is left of that disturbance: one who uses many addresses, and opens connections faster than the player's browser sends its request on a new one, can still close it before it has shown the session. The browser then tries again, a load of the page can come out incomplete, and a code has to be typed again. So the app advises against a public Wi-Fi. A certificate that browsers trust does not exist for an address in a home, and a certificate of our own would only bring a warning that teaches players to click it away.
 
-## 8. The page in the app
+## 8. The pages in the app
 
-The view model is built (`ReceiveViewModel`). The iPhone page that shows it is S8.5.29.
+Two view models, `ReceiveViewModel` and `UnzipViewModel`, and the iPhone's pages that show them.
 
-**How it gets there.** The head makes one `FileReceiver`, which holds the one transfer and the one server, and puts it into `GameServices`. It calls `RecoverAsync` at the start. The page that adds a program (`ImportViewModel`) then offers to receive, shows a grey line about an unfinished transfer or one whose files are being put in place, and opens and closes the page. A folder that has arrived closes it and goes on as a folder that the player chose. The files are then only moved into the library, so a game needs its room once. Once the page is closed and an end that still ran is over, the sheet reads its folders again, so a folder that arrived as the page was closed is listed. A zip is in no list of the sheet, so while the step is `done` the grey line says that it has arrived, with its name in `Documents/Import/`. The button that unpacks it comes with S8.5.29.
+**How it gets there.** The head makes one `FileReceiver`, which holds the one transfer and the one server, and puts it into `GameServices`. `AppStart` calls `RecoverAsync` at the start, beside that of the file manager. The sheet that adds a program (`ImportViewModel`) then offers to receive, shows a grey line about an unfinished transfer or one whose files are being put in place, and opens and closes the page. What has arrived closes it and goes on as if the player had chosen it: a folder is read, and a zip opens its page. The files of a folder are then only moved into the library, so a game needs its room once. Once the page is closed and an end that still ran is over, the sheet reads the Import folder again, so what arrived as the page was closed is listed, a folder as well as a zip.
 
 **It looks.** The server and the transfer each publish one status object (`ReceiveServerStatus`, `TransferStatus`) and raise no events. The server's says when the browser was last heard, and when bytes of a list or a part last came. The page reads both once a second, so a fast transfer never floods it. It listens only while it is shown, and closes the server inside the handler that says that the app went to the background, not later, because iOS suspends the app soon after. In front again it listens again. Leaving the page closes the server, makes a new code, which ends the session, and answers an open question with "no". An answer of the player counts only for the question that the page shows: when another list has taken its place meanwhile, nothing happens, and the next look shows the new question.
 
@@ -419,8 +423,7 @@ The first row that holds decides what is shown:
 | Too many wrong codes | `TooManyCodes` | No | "Receive again", which makes a new code |
 | The phone has no address | `NoNetwork` | No | The phone is not connected to Wi-Fi |
 | No port could be opened | `NotOpened` | No | "Receive again" |
-| A zip is complete | `ZipArrived` | Yes | Its name. No button until S8.5.29 |
-| A folder is complete | `Receiving` | Yes | Everything has arrived. The sheet goes on once the browser was told, or after 5 s |
+| Everything is there | `Receiving` | Yes | Everything has arrived. The sheet goes on once the browser was told, or after 5 s |
 | Everything has arrived and the end of the transfer runs | `Receiving` | Yes | Everything is here, and the files are being put in place. Name, bar and amounts. The browser waits quietly for the answer to its last part, so how long it is silent does not count. Leaving the page asks nothing then, as the end goes on |
 | The transfer asks | `FolderChanged` | Yes | How much of what has arrived will be deleted; with too little room also how much is missing. "Go on", "Not now" |
 | Too little room, and a computer is connected | `NoRoom` | Yes | How much to free. "New code". With a transfer unfinished and nothing being sent, also "Delete what has arrived" |
@@ -431,32 +434,50 @@ The first row that holds decides what is shown:
 | The address is another one than before, and no computer has typed the new code | `AddressChanged` | Yes | The new address and code |
 | Else | `Waiting` | Yes | The address and the code, that both need the same Wi-Fi and not a public one, and what to look at when the address does not open |
 
-- With an unfinished transfer, `Connected`, `AddressChanged` and `Waiting` also say which, and offer "Delete what has arrived", which is asked about first.
+- With an unfinished transfer, `Connected`, `AddressChanged` and `Waiting` also say which, and offer "Delete what has arrived". The button only asks. The question says how much has arrived and that it would have to be sent from the start, and its yes deletes.
 - "Nothing is being sent" means that no list of this session is taken, or that no bytes of a list or a part have come for over 20 s. Those 20 s, like the 10 s of `CutOff`, begin again when the app comes back, when the phone stops waiting for room or for the player's answer, and when an end of the transfer is over that did not complete it.
-- Leaving while files arrive asks: stop receiving? What has arrived is kept.
+- Leaving while files arrive asks: stop receiving? What has arrived is kept. Where leaving stops nothing, it asks nothing. A question goes by itself when what it is about has ended, and with the page.
 - `KeepAwake` keeps the screen on. The hold is given back after ten minutes in which the step, the server's state and the amount that has arrived did not change, and taken again at the next change. A browser that only asks does not count.
 - A write that fails for another reason than room has no step of its own: the page shows `Receiving` without progress, and the browser's page says that the phone could not store the files.
 
-The texts are in `Texts/ReceiveTexts.cs`, in English and Simplified Chinese.
+**What the iPhone shows.** The page stands over the list of the sheet, with iOS's bar and its back button.
+
+- **While it waits**, a card holds the address and the code, as large as fits and in digits of one width, the code in two groups of three. VoiceOver reads the code digit by digit. With the largest texts the address takes two lines. Around the card stand one sentence, the unfinished transfer and the help.
+- **While something is under way**, a card holds the name, the bar and the amounts.
+- **Every other step** is iOS's page for missing content: a symbol, a heading and a line.
+- At most two buttons stand at the end of the sheet, where a thumb reaches them. One is filled only where it is what the player wants next. "New code" is gray, and the one that deletes is red.
+- **The sheet** covers the shelf and is modal, so nothing behind it can change the page. While files arrive, a swipe down asks as the back button does, and a swipe to the side does nothing. Closing the sheet closes the page, and with it the server.
+
+**The page of a zip** (`UnzipViewModel`) is there for every zip that lies in `Documents/Import/` itself, however it came there. The sheet lists them below the folders.
+
+1. It reads the zip's list, and says how much room the contents take. Too little room is said here, before anything is written, with how much to free. A zip that the file manager cannot unpack says why.
+2. "Unzip and go on" unpacks it, with a bar and a cancel. The line below the button says that the zip is deleted afterwards.
+3. The file manager does it, as in the Files tab ([file-manager.md](file-manager.md) section 5): the folder comes into its place in one step once it is whole, an end of the app in between is taken back at the next start, and the names follow the language of the programs.
+4. Only then is the zip deleted, by the file manager too. A zip that cannot be deleted stays in the list, and the sheet goes on all the same.
+5. While it unpacks, neither the back button nor a swipe leaves, because nothing else would show that it goes on.
+
+The texts are in `Texts/ReceiveTexts.cs` and `Texts/UnzipTexts.cs`, in English and Simplified Chinese.
 
 ## 9. Where the code is
 
-All of it is in `src/Paneport.Core/`.
+Without another folder, a path is below `src/Paneport.Core/`.
 
 | Part | Where |
 |---|---|
 | The server: listening, connections, checks and answers | `Receiving/ReceiveServer.cs`, `ReceiveServer.Requests.cs`, `HttpConnection.cs`, `HttpHead.cs`, `ReceiveAnswer.cs`, `ReceiveSession.cs`, `LocalNetwork.cs` |
-| What the server asks of a transfer, and the phone's address | `Receiving/ITransfer.cs`, `LocalAddress.cs`, `ILocalAddressSource.cs` |
+| What the server asks of a transfer, and the phone's address | `Receiving/ITransfer.cs`, `LocalAddress.cs`, `ILocalAddressSource.cs`, `PhoneAddressSource.cs` |
 | The transfer on the disk | `Receiving/Transfer*.cs`, `PartWriter.cs` |
 | The browser's page and its texts | `Receiving/Page/`, `Receiving/ReceivePage.cs`, `Texts/ReceivePageTexts.cs` |
 | What a head creates | `Receiving/FileReceiver.cs`, `FileReceiverOptions.cs` |
-| The app's page and its texts | `ViewModels/ReceiveViewModel.cs`, `ReceiveStep.cs`, `ImportViewModel.cs`, `Texts/ReceiveTexts.cs` |
+| The app's pages and their texts | `ViewModels/ReceiveViewModel.cs`, `ReceiveStep.cs`, `UnzipViewModel.cs`, `UnzipStep.cs`, `ImportViewModel.cs`, `Texts/ReceiveTexts.cs`, `Texts/UnzipTexts.cs` |
+| The iPhone's pages | In `src/Paneport.iOS/Pages/`: `ReceiveController.cs` with `AddressCard.cs`, `UnzipController.cs`, `AmountCard.cs`, and what both pages share: `StepPageController.cs`, `StepView.cs`, `PageOverTheList.cs` |
+| What the head makes, and the watch of the Wi-Fi | `src/Paneport.iOS/CompositionRoot.cs`, `WifiWatch.cs` |
 
 No dependency was added.
 
 ## 10. What the tests check
 
-The tests are in `tests/Paneport.Core.Tests/Receiving/` and use `IPAddress.Loopback`, a temporary folder and invented names.
+The tests are in `tests/Paneport.Core.Tests/Receiving/`, and those of the sheet and of the page of a zip in `Shelf/` beside it. They use `IPAddress.Loopback`, a temporary folder and invented names.
 
 | Class | Checks |
 |---|---|
@@ -466,7 +487,12 @@ The tests are in `tests/Paneport.Core.Tests/Receiving/` and use `IPAddress.Loopb
 | `TransferTests`, `TransferRecoveryTests` | The positions, the questions, the room and the end; a cut at every byte of a small transfer, and an end of the app at every change of the disk |
 | `ReceivePageTests` | The page loads nothing from another server, has no code outside its script and no word of its own, and every text is there in both languages |
 | `ReceivingTests` | The real server over the real transfer, with a sender that plays the page: a whole folder, cuts, a new start of the app, a second computer, a lost answer, two parts at once, both answers to the question, a zip, and that the log holds no name, address, code or secret |
-| `ReceiveViewModelTests` | Each row of the table of section 8, another address, the background and back, a session in the middle of a part, the screen hold, leaving the page and the time left |
+| `ReceiveViewModelTests` | Each row of the table of section 8, another address, the background and back, a session in the middle of a part, the screen hold, both questions, leaving the page and the time left |
+| `PhoneAddressSourceTests` | Which address is chosen with a VPN, mobile data, a hotspot and no router, that no look runs on the thread that asks, and that a failure is logged once and without an address |
+| `UnzipViewModelTests` | The page of a zip over the real file manager: the order of unpacking and deleting, too little room, a cancel, a damaged zip and a zip that stays |
+| `AddingTests` | The sheet: what arrives as a folder and as a zip, what arrived as the page was closed, and that the sheet stays while a zip is unpacked |
+
+**In the iOS simulator** the page `receive-walk` works the iPhone's pages, and a sender of our own plays the browser over the Mac's loopback address: a wrong code and the right one, half a folder, the way back with both answers, the rest with a new code, the background and back, and a zip up to the program that was in it. The pictures show each kind of step ([native-pages.md](native-pages.md) section 8).
 
 **The page's own script has no automated test.** No check of C-0011 runs a browser, and a runner for JavaScript would be a new tool. So the script stays small, the phone checks everything again, and browsers are tried by hand.
 
@@ -478,19 +504,19 @@ The tests are in `tests/Paneport.Core.Tests/Receiving/` and use `IPAddress.Loopb
 - **No check sum** beyond that of the network. A file that changed while its size and time stayed the same is not noticed.
 - **Names** follow Windows. A top name has at most 240 bytes, a path with its place on the phone at most 950, and a transfer at most 200,000 files.
 - **Empty folders** come with a dropped folder and with a zip, not with a folder chosen by the button, whose files are all that the browser names. The times of files are not kept, as with every copy in the app.
-- **A zip** needs room for itself and for its contents, so the browser's page recommends the folder. The button that unpacks it comes with S8.5.29; until then the file manager can unpack it ([file-manager.md](file-manager.md) section 5).
+- **A zip** needs room for itself and for its contents at the same time, so the browser's page recommends the folder.
 
 ## 12. Assumed, and not checked on an iPhone
 
 | Assumed | What shows it |
 |---|---|
 | iOS asks for no permission to listen, on 26 and on 27 | The first run on a phone |
-| `NWPathMonitor` and .NET name the same interface for the Wi-Fi, with and without a VPN, and a hotspot gives an address that can be shown | S8.5.29 |
+| `NWPathMonitor` and .NET name the same interface for the Wi-Fi, with and without a VPN, and a hotspot gives an address that can be shown | The address on the page: with the VPN of JIT on and off, and with the phone's hotspot and no Wi-Fi |
 | Browsers send an empty `Paneport-Session` header and a same-origin `Origin` over plain http to another address, and read an answer that comes after their whole body | A browser against the phone |
 | A cancelled accept, receive or send ends on iOS under Mono, and the same port can be listened on again at once | Leaving the app while a part arrives, and coming back |
 | A writing socket whose peer is gone ends with an error, not with the app | The same |
 | iOS takes paths of 1,024 bytes | A folder with a path near the limit, and its import |
-| The rename from `Library/` into `Documents/` is one step | S8.5.29; the file manager rests on it too |
+| The rename from `Library/` into `Documents/` is one step | A large folder on a phone; the file manager rests on it too |
 | Whether, on an iPhone from mainland China, the switch for an app's use of WLAN and mobile data keeps a computer out | Not known |
 | The real speed, for one large file and for many small ones, and how warm the phone gets | A large game on a phone |
 | Safari and Firefox on the computer do what Chrome and Edge do | A try of each; Safari needs a Mac |

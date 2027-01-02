@@ -106,6 +106,9 @@ internal sealed class RunHarness : IDisposable
 
         public List<DownloadRecord> Records { get; } = [];
 
+        // What the checks of the files said that they had read back, in order.
+        public List<long> ReadBacks { get; } = [];
+
         void IRunSink.Total(long bytes) => Total = bytes;
 
         void IRunSink.Written(Func<long> bytes)
@@ -121,6 +124,8 @@ internal sealed class RunHarness : IDisposable
         }
 
         void IRunSink.Finishing() => OnFinishing?.Invoke();
+
+        void IRunSink.ReadBack(long bytes) => ReadBacks.Add(bytes);
 
         void IRunSink.FetchingAgain()
         {

@@ -15,6 +15,7 @@ internal sealed record EntryView(
     DownloadPhase Phase,
     long Written,
     long? Total,
+    long ReadBack,
     long BytesPerSecond,
     string? Note,
     bool Finishing,

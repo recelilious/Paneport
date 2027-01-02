@@ -250,7 +250,11 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     // The run fetches again what its check found damaged, so it has not got everything any more.
     internal void FetchAgain(QueueEntry entry)
     {
-        Update(entry, ChangeKind.Structure, () => entry.Finishing = false);
+        Update(entry, ChangeKind.Structure, () =>
+        {
+            entry.Finishing = false;
+            entry.ReadBack = 0;
+        });
         StopWhatWaitsForWifi();
     }
 
@@ -426,6 +430,7 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
             entry.Record.Phase,
             entry.Written,
             entry.Total,
+            entry.ReadBack,
             entry.Status == EntryStatus.Active ? entry.Rate.PerSecond() : 0,
             NoteOf(entry, waitsFor),
             entry.Finishing,

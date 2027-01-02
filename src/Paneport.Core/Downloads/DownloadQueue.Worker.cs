@@ -88,6 +88,7 @@ internal sealed partial class DownloadQueue
         entry.StopReason = DownloadStopReason.None;
         entry.NoCancel = false;
         entry.Finishing = false;
+        entry.ReadBack = 0;
         entry.Waiters = 0;
         entry.Note = null;
         entry.Rate.Reset();

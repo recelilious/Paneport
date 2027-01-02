@@ -188,6 +188,22 @@ public sealed class DownloadQueueTests
     }
 
     [Fact]
+    public async Task ACheckThatFetchesAgainStartsItsCountOver()
+    {
+        using var harness = new RunHarness();
+        await using var queue = new DownloadQueue(harness.Env);
+        var entry = new QueueEntry(Queued(Program), new RateWindow(harness.Clock));
+        var sink = new EntrySink(queue, entry);
+        sink.Finishing();
+        sink.ReadBack(1500);
+        Assert.Equal(1500, entry.ReadBack);
+
+        sink.FetchingAgain();
+
+        Assert.Equal(0, entry.ReadBack);
+    }
+
+    [Fact]
     public async Task ACommitThatTheUserDidNotStartFinishesInTheBackground()
     {
         using var harness = new RunHarness();

@@ -19,6 +19,9 @@ internal sealed class QueueEntry(DownloadRecord record, RateWindow rate)
 
     internal long? Total { get; set; }
 
+    // The bytes that the run's check of the files has read back. Each check starts over.
+    internal long ReadBack { get; set; }
+
     internal bool Finishing { get; set; }
 
     // The number of fetches that wait for Steam.

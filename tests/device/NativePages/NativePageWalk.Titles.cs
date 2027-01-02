@@ -368,8 +368,10 @@ internal sealed partial class NativePageWalk
             return "no sheet shows";
         }
 
+        // With one program there is nothing to choose, so the sheet does not name it.
+        string[] programs = adding.Programs.Count > 1 ? [.. adding.Programs] : [];
         return TextsDiffer(
-            view, [adding.Name, .. adding.Programs, adding.SizeText, adding.FreeSpaceText, adding.WayText]);
+            view, [adding.Name, .. programs, adding.SizeText, adding.FreeSpaceText, adding.WayText]);
     }
 
     // The empty ones do not count: they say that the page has no such part.

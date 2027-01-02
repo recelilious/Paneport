@@ -31,6 +31,20 @@ public sealed class PhysicalPrefixFilesTests
     }
 
     [Fact]
+    public void AListThatIsNotDeepHoldsOnlyWhatLiesDirectlyInTheFolder()
+    {
+        using var folder = new TemporaryFolder();
+        PrefixWorkspace.Write(folder.Path, "a/b.txt", "12345");
+        PrefixWorkspace.Write(folder.Path, "c.ini", "1");
+
+        var entries = new PhysicalPrefixFiles().List(folder.Path, isDeep: false);
+
+        Assert.Equal(
+            [("a", PrefixEntryKind.Directory, 0L), ("c.ini", PrefixEntryKind.File, 1L)],
+            entries.Select(entry => (entry.Path, entry.Kind, entry.Length)));
+    }
+
+    [Fact]
     public void CopyFileCopiesInChunksAndReturnsTheBytesCopied()
     {
         using var folder = new TemporaryFolder();

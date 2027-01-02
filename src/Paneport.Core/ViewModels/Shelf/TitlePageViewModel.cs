@@ -250,6 +250,7 @@ public sealed partial class TitlePageViewModel : PageViewModel, IQuestionSource
         _shown = true;
         _side.Model.NotifyShown();
         _side.Model.PropertyChanged += OnModelChanged;
+        _side.Enter();
         Update();
 
         // The app's own settings, or an added program, may have changed on another tab.

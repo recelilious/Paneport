@@ -9,13 +9,14 @@ namespace Paneport.Core.Tests.Saves;
 // before each copy and each rename (with the number of the rename and its final path), failing the
 // move of a staging folder when a test says so, as a rename that the system refuses would, and failing
 // the delete of a folder with the exception that a test gives for its path, as a folder with a file
-// that is in use would.
+// that is in use would. A read fails in the same way.
 internal sealed class WatchedPrefixFiles(
     Action<int>? beforeCopy = null,
     int? failMove = null,
     Func<string, Exception?>? failDelete = null,
     Action<int, string>? beforeMove = null,
-    Action<string>? beforeCopyOf = null) : IPrefixFiles
+    Action<string>? beforeCopyOf = null,
+    Func<string, Exception?>? failRead = null) : IPrefixFiles
 {
     private readonly PhysicalPrefixFiles _inner = new();
     private readonly Lock _lock = new();
@@ -60,7 +61,7 @@ internal sealed class WatchedPrefixFiles(
 
     public bool FileExists(string path) => _inner.FileExists(path);
 
-    public IReadOnlyList<PrefixEntry> List(string root) => _inner.List(root);
+    public IReadOnlyList<PrefixEntry> List(string root, bool isDeep = true) => _inner.List(root, isDeep);
 
     public IReadOnlyList<string> ListFolders(string path) => _inner.ListFolders(path);
 
@@ -100,7 +101,8 @@ internal sealed class WatchedPrefixFiles(
         _inner.CreateSymbolicLink(path, target);
     }
 
-    public byte[] ReadAllBytes(string path) => _inner.ReadAllBytes(path);
+    public byte[] ReadAllBytes(string path) =>
+        failRead?.Invoke(path) is { } failure ? throw failure : _inner.ReadAllBytes(path);
 
     public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes)
     {

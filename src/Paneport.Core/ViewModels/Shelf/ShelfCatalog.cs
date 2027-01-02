@@ -271,6 +271,7 @@ internal sealed class ShelfCatalog
         var model = new SteamTitleDetailsViewModel(appId, name, steam, log, navigator, session: _services.Steam)
         {
             Requests = _requests,
+            Saves = _services.Saves,
         };
         var side = new SteamTitleSide(
             model,
@@ -292,7 +293,10 @@ internal sealed class ShelfCatalog
     {
         var navigator = Navigator();
         var games = _services.Games;
-        var model = new TitleDetailsViewModel(new TitleViewModel(title), _services.Log, games, navigator);
+        var model = new TitleDetailsViewModel(new TitleViewModel(title), _services.Log, games, navigator)
+        {
+            Saves = _services.Saves,
+        };
 
         // A removal can end after the player went back, when the shelf has read the programs already.
         model.PropertyChanged += (_, change) =>

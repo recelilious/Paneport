@@ -1,0 +1,57 @@
+<!--
+SPDX-FileCopyrightText: 2027 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" defer></script>
+</head>
+<body>
+<main id="page" hidden>
+<h1 data-text="title"></h1>
+<p id="note" class="note" role="status" hidden></p>
+
+<form id="code" novalidate hidden>
+<label for="digits" data-text="enterCode"></label>
+<input id="digits" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
+<button class="button main" data-text="connect"></button>
+</form>
+
+<section id="choose" hidden>
+<p id="unfinished" class="unfinished" hidden></p>
+<div id="field" class="field">
+<p data-text="dropHere"></p>
+<div class="actions">
+<button id="pick-folder" class="button main" type="button" data-text="chooseFolder"></button>
+<button id="pick-zip" class="button" type="button" data-text="chooseZip"></button>
+</div>
+<input id="folder" type="file" webkitdirectory hidden>
+<input id="zip" type="file" accept=".zip" hidden>
+</div>
+<p class="aside" data-text="browserAsks"></p>
+<p class="aside" data-text="zipNeedsRoom"></p>
+<p class="aside" data-text="emptyFolders"></p>
+</section>
+
+<p id="reading" role="status" hidden></p>
+
+<section id="transfer" hidden>
+<h2 id="name"></h2>
+<progress id="bar" max="1" value="0"></progress>
+<p id="sending" hidden></p>
+<button id="other" class="button" type="button" data-text="chooseOther"></button>
+</section>
+
+<section id="done" hidden>
+<h2 id="arrived"></h2>
+<p class="large" data-text="done"></p>
+</section>
+</main>
+</body>
+</html>

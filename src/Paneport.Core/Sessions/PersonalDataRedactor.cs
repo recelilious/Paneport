@@ -72,6 +72,7 @@ public sealed partial class PersonalDataRedactor
         text = Udid().Replace(text, "<udid>");
         text = LongHex().Replace(text, "<hex>");
         text = SteamNumbers().Replace(text, "<steamid>");
+        text = AccountNumber().Replace(text, "${label}<steamid>");
         text = LongNumber().Replace(text, "<number>");
 
         // The device's paths first: the profile rule would otherwise cut one at its user folder and
@@ -142,13 +143,35 @@ public sealed partial class PersonalDataRedactor
     [GeneratedRegex(@"\b[0-9A-Fa-f]{40,}\b")]
     private static partial Regex LongHex();
 
+    // The start of a word, which may stand directly behind a written escape.
+    private const string WordStart = @"(?:(?<=\\[nrt]|%[0-9A-Fa-f]{2})|(?<![A-Za-z0-9]))";
+
     // Only digits bound a number: an underscore is a word character, so \b would let one pass in a file
-    // name such as "765..._full.png".
-    [GeneratedRegex(@"(?<![0-9])7656119[0-9]{10}(?![0-9])|(?<![A-Za-z0-9])STEAM_[0-5]:[01]:[0-9]+|\[U:1:[0-9]+\]")]
+    // name such as "765..._full.png". The 64-bit ID in hexadecimal starts with 0110000, with or
+    // without "0x" and the leading zero; inside a longer word or hash, those digits are no ID. The
+    // letter or digits of an escape, such as \n or %5B, are no part of a word.
+    [GeneratedRegex(
+        @"(?:(?<=%[0-9A-Fa-f]{2})|(?<![0-9]))7656119[0-9]{10}(?![0-9])|\[U:1:[0-9]+(?::[0-9]+)?\]"
+        + "|" + WordStart + @"(?:STEAM_[0-5]:[01]:[0-9]+"
+        + @"|U(?::|%3[Aa])1(?::|%3[Aa])[0-9]+(?::[0-9]+)?(?![A-Za-z0-9])"
+        + @"|(?:0[xX])?0?110000[0-9A-Fa-f]{9,}(?![A-Za-z0-9]))")]
     private static partial Regex SteamNumbers();
 
+    // The short form of a Steam ID, which gives the ID by a fixed sum, where something names it: the
+    // folder of an account in Steam's userdata, whose folders of apps below it stay, or a label. The
+    // separators may be doubled, escaped or in percent form, as in a written-out string, and brackets
+    // may stand between. The number may be hexadecimal or end as one of C does. One with dots, such as
+    // a version or an address, is not one.
+    [GeneratedRegex(
+        "(?<label>(?:" + WordStart + @"userdata(?:[/\\]|%2F|%5C)+"
+        + @"|(?:account|steam)[ _-]?id(?:32|3)?(?:[\s:=""'\\()\[\]<>#]|(?<=\\)[nrt]|%[0-9A-F]{2})+))"
+        + @"(?:0x[0-9A-F]+|[0-9]+)u?l{0,2}(?![A-Za-z0-9]|\.[0-9])",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex AccountNumber();
+
     // Manifest request codes and other long identifiers.
-    [GeneratedRegex(@"(?<![\w.])[0-9]{15,20}(?![\w.])")]
+    // A full stop ends the number too, unless a digit follows it.
+    [GeneratedRegex(@"(?<![\w.])[0-9]{15,20}(?!\w|\.[0-9])")]
     private static partial Regex LongNumber();
 
     // The user's folder of a Windows path, except the fixed one of the template prefix. A name may
@@ -166,7 +189,10 @@ public sealed partial class PersonalDataRedactor
         + @"(?:private|var|Users|home|Volumes|tmp|Applications|Library|System[\\/]+Volumes)(?=[\\/])[^"",;\r\n]*")]
     private static partial Regex DevicePath();
 
-    [GeneratedRegex(@"(?<![\w.])(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![\w.])")]
+    // Dots and underscores may stand beside an address, as at the end of a sentence. A letter, a digit
+    // or a dot with a digit beyond it may not: that is a version or a longer number. The letter or
+    // digits of an escape, such as a line break written as \n or %3A, are no part of a word.
+    [GeneratedRegex(@"(?:(?<=\\[nrt]|%[0-9A-Fa-f]{2})|(?<![A-Za-z0-9]|[0-9]\.))(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![A-Za-z0-9]|\.[0-9])")]
     private static partial Regex IPv4();
 
     // Four or more groups with single or double colons; a time of day has three.

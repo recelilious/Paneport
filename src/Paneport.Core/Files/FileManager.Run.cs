@@ -44,6 +44,15 @@ public sealed partial class FileManager
     /// <returns>A task that completes when nothing is left to rename. It never fails.</returns>
     public Task RecoverAsync() => _recovery.Value;
 
+    /// <summary>Says how much has to be freed before a work that writes has room, as the phone is now.</summary>
+    /// <param name="plan">The plan.</param>
+    /// <returns>The bytes, or 0 when there is room or the free space is not known.</returns>
+    public long ShortOf(FilePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return _options.FreeBytes(_container) is { } free ? Math.Max(0, plan.Bytes + SpaceMargin - free) : 0;
+    }
+
     /// <summary>
     /// Runs a plan, after checking everything again. One work runs at a time, on a worker thread.
     /// </summary>
@@ -236,20 +245,33 @@ public sealed partial class FileManager
                     var whole = writes ? layout.Bytes : plan.Work == FileWork.Delete ? layout.Files : layout.Steps.Count;
                     tell(writes ? whole : 0, whole);
                     run ??= _runs.New();
-                    run.Commit(JournalOf(plan.Work, layout, run), count =>
-                    {
-                        renamed = count;
-                        if (plan.Work is FileWork.Move or FileWork.Rename)
+
+                    // The files that a move brings into an added title from elsewhere keep their old times,
+                    // by which they would count as what the title came with (save-export.md section 9.2).
+                    // A move within the title keeps them, or the title's own files would look written.
+                    var dates = plan.Work == FileWork.Move
+                        && plan.Request.Target?.Place is { Kind: FilePlaceKind.AddedTitle } into
+                        && into.Id != plan.Request.Items[0].Place.Id;
+                    run.Commit(
+                        JournalOf(plan.Work, layout, run),
+                        count =>
                         {
-                            // A rename that makes way for another counts with it.
-                            tell(Math.Min(count, whole), whole);
-                        }
-                    });
+                            renamed = count;
+                            if (plan.Work is FileWork.Move or FileWork.Rename)
+                            {
+                                // A rename that makes way for another counts with it.
+                                tell(Math.Min(count, whole), whole);
+                            }
+                        },
+                        dates ? () => DateNow(layout) : null);
                 }
             }
 
             Done(plan.Work, layout);
-            return new FileResult(null, layout.Files, layout.Bytes);
+            return new FileResult(null, layout.Files, layout.Bytes)
+            {
+                Folder = plan.Work == FileWork.Unzip ? layout.Steps[0].To : null,
+            };
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -462,6 +484,58 @@ public sealed partial class FileManager
         }
 
         return journal;
+    }
+
+    // Gives every file that a move brought the time of now. The move is done by then, so nothing here fails it.
+    // A link is neither followed nor changed, and a folder keeps its time.
+    private void DateNow(Layout layout)
+    {
+        var rules = new PlaceRules(isDriveC: false);
+        var now = DateTime.UtcNow;
+        string? failed = null;
+        foreach (var step in layout.Steps)
+        {
+            try
+            {
+                if (SafeTree.IsLink(step.To) || step.To.EndsWith('?'))
+                {
+                    continue;
+                }
+
+                date(step.To, Directory.Exists(step.To));
+            }
+            catch (Exception exception)
+            {
+                failed = exception.GetType().Name;
+            }
+        }
+
+        if (failed is not null)
+        {
+            _options.Log.Write(LogLevel.Warning, LogSource, $"A moved file keeps its old time: {failed}.");
+        }
+
+        // One entry that cannot be dated does not keep the others from it.
+        void date(string path, bool isFolder)
+        {
+            try
+            {
+                if (!isFolder)
+                {
+                    _files.SetModified(path, now);
+                    return;
+                }
+
+                foreach (var entry in DiskEntry.Read(path).Where(entry => !rules.IsLink(entry)))
+                {
+                    date(entry.FullPath, entry.IsFolder);
+                }
+            }
+            catch (Exception exception)
+            {
+                failed = exception.GetType().Name;
+            }
+        }
     }
 
     private void DeleteShare(string folder)

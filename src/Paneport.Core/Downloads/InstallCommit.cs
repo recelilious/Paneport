@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using System.Buffers;
+using Paneport.Core.Classification;
+using Paneport.Core.Files;
+using Paneport.Core.Launch;
 
 namespace Paneport.Core.Downloads;
 
@@ -60,7 +63,15 @@ internal static class InstallCommit
     // old manifests do not name and that stands in the way of a new file or folder is moved aside.
     // isInstalled says whether they name a file; it is null when they cannot be read, and then
     // nothing tells a file of the user from one of Paneport's, so a new file replaces what is there.
-    internal static void ApplyUpdate(string stagedFiles, string target, PlanDeletions deletions, Func<string, bool>? isInstalled, KeepAside keep)
+    // isChanged says of a file that they name whether the player's progress or settings may be in it
+    // (ChangedSince): it is then neither deleted nor overwritten.
+    internal static void ApplyUpdate(
+        string stagedFiles,
+        string target,
+        PlanDeletions deletions,
+        Func<string, bool>? isInstalled,
+        KeepAside keep,
+        Func<string, bool>? isChanged = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(stagedFiles);
         ArgumentException.ThrowIfNullOrEmpty(target);
@@ -68,13 +79,13 @@ internal static class InstallCommit
         ArgumentNullException.ThrowIfNull(keep);
         foreach (var path in deletions.Files)
         {
-            DeleteInstalledFile(target, Checked(path));
+            DeleteInstalledFile(target, Checked(path), isChanged);
         }
 
         if (Directory.Exists(stagedFiles) && !SafeTree.IsLink(stagedFiles))
         {
             Directory.CreateDirectory(target);
-            MoveStaged(stagedFiles, target, string.Empty, [], isInstalled, keep);
+            MoveStaged(stagedFiles, target, string.Empty, [], isInstalled, isChanged, keep);
         }
 
         foreach (var path in deletions.Folders)
@@ -83,6 +94,55 @@ internal static class InstallCommit
         }
 
         SafeTree.DeleteTree(stagedFiles);
+    }
+
+    // Of the files that the installed manifests name as small ones, those that no longer have the
+    // content that those give: a game may have written its progress over one, and the file may have
+    // grown to any size, which its length alone shows. A program file and steam_appid.txt never
+    // count, since a start without Steam asks for Steam's own. A file that the manifests give as
+    // larger, a link, one that cannot be read and manifests that give no plan count as unchanged.
+    // The answer is of the file as it is when it is asked for.
+    internal static Func<string, bool> ChangedSince(string target, IReadOnlyList<DepotManifestData> installed)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(target);
+        ArgumentNullException.ThrowIfNull(installed);
+        var uncovered = new HashSet<string>(StringComparer.Ordinal);
+        InstallPlan plan;
+        try
+        {
+            plan = InstallPlan.Create(installed, null, uncovered: uncovered);
+        }
+        catch (DownloadRefusedException)
+        {
+            return static _ => false;
+        }
+
+        var files = new Dictionary<string, PlannedFile>(StringComparer.Ordinal);
+        foreach (var file in plan.Files.Where(file => file.Size <= FileManager.SmallFileBytes && !uncovered.Contains(file.Path)))
+        {
+            files[PlaceRules.Key(file.Path)] = file;
+        }
+
+        var buffer = new byte[FileManager.SmallFileBytes];
+        return relative =>
+        {
+            if (InstallPlan.MustBeAsSteamGaveIt(relative) || !files.TryGetValue(PlaceRules.Key(relative), out var file))
+            {
+                return false;
+            }
+
+            try
+            {
+                var bytes = 0L;
+                return ProgramFilesCheck.CompareContent(target, relative, file, plan, buffer, ref bytes, CancellationToken.None)
+                        == ProgramFilesVerdict.Changed
+                    && !FolderClassifier.StartsAsProgram(InstallPath.Combine(target, relative));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        };
     }
 
     // Moves the manifests of a finished download to the folder of the installed ones and then
@@ -123,7 +183,9 @@ internal static class InstallCommit
     private static string Checked(string path) =>
         InstallPath.TryParse(path, out var parsed) ? parsed : throw new ArgumentException("A path is not allowed.", nameof(path));
 
-    private static void DeleteInstalledFile(string target, string relative)
+    // A changed file stays where it is and is the player's from then on, since no manifest names it
+    // any more.
+    private static void DeleteInstalledFile(string target, string relative, Func<string, bool>? isChanged)
     {
         if (SafeTree.RunsThroughLink(target, relative, includeLast: false))
         {
@@ -135,7 +197,7 @@ internal static class InstallCommit
         {
             SafeTree.DeleteLink(path);
         }
-        else if (File.Exists(path))
+        else if (File.Exists(path) && isChanged?.Invoke(relative) != true)
         {
             SafeTree.DeleteFile(path);
         }
@@ -161,6 +223,7 @@ internal static class InstallCommit
         string relative,
         HashSet<string> ready,
         Func<string, bool>? isInstalled,
+        Func<string, bool>? isChanged,
         KeepAside keep)
     {
         foreach (var entry in Directory.GetFileSystemEntries(staged))
@@ -175,7 +238,7 @@ internal static class InstallCommit
             if (Directory.Exists(entry))
             {
                 EnsureFolder(target, entryRelative, ready, keep);
-                MoveStaged(entry, target, entryRelative, ready, isInstalled, keep);
+                MoveStaged(entry, target, entryRelative, ready, isInstalled, isChanged, keep);
             }
             else
             {
@@ -184,7 +247,8 @@ internal static class InstallCommit
                     EnsureFolder(target, relative, ready, keep);
                 }
 
-                MoveOver(entry, InstallPath.Combine(target, entryRelative), isInstalled?.Invoke(entryRelative) ?? true, keep);
+                var destination = InstallPath.Combine(target, entryRelative);
+                MoveOver(entry, destination, () => isInstalled?.Invoke(entryRelative) == false || isChanged?.Invoke(entryRelative) == true, keep);
             }
         }
     }
@@ -224,10 +288,11 @@ internal static class InstallCommit
 
     // Puts a staged file in its place. A folder that is there gives way when nothing is left in it
     // but empty folders, which are removed deepest first. One that still holds a file or a link is
-    // moved aside with all that is in it, and so is a file that the installed version did not have,
-    // unless it holds the same bytes as the new one. This works from what is on the disk, so a run
-    // that stopped at any point of it can run again.
-    private static void MoveOver(string source, string destination, bool isInstalled, KeepAside keep)
+    // moved aside with all that is in it, and so is a file that may be the player's (one that the
+    // installed version did not have, or one that was changed since), unless it holds the same bytes
+    // as the new one. This works from what is on the disk, so a run that stopped at any point of it
+    // can run again: a file that was put in its place is no longer staged and is not looked at again.
+    private static void MoveOver(string source, string destination, Func<bool> mayBeThePlayers, KeepAside keep)
     {
         if (SafeTree.IsLink(destination))
         {
@@ -242,7 +307,7 @@ internal static class InstallCommit
         }
         else if (File.Exists(destination))
         {
-            if (!isInstalled && !HaveSameBytes(source, destination))
+            if (mayBeThePlayers() && !HaveSameBytes(source, destination))
             {
                 keep.Move(destination);
             }

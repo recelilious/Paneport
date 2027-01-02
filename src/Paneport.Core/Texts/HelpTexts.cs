@@ -43,11 +43,21 @@ public static class HelpTexts
     /// <summary>The question on saved games.</summary>
     public static string SavesQuestion => UiLanguage.Pick("Can saved games get lost?", "存档会丢吗？");
 
-    /// <summary>The answer on saved games.</summary>
+    /// <summary>
+    /// The answer on saved games. The export holds the user's folder of the Windows files, what the games wrote into
+    /// their own folders, the registry entries of programs and the shared folders of Windows, and nothing of other
+    /// places.
+    /// </summary>
     public static string SavesAnswer => UiLanguage.Pick(
-        "When you remove a game, the saves in its folder go with it. Nothing backs them up by itself. "
-        + "You can export them in Settings.",
-        "删除游戏时，放在游戏文件夹里的存档会一起删掉。存档没有自动备份，可以在设置里导出。");
+        "When you remove a game, the saves in its folder go with it. You can export them first: the question before "
+        + "the removal has a button for it. Nothing backs up saves by itself. "
+        + $"\"{SaveTexts.Export}\" in Settings copies what your games saved in their own folders and in the usual places of Windows to the Files app. "
+        + "Saves in other places are not copied. "
+        + $"What is in a game's folder can also be shared from the {FileTexts.Header} page, apart from files that Steam installed.",
+        "删除游戏时，放在游戏文件夹里的存档会一起删掉。"
+        + $"删除前的提问里有“{SaveTexts.ExportFirst}”，可以先导出来。存档没有自动备份。"
+        + $"设置里的“{SaveTexts.Export}”会把游戏存在自己文件夹和 Windows 常用位置里的内容拷到“文件”应用。其他地方的存档不会拷贝。"
+        + $"游戏文件夹里的文件也可以在“{FileTexts.Header}”页里自己{FileTexts.Share}，Steam 装的除外。");
 
     /// <summary>The button that shares the record of the last session.</summary>
     public static string SendReport => UiLanguage.Pick("Send a problem report", "发一份问题报告");

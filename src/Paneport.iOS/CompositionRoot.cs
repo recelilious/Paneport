@@ -24,6 +24,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Receiving;
 using Paneport.Core.Saves;
 using Paneport.Core.Security;
 using Paneport.Core.Sessions;
@@ -67,6 +68,9 @@ internal static partial class CompositionRoot
     // What writes the changes of the phone's network into the log and tells the Steam session and the downloads of
     // them; it lives as long as the app.
     private static NetworkWatch? s_networkWatch;
+
+    // What tells the source of the phone's address of its Wi-Fi; it lives as long as the app.
+    private static WifiWatch? s_wifiWatch;
 
     public static AppComposition Compose()
     {
@@ -167,9 +171,10 @@ internal static partial class CompositionRoot
         // The template prefix is a folder tree in the bundle (C-0009 section 4). The install runs on a
         // worker thread and the main thread never waits for it; a bundle without a template, such as
         // today's, makes it report that and do nothing.
+        var prefixTemplate = Path.Combine(NSBundle.MainBundle.BundlePath, "wine", "prefix-template");
         var prefixes = new PrefixInstaller(
             root,
-            Path.Combine(NSBundle.MainBundle.BundlePath, "wine", "prefix-template"),
+            prefixTemplate,
             new PhysicalPrefixFiles(),
             new BackupMarks(),
             log,
@@ -222,14 +227,14 @@ internal static partial class CompositionRoot
         // Keeps the renames of the file manager and a launch apart, and what reads the games' files for
         // long from the deletion of a title's Windows files.
         var fileGate = new FileWorkGate();
-        // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
-        // section 4). It only reads the prefixes, so it needs no wait for their install.
-        var saveExporter = new SaveExporter(
-            root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log, work: fileGate);
         // One audio session for the app, whether a game or the console starts the Windows session.
         var audio = new GameAudioSession(log);
         // The scene delegate reports to it, and the input of a game follows the scene (input.md section 7).
         var lifecycle = new AppLifecycle();
+        var presence = new DevicePresence(lifecycle);
+        // The address at which a computer in the same Wi-Fi reaches the phone (receiving.md section 3).
+        var phoneAddress = new PhoneAddressSource(log);
+        s_wifiWatch = TryWatchWifi(phoneAddress, log);
         // The Steam service and the Steam library of M7.1, made once for the app. A failure leaves the app
         // as it was before the library: signed out, with no Steam library.
         var tokens = new SecureTokenStore(new KeychainItemStore(), log);
@@ -273,7 +278,7 @@ internal static partial class CompositionRoot
             : new NoDockSteamHandoff();
         var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate, controlPresets),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath, crashRecords, ownRates, tokens, fileGate, controlPresets, root, storage, phoneAddress, presence),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -282,7 +287,7 @@ internal static partial class CompositionRoot
         // before the library starts, whose first list is no arrival.
         _ = new LastUsedRecorder(lastUsed, steam.Library, games.Controller, steam.Services?.Service);
         // Read on worker threads. The files and the covers ask it.
-        Func<bool> gameRuns = () => FileManager.IsSession(games.Controller.Phase, games.Controller.LaunchSession.Holder);
+        Func<bool> gameRuns = () => IsSessionOf(games.Controller);
         var covers = CreateCovers(steam, storage, () => !gameRuns(), log);
         // The file manager of the Files tab (docs/design/file-manager.md). It asks on its worker thread whether a
         // Windows session is there, and classifies a Steam title again after files in its folder changed.
@@ -299,6 +304,7 @@ internal static partial class CompositionRoot
             GameRuns = gameRuns,
             Gate = fileGate,
             PhoneLanguage = phoneLanguage,
+            LastUsed = lastUsed,
             CopyHold = copyHold,
             ClassifyAgain = classifier is { } again
                 ? appId => again.ClassifyAsync(appId, CancellationToken.None)
@@ -306,6 +312,13 @@ internal static partial class CompositionRoot
             FreeBytes = DeviceFreeSpace.Of,
             Log = log,
         });
+        // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
+        // section 4). It only reads the prefixes and the titles' folders, whose files the file manager
+        // lists for it, so it needs no wait for the prefixes' install. The template in the bundle tells
+        // it what came with a prefix.
+        var saveExporter = new SaveExporter(
+            root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log, work: fileGate,
+            written: fileManager, downloads: steam.Library, copyHold: copyHold, templateFolder: prefixTemplate);
         // While the player wants downloads on Wi-Fi only, they wait as long as the phone uses its cellular data
         // (library-and-downloads.md section 12).
         var wifiOnly = steam.Library is { } downloads
@@ -336,7 +349,7 @@ internal static partial class CompositionRoot
             ValveCache = valveCache,
             DockSteam = dockHandoff,
             LastUsed = lastUsed,
-            Presence = new DevicePresence(lifecycle),
+            Presence = presence,
 
             // The notices that the ios job and the release workflow put into the bundle's licenses
             // folder (release-engineering.md section 1); a build without them shows a message.
@@ -420,7 +433,7 @@ internal static partial class CompositionRoot
         var frame = new FrameViewModel(services, new MainQueueDispatcher(), TimeProvider.System, developerPage);
         var run = new AppStart(
             memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer,
-            prefixNotes: services.PrefixNotes, files: fileManager);
+            prefixNotes: services.PrefixNotes, files: fileManager, receiver: games.FileReceiver);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();
@@ -451,7 +464,15 @@ internal static partial class CompositionRoot
         IOwnRateStore OwnRates,
         SecureTokenStore Tokens,
         FileWorkGate Files,
-        ControlPresetStore ControlPresets);
+        ControlPresetStore ControlPresets,
+        string Root,
+        StorageBootstrap Storage,
+        ILocalAddressSource PhoneAddress,
+        IAppPresence Presence);
+
+    // Whether a Windows session starts or runs. Any thread asks it.
+    private static bool IsSessionOf(GameSessionController controller) =>
+        FileManager.IsSession(controller.Phase, controller.LaunchSession.Holder);
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path.
@@ -556,6 +577,22 @@ internal static partial class CompositionRoot
             Records = records,
             Input = input,
             Exit = new DeviceAppExit(log),
+
+            // What receives a game from a computer's browser while its page is open (receiving.md section 8).
+            FileReceiver = new FileReceiver(new FileReceiverOptions
+            {
+                ContainerRoot = parts.Root,
+                Storage = parts.Storage,
+                Gate = parts.Files,
+                GameRuns = () => IsSessionOf(controller),
+                FreeBytes = DeviceFreeSpace.Of,
+                Address = parts.PhoneAddress,
+                Dispatcher = new MainQueueDispatcher(),
+                Time = TimeProvider.System,
+                Log = log,
+                Presence = parts.Presence,
+                Awake = ScreenAwake.Shared,
+            }),
             Picker = new DeviceFolderPicker(screen),
             Share = new DeviceFileShare(screen),
             CreateRedactor = CreateRedactor,
@@ -598,6 +635,20 @@ internal static partial class CompositionRoot
         catch (Exception exception)
         {
             log.Write(LogLevel.Warning, LogSource, $"Watching the network failed with {exception.GetType().Name}.");
+            return null;
+        }
+    }
+
+    // Follows the phone's Wi-Fi for its address. Without it the address is still looked up each time that it is asked.
+    private static WifiWatch? TryWatchWifi(PhoneAddressSource addresses, ILog log)
+    {
+        try
+        {
+            return new WifiWatch(addresses, log);
+        }
+        catch (Exception exception)
+        {
+            log.Write(LogLevel.Warning, LogSource, $"Watching the Wi-Fi failed with {exception.GetType().Name}.");
             return null;
         }
     }

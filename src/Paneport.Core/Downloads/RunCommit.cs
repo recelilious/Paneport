@@ -17,8 +17,8 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         var (manifests, applyDone) = await ReadNewManifestsAsync(versions, installedFolder).ConfigureAwait(false);
 
         // An update's plan is made here only to know what it deletes and which files were there
-        // before, which the old and the new manifests alone say. When the old ones are missing or
-        // damaged, nothing is deleted.
+        // before, which the old and the new manifests alone say. The old ones also say which of those
+        // files were changed since. When they are missing or damaged, nothing is deleted.
         InstalledFiles? old = null;
         if (record.Kind == DownloadKind.Update && !applyDone)
         {
@@ -38,12 +38,18 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
                 throw new RunFailure(DownloadStopReason.Other, DownloadTexts.FolderTaken);
             }
 
-            InstallCommit.MoveInstall(staged, target, env.FolderIsLeftover(record.AppId, record.InstallFolder), Keep());
+            InstallCommit.MoveInstall(staged, target, env.FolderIsLeftover(record.AppId, record.InstallFolder), Keep(target));
         }
         else if (!applyDone)
         {
             await StepAsync(CommitStep.ApplyUpdate).ConfigureAwait(false);
-            InstallCommit.ApplyUpdate(staged, target, plan.Deletions, old is null ? null : plan.IsInstalledFile, Keep());
+            InstallCommit.ApplyUpdate(
+                staged,
+                target,
+                plan.Deletions,
+                old is null ? null : plan.IsInstalledFile,
+                Keep(target),
+                old is null ? null : InstallCommit.ChangedSince(target, old.Manifests));
         }
 
         await StepAsync(CommitStep.ReplaceManifests).ConfigureAwait(false);
@@ -60,7 +66,7 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         folder.Delete();
     }
 
-    private KeepAside Keep() => new(env.Folders.KeptOf(record.AppId), env.Log);
+    private KeepAside Keep(string target) => new(env.Folders.KeptOf(record.AppId), target, env.Log);
 
     // What Steam said of the build, beside its manifests (section 6). It comes before the app
     // manifest, so that an installed title of this version has it.

@@ -4,6 +4,7 @@
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using Paneport.Core.Compat;
 using Paneport.Core.Downloads;
 using Paneport.Core.Files;
 using Paneport.Core.Library;
@@ -103,6 +104,8 @@ internal sealed class FileWorkspace : IDisposable
         Gate = Gate,
         CopyHold = CopyHold,
         PhoneLanguage = PhoneLanguage,
+        LastUsed = KeepsNoTimes ? null : Uses,
+        Time = Time,
         ClassifyAgain = appId =>
         {
             Classified.Add(appId);
@@ -152,6 +155,72 @@ internal sealed class FileWorkspace : IDisposable
         }
     }
 
+    // The time at which the added titles came onto the phone and the Steam title was last updated.
+    public static readonly DateTimeOffset Came = new(2026, 11, 2, 12, 0, 0, TimeSpan.Zero);
+
+    // When each title came, as the app's store keeps it; AddAddedTitle notes it.
+    public KeptTimes Uses { get; } = new();
+
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
+    // An app that keeps no such times.
+    public bool KeepsNoTimes { get; init; }
+
+    // The installed Steam title with the manifests of these depots, whose files are written with a time from
+    // before its last update. It was last updated when Came says.
+    public void InstallDepots(params SyntheticDepot[] depots)
+    {
+        var folder = Folders.InstalledManifestsOf(App);
+        Directory.CreateDirectory(folder);
+        foreach (var depot in depots)
+        {
+            depot.WriteTo(Game);
+            File.WriteAllBytes(
+                Path.Combine(folder, DownloadFolder.ManifestNameOf(depot.Version(App))),
+                ManifestFileFormat.Write(depot.Manifest()));
+        }
+
+        var manifest = new AppManifest(
+            App, "Orchard", SteamFolder, 1, "english", false, Came, 1,
+            [.. depots.Select(depot => new AppManifestDepot(depot.DepotId, depot.ManifestId, 1))]);
+        Write(Folders.SteamApps, Path.GetFileName(Folders.AppManifestOf(App)), AppManifestText.Write(manifest));
+        Date(Game, Came.AddDays(-1));
+    }
+
+    // An unfinished update with the manifests of these depots, which has come as far as the phase says.
+    public void AddUpdateOf(DownloadPhase phase, params SyntheticDepot[] depots)
+    {
+        var folder = Folders.DownloadOf(App);
+        Directory.CreateDirectory(folder);
+        var record = new DownloadRecord
+        {
+            AppId = App,
+            Name = "Orchard",
+            InstallFolder = SteamFolder,
+            Kind = DownloadKind.Update,
+            State = DownloadState.Paused,
+            Phase = phase,
+            Depots = [.. depots.Select(depot => new DownloadDepot(depot.Version(App), 1))],
+        };
+        File.WriteAllBytes(Path.Combine(folder, DownloadFolder.RecordName), record.ToBytes());
+        foreach (var depot in depots)
+        {
+            File.WriteAllBytes(
+                Path.Combine(folder, DownloadFolder.ManifestNameOf(depot.Version(App))),
+                ManifestFileFormat.Write(depot.Manifest()));
+        }
+    }
+
+    // Gives a file, or every file below a folder, a time of change.
+    public static void Date(string path, DateTimeOffset time)
+    {
+        var files = File.Exists(path) ? [path] : Directory.GetFiles(path, "*", SearchOption.AllDirectories);
+        foreach (var file in files)
+        {
+            File.SetLastWriteTimeUtc(file, time.UtcDateTime);
+        }
+    }
+
     // An update of the Steam title that is not finished: its record, and its manifest with the names that it
     // brings, or without one where it has not come so far.
     public void AddUpdate(params string[]? named)
@@ -182,6 +251,8 @@ internal sealed class FileWorkspace : IDisposable
         AddedTitles.Add(new Title(id, name, InstallState.Installed, LaunchPath.Direct));
         var folder = Path.Combine(PathOf(StorageLayout.Library), id.ToString());
         Write(folder, "lantern.exe");
+        Date(folder, Came.AddDays(-1));
+        Uses.Keep(id, Came);
         return folder;
     }
 
@@ -251,6 +322,19 @@ internal sealed class FileWorkspace : IDisposable
     // What the runs and the shares left.
     public IReadOnlyList<string> StagingEntries() => [.. Describe(Runs), .. Describe(Shares)];
 
+    // Whether copies of a share are still there.
+    public bool HoldsShares()
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(Shares).Any();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
     // Deletes the two folders of this workspace and no more: a link in them goes as a link.
     public void Dispose()
     {
@@ -258,6 +342,37 @@ internal sealed class FileWorkspace : IDisposable
         SafeTree.DeleteTree(Container);
         SafeTree.DeleteTree(Outside);
     }
+}
+
+// The times that the app keeps of each title, held in memory.
+internal sealed class KeptTimes : ILastUsedStore
+{
+    private readonly Dictionary<TitleId, LastUse> _uses = [];
+
+    public event EventHandler? Changed;
+
+    public IReadOnlyDictionary<TitleId, LastUse> Snapshot => _uses;
+
+    public bool ReadFailed { get; set; }
+
+    // Notes that a title came at a time.
+    public void Keep(TitleId id, DateTimeOffset arrived, bool isUncertain = false)
+    {
+        _uses[id] = new LastUse(null, arrived) { ArrivedIsUncertain = isUncertain };
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Lose(TitleId id) => _ = _uses.Remove(id);
+
+    public Task LoadAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task PlayedAsync(TitleId id) => throw new NotSupportedException();
+
+    public Task ArrivedAsync(TitleId id) => throw new NotSupportedException();
+
+    public Task RemovedAsync(TitleId id, PrefixMode? prefix) => throw new NotSupportedException();
+
+    public Task ForgetAsync(IReadOnlyCollection<TitleId> ids) => throw new NotSupportedException();
 }
 
 // What the disk of the test does, which differs between the systems that run it.
@@ -336,7 +451,8 @@ internal sealed class FailingOps(
     Action<int>? beforeCopy = null,
     Action<int>? beforeMove = null,
     Action? afterCopy = null,
-    Action? beforeDelete = null) : IFileOps
+    Action? beforeDelete = null,
+    Action? beforeDate = null) : IFileOps
 {
     private readonly PhysicalFileOps _inner = new();
 
@@ -371,6 +487,12 @@ internal sealed class FailingOps(
     }
 
     public void CreateDirectory(string path) => _inner.CreateDirectory(path);
+
+    public void SetModified(string path, DateTime modified)
+    {
+        beforeDate?.Invoke();
+        _inner.SetModified(path, modified);
+    }
 
     public void DeleteFile(string path)
     {

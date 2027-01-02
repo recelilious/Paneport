@@ -419,7 +419,10 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
             return Task.CompletedTask;
         }
 
-        var adding = new ImportViewModel(games, _catalog.Navigator(), Log);
+        var unzip = _services.Files is { } files
+            ? new UnzipServices(files, _services.UserDefaults, _dispatcher)
+            : null;
+        var adding = new ImportViewModel(games, _catalog.Navigator(), Log, unzip: unzip);
         adding.PropertyChanged += OnAddingChanged;
         adding.NotifyShown();
         var load = adding.LoadAsync(cancellationToken);
@@ -430,8 +433,8 @@ public sealed partial class ShelfViewModel : PageViewModel, IRefusalSource
     [RelayCommand]
     private void CloseAdding()
     {
-        // Nothing else would show that a copy goes on.
-        if (Adding is not { IsImporting: false } adding)
+        // Nothing else would show that a copy or an unpacking goes on.
+        if (Adding is not { IsAtWork: false } adding)
         {
             return;
         }

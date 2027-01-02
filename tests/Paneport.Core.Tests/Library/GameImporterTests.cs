@@ -9,6 +9,7 @@ using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.Controls;
 using Paneport.Tests.Fakes;
+using Paneport.Tests.Shared;
 using Xunit;
 
 namespace Paneport.Core.Tests.Library;
@@ -71,6 +72,26 @@ public sealed class GameImporterTests : IDisposable
             Directory.GetFiles(_workspace.Importer.InstallFolderOf(id), "*", SearchOption.AllDirectories).Length);
         Assert.Equal(candidate.TotalBytes, reports[^1].CopiedBytes);
         Assert.Empty(_workspace.Staging());
+    }
+
+    // A game may expect a folder that it came with, such as one for its saves. The move, which keeps
+    // them by itself, is the control.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEmptyFolderOfTheGameComesAlong(bool moved)
+    {
+        var source = moved ? _workspace.InImport("Lantern", "clean") : _workspace.Outside("Lantern", "clean");
+        Directory.CreateDirectory(Path.Combine(source, "Save"));
+        Directory.CreateDirectory(Path.Combine(source, "user", "slots"));
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        Assert.Equal(moved, candidate.Moves);
+
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", "Lantern", null, Token);
+
+        var installed = _workspace.Importer.InstallFolderOf(id);
+        Assert.True(Directory.Exists(Path.Combine(installed, "Save")));
+        Assert.True(Directory.Exists(Path.Combine(installed, "user", "slots")));
     }
 
     [Fact]
@@ -590,8 +611,34 @@ public sealed class GameImporterTests : IDisposable
         Assert.Equal(["-windowed"], title.Effective.Executable.Arguments!);
 
         var twice = await _workspace.Importer.InspectAsync(_workspace.Outside("again", "clean"), Token);
-        await Assert.ThrowsAsync<ImportException>(
+        var refusal = await Assert.ThrowsAsync<ImportException>(
             () => _workspace.Importer.ImportAsync(twice, "game.exe", "Lantern", null, Token));
+
+        // The refusal names the way on.
+        Assert.Equal(AddTexts.AlreadyInLibrary, refusal.Message);
+        Assert.Contains("remove the one in the library first", refusal.Message, StringComparison.Ordinal);
+        using var chinese = EnglishTexts.Chinese();
+        Assert.Contains("得先删掉", AddTexts.AlreadyInLibrary, StringComparison.Ordinal);
+    }
+
+    // A game that no review names is added beside the first, and one that a review names is refused while
+    // the first is there, so the advice after a game is to remove the first and then to add the copy.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AGameAddedAgainStandsBesideTheFirstAndTheAdviceSaysToRemoveThatBefore(bool chinese)
+    {
+        var first = await _workspace.ImportAsync("Lantern", "clean");
+        var copy = await _workspace.Importer.InspectAsync(_workspace.Outside("Lantern", "clean"), Token);
+        var again = await _workspace.Importer.ImportAsync(copy, "game.exe", "Lantern", null, Token);
+
+        Assert.Equal(("local-lantern", "local-lantern-2"), (first.ToString(), again.ToString()));
+        Assert.Equal(2, _workspace.Installed().Length);
+
+        using var language = chinese ? EnglishTexts.Chinese() : null;
+        var order = chinese ? "完整的一份.*删掉.*导入" : "complete copy.*remove.*add";
+        Assert.Matches(order, GameEndTexts.FilesMayBeIncomplete);
+        Assert.Matches(order, GameEndTexts.FileMayBeMissing("example.dll"));
     }
 
     [Fact]

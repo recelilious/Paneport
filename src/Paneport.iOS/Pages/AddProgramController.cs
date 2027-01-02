@@ -15,6 +15,7 @@ internal sealed class AddProgramController : UIViewController
 {
     private readonly ImportViewModel _model;
     private readonly AddProgramContents _contents;
+    private readonly PageOverTheList _over;
     private readonly ModelFollower _follower;
     private readonly UIBarButtonItem _close;
     private readonly UIBarButtonItem _done;
@@ -27,6 +28,7 @@ internal sealed class AddProgramController : UIViewController
     {
         _model = model;
         _contents = new AddProgramContents(model);
+        _over = new PageOverTheList(this, model);
         _follower = new ModelFollower(Draw);
 
         NavigationItem.Title = TitlePageTexts.AddProgram;
@@ -77,18 +79,31 @@ internal sealed class AddProgramController : UIViewController
         _follower.Start(_model);
     }
 
+    public override void ViewDidAppear(bool animated)
+    {
+        base.ViewDidAppear(animated);
+        _over.Show();
+    }
+
+    // Under a page of its own the list goes on to follow, because that page goes when the view model says so.
     public override void ViewDidDisappear(bool animated)
     {
         base.ViewDidDisappear(animated);
-        _follower.Stop();
+        if (NavigationController?.TopViewController is not StepPageController)
+        {
+            _follower.Stop();
+        }
     }
 
     private void Draw()
     {
+        _over.Show();
         var importing = _model.IsImporting;
         _close.Enabled = !importing;
         _done.Enabled = _model.ImportCommand.CanExecute(null);
-        if (NavigationController is { } sheet)
+
+        // A page over the list holds the sheet itself.
+        if (NavigationController is { } sheet && sheet.TopViewController is not StepPageController)
         {
             sheet.ModalInPresentation = importing;
         }

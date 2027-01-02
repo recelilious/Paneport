@@ -32,9 +32,13 @@ public sealed partial class GameSessionController
         }
     }
 
-    // Whether files are being copied or exported. No title's Windows files go then, since they could be
-    // the ones that are read.
-    internal bool AreFilesRead => _files?.IsRead == true;
+    // Keeps copies and exports out until the result is disposed, as every removal of a title does. False while
+    // one reads the files, and then nothing may go. The result is null where no gate is.
+    internal bool TryKeepReadersOut(out IDisposable? alone)
+    {
+        alone = _files?.TryKeepOut();
+        return _files is null || alone is not null;
+    }
 
     /// <summary>Says whether a title is being removed with its own Windows files.</summary>
     /// <param name="id">The title.</param>

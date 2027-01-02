@@ -4,6 +4,7 @@
 using Paneport.Core.Compat;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
+using Paneport.Core.Receiving;
 using Paneport.Core.Security;
 
 namespace Paneport.Core.Sessions;
@@ -43,6 +44,9 @@ public sealed class GameServices
 
     /// <summary>Gets what ends the app (decision D9).</summary>
     public required IAppExit Exit { get; init; }
+
+    /// <summary>Gets what receives files from a computer, or null where nothing does.</summary>
+    public FileReceiver? FileReceiver { get; init; }
 
     /// <summary>Gets the folder picker, or null where there is none.</summary>
     public IFolderPicker? Picker { get; init; }

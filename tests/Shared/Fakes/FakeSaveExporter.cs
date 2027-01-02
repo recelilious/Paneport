@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Library;
 using Paneport.Core.Saves;
 
 namespace Paneport.Tests.Fakes;
 
 // An exporter that does what a test says: it returns a result, fails, or waits until the test lets
-// it go or cancels it, and it counts its calls.
+// it go or cancels it, and it keeps what each call asked for.
 internal sealed class FakeSaveExporter : ISaveExporter
 {
     private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -24,13 +25,17 @@ internal sealed class FakeSaveExporter : ISaveExporter
     // Whether the export waits for Release or for its token.
     public bool Holds { get; set; }
 
-    public int Calls { get; private set; }
+    // The title of each call, or null where it was for everything.
+    public List<TitleId?> Asked { get; } = [];
+
+    public int Calls => Asked.Count;
 
     public void Release() => _release.TrySetResult();
 
-    public async Task<SaveExportResult> ExportAsync(IProgress<SaveExportProgress>? progress, CancellationToken cancellationToken)
+    public async Task<SaveExportResult> ExportAsync(
+        TitleId? title, IProgress<SaveExportProgress>? progress, CancellationToken cancellationToken)
     {
-        Calls++;
+        Asked.Add(title);
         foreach (var step in Steps)
         {
             progress?.Report(step);

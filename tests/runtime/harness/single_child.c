@@ -1232,14 +1232,14 @@ static void check_pool(run_t *run) {
 // views that keep the write bit in theirs may lie in the image regions only, the last views,
 // which keep the debugger's maximum for the pages that no image has taken, and no page of those
 // views that is not executable may have a maximum that allows it, which is the data of an image
-// whose maximum the fork lowered. In the small map, the session left the host its room below the
-// limit.
+// whose maximum the fork lowered. In the small and the phone's map, the session left the host its
+// room below the limit.
 static void check_addresses(run_t *run) {
     if (!run->paths->pool) {
         return;
     }
-    const bool small = run->paths->address_map != PP_ADDRESS_MAP_FULL;
-    const uint64_t limit = small ? PP_ADDRESS_MAP_SMALL_LIMIT : 0U;
+    const bool limited = run->paths->address_map != PP_ADDRESS_MAP_FULL;
+    const uint64_t limit = limited ? PP_ADDRESS_MAP_SMALL_LIMIT : 0U;
     pp_address_map_t map;
     if (!pp_address_map_walk(limit, false, &map)) {
         fail(run, "the system refused the walk of the address map");
@@ -1305,34 +1305,41 @@ static void check_addresses(run_t *run) {
              (unsigned long long)map.first_other_size);
     }
     // The walk's free count does not need the fork's line; the line itself is the fork's report
-    // of the window, and a session of the small map that logged none is not the session that
+    // of the window, and a session of a limited map that logged none is not the session that
     // this case means to check.
-    if (small && !window_seen) {
+    if (limited && !window_seen) {
         fail(run, "the runtime logged no line about the window of addresses that it reserved");
     }
-    if (run->paths->address_map == PP_ADDRESS_MAP_SMALL &&
-        map.free_below_limit < PP_ADDRESS_MAP_MIN_FREE) {
-        fail(run,
-             "the session left only %llu MiB of addresses free below the limit of the small map",
+    // The planted map's session does not start, so no walk judges it.
+    const uint64_t min_free = run->paths->address_map == PP_ADDRESS_MAP_PHONE
+                                  ? PP_ADDRESS_MAP_PHONE_MIN_FREE
+                                  : PP_ADDRESS_MAP_MIN_FREE;
+    if ((run->paths->address_map == PP_ADDRESS_MAP_SMALL ||
+         run->paths->address_map == PP_ADDRESS_MAP_PHONE) &&
+        map.free_below_limit < min_free) {
+        fail(run, "the session left only %llu MiB of addresses free below the limit of the map",
              map.free_below_limit / (UINT64_C(1024) * 1024U));
     }
 }
 
-// For a small address map, before the host starts: maps inaccessible memory over every free
-// range from the small map's limit up, and plants the limit for the session, with the budget of the
-// planted map when the case is the planted one.
+// For a limited address map, before the host starts: maps inaccessible memory over every free range
+// from its limit up, and plants the limit for the session, with the budget of the map that the case
+// runs in.
 static bool prepare_address_map(run_t *run) {
     if (run->paths->address_map == PP_ADDRESS_MAP_FULL) {
         return true;
     }
     char error[PP_RESULT_TEXT_SIZE];
     if (!pp_address_map_block(PP_ADDRESS_MAP_SMALL_LIMIT, &run->blocked, error, sizeof error)) {
-        fail(run, "the small address map could not be made: %s", error);
+        fail(run, "the limited address map could not be made: %s", error);
         return false;
     }
-    const uint64_t budget = run->paths->address_map == PP_ADDRESS_MAP_SMALL_UNBOUNDED
-                                ? PP_ADDRESS_MAP_UNBOUNDED_BUDGET
-                                : PP_ADDRESS_MAP_SMALL_BUDGET;
+    uint64_t budget = PP_ADDRESS_MAP_SMALL_BUDGET;
+    if (run->paths->address_map == PP_ADDRESS_MAP_SMALL_UNBOUNDED) {
+        budget = PP_ADDRESS_MAP_UNBOUNDED_BUDGET;
+    } else if (run->paths->address_map == PP_ADDRESS_MAP_PHONE) {
+        budget = PP_ADDRESS_MAP_PHONE_BUDGET;
+    }
     pp_address_space_set_session_limits(PP_ADDRESS_MAP_SMALL_LIMIT, budget);
     return true;
 }

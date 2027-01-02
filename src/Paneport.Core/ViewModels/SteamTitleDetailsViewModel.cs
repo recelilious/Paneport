@@ -90,6 +90,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private SteamScan? _compatScan;
     private bool _stale;
     private bool _answerFromCheck;
+
+    // What the latest refused request of a download said, and the download's status at that time.
+    private (string Text, InstallStatus? Status)? _refused;
     private int _readGeneration;
     private bool _installed;
     private bool _updatePending;
@@ -423,6 +426,18 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     // Whether a download that the player tapped waits until Steam is there.
     [ObservableProperty]
     internal partial bool WaitsForSteam { get; private set; }
+
+    // The export, where the page offers it before a removal.
+    internal SavesSection? Saves { get; init; }
+
+    // Takes back the answer that a removal waits for a copy or an export. Any other answer stays.
+    internal void ForgetFilesAreRead()
+    {
+        if (AnswerText == TitleTexts.FilesAreRead)
+        {
+            AnswerText = string.Empty;
+        }
+    }
 
     /// <inheritdoc/>
     protected override Task OnLoadAsync(CancellationToken cancellationToken) => LoadCompatAsync(cancellationToken);
@@ -1169,7 +1184,18 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private void KeepDownload() => ConfirmsCancel = false;
 
     [RelayCommand]
-    private void AskRemoval() => ConfirmsRemoval = CanRemove;
+    private void AskRemoval()
+    {
+        // No title is removed while an export runs, so no question comes, and none for a second export.
+        if (CanRemove && Saves?.IsBusy == true)
+        {
+            AnswerText = TitleTexts.FilesAreRead;
+            _answerFromCheck = false;
+            return;
+        }
+
+        ConfirmsRemoval = CanRemove;
+    }
 
     [RelayCommand]
     private void KeepTitle() => ConfirmsRemoval = false;
@@ -1188,6 +1214,17 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
 
         ConfirmsRemoval = false;
+
+        // No copy and no export reads any files until the title has gone or stays. Without games, nothing does.
+        IDisposable? alone = null;
+        if (_steam.Games is { } games && !games.Controller.TryKeepReadersOut(out alone))
+        {
+            _answerFromCheck = false;
+            AnswerText = TitleTexts.FilesAreRead;
+            return;
+        }
+
+        using var removing = alone;
         if (!withWindowsFiles)
         {
             await RemoveTitleAsync(windowsFilesGone: false);
@@ -1196,11 +1233,6 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
         var (controller, id) = (_steam.Games!.Controller, TitleId.Steam(_appId));
         _answerFromCheck = false;
-        if (controller.AreFilesRead)
-        {
-            AnswerText = TitleTexts.FilesAreRead;
-            return;
-        }
 
         // From here until the title has gone or stays, every page of it is busy.
         using var removal = controller.BeginRemovalWithFiles(id);
@@ -1268,22 +1300,35 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         // What the last request said would stand over what this one waits for.
         AnswerText = string.Empty;
         _answerFromCheck = false;
+        _refused = null;
         if (Requests is { } requests)
         {
-            await requests.AskAsync(
-                _appId, () => request(_steam.Library, _appId), answer => AnswerText = SteamTitleTexts.Refusal(answer));
+            await requests.AskAsync(_appId, () => request(_steam.Library, _appId), Refuse);
             return;
         }
 
         try
         {
             var answer = await request(_steam.Library, _appId);
-            AnswerText = answer.IsAccepted ? string.Empty : SteamTitleTexts.Refusal(answer);
+            if (answer.IsAccepted)
+            {
+                AnswerText = string.Empty;
+            }
+            else
+            {
+                Refuse(answer);
+            }
         }
         catch (Exception exception)
         {
             Failed("The request", exception);
         }
+    }
+
+    private void Refuse(InstallAnswer answer)
+    {
+        AnswerText = SteamTitleTexts.Refusal(answer);
+        _refused = (AnswerText, _download?.Status);
     }
 
     private void Failed(string what, Exception exception)
@@ -1299,6 +1344,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var state = _steam.Library.State;
         _title = state.Titles.FirstOrDefault(title => title.AppId == _appId);
         _download = state.Downloads.FirstOrDefault(download => download.AppId == _appId);
+        ForgetOutdatedRefusal();
         IsKnown = _title is not null || _download is not null;
         MissingText = IsKnown ? string.Empty : TitleTexts.NotInLibrary;
         MissingFrom = IsKnown ? null : AskTheList();
@@ -1336,6 +1382,21 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         if (ConfirmsCancel && _download is { } download)
         {
             CancelQuestion = SteamTitleTexts.CancelQuestion(download.WrittenBytes, download.IsUpdate);
+        }
+    }
+
+    // A refusal is out of date once the download is no longer as it was, as when the Downloads tab started it.
+    private void ForgetOutdatedRefusal()
+    {
+        if (_refused is var (text, status) && _download?.Status != status)
+        {
+            // Another command's answer may have taken the refusal's place, and that one stays.
+            if (AnswerText == text)
+            {
+                AnswerText = string.Empty;
+            }
+
+            _refused = null;
         }
     }
 

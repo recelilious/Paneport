@@ -15,9 +15,11 @@ internal sealed record EntryView(
     DownloadPhase Phase,
     long Written,
     long? Total,
+    long ReadBack,
     long BytesPerSecond,
     string? Note,
     bool Finishing,
     long DepotBytes,
     int Waiters,
-    DownloadWait WaitsFor);
+    DownloadWait WaitsFor,
+    bool IsUnreadable = false);

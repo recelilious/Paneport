@@ -125,16 +125,13 @@ public sealed class ShelfStartTests : IDisposable
         signIn.SignInCommand.Execute(null);
         _fixture.SignedIn();
         steam.LastAttempt!.End(new(SignInOutcome.LoggedOn, TimeSpan.Zero, TimeSpan.Zero, Problem: null));
-        Assert.True(SpinWait.SpinUntil(
-            () =>
-            {
-                _fixture.Run();
-                return _fixture.Frame.SelectedPages.Top != signIn;
-            },
-            TimeSpan.FromSeconds(10)));
 
+        // The page that comes back reads its entries again, and what it read has to arrive on the same
+        // thread that runs the posts. Otherwise the two write the page's line at the same time.
+        var ui = new FakeUiThread(_fixture.Fakes.Dispatcher);
+        ui.RunUntil(() => _fixture.Frame.SelectedPages.Top != signIn, Token);
         Assert.Same(page, _fixture.Frame.SelectedPages.Top);
-        await page.Reload.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        ui.RunUntil(() => page.Reload.IsCompleted, Token);
         Assert.Equal((TitleAction.Start, false, LibraryTexts.ReadingFromSteam), (page.Action, page.CanAct, page.Line));
         _fixture.Publish([Triable]);
         Assert.Equal((TitleAction.Start, true, null), (page.Action, page.CanAct, page.Question));

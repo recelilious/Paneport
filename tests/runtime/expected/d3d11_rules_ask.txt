@@ -8,7 +8,9 @@
 = rules: ask: constants-end: drawing
 ~ info: rules: ask: constants-end: buffer of 16: .*
 ~ info: rules: ask: constants-end: range of 16: .*
-= rules: ask: constants-end: wrong
+~ info: rules: ask: constants-end: range of 16 again: .*
+~ info: rules: ask: constants-end: range past the end: .*
+= rules: ask: constants-end: pass
 = rules: ask: gather: drawing
 ~ info: rules: ask: gather: constant -32: .*
 ~ info: rules: ask: gather: constant -9: .*
@@ -32,7 +34,35 @@
 ~ info: rules: ask: bias-depth: D32, clamp 0.001: .*
 ~ info: rules: ask: bias-depth: D24, MaxDepth 0.5: .*
 ~ info: rules: ask: bias-depth: D32, MaxDepth 0.5: .*
-= rules: ask: bias-depth: wrong
+~ info: rules: ask: bias-depth: D24, nearer, clamp 0.001: .*
+~ info: rules: ask: bias-depth: D32, nearer, clamp 0.001: .*
+~ info: rules: ask: bias-depth: D24, slope 1: .*
+~ info: rules: ask: bias-depth: D32, slope 1: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope 1: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope 1: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope 5: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope 5: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope -1, nearer: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope -1, nearer: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope 1, nearer: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope 1, nearer: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope 1, clamp 0.01: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope 1, clamp 0.01: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope 0.1, clamp 0.01: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope 0.1, clamp 0.01: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope 1, clamp 0.001: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope 1, clamp 0.001: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope -1, clamp -0.01: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope -1, clamp -0.01: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope 1, clamp -0.01: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope 1, clamp -0.01: .*
+~ info: rules: ask: bias-depth: D24, tilted, slope 1, depths 0.2 to 0.7: .*
+~ info: rules: ask: bias-depth: D32, tilted, slope 1, depths 0.2 to 0.7: .*
+~ info: rules: ask: bias-depth: D24, viewport 0.1 to 1.1, not judged: .*
+~ info: rules: ask: bias-depth: D32, viewport 0.1 to 1.1, not judged: .*
+~ info: rules: ask: bias-depth: D24, one pass: .*
+~ info: rules: ask: bias-depth: D24, one pass of a command list: .*
+= rules: ask: bias-depth: pass
 = rules: ask: vertices-far: drawing
 ~ info: rules: ask: vertices-far: vertex 100000: .*
 ~ info: rules: ask: vertices-far: base vertex 100000: .*

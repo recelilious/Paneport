@@ -1,0 +1,4 @@
+= registry_import: reg.exe import: pass
+= registry_import: 13 of 13 values: pass
+= registry_import: empty key: pass
+= result: pass

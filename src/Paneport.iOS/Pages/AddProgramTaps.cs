@@ -13,9 +13,10 @@ internal sealed class AddProgramTaps(
     : UICollectionViewDelegate
 {
     public override bool ShouldHighlightItem(UICollectionView collectionView, NSIndexPath indexPath) =>
-        ItemAt(indexPath) is AddProgramContents.PickItem or AddProgramContents.AnotherItem
-            or AddProgramContents.CancelItem
+        ItemAt(indexPath) is AddProgramContents.PickItem or AddProgramContents.ReceiveItem
+            or AddProgramContents.AnotherItem or AddProgramContents.CancelItem
         || ItemAt(indexPath).StartsWith(AddProgramContents.FolderPrefix, StringComparison.Ordinal)
+        || ItemAt(indexPath).StartsWith(AddProgramContents.ZipPrefix, StringComparison.Ordinal)
         || ItemAt(indexPath).StartsWith(AddProgramContents.ProgramPrefix, StringComparison.Ordinal);
 
     public override void ItemSelected(UICollectionView collectionView, NSIndexPath indexPath)
@@ -25,6 +26,14 @@ internal sealed class AddProgramTaps(
         if (item is AddProgramContents.PickItem or AddProgramContents.AnotherItem)
         {
             model.PickCommand.Run();
+        }
+        else if (item == AddProgramContents.ReceiveItem)
+        {
+            model.ReceiveCommand.Run();
+        }
+        else if (model.Zips.FirstOrDefault(zip => AddProgramContents.ZipPrefix + zip.Name == item) is { } zip)
+        {
+            model.UnzipCommand.Run(zip);
         }
         else if (item == AddProgramContents.CancelItem)
         {

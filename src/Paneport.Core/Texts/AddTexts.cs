@@ -16,6 +16,11 @@ public static class AddTexts
         "Choose the folder of a Windows game. You can also copy a folder into Paneport's Import folder with the Files app.",
         "选择一个 Windows 游戏的文件夹。也可以用“文件”应用把文件夹拷进 Paneport 的 Import 文件夹。");
 
+    /// <summary>How to bring a game in, where a zip in the Import folder can be unpacked.</summary>
+    public static string IntroductionWithZips => UiLanguage.Pick(
+        "Choose the folder of a Windows game. You can also copy a folder or a zip into Paneport's Import folder with the Files app.",
+        "选择一个 Windows 游戏的文件夹。也可以用“文件”应用把文件夹或 zip 压缩包拷进 Paneport 的 Import 文件夹。");
+
     /// <summary>The button that opens the folder picker.</summary>
     public static string ChooseFolder => UiLanguage.Pick("Choose a folder", "选择文件夹");
 
@@ -24,6 +29,9 @@ public static class AddTexts
 
     /// <summary>Said when no folder waits.</summary>
     public static string NoneWaiting => UiLanguage.Pick("No folder waits there.", "里面还没有文件夹。");
+
+    /// <summary>Said when neither a folder nor a zip waits.</summary>
+    public static string NothingWaiting => UiLanguage.Pick("Nothing waits there.", "里面还没有东西。");
 
     /// <summary>The box of the program's name.</summary>
     public static string NameInLibrary => UiLanguage.Pick("Name in the library", "在书架上叫什么");
@@ -131,6 +139,6 @@ public static class AddTexts
 
     /// <summary>The game was added before.</summary>
     public static string AlreadyInLibrary => UiLanguage.Pick(
-        "This game is already in the library.",
-        "这个游戏已经在书架上了。");
+        "This game is already in the library. To add another copy, remove the one in the library first.",
+        "这个游戏已经在书架上了。要再添加一份，得先删掉书架上的这个。");
 }

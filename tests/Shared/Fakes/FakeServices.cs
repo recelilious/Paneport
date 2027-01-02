@@ -135,7 +135,7 @@ internal sealed class FakeServices
 
     // The Settings page over these fakes, with the navigator that opens the JIT setup page.
     public SettingsViewModel ToSettingsViewModel(INavigator navigator) =>
-        new(Settings, UserDefaults, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About, SaveExporter, InputCheck);
+        new(Settings, UserDefaults, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About, new SavesSection(SaveExporter, Log), InputCheck);
 
     public SteamLibraryServices? ToSteamLibraryServices() =>
         RealSteamLibrary ?? (UseSteamLibrary

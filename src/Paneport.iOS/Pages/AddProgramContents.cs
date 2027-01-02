@@ -13,11 +13,13 @@ namespace Paneport.IOS.Pages;
 // It is an NSObject so that it may own UIKit objects.
 internal sealed class AddProgramContents : NSObject
 {
-    // Items with a prefix carry the folder's path or the program's after it.
+    // Items with a prefix carry the folder's path, the zip's name or the program's path after it.
     public const string PickItem = "pick";
+    public const string ReceiveItem = "receive";
     public const string AnotherItem = "another";
     public const string CancelItem = "cancel";
     public const string FolderPrefix = "folder:";
+    public const string ZipPrefix = "zip:";
     public const string ProgramPrefix = "program:";
 
     private const string MessageItem = "message";
@@ -85,13 +87,28 @@ internal sealed class AddProgramContents : NSObject
 
         if (!_model.HasCandidate)
         {
+            List<string> ways = [];
             if (_model.CanPick)
             {
-                sections.Add((PickSection, [PickItem]));
+                ways.Add(PickItem);
             }
 
-            List<string> folders = [.. _model.Folders.Select(folder => FolderPrefix + folder.Path)];
-            sections.Add((FolderSection, folders.Count > 0 ? folders : [NoneItem]));
+            if (_model.CanReceive)
+            {
+                ways.Add(ReceiveItem);
+            }
+
+            if (ways.Count > 0)
+            {
+                sections.Add((PickSection, ways));
+            }
+
+            List<string> waiting =
+            [
+                .. _model.Folders.Select(folder => FolderPrefix + folder.Path),
+                .. _model.Zips.Select(zip => ZipPrefix + zip.Name),
+            ];
+            sections.Add((FolderSection, waiting.Count > 0 ? waiting : [NoneItem]));
             return sections;
         }
 
@@ -180,7 +197,7 @@ internal sealed class AddProgramContents : NSObject
 
     private string? FooterText(string section) => section switch
     {
-        FolderSection => AddTexts.Introduction,
+        FolderSection => AddTexts.IntroductionWithZips,
         ProgramSection => TitlePageTexts.CanChangeLater,
         DetailSection => _model.WayText,
         _ => null,
@@ -195,6 +212,24 @@ internal sealed class AddProgramContents : NSObject
         {
             content.Text = Path.GetFileName(item[FolderPrefix.Length..]);
             content.Image = UIImage.GetSystemImage("folder");
+            tappable = true;
+        }
+        else if (item.StartsWith(ZipPrefix, StringComparison.Ordinal))
+        {
+            content.Text = item[ZipPrefix.Length..];
+            content.TextProperties.LineBreakMode = UILineBreakMode.CharacterWrap;
+            content.Image = UIImage.GetSystemImage("doc.zipper");
+            accessories = [new UICellAccessoryDisclosureIndicator()];
+            tappable = true;
+        }
+        else if (item == ReceiveItem)
+        {
+            content = UIListContentConfiguration.SubtitleCellConfiguration;
+            content.Text = ReceiveTexts.Header;
+            content.Image = UIImage.GetSystemImage("desktopcomputer");
+            content.SecondaryText = _model.UnfinishedText.Length > 0 ? _model.UnfinishedText : null;
+            content.SecondaryTextProperties.Color = UIColor.SecondaryLabel;
+            accessories = [new UICellAccessoryDisclosureIndicator()];
             tappable = true;
         }
         else if (item.StartsWith(ProgramPrefix, StringComparison.Ordinal))
@@ -242,7 +277,7 @@ internal sealed class AddProgramContents : NSObject
                 PickItem => AddTexts.ChooseFolder,
                 AnotherItem => TitlePageTexts.ChooseAnotherFolder,
                 CancelItem => TitlePageTexts.CancelCopy,
-                _ => AddTexts.NoneWaiting,
+                _ => AddTexts.NothingWaiting,
             };
             content.Image = item == PickItem ? UIImage.GetSystemImage("folder") : null;
             tappable = item != NoneItem;

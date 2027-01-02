@@ -25,6 +25,17 @@ internal static class WideButton
         return configuration;
     }
 
+    // One that is no answer to what the page says, and no end of it either.
+    public static UIButtonConfiguration Gray(string title)
+    {
+        var configuration = UIButtonConfiguration.GrayButtonConfiguration;
+        configuration.Title = title;
+        configuration.CornerStyle = UIButtonConfigurationCornerStyle.Capsule;
+        configuration.ButtonSize = UIButtonConfigurationSize.Large;
+        configuration.BaseForegroundColor = UIColor.Label;
+        return configuration;
+    }
+
     public static UIButtonConfiguration Plain(string title)
     {
         var configuration = UIButtonConfiguration.PlainButtonConfiguration;

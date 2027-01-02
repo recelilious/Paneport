@@ -305,7 +305,7 @@ public sealed partial class SettingsPageViewModel : RowsPageViewModel
         _export.Value = saves.IsBusy
             ? string.Create(CultureInfo.InvariantCulture, $"{(int)(saves.Progress * 100)}%")
             : string.Empty;
-        _export.Detail = saves.Message;
+        _export.Detail = saves.SettingsMessage;
 
         IReadOnlyList<RowViewModel> rows = !saves.OffersExport ? []
             : saves.IsBusy ? [_export, _cancelExport]

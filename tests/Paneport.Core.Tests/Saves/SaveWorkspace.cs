@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using Paneport.Core.Files;
+using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Saves;
 using Paneport.Core.Storage;
@@ -53,8 +54,17 @@ internal sealed class SaveWorkspace : IDisposable
     public string UserFolderOf(string name) =>
         Path.Combine(PrefixOf(name), "drive_c", "users", "paneport");
 
-    public SaveExporter Exporter(IPrefixFiles? files = null, Func<string>? runName = null, FileWorkGate? work = null) =>
-        new(Container, files ?? new PhysicalPrefixFiles(), _ => FreeBytes, Clock, Log, runName, work);
+    public SaveExporter Exporter(
+        IPrefixFiles? files = null,
+        Func<string>? runName = null,
+        FileWorkGate? work = null,
+        IWrittenFiles? written = null,
+        ISteamLibrary? downloads = null,
+        ICopyHold? copyHold = null,
+        bool withTemplate = false) =>
+        new(
+            Container, files ?? new PhysicalPrefixFiles(), _ => FreeBytes, Clock, Log, runName, work, written, downloads,
+            copyHold, withTemplate ? Prefixes.Template : null);
 
     // The folders and files of a save game: text, a binary file with every byte value, a file of 1.5
     // MiB, a name that is not ASCII, an empty file, a dot file and an empty folder.

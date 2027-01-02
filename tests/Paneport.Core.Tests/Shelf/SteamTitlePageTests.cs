@@ -435,6 +435,38 @@ public sealed partial class SteamTitlePageTests : IDisposable
         Assert.Equal([$"install {Id}"], _fixture.Library.Calls);
     }
 
+    // The download may be started elsewhere, such as on the Downloads tab.
+    [Theory]
+    [InlineData("running")]
+    [InlineData("waits for Wi-Fi")]
+    [InlineData("failed")]
+    public async Task ARefusedRequestNoLongerStandsOverADownloadThatChanged(string later)
+    {
+        var title = SteamSamples.Owned(Id, Name, size: 5_000_000_000);
+        var paused = SteamSamples.Download(Id, Name, InstallStatus.Paused);
+        _fixture.SignedIn();
+        _fixture.Library.Publish(SteamSamples.State([title], paused));
+        _fixture.Library.InstallAnswer = InstallAnswer.Refused("Not enough.");
+        var page = await OpenAsync(starts: false);
+
+        await page.ActCommand.ExecuteAsync(null);
+        _fixture.Publish(SteamSamples.State([title], paused));
+        Assert.Equal((TitleAction.Resume, "Not enough."), (page.Action, page.Line));
+
+        var (download, action, line) = later switch
+        {
+            "running" => (SteamSamples.Download(Id, Name, InstallStatus.Downloading),
+                TitleAction.ShowDownload, DownloadTexts.Downloading),
+            "waits for Wi-Fi" => (
+                SteamSamples.Waiting(SteamSamples.Download(Id, Name, InstallStatus.Queued), DownloadWait.Wifi),
+                TitleAction.ShowDownload, "Waiting for Wi-Fi"),
+            _ => (SteamSamples.Download(Id, Name, InstallStatus.Failed), TitleAction.Retry, TitleTexts.DownloadFailed),
+        };
+        _fixture.Publish(SteamSamples.State([title], download));
+
+        Assert.Equal((action, line), (page.Action, page.Line));
+    }
+
     // The first entry pauses, and the second one cancels: nothing was written, so it does not ask.
     [Theory]
     [InlineData(0)]

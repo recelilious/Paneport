@@ -17,6 +17,10 @@ internal sealed class LastUsedEntry
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? Arrived { get; set; }
 
+    [JsonPropertyName("arrivedUncertain")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ArrivedIsUncertain { get; set; }
+
     [JsonPropertyName("prefix")]
     [JsonConverter(typeof(LenientStringConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

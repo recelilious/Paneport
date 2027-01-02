@@ -7,6 +7,7 @@ using Paneport.Core.Dock;
 using Paneport.Core.Files;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Receiving;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
 
@@ -15,8 +16,8 @@ namespace Paneport.Core;
 /// <summary>
 /// Starts the app's run once per process: the first sample of the memory timeline, the timer that
 /// samples it from then on, the place of the check program in the library, the first load of the pages, the sweep of
-/// what an interrupted import left, the recovery of what an ended run of the file manager left, and the notes of
-/// played titles' Windows files
+/// what an interrupted import left, the recovery of what an ended run of the file manager or a transfer from a
+/// computer left, and the notes of played titles' Windows files
 /// (docs/design/ios-app-head.md section 3).
 /// </summary>
 /// <remarks>
@@ -35,6 +36,7 @@ public sealed class AppStart
     private readonly Action? _firstLoad;
     private readonly PlayedPrefixNotes? _prefixNotes;
     private readonly FileManager? _files;
+    private readonly FileReceiver? _receiver;
     private readonly ILog? _log;
     private IDisposable? _timer;
 
@@ -70,6 +72,10 @@ public sealed class AppStart
     /// Puts right what a work on files left when the app ended in the middle of it; null where the head has no
     /// file manager.
     /// </param>
+    /// <param name="receiver">
+    /// Brings a transfer from a computer to its end that was whole when the app ended; null where the head receives
+    /// nothing.
+    /// </param>
     public AppStart(
         MemoryMonitor memory,
         Func<Func<bool>, TimeSpan, IDisposable> runTimer,
@@ -79,7 +85,8 @@ public sealed class AppStart
         GameImporter? importer = null,
         Action? firstLoad = null,
         PlayedPrefixNotes? prefixNotes = null,
-        FileManager? files = null)
+        FileManager? files = null,
+        FileReceiver? receiver = null)
     {
         ArgumentNullException.ThrowIfNull(memory);
         ArgumentNullException.ThrowIfNull(runTimer);
@@ -92,6 +99,7 @@ public sealed class AppStart
         _firstLoad = firstLoad;
         _prefixNotes = prefixNotes;
         _files = files;
+        _receiver = receiver;
     }
 
     /// <summary>Gets a value indicating whether the run has started.</summary>
@@ -111,6 +119,7 @@ public sealed class AppStart
 
         // On a worker thread; whatever uses the files waits for it.
         _ = _files?.RecoverAsync();
+        _ = _receiver?.RecoverAsync();
         _memory.Sample();
         _timer = _runTimer(SampleMemory, MemoryMonitor.Interval);
 

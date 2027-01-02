@@ -22,6 +22,10 @@ bool pp_address_map_kind(const char *name, pp_address_map_kind_t *kind) {
         *kind = PP_ADDRESS_MAP_SMALL_UNBOUNDED;
         return true;
     }
+    if (strcmp(name, "phone") == 0) {
+        *kind = PP_ADDRESS_MAP_PHONE;
+        return true;
+    }
     return false;
 }
 

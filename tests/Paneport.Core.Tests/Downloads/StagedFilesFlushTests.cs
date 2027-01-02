@@ -29,9 +29,11 @@ public sealed class StagedFilesFlushTests
         WriteAll(staged, plan, Game());
         var flushed = 0;
 
-        staged.FlushToDisk(CancellationToken.None, _ => flushed++);
+        var told = 0;
+        staged.FlushToDisk(CancellationToken.None, _ => flushed++, () => told++);
 
         Assert.Equal(plan.Files.Count + 1, flushed);
+        Assert.Equal(plan.Files.Count, told);
     }
 
     [Fact]

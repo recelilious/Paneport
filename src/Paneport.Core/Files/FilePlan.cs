@@ -100,6 +100,9 @@ public sealed class FilePlan
     /// <summary>Gets whether it changes, moves or deletes something that belongs to Windows.</summary>
     public bool BelongsToWindows => (ReplaceLayout?.Windows ?? false) || (KeepLayout?.Windows ?? false);
 
+    /// <summary>Gets how many files of its folders a share leaves out because Steam installed them.</summary>
+    public int StaysOut => Either?.StaysOut ?? 0;
+
     internal FileRequest Request { get; }
 
     internal Layout? ReplaceLayout { get; }
@@ -117,6 +120,9 @@ public sealed record FileResult(FileRefusal? Refusal, int Files, long Bytes)
 {
     /// <summary>Gets the paths of a share, to hand to iOS until <see cref="FileManager.ReleaseShareAsync"/>.</summary>
     public IReadOnlyList<string> Paths { get; init; } = [];
+
+    /// <summary>Gets the full path of the folder that an unpacking made, or null for another work.</summary>
+    public string? Folder { get; init; }
 
     // The staging folder that holds copies among the paths, or null.
     internal string? SharedFolder { get; init; }
@@ -161,6 +167,9 @@ internal sealed class Layout
     internal List<string> Emptied { get; } = [];
 
     internal List<Shared> Shares { get; } = [];
+
+    // The files of the shared folders that Steam installed, which no share hands over.
+    internal int StaysOut { get; set; }
 
     // The folder that a new folder makes.
     internal string? NewFolder { get; set; }

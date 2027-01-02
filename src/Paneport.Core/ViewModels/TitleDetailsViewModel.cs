@@ -170,6 +170,18 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     // Whether a removal deletes control presets that belong to the title alone.
     internal bool HasOwnControlPresets => _games?.Importer.HasOwnControlPresets(Title.Title.Id) == true;
 
+    // The export, where the page offers it before a removal.
+    internal SavesSection? Saves { get; init; }
+
+    // Takes back the answer that a removal waits for a copy or an export. Any other answer stays.
+    internal void ForgetFilesAreRead()
+    {
+        if (Status == TitleTexts.FilesAreRead)
+        {
+            Status = _launchStatus;
+        }
+    }
+
     /// <inheritdoc/>
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
@@ -270,6 +282,13 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             return;
         }
 
+        // No title is removed while an export runs, so no question comes, and none for a second export.
+        if (Saves?.IsBusy == true)
+        {
+            Status = TitleTexts.FilesAreRead;
+            return;
+        }
+
         ConfirmsRemoval = true;
     }
 
@@ -292,11 +311,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
         ConfirmsRemoval = false;
         var (controller, id) = (_games.Controller, Title.Title.Id);
-        if (withWindowsFiles && controller.AreFilesRead)
+        if (!controller.TryKeepReadersOut(out var alone))
         {
             Status = TitleTexts.FilesAreRead;
             return;
         }
+
+        // No copy and no export reads any files until the title has gone or stays.
+        using var removing = alone;
 
         // From here until the title has gone or stays, every page of it is busy.
         using var removal = withWindowsFiles ? controller.BeginRemovalWithFiles(id) : null;

@@ -35,7 +35,7 @@ A sideloaded iOS app built from four layers:
 - **Graphics:** Direct3D calls translated to Metal.
 - **Steam integration:** sign in to the user's own account, manage the library, and keep each game's Steam features and DRM working as intended. While Paneport cannot run Steam's own software, a game that needs it may be tried without Steam, if the user says so: the game then finds no Steam, its Steam features do not work, and no check is skipped or answered. A game with Steam's copy protection will most likely end at once, and the app says so before the start. This is built and has not run on the phone yet. A game that does not open without Steam still waits for Valve's client.
 
-The UI shell is Avalonia (.NET). [C-0004](docs/contracts/C-0004-architecture-and-layout.md) and [C-0010](docs/contracts/C-0010-languages-and-style.md) record the technology choices.
+On the iPhone, the player's pages use Apple's own controls (UIKit), written in C# through .NET for iOS. The pages of developer mode and the desktop head use Avalonia. [C-0004](docs/contracts/C-0004-architecture-and-layout.md) and [C-0010](docs/contracts/C-0010-languages-and-style.md) record the technology choices.
 
 ## Requirements
 

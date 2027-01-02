@@ -51,6 +51,10 @@ internal sealed class ModelSheet(
         Presenting.Topmost(root).PresentViewController(_sheet, true, null);
     }
 
+    // The player swiped down a sheet that its page holds, which may ask about that.
+    public override void DidAttemptToDismiss(UIPresentationController presentationController) =>
+        (_sheet?.TopViewController as StepPageController)?.Leave();
+
     // The player swiped the sheet down.
     public override void DidDismiss(UIPresentationController presentationController)
     {

@@ -43,7 +43,7 @@ public sealed class RunCommitFolderTests
 
             await new RunCommit(harness.Env, record, harness.Download).RunAsync();
 
-            Assert.Equal("mine", File.ReadAllText(Path.Combine(harness.Folders.KeptOf(RunHarness.AppId), "1", "Lantern Test App", "save.sav")));
+            Assert.Equal("mine", File.ReadAllText(Path.Combine(harness.Folders.KeptOf(RunHarness.AppId), "1", "save.sav")));
             Assert.Equal(depot.ContentOf("bin\\game.exe"), File.ReadAllBytes(Path.Combine(harness.InstallFolder, "bin", "game.exe")));
             Assert.Single(harness.Saved);
         }

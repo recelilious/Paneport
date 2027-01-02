@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Receiving;
 using Paneport.Core.Sessions;
 
 namespace Paneport.Core.ViewModels;
@@ -15,6 +17,10 @@ namespace Paneport.Core.ViewModels;
 /// <param name="Name">The folder's name.</param>
 /// <param name="Path">Its full path.</param>
 public sealed record ImportFolderViewModel(string Name, string Path);
+
+/// <summary>A zip that waits in the Import folder.</summary>
+/// <param name="Name">The zip's name.</param>
+public sealed record ImportZipViewModel(string Name);
 
 /// <summary>
 /// The page that brings a game in (docs/design/session-flow.md section 2): the user chooses a
@@ -25,6 +31,7 @@ public sealed partial class ImportViewModel : PageViewModel
     private readonly GameServices _games;
     private readonly INavigator _navigator;
     private readonly Func<PageViewModel>? _jitSetup;
+    private readonly UnzipServices? _unzip;
     private IPickedFolder? _picked;
     private ImportCandidate? _candidate;
 
@@ -33,7 +40,13 @@ public sealed partial class ImportViewModel : PageViewModel
     /// <param name="navigator">Opens the imported title's page.</param>
     /// <param name="log">The log.</param>
     /// <param name="jitSetup">Makes the JIT setup page, which the imported title's page offers.</param>
-    public ImportViewModel(GameServices games, INavigator navigator, ILog log, Func<PageViewModel>? jitSetup = null)
+    /// <param name="unzip">What unpacks a zip of the Import folder, or null where nothing does.</param>
+    public ImportViewModel(
+        GameServices games,
+        INavigator navigator,
+        ILog log,
+        Func<PageViewModel>? jitSetup = null,
+        UnzipServices? unzip = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(games);
@@ -41,6 +54,7 @@ public sealed partial class ImportViewModel : PageViewModel
         _games = games;
         _navigator = navigator;
         _jitSetup = jitSetup;
+        _unzip = unzip;
     }
 
     /// <inheritdoc/>
@@ -48,6 +62,9 @@ public sealed partial class ImportViewModel : PageViewModel
 
     /// <summary>Gets the folders that wait in the Import folder.</summary>
     public ObservableCollection<ImportFolderViewModel> Folders { get; } = [];
+
+    /// <summary>Gets the zips that wait there, as far as this build can unpack them.</summary>
+    public ObservableCollection<ImportZipViewModel> Zips { get; } = [];
 
     /// <summary>Gets the programs of the chosen folder.</summary>
     public ObservableCollection<string> Programs { get; } = [];
@@ -57,6 +74,27 @@ public sealed partial class ImportViewModel : PageViewModel
 
     /// <summary>Gets whether no folder waits in the Import folder.</summary>
     public bool HasNoFolders => Folders.Count == 0;
+
+    /// <summary>Gets whether this build can unpack a zip.</summary>
+    public bool CanUnzip => _unzip is not null;
+
+    /// <summary>Gets whether this build can receive from a computer.</summary>
+    public bool CanReceive => _games.FileReceiver is not null;
+
+    /// <summary>Gets the line about an unfinished transfer from a computer, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string UnfinishedText { get; private set; } = string.Empty;
+
+    /// <summary>Gets the page that receives from a computer while it is open, or null.</summary>
+    [ObservableProperty]
+    public partial ReceiveViewModel? Receiving { get; private set; }
+
+    /// <summary>Gets the page that unpacks a zip while it is open, or null.</summary>
+    [ObservableProperty]
+    public partial UnzipViewModel? Unzipping { get; private set; }
+
+    // Ends once the sheet has read again what a closed receiving page left.
+    internal Task Rereading { get; private set; } = Task.CompletedTask;
 
     /// <summary>Gets whether a folder was chosen and read.</summary>
     [ObservableProperty]
@@ -84,6 +122,11 @@ public sealed partial class ImportViewModel : PageViewModel
     /// <summary>Gets whether the files are copied or moved now.</summary>
     [ObservableProperty]
     public partial bool IsImporting { get; private set; }
+
+    /// <summary>
+    /// Gets whether files are copied, moved or unpacked now. The sheet stays then, because nothing else would show that.
+    /// </summary>
+    public bool IsAtWork => IsImporting || Unzipping is { IsUnpacking: true };
 
     /// <summary>Gets the program that was chosen beforehand, or null.</summary>
     [ObservableProperty]
@@ -121,15 +164,27 @@ public sealed partial class ImportViewModel : PageViewModel
         && !string.IsNullOrWhiteSpace(Name);
 
     /// <inheritdoc/>
-    protected override Task OnLoadAsync(CancellationToken cancellationToken)
+    protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
         ListFolders();
-        return Task.CompletedTask;
+        if (_games.FileReceiver is not { } receiver)
+        {
+            return;
+        }
+
+        await receiver.RecoverAsync().WaitAsync(cancellationToken);
+
+        // That can have moved a folder which was complete into the Import folder.
+        ListFolders();
+        ShowUnfinished();
     }
 
     /// <inheritdoc/>
     protected override void OnHidden()
     {
+        CloseReceiving();
+        DropUnzipping();
+
         // A copy that still runs keeps the chosen folder until it ends.
         if (!IsBusy)
         {
@@ -153,6 +208,60 @@ public sealed partial class ImportViewModel : PageViewModel
         Release();
         _picked = picked;
         await ReadAsync(picked.Path, cancellationToken);
+    }
+
+    [RelayCommand]
+    private void Receive()
+    {
+        if (_games.FileReceiver is not { } receiver || Receiving is not null || Unzipping is not null || IsBusy)
+        {
+            return;
+        }
+
+        var receiving = new ReceiveViewModel(receiver, Log, CloseReceivingCommand);
+        receiving.PropertyChanged += OnReceivingChanged;
+        Receiving = receiving;
+        receiving.NotifyShown();
+    }
+
+    [RelayCommand]
+    private void CloseReceiving()
+    {
+        if (Receiving is not { } receiving)
+        {
+            return;
+        }
+
+        receiving.PropertyChanged -= OnReceivingChanged;
+        receiving.NotifyHidden();
+        Receiving = null;
+        ShowUnfinished();
+        Rereading = RereadAsync(receiving.Closing);
+    }
+
+    [RelayCommand]
+    private void Unzip(ImportZipViewModel zip)
+    {
+        ArgumentNullException.ThrowIfNull(zip);
+        if (_unzip is not { } services || Receiving is not null || Unzipping is not null || IsBusy)
+        {
+            return;
+        }
+
+        var unzipping = new UnzipViewModel(zip.Name, services, CloseUnzippingCommand, Log);
+        unzipping.PropertyChanged += OnUnzippingChanged;
+        Unzipping = unzipping;
+        unzipping.NotifyShown();
+    }
+
+    [RelayCommand]
+    private void CloseUnzipping()
+    {
+        if (Unzipping is { IsUnpacking: false })
+        {
+            DropUnzipping();
+            ListFolders();
+        }
     }
 
     [RelayCommand]
@@ -280,12 +389,93 @@ public sealed partial class ImportViewModel : PageViewModel
         }
     }
 
+    // What arrived goes on as if the player had chosen it.
+    private void OnReceivingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ReceiveViewModel.Arrived) && Receiving?.Arrived is { } arrived)
+        {
+            CloseReceiving();
+            ListFolders();
+            if (arrived.IsZip)
+            {
+                Unzip(new ImportZipViewModel(arrived.Name));
+            }
+            else
+            {
+                _ = ChooseArrivedAsync(new ImportFolderViewModel(arrived.Name, arrived.Path));
+            }
+        }
+    }
+
+    // So does the folder that a zip became.
+    private void OnUnzippingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(UnzipViewModel.Folder) && Unzipping?.Folder is { } path)
+        {
+            DropUnzipping();
+            ListFolders();
+            _ = ChooseArrivedAsync(new ImportFolderViewModel(System.IO.Path.GetFileName(path), path));
+        }
+    }
+
+    private void DropUnzipping()
+    {
+        if (Unzipping is { } unzipping)
+        {
+            unzipping.PropertyChanged -= OnUnzippingChanged;
+            unzipping.NotifyHidden();
+            Unzipping = null;
+        }
+    }
+
+    private async Task ChooseArrivedAsync(ImportFolderViewModel folder)
+    {
+        try
+        {
+            await ChooseCommand.ExecuteAsync(folder);
+        }
+        catch (Exception exception)
+        {
+            var failed = $"Reading what arrived failed with {exception.GetType().Name}.";
+            Log.Write(LogLevel.Warning, nameof(ImportViewModel), failed);
+        }
+    }
+
+    private void ShowUnfinished()
+    {
+        var status = _games.FileReceiver?.Transfer.Status;
+        UnfinishedText = status switch
+        {
+            { IsEnding: true } => ReceiveTexts.Finishing,
+
+            // What has arrived is listed below.
+            { Step: not TransferStep.Done, Name: { } name } =>
+                ReceiveTexts.RowUnfinished(name, LibraryText.Size(status.Have), LibraryText.Size(status.Total)),
+            _ => string.Empty,
+        };
+    }
+
+    // What was still written while the server closed counts too, and an end that ran then has moved
+    // what arrived into the Import folder.
+    private async Task RereadAsync(Task closing)
+    {
+        await closing;
+        ListFolders();
+        ShowUnfinished();
+    }
+
     private void ListFolders()
     {
         Folders.Clear();
         foreach (var path in _games.Importer.ImportableFolders())
         {
             Folders.Add(new ImportFolderViewModel(System.IO.Path.GetFileName(path), path));
+        }
+
+        Zips.Clear();
+        foreach (var path in CanUnzip ? _games.Importer.ImportableZips() : [])
+        {
+            Zips.Add(new ImportZipViewModel(System.IO.Path.GetFileName(path)));
         }
 
         OnPropertyChanged(nameof(HasNoFolders));

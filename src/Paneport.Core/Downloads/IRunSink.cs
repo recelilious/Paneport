@@ -23,6 +23,10 @@ internal interface IRunSink
     // Every chunk is written and the files are being checked and moved.
     void Finishing();
 
+    // The bytes that the current check has read back so far. Told for each chunk, and again for each
+    // file that is flushed to storage after it, when the number stands still.
+    void ReadBack(long bytes);
+
     // The check found chunks that have to be fetched again, so the run is finishing no more.
     void FetchingAgain();
 

@@ -433,6 +433,13 @@ public static class FolderClassifier
         }
     }
 
+    // Whether the file holds a Windows program whatever its name says, as Classify counts it.
+    internal static bool StartsAsProgram(string file)
+    {
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return StartsLikeImage(stream);
+    }
+
     private static bool StartsLikeImage(Stream stream)
     {
         Span<byte> dos = stackalloc byte[64];

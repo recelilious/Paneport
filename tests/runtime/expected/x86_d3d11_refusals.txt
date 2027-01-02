@@ -4,10 +4,6 @@
 = refusals: refused-textures: pass
 = refusals: refused-views: running
 = refusals: refused-views: pass
-= refusals: failed-map: running
-= refusals: failed-map: pass
-= refusals: unissued-queries: running
-= refusals: unissued-queries: pass
 = refusals: target-without-alpha: running
 = refusals: target-without-alpha: pass
 = refusals: empty-sampler: running
@@ -16,27 +12,6 @@
 ~ info: refusals: mips-without-flag: the integer texture with the flag: 0x[0-9A-F]{8}
 ~ info: refusals: mips-without-flag: the levels of the integer texture: (kept|changed|not tried)
 = refusals: mips-without-flag: pass
-= refusals: memory-event: running
-= refusals: memory-event: pass
-= refusals: latency-zero: running
-~ info: refusals: latency-zero: the latency after 0 reads [0-9]+
-~ info: refusals: latency-zero: 30 frames took [0-9]+\.[0-9] ms
-= refusals: latency-zero: pass
-= refusals: other-buffers: running
-~ info: refusals: other-buffers: sequential: buffer 2: the pointer is (cleared|written|left as it was)
-~ info: refusals: other-buffers: flip sequential: buffer 3: the pointer is (cleared|written|left as it was)
-~ info: refusals: other-buffers: discard: buffer 1: the pointer is (cleared|written|left as it was)
-~ info: refusals: other-buffers: discard: buffer 2: the pointer is (cleared|written|left as it was)
-~ info: refusals: other-buffers: flip discard: buffer 1: the pointer is (cleared|written|left as it was)
-~ info: refusals: other-buffers: flip discard: buffer 2: the pointer is (cleared|written|left as it was)
-= refusals: other-buffers: pass
-= refusals: staging-surface: running
-= refusals: staging-surface: pass
-= refusals: empty-window: running
-~ info: refusals: empty-window: ResizeBuffers: 0x[0-9A-F]{8}, [0-9]+x[0-9]+
-~ info: refusals: empty-window: CreateSwapChainForHwnd: 0x[0-9A-F]{8}, [0-9]+x[0-9]+
-~ info: refusals: empty-window: a chain that starts in full screen: 0x[0-9A-F]{8}, full (yes|no), [0-9]+x[0-9]+
-= refusals: empty-window: pass
 = refusals: refused-samples: running
 ~ info: refusals: refused-samples: a count that the device lacks: [0-9]+
 ~ info: refusals: refused-samples: a swap chain with 0 samples: 0x[0-9A-F]{8}

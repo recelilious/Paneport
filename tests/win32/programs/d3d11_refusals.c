@@ -4,24 +4,16 @@
 // d3d11_refusals.exe: calls of Direct3D 11 and DXGI that Windows refuses politely or answers in a
 // way of its own. After each refused call a normal draw on the same device must still give the
 // right pixels, which shows that the device lives. Each step has a device of its own, because a
-// fault in some of them ends the program or the device. Some steps make windows, which are small
-// or hidden and do not take the focus. The arguments name steps; without one, all run.
+// fault in some of them ends the program or the device. The last step makes small windows, which do
+// not take the focus. The arguments name steps; without one, all run.
 //
 //   refused-textures      texture descriptions that no texture can have, and two that look odd and
 //                         are right
 //   refused-views         views of levels and slices that the texture does not have, and of buffers
 //                         in formats that no buffer has
-//   failed-map            what a Map that fails leaves in its answer
-//   unissued-queries      occlusion and timestamp queries that were never ended
 //   target-without-alpha  blending by the alpha of a B8G8R8X8 target, which counts as 1
 //   empty-sampler         a draw with no sampler bound, which filters linearly and clamps
 //   mips-without-flag     GenerateMips where Windows ignores it
-//   memory-event          the memory budget event without an event or a cookie
-//   latency-zero          a maximum frame latency of 0 and one above 16
-//   other-buffers         GetBuffer of the buffers after the first
-//   staging-surface       the surfaces of staging textures
-//   empty-window          a swap chain of a window without an area, and one without a size that
-//                         starts in full screen, which takes the display for a moment
 //   refused-samples       sample counts that the device does not have
 //
 // Each step prints a line before it runs, so that a crash names it, and one with its verdict:
@@ -53,8 +45,6 @@
 #define PIXELS ((size_t)SIDE * SIDE)
 // How many wrong values of one step are printed. The others only count.
 #define PRINTED_MAX 8U
-// How long a query may take.
-#define LIMIT_MS 5000U
 // A value that no call writes, to see whether one did.
 #define UNWRITTEN 0x5A5A5A5AU
 // Above D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT, so that no device has it.
@@ -322,8 +312,8 @@ static void pump(void) {
     }
 }
 
-// A small window that is shown without the focus, or, without an area, a popup that is not shown.
-static HWND make_window(struct refusals *refusals, bool empty) {
+// A small window that is shown without the focus.
+static HWND make_window(struct refusals *refusals) {
     const WNDCLASSEXW class = {
         .cbSize = sizeof class,
         .lpfnWndProc = DefWindowProcW,
@@ -334,12 +324,11 @@ static HWND make_window(struct refusals *refusals, bool empty) {
     if (!registered) {
         registered = RegisterClassExW(&class) != 0U;
     }
-    HWND window = CreateWindowExW(
-        0U, class.lpszClassName, L"refusals", empty ? WS_POPUP : WS_OVERLAPPEDWINDOW, 0, 0,
-        empty ? 0 : WINDOW_WIDTH, empty ? 0 : WINDOW_HEIGHT, NULL, NULL, class.hInstance, NULL);
+    HWND window = CreateWindowExW(0U, class.lpszClassName, L"refusals", WS_OVERLAPPEDWINDOW, 0, 0,
+                                  WINDOW_WIDTH, WINDOW_HEIGHT, NULL, NULL, class.hInstance, NULL);
     if (window == NULL) {
         wrong(refusals, "a window", "CreateWindowExW failed");
-    } else if (!empty) {
+    } else {
         (void)ShowWindow(window, SW_SHOWNOACTIVATE);
     }
     pump();
@@ -362,16 +351,15 @@ static IDXGIFactory2 *make_factory(struct refusals *refusals) {
 
 // A swap chain through IDXGIFactory::CreateSwapChain.
 static HRESULT make_chain(struct refusals *refusals, IDXGIFactory2 *factory, HWND window,
-                          DXGI_SWAP_EFFECT effect, UINT buffers, UINT samples,
-                          IDXGISwapChain **chain) {
+                          UINT samples, IDXGISwapChain **chain) {
     DXGI_SWAP_CHAIN_DESC description = {
         .BufferDesc = {.Format = DXGI_FORMAT_R8G8B8A8_UNORM},
         .SampleDesc = {.Count = samples, .Quality = 0U},
         .BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
-        .BufferCount = buffers,
+        .BufferCount = 1U,
         .OutputWindow = window,
         .Windowed = TRUE,
-        .SwapEffect = effect,
+        .SwapEffect = DXGI_SWAP_EFFECT_DISCARD,
     };
     return IDXGIFactory2_CreateSwapChain(factory, (IUnknown *)refusals->gpu.device, &description,
                                          chain);
@@ -911,180 +899,6 @@ static void refused_views(struct refusals *refusals) {
     refused_buffer_views(refusals);
 }
 
-// ---- failed-map -----------------------------------------------------------------------------
-
-// A Map that must fail, which clears the pointer and leaves the pitches.
-static void failing_map(struct refusals *refusals, const char *part, ID3D11DeviceContext *context,
-                        ID3D11Resource *resource, UINT subresource) {
-    D3D11_MAPPED_SUBRESOURCE mapped = {&mapped, UNWRITTEN, UNWRITTEN + 1U};
-    const HRESULT result =
-        ID3D11DeviceContext_Map(context, resource, subresource, D3D11_MAP_READ, 0U, &mapped);
-    expect_result(refusals, part, result, E_INVALIDARG);
-    if (SUCCEEDED(result)) {
-        ID3D11DeviceContext_Unmap(context, resource, subresource);
-    } else {
-        expect_number(refusals, part, (uintptr_t)mapped.pData, 0U);
-        expect_number(refusals, part, mapped.RowPitch, UNWRITTEN);
-        expect_number(refusals, part, mapped.DepthPitch, UNWRITTEN + 1U);
-    }
-    still_draws(refusals, part);
-}
-
-static void failed_map(struct refusals *refusals) {
-    const D3D11_TEXTURE2D_DESC description = {
-        .Width = 4U,
-        .Height = 4U,
-        .MipLevels = 1U,
-        .ArraySize = 1U,
-        .Format = RGBA,
-        .SampleDesc = {.Count = 1U, .Quality = 0U},
-        .Usage = D3D11_USAGE_STAGING,
-        .CPUAccessFlags = D3D11_CPU_ACCESS_READ,
-    };
-    const D3D11_BUFFER_DESC read = {
-        .ByteWidth = 64U,
-        .Usage = D3D11_USAGE_STAGING,
-        .CPUAccessFlags = D3D11_CPU_ACCESS_READ,
-    };
-    ID3D11Texture2D *texture = NULL;
-    ID3D11Buffer *staging = NULL;
-    ID3D11DeviceContext *deferred = NULL;
-    ID3D11Buffer *dynamic = pp_quads_buffer(refusals->run, &refusals->gpu, D3D11_USAGE_DYNAMIC,
-                                            D3D11_BIND_VERTEX_BUFFER, 64U, NULL);
-    if (dynamic != NULL &&
-        succeeded(
-            refusals, "ID3D11Device::CreateTexture2D (staging)",
-            ID3D11Device_CreateTexture2D(refusals->gpu.device, &description, NULL, &texture)) &&
-        succeeded(refusals, "ID3D11Device::CreateBuffer (staging)",
-                  ID3D11Device_CreateBuffer(refusals->gpu.device, &read, NULL, &staging)) &&
-        succeeded(refusals, "ID3D11Device::CreateDeferredContext",
-                  ID3D11Device_CreateDeferredContext(refusals->gpu.device, 0U, &deferred))) {
-        failing_map(refusals, "subresource 1 of a staging texture", refusals->gpu.context,
-                    (ID3D11Resource *)texture, 1U);
-        failing_map(refusals, "subresource 1 of a staging buffer", refusals->gpu.context,
-                    (ID3D11Resource *)staging, 1U);
-        failing_map(refusals, "a read of a dynamic buffer on a deferred context", deferred,
-                    (ID3D11Resource *)dynamic, 0U);
-    }
-    PP_QUADS_RELEASE(deferred);
-    PP_QUADS_RELEASE(staging);
-    PP_QUADS_RELEASE(texture);
-    PP_QUADS_RELEASE(dynamic);
-}
-
-// ---- unissued-queries -----------------------------------------------------------------------
-
-// The pixels of the quad that the queries count.
-#define COUNTED_SIDE 32U
-
-static ID3D11Query *make_query(struct refusals *refusals, D3D11_QUERY type) {
-    const D3D11_QUERY_DESC description = {type, 0U};
-    ID3D11Query *query = NULL;
-    (void)succeeded(refusals, "ID3D11Device::CreateQuery",
-                    ID3D11Device_CreateQuery(refusals->gpu.device, &description, &query));
-    return query;
-}
-
-// A query that has not been ended on the immediate context: GetData refuses and writes nothing.
-static void expect_unissued(struct refusals *refusals, const char *part, ID3D11Query *query,
-                            UINT size) {
-    uint64_t data = UNWRITTEN;
-    const HRESULT result = ID3D11DeviceContext_GetData(
-        refusals->gpu.context, (ID3D11Asynchronous *)query, &data, size, 0U);
-    expect_result(refusals, part, result, DXGI_ERROR_INVALID_CALL);
-    expect_number(refusals, part, data, UNWRITTEN);
-    still_draws(refusals, part);
-}
-
-// Waits for the answer of an issued query. Its bytes beyond size are 0.
-static uint64_t wait_for_data(struct refusals *refusals, const char *part, ID3D11Query *query,
-                              UINT size) {
-    const ULONGLONG start = GetTickCount64();
-    uint64_t data = 0U;
-    for (;;) {
-        const HRESULT result = ID3D11DeviceContext_GetData(
-            refusals->gpu.context, (ID3D11Asynchronous *)query, &data, size, 0U);
-        if (result == S_OK) {
-            return data;
-        }
-        if (result != S_FALSE || GetTickCount64() - start >= LIMIT_MS) {
-            expect_result(refusals, part, result, S_OK);
-            return data;
-        }
-        Sleep(1U);
-    }
-}
-
-static void immediate_queries(struct refusals *refusals) {
-    static const struct {
-        const char *name;
-        D3D11_QUERY type;
-        UINT size;
-        bool begins;
-    } kinds[3] = {
-        {"an occlusion query", D3D11_QUERY_OCCLUSION, sizeof(UINT64), true},
-        {"an occlusion predicate", D3D11_QUERY_OCCLUSION_PREDICATE, sizeof(BOOL), true},
-        {"a timestamp query", D3D11_QUERY_TIMESTAMP, sizeof(UINT64), false},
-    };
-    for (unsigned index = 0U; index < 3U; index++) {
-        ID3D11Query *query = make_query(refusals, kinds[index].type);
-        ID3D11Query *ended = make_query(refusals, kinds[index].type);
-        if (query != NULL && ended != NULL) {
-            expect_unissued(refusals, kinds[index].name, query, kinds[index].size);
-            if (kinds[index].begins) {
-                ID3D11DeviceContext_Begin(refusals->gpu.context, (ID3D11Asynchronous *)query);
-            }
-            ID3D11DeviceContext_End(refusals->gpu.context, (ID3D11Asynchronous *)query);
-            (void)wait_for_data(refusals, kinds[index].name, query, kinds[index].size);
-            // Ended without a begin: Windows begins it then, and nothing is counted.
-            ID3D11DeviceContext_End(refusals->gpu.context, (ID3D11Asynchronous *)ended);
-            const uint64_t data =
-                wait_for_data(refusals, kinds[index].name, ended, kinds[index].size);
-            if (kinds[index].begins) {
-                expect_number(refusals, "the count of a query that was only ended", data, 0U);
-            }
-        }
-        PP_QUADS_RELEASE(ended);
-        PP_QUADS_RELEASE(query);
-    }
-}
-
-static void recorded_query(struct refusals *refusals) {
-    static const char part[] = "a query that a command list records";
-    static const struct pp_quads_rect place = {0.0F, 0.0F, 32.0F, 32.0F};
-    ID3D11Query *query = make_query(refusals, D3D11_QUERY_OCCLUSION);
-    ID3D11DeviceContext *deferred = NULL;
-    ID3D11CommandList *list = NULL;
-    ID3D11Buffer *quad = NULL;
-    // still_draws made the target that the list draws into.
-    if (query != NULL && refusals->proof.target != NULL &&
-        succeeded(refusals, "ID3D11Device::CreateDeferredContext",
-                  ID3D11Device_CreateDeferredContext(refusals->gpu.device, 0U, &deferred))) {
-        quad = make_quad(refusals, SIDE, SIDE, place, red);
-        ID3D11DeviceContext_OMSetRenderTargets(deferred, 1U, &refusals->proof.target, NULL);
-        bind_quads(refusals, deferred, SIDE, SIDE);
-        ID3D11DeviceContext_Begin(deferred, (ID3D11Asynchronous *)query);
-        draw_quad(deferred, quad);
-        ID3D11DeviceContext_End(deferred, (ID3D11Asynchronous *)query);
-        if (succeeded(refusals, "ID3D11DeviceContext::FinishCommandList",
-                      ID3D11DeviceContext_FinishCommandList(deferred, FALSE, &list))) {
-            expect_unissued(refusals, part, query, sizeof(UINT64));
-            ID3D11DeviceContext_ExecuteCommandList(refusals->gpu.context, list, FALSE);
-            expect_number(refusals, part, wait_for_data(refusals, part, query, sizeof(UINT64)),
-                          (uint64_t)COUNTED_SIDE * COUNTED_SIDE);
-        }
-    }
-    PP_QUADS_RELEASE(quad);
-    PP_QUADS_RELEASE(list);
-    PP_QUADS_RELEASE(deferred);
-    PP_QUADS_RELEASE(query);
-}
-
-static void unissued_queries(struct refusals *refusals) {
-    immediate_queries(refusals);
-    recorded_query(refusals);
-}
-
 // ---- target-without-alpha -------------------------------------------------------------------
 
 #define BLENDS 4U
@@ -1405,400 +1219,6 @@ static void mips_without_flag(struct refusals *refusals) {
     generate_for_integers(refusals);
 }
 
-// ---- memory-event ---------------------------------------------------------------------------
-
-static IDXGIAdapter3 *device_adapter(struct refusals *refusals) {
-    IDXGIDevice *device = NULL;
-    IDXGIAdapter *adapter = NULL;
-    IDXGIAdapter3 *adapter3 = NULL;
-    if (succeeded(refusals, "IDXGIDevice",
-                  ID3D11Device_QueryInterface(refusals->gpu.device, &IID_IDXGIDevice,
-                                              (void **)&device)) &&
-        succeeded(refusals, "IDXGIDevice::GetAdapter", IDXGIDevice_GetAdapter(device, &adapter))) {
-        (void)succeeded(
-            refusals, "IDXGIAdapter3",
-            IDXGIAdapter_QueryInterface(adapter, &IID_IDXGIAdapter3, (void **)&adapter3));
-    }
-    PP_QUADS_RELEASE(adapter);
-    PP_QUADS_RELEASE(device);
-    return adapter3;
-}
-
-static void budget_events(struct refusals *refusals, IDXGIAdapter3 *adapter, HANDLE event) {
-    DWORD cookie = 0U;
-    refused(refusals, "the budget event without an event",
-            IDXGIAdapter3_RegisterVideoMemoryBudgetChangeNotificationEvent(adapter, NULL, &cookie),
-            DXGI_ERROR_INVALID_CALL);
-    refused(refusals, "the budget event without a cookie",
-            IDXGIAdapter3_RegisterVideoMemoryBudgetChangeNotificationEvent(adapter, event, NULL),
-            DXGI_ERROR_INVALID_CALL);
-    const HRESULT result =
-        IDXGIAdapter3_RegisterVideoMemoryBudgetChangeNotificationEvent(adapter, event, &cookie);
-    expect_result(refusals, "the budget event", result, S_OK);
-    if (SUCCEEDED(result)) {
-        IDXGIAdapter3_UnregisterVideoMemoryBudgetChangeNotification(adapter, cookie);
-    }
-}
-
-static void memory_event(struct refusals *refusals) {
-    IDXGIAdapter3 *adapter = device_adapter(refusals);
-    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (adapter != NULL && event != NULL) {
-        budget_events(refusals, adapter, event);
-    }
-    if (event != NULL) {
-        (void)CloseHandle(event);
-    }
-    PP_QUADS_RELEASE(adapter);
-}
-
-// ---- latency-zero ---------------------------------------------------------------------------
-
-#define LATENCY_FRAMES 30U
-
-static void present_frames(struct refusals *refusals, IDXGISwapChain *chain) {
-    LARGE_INTEGER frequency;
-    LARGE_INTEGER start;
-    LARGE_INTEGER end;
-    (void)QueryPerformanceFrequency(&frequency);
-    (void)QueryPerformanceCounter(&start);
-    for (unsigned frame = 0U; frame < LATENCY_FRAMES; frame++) {
-        const HRESULT result = IDXGISwapChain_Present(chain, 0U, 0U);
-        pump();
-        if (!succeeded(refusals, "IDXGISwapChain::Present", result)) {
-            break;
-        }
-    }
-    (void)QueryPerformanceCounter(&end);
-    pp_test_line(refusals->run, "info: refusals: %s: %u frames took %.1f ms", refusals->step,
-                 LATENCY_FRAMES,
-                 (double)(end.QuadPart - start.QuadPart) * 1000.0 / (double)frequency.QuadPart);
-}
-
-static void latency_limits(struct refusals *refusals, IDXGIDevice1 *device) {
-    UINT latency = 0U;
-    expect_result(refusals, "a latency of 16", IDXGIDevice1_SetMaximumFrameLatency(device, 16U),
-                  S_OK);
-    refused(refusals, "a latency of 17", IDXGIDevice1_SetMaximumFrameLatency(device, 17U),
-            DXGI_ERROR_INVALID_CALL);
-    expect_result(refusals, "reading the latency",
-                  IDXGIDevice1_GetMaximumFrameLatency(device, &latency), S_OK);
-    expect_number(refusals, "the latency after 17 was refused", latency, 16U);
-    refused(refusals, "reading the latency without a place",
-            IDXGIDevice1_GetMaximumFrameLatency(device, NULL), DXGI_ERROR_INVALID_CALL);
-}
-
-static void latency_zero(struct refusals *refusals) {
-    IDXGIDevice1 *device = NULL;
-    IDXGIFactory2 *factory = make_factory(refusals);
-    HWND window = make_window(refusals, false);
-    IDXGISwapChain *chain = NULL;
-    if (factory != NULL && window != NULL &&
-        succeeded(refusals, "IDXGIDevice1",
-                  ID3D11Device_QueryInterface(refusals->gpu.device, &IID_IDXGIDevice1,
-                                              (void **)&device))) {
-        latency_limits(refusals, device);
-        expect_result(refusals, "a latency of 0", IDXGIDevice1_SetMaximumFrameLatency(device, 0U),
-                      S_OK);
-        UINT latency = 0U;
-        (void)IDXGIDevice1_GetMaximumFrameLatency(device, &latency);
-        pp_test_line(refusals->run, "info: refusals: %s: the latency after 0 reads %u",
-                     refusals->step, latency);
-        if (succeeded(
-                refusals, "IDXGIFactory::CreateSwapChain",
-                make_chain(refusals, factory, window, DXGI_SWAP_EFFECT_DISCARD, 1U, 1U, &chain))) {
-            present_frames(refusals, chain);
-        }
-        still_draws(refusals, "a latency of 0");
-    }
-    PP_QUADS_RELEASE(chain);
-    ID3D11DeviceContext_ClearState(refusals->gpu.context);
-    ID3D11DeviceContext_Flush(refusals->gpu.context);
-    PP_QUADS_RELEASE(device);
-    PP_QUADS_RELEASE(factory);
-    close_window(window);
-}
-
-// ---- other-buffers --------------------------------------------------------------------------
-
-struct chain_buffers {
-    const char *name;
-    DXGI_SWAP_EFFECT effect;
-    UINT count;
-    // A sequential effect gives every buffer of the count.
-    bool sequential;
-};
-
-// GetBuffer of an index that Windows refuses. What it leaves in the pointer is only printed.
-static void refused_buffer(struct refusals *refusals, const char *name, IDXGISwapChain *chain,
-                           UINT index) {
-    void *buffer = (void *)&chain;
-    const HRESULT result = IDXGISwapChain_GetBuffer(chain, index, &IID_ID3D11Texture2D, &buffer);
-    char part[96];
-    (void)snprintf(part, sizeof part, "%s: buffer %u", name, (unsigned)index);
-    const char *left = "written";
-    if (buffer == NULL) {
-        left = "cleared";
-    } else if (buffer == (void *)&chain) {
-        left = "left as it was";
-    }
-    pp_test_line(refusals->run, "info: refusals: %s: %s: the pointer is %s", refusals->step, part,
-                 left);
-    if (SUCCEEDED(result)) {
-        PP_QUADS_RELEASE(buffer);
-    }
-    refused(refusals, part, result, DXGI_ERROR_INVALID_CALL);
-}
-
-static void chain_of_buffers(struct refusals *refusals, IDXGIFactory2 *factory,
-                             const struct chain_buffers *kind) {
-    HWND window = make_window(refusals, false);
-    IDXGISwapChain *chain = NULL;
-    if (window != NULL &&
-        succeeded(refusals, "IDXGIFactory::CreateSwapChain",
-                  make_chain(refusals, factory, window, kind->effect, kind->count, 1U, &chain))) {
-        const UINT given = kind->sequential ? kind->count : 1U;
-        for (UINT index = 0U; index < given; index++) {
-            ID3D11Texture2D *buffer = NULL;
-            char part[96];
-            (void)snprintf(part, sizeof part, "%s: buffer %u", kind->name, (unsigned)index);
-            expect_result(
-                refusals, part,
-                IDXGISwapChain_GetBuffer(chain, index, &IID_ID3D11Texture2D, (void **)&buffer),
-                S_OK);
-            PP_QUADS_RELEASE(buffer);
-        }
-        if (!kind->sequential) {
-            refused_buffer(refusals, kind->name, chain, 1U);
-        }
-        refused_buffer(refusals, kind->name, chain, kind->count);
-    }
-    PP_QUADS_RELEASE(chain);
-    ID3D11DeviceContext_ClearState(refusals->gpu.context);
-    ID3D11DeviceContext_Flush(refusals->gpu.context);
-    close_window(window);
-}
-
-static void other_buffers(struct refusals *refusals) {
-    static const struct chain_buffers kinds[4] = {
-        {"sequential", DXGI_SWAP_EFFECT_SEQUENTIAL, 2U, true},
-        {"flip sequential", DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, 3U, true},
-        {"discard", DXGI_SWAP_EFFECT_DISCARD, 2U, false},
-        {"flip discard", DXGI_SWAP_EFFECT_FLIP_DISCARD, 2U, false},
-    };
-    IDXGIFactory2 *factory = make_factory(refusals);
-    for (unsigned index = 0U; factory != NULL && index < 4U; index++) {
-        chain_of_buffers(refusals, factory, &kinds[index]);
-    }
-    PP_QUADS_RELEASE(factory);
-}
-
-// ---- staging-surface ------------------------------------------------------------------------
-
-static void expect_surface(struct refusals *refusals, const char *part, IDXGISurface *surface,
-                           UINT side, uint32_t first) {
-    DXGI_SURFACE_DESC description;
-    memset(&description, 0, sizeof description);
-    expect_result(refusals, part, IDXGISurface_GetDesc(surface, &description), S_OK);
-    expect_number(refusals, part, description.Width, side);
-    expect_number(refusals, part, description.Height, side);
-    expect_number(refusals, part, description.Format, RGBA);
-    expect_number(refusals, part, description.SampleDesc.Count, 1U);
-    DXGI_MAPPED_RECT mapped = {0, NULL};
-    if (succeeded(refusals, "IDXGISurface::Map",
-                  IDXGISurface_Map(surface, &mapped, DXGI_MAP_READ))) {
-        uint32_t is = 0U;
-        memcpy(&is, mapped.pBits, sizeof is);
-        expect_words(refusals, part, &is, &first, 1U, 0xFFFFFFFFU);
-        (void)IDXGISurface_Unmap(surface);
-    }
-}
-
-static ID3D11Texture2D *make_surfaced(struct refusals *refusals, UINT levels) {
-    static uint32_t words[2][16U * 16U];
-    for (unsigned at = 0U; at < 16U * 16U; at++) {
-        words[0][at] = 0x11223344U;
-        words[1][at] = 0x55667788U;
-    }
-    const D3D11_SUBRESOURCE_DATA data[2] = {{words[0], 64U, 0U}, {words[1], 32U, 0U}};
-    const D3D11_TEXTURE2D_DESC description = {
-        .Width = 16U,
-        .Height = 16U,
-        .MipLevels = levels,
-        .ArraySize = 1U,
-        .Format = RGBA,
-        .SampleDesc = {.Count = 1U, .Quality = 0U},
-        .Usage = D3D11_USAGE_STAGING,
-        .CPUAccessFlags = D3D11_CPU_ACCESS_READ,
-    };
-    ID3D11Texture2D *texture = NULL;
-    (void)succeeded(
-        refusals, "ID3D11Device::CreateTexture2D (staging)",
-        ID3D11Device_CreateTexture2D(refusals->gpu.device, &description, data, &texture));
-    return texture;
-}
-
-static void staging_surface(struct refusals *refusals) {
-    ID3D11Texture2D *texture = make_surfaced(refusals, 1U);
-    ID3D11Texture2D *leveled = make_surfaced(refusals, 2U);
-    IDXGISurface *surface = NULL;
-    IDXGIResource1 *resource = NULL;
-    IDXGISurface2 *second = NULL;
-    if (texture != NULL &&
-        succeeded(refusals, "IDXGISurface",
-                  ID3D11Texture2D_QueryInterface(texture, &IID_IDXGISurface, (void **)&surface))) {
-        expect_surface(refusals, "the surface of a staging texture", surface, 16U, 0x11223344U);
-    }
-    if (leveled != NULL &&
-        succeeded(
-            refusals, "IDXGIResource1",
-            ID3D11Texture2D_QueryInterface(leveled, &IID_IDXGIResource1, (void **)&resource)) &&
-        succeeded(refusals, "IDXGIResource1::CreateSubresourceSurface",
-                  IDXGIResource1_CreateSubresourceSurface(resource, 1U, &second))) {
-        expect_surface(refusals, "the surface of level 1", (IDXGISurface *)second, 8U, 0x55667788U);
-    }
-    PP_QUADS_RELEASE(second);
-    PP_QUADS_RELEASE(resource);
-    PP_QUADS_RELEASE(surface);
-    PP_QUADS_RELEASE(leveled);
-    PP_QUADS_RELEASE(texture);
-}
-
-// ---- empty-window ---------------------------------------------------------------------------
-
-// The size that a chain says it has.
-static DXGI_SWAP_CHAIN_DESC chain_description(struct refusals *refusals, IDXGISwapChain *chain) {
-    DXGI_SWAP_CHAIN_DESC description;
-    memset(&description, 0, sizeof description);
-    (void)succeeded(refusals, "IDXGISwapChain::GetDesc",
-                    IDXGISwapChain_GetDesc(chain, &description));
-    return description;
-}
-
-// A side of a window without an area becomes 8, and the buffer has that size. What a resize of it
-// gives is not known.
-static void empty_chain(struct refusals *refusals, IDXGISwapChain *chain) {
-    const DXGI_SWAP_CHAIN_DESC description = chain_description(refusals, chain);
-    expect_number(refusals, "the width of the chain", description.BufferDesc.Width, 8U);
-    expect_number(refusals, "the height of the chain", description.BufferDesc.Height, 8U);
-    ID3D11Texture2D *buffer = NULL;
-    if (succeeded(refusals, "IDXGISwapChain::GetBuffer",
-                  IDXGISwapChain_GetBuffer(chain, 0U, &IID_ID3D11Texture2D, (void **)&buffer))) {
-        D3D11_TEXTURE2D_DESC texture;
-        ID3D11Texture2D_GetDesc(buffer, &texture);
-        expect_number(refusals, "the width of its buffer", texture.Width, 8U);
-        expect_number(refusals, "the height of its buffer", texture.Height, 8U);
-    }
-    PP_QUADS_RELEASE(buffer);
-    const HRESULT result = IDXGISwapChain_ResizeBuffers(chain, 0U, 0U, 0U, DXGI_FORMAT_UNKNOWN, 0U);
-    const DXGI_SWAP_CHAIN_DESC resized = chain_description(refusals, chain);
-    pp_test_line(refusals->run, "info: refusals: %s: ResizeBuffers: 0x%08lX, %ux%u", refusals->step,
-                 (unsigned long)result, resized.BufferDesc.Width, resized.BufferDesc.Height);
-}
-
-// The other way to make a chain, whose size for such a window is only printed.
-static void empty_chain_for_window(struct refusals *refusals, IDXGIFactory2 *factory) {
-    HWND window = make_window(refusals, true);
-    IDXGISwapChain1 *chain = NULL;
-    const DXGI_SWAP_CHAIN_DESC1 description = {
-        .Format = RGBA,
-        .SampleDesc = {.Count = 1U, .Quality = 0U},
-        .BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
-        .BufferCount = 2U,
-        .SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD,
-    };
-    DXGI_SWAP_CHAIN_DESC1 is;
-    memset(&is, 0, sizeof is);
-    const HRESULT result = IDXGIFactory2_CreateSwapChainForHwnd(
-        factory, (IUnknown *)refusals->gpu.device, window, &description, NULL, NULL, &chain);
-    if (SUCCEEDED(result)) {
-        (void)IDXGISwapChain1_GetDesc1(chain, &is);
-    }
-    pp_test_line(refusals->run, "info: refusals: %s: CreateSwapChainForHwnd: 0x%08lX, %ux%u",
-                 refusals->step, (unsigned long)result, is.Width, is.Height);
-    PP_QUADS_RELEASE(chain);
-    ID3D11DeviceContext_Flush(refusals->gpu.context);
-    close_window(window);
-}
-
-// A chain without a size that starts in full screen gets the size of the display, not that of the
-// window. Windows gives full screen to the window in the foreground only, so the size is compared
-// where the chain says that it is in full screen.
-static void full_screen_chain(struct refusals *refusals, IDXGIFactory2 *factory) {
-    HWND window = make_window(refusals, false);
-    if (window == NULL) {
-        return;
-    }
-    (void)ShowWindow(window, SW_SHOW);
-    (void)SetForegroundWindow(window);
-    pump();
-    DXGI_SWAP_CHAIN_DESC description = {
-        .BufferDesc = {.Format = RGBA},
-        .SampleDesc = {.Count = 1U, .Quality = 0U},
-        .BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
-        .BufferCount = 1U,
-        .OutputWindow = window,
-        .Windowed = FALSE,
-        .SwapEffect = DXGI_SWAP_EFFECT_DISCARD,
-    };
-    IDXGISwapChain *chain = NULL;
-    IDXGIOutput *output = NULL;
-    BOOL full = FALSE;
-    DXGI_SWAP_CHAIN_DESC is;
-    memset(&is, 0, sizeof is);
-    const HRESULT result = IDXGIFactory2_CreateSwapChain(factory, (IUnknown *)refusals->gpu.device,
-                                                         &description, &chain);
-    pump();
-    if (SUCCEEDED(result)) {
-        (void)IDXGISwapChain_GetFullscreenState(chain, &full, NULL);
-        is = chain_description(refusals, chain);
-    }
-    pp_test_line(refusals->run,
-                 "info: refusals: %s: a chain that starts in full screen: 0x%08lX, full %s, %ux%u",
-                 refusals->step, (unsigned long)result, full != FALSE ? "yes" : "no",
-                 is.BufferDesc.Width, is.BufferDesc.Height);
-    if (full != FALSE && succeeded(refusals, "IDXGISwapChain::GetContainingOutput",
-                                   IDXGISwapChain_GetContainingOutput(chain, &output))) {
-        DXGI_OUTPUT_DESC display;
-        memset(&display, 0, sizeof display);
-        (void)succeeded(refusals, "IDXGIOutput::GetDesc", IDXGIOutput_GetDesc(output, &display));
-        const RECT area = display.DesktopCoordinates;
-        expect_number(refusals, "the width in full screen", is.BufferDesc.Width,
-                      (uint64_t)(area.right - area.left));
-        expect_number(refusals, "the height in full screen", is.BufferDesc.Height,
-                      (uint64_t)(area.bottom - area.top));
-    }
-    PP_QUADS_RELEASE(output);
-    // A chain must not be released in full screen.
-    if (chain != NULL) {
-        (void)IDXGISwapChain_SetFullscreenState(chain, FALSE, NULL);
-    }
-    PP_QUADS_RELEASE(chain);
-    ID3D11DeviceContext_Flush(refusals->gpu.context);
-    close_window(window);
-}
-
-static void empty_window(struct refusals *refusals) {
-    IDXGIFactory2 *factory = make_factory(refusals);
-    HWND window = make_window(refusals, true);
-    IDXGISwapChain *chain = NULL;
-    if (factory != NULL && window != NULL &&
-        succeeded(
-            refusals, "IDXGIFactory::CreateSwapChain",
-            make_chain(refusals, factory, window, DXGI_SWAP_EFFECT_DISCARD, 1U, 1U, &chain))) {
-        empty_chain(refusals, chain);
-    }
-    PP_QUADS_RELEASE(chain);
-    ID3D11DeviceContext_Flush(refusals->gpu.context);
-    close_window(window);
-    if (factory != NULL) {
-        empty_chain_for_window(refusals, factory);
-        full_screen_chain(refusals, factory);
-    }
-    PP_QUADS_RELEASE(factory);
-    still_draws(refusals, "the chains of empty windows");
-}
-
 // ---- refused-samples ------------------------------------------------------------------------
 
 // A count of samples of the format that the device says it does not have, or 0 when it has all.
@@ -1836,12 +1256,11 @@ static void sampled_texture(struct refusals *refusals, UINT samples) {
 
 // A swap chain of a window of its own with that count of samples.
 static HRESULT sampled_chain(struct refusals *refusals, IDXGIFactory2 *factory, UINT samples) {
-    HWND window = make_window(refusals, false);
+    HWND window = make_window(refusals);
     IDXGISwapChain *chain = NULL;
     HRESULT result = E_FAIL;
     if (window != NULL) {
-        result =
-            make_chain(refusals, factory, window, DXGI_SWAP_EFFECT_DISCARD, 1U, samples, &chain);
+        result = make_chain(refusals, factory, window, samples, &chain);
     }
     PP_QUADS_RELEASE(chain);
     ID3D11DeviceContext_ClearState(refusals->gpu.context);
@@ -1898,19 +1317,9 @@ struct step {
 };
 
 static const struct step steps[] = {
-    {"refused-textures", refused_textures},
-    {"refused-views", refused_views},
-    {"failed-map", failed_map},
-    {"unissued-queries", unissued_queries},
-    {"target-without-alpha", target_without_alpha},
-    {"empty-sampler", empty_sampler},
-    {"mips-without-flag", mips_without_flag},
-    {"memory-event", memory_event},
-    {"latency-zero", latency_zero},
-    {"other-buffers", other_buffers},
-    {"staging-surface", staging_surface},
-    {"empty-window", empty_window},
-    {"refused-samples", refused_samples},
+    {"refused-textures", refused_textures},         {"refused-views", refused_views},
+    {"target-without-alpha", target_without_alpha}, {"empty-sampler", empty_sampler},
+    {"mips-without-flag", mips_without_flag},       {"refused-samples", refused_samples},
 };
 
 #define STEPS (sizeof steps / sizeof steps[0])

@@ -630,7 +630,7 @@
         {
           "upstream": "https://raw.githubusercontent.com/chaotic-cx/mesa-mirror/388fffb96de1abc452a656fc4dea4d5733f412ff/src/util/softfloat.c",
           "sha256": "9aab893f67eeb580dd1f5c53acc0d7da273f4859f2171069afd7ee6f35a93fc1",
-          "lines": [1, 43]
+          "lines": [1, 44]
         },
         {
           "upstream": "https://raw.githubusercontent.com/chaotic-cx/mesa-mirror/388fffb96de1abc452a656fc4dea4d5733f412ff/src/c11/threads.h",
@@ -641,11 +641,6 @@
           "upstream": "https://raw.githubusercontent.com/chaotic-cx/mesa-mirror/388fffb96de1abc452a656fc4dea4d5733f412ff/include/GL/gl.h",
           "sha256": "f09313b53505928802f07d1b7fa9d40e7abe7728db389ec8fab348778073e4f1",
           "lines": [1, 24]
-        },
-        {
-          "upstream": "https://raw.githubusercontent.com/chaotic-cx/mesa-mirror/388fffb96de1abc452a656fc4dea4d5733f412ff/include/KHR/khrplatform.h",
-          "sha256": "7b1e01aaa7ad8f6fc34b5c7bdf79ebf5189bb09e2c4d2e79fc5d350623d11e83",
-          "lines": [4, 26]
         },
         {
           "upstream": "https://raw.githubusercontent.com/chaotic-cx/mesa-mirror/388fffb96de1abc452a656fc4dea4d5733f412ff/src/compiler/spirv/GLSL.ext.AMD.h",
@@ -662,7 +657,7 @@
           "terms": "Apache-2.0"
         }
       ],
-      "note": "Mesa at the commit that eng/mac/build-kosmickrisp.sh pins, unchanged, in the device test flavor of the Vulkan test alone (C-0003 section 6). eng/release/texts/Mesa.txt holds the copyright lines of the files that the build compiled, and the MIT license of Mesa. The texts after it are the notices of the files that have one of their own: xxHash, Berkeley SoftFloat, the C11 thread and time files, two headers of OpenGL and GLSL.ext.AMD.h. Mesa's copy of BLAKE3 has no license text, so the one of the same code in LLVM follows; it is used under CC0-1.0. The full Apache-2.0 text stands for the choice that BLAKE3 and the Vulkan headers offer, which are used under their other license."
+      "note": "Mesa at the commit that eng/mac/build-kosmickrisp.sh pins, unchanged, in the device test flavor of the Vulkan test alone (C-0003 section 6). eng/release/texts/Mesa.txt holds the copyright lines of the files that the build compiled, and the MIT license of Mesa. The texts after it are the notices of the files that have one of their own: xxHash, Berkeley SoftFloat, the C11 thread and time files, gl.h and GLSL.ext.AMD.h; that of khrplatform.h, which stands behind its include guard, closes eng/release/texts/Mesa.txt. Mesa's copy of BLAKE3 has no license text, so the one of the same code in LLVM follows; it is used under CC0-1.0. The full Apache-2.0 text stands for the choice that BLAKE3 and the Vulkan headers offer, which are used under their other license, and for three platform headers of OpenGL ES that offer no other."
     },
     "Noto Sans CJK": {
       "texts": [

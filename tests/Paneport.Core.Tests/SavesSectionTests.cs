@@ -229,8 +229,8 @@ public sealed class SavesSectionTests
                 + "not tell their saves from the other files."
                 + (canBeShared ? " You can share them from the Files page." : string.Empty),
             large == 0 ? string.Empty
-            : large == 1 ? "1 large file of a game has changed and was not copied."
-            : "2 large files of games have changed and were not copied.",
+            : large == 1 ? "1 large file of a game may have changed and was not copied."
+            : "2 large files of games may have changed and were not copied.",
 
             // The one title is an added one, and it was told apart.
             forOne && games == 0
@@ -243,7 +243,7 @@ public sealed class SavesSectionTests
             games == 0 ? string.Empty
             : $"这些游戏的文件夹没有全部拷贝：{string.Join('、', names[..games])}。Paneport 分不清里面哪些是存档"
                 + (canBeShared ? "，可以在“文件”页里自己共享出来。" : "。"),
-            large == 0 ? string.Empty : $"有 {large} 个改过的游戏大文件没有拷贝。",
+            large == 0 ? string.Empty : $"有 {large} 个游戏大文件可能改过，没有拷贝。",
             forOne && games == 0 ? "添加游戏时就在里面的存档不会导出，可以在“文件”页里自己共享出来。" : string.Empty,
         ];
 

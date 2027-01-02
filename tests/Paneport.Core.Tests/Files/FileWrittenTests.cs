@@ -617,6 +617,163 @@ public sealed class FileWrittenTests : IDisposable
         Assert.Empty(written.Entries);
     }
 
+    // Each <n>/ of kept/ is laid out like the title's folder.
+    [Fact]
+    public async Task WhatWasPutAsideIsListedByTheRulesOfTheTitlesFolder()
+    {
+        Install(Depot1()
+            .AddFile("data/save.dat", 100)
+            .AddFile("data/same.dat", 100, seed: 2)
+            .AddFile("data/pack.dat", 2 * Mebibyte)
+            .AddFile("game.exe", 100));
+        var kept = _workspace.Folders.KeptOf(App);
+        Save(kept, "1/data/save.dat");
+        Directory.CreateDirectory(At(kept, "2/data"));
+        File.Copy(At(_workspace.Game, "data/same.dat"), At(kept, "2/data/same.dat"));
+
+        // Not the manifest's path, whatever its end says.
+        Directory.CreateDirectory(At(kept, "3/old/data"));
+        File.Copy(At(_workspace.Game, "data/same.dat"), At(kept, "3/old/data/same.dat"));
+        Date(Write(kept, "4/game.exe", "not a program by its content"), s_later);
+        Date(Write(kept, "5/tool.bin", "MZ"), s_later);
+        Save(kept, "6/trace.log");
+        WriteBytes(kept, "7/data/pack.dat", new byte[2 * Mebibyte]);
+        var before = Snapshot();
+
+        var written = Assert.Single(await ListAsync());
+
+        Assert.Equal((TitleId.Steam(App), kept, true, 1), (written.Title, written.Folder, written.IsPutAside, written.LargeFilesChanged));
+        Assert.Equal(["1/data/save.dat", "3/old/data/same.dat"], Files(written).Order(StringComparer.Ordinal));
+        Assert.Equal(before, Snapshot());
+    }
+
+    // Builds before the layout above put a whole game folder at <n>/<its name>/.
+    [Fact]
+    public async Task OfAnOldGameFolderThatWasPutAsideTheGamesDataStays()
+    {
+        Install(Depot1()
+            .AddFile("data/pack.dat", 2 * Mebibyte)
+            .AddFile("data/table.dat", 100, seed: 2)
+            .AddFile("settings.ini", 100, seed: 3));
+        var old = "1/" + Path.GetFileName(_workspace.Game) + "/";
+        var kept = _workspace.Folders.KeptOf(App);
+        foreach (var name in (string[])["data/pack.dat", "data/table.dat"])
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(At(kept, old + name))!);
+            File.Copy(At(_workspace.Game, name), At(kept, old + name));
+        }
+
+        Save(kept, old + "settings.ini");
+        Save(kept, old + "saves/slot.sav");
+        Save(_workspace.Game, "new.sav");
+
+        var listed = await ListAsync();
+
+        Assert.Equal([false, true], listed.Select(written => written.IsPutAside));
+        Assert.Equal(["new.sav"], Files(listed[0]));
+        Assert.Equal(
+            [old + "saves/slot.sav", old + "settings.ini"],
+            Files(listed[1]).Order(StringComparer.Ordinal));
+        Assert.Equal(0, listed[1].LargeFilesChanged);
+    }
+
+    // A single file is put aside without its neighbours, so those of the title's folder count for the rules.
+    [Theory]
+    [InlineData("renpy/init.py", "game/cache/slot.sav", false)]
+    [InlineData("renpy.txt", "game/cache/slot.sav", true)]
+    [InlineData("game/cache/other.sav", "gpucache/slot.sav", false)]
+    public async Task ACacheFileThatWasPutAsideStaysWhereItWouldInTheTitlesFolder(string beside, string path, bool taken)
+    {
+        Install(Depot1().AddFile("data/pack.dat", 10));
+        Save(_workspace.Game, beside);
+        Save(_workspace.Game, path);
+        Save(_workspace.Folders.KeptOf(App), "1/" + path);
+
+        var listed = await ListAsync();
+
+        Assert.Equal(taken, Files(listed[0]).Contains(path));
+        Assert.Equal(taken ? ["1/" + path] : [], listed.Where(written => written.IsPutAside).SelectMany(Files));
+    }
+
+    [Fact]
+    public async Task NothingIsTakenThatWasPutAsideFromValvesClient()
+    {
+        Install(Depot1().AddFile("data/pack.dat", 10));
+        Save(_workspace.Game, "steam.exe");
+        Save(_workspace.Game, "steamclient.dll");
+        var kept = _workspace.Folders.KeptOf(App);
+        Save(kept, "1/config/settings.txt");
+        Save(kept, "2/steamapps/common/Other/slot.sav");
+
+        var written = Assert.Single(await ListAsync());
+
+        Assert.Equal(["2/steamapps/common/Other/slot.sav"], Files(written));
+    }
+
+    // A build before the present layout put single files aside without the folder above them.
+    [Theory]
+    [InlineData("1/config.vdf", false)]
+    [InlineData("1/LoginUsers.vdf", false)]
+    [InlineData("1/data/config.vdf", true)]
+    [InlineData("1/settings.vdf", true)]
+    public async Task AFileOfTheClientThatLostItsFolderStays(string path, bool taken)
+    {
+        Install(Depot1().AddFile("data/pack.dat", 10));
+        Save(_workspace.Folders.KeptOf(App), path);
+
+        Assert.Equal(taken ? [path] : [], (await ListAsync()).SelectMany(Files));
+    }
+
+    [Fact]
+    public async Task APutAsideFolderThatCannotBeReadKeepsNothingOfTheTitlesOwnFolderBack()
+    {
+        Install(Depot1().AddFile("data/pack.dat", 10));
+        Save(_workspace.Game, "slot.sav");
+        var kept = _workspace.Folders.KeptOf(App);
+        Save(kept, "1/old.sav");
+        Save(kept, "2/shut/older.sav");
+        using var shut = DiskOfTheTest.Shut(At(kept, "2/shut"));
+
+        var listed = await ListAsync();
+
+        Assert.Equal([(false, false), (true, true)], listed.Select(written => (written.IsPutAside, written.IsUnknown)));
+        Assert.Equal(["slot.sav"], Files(listed[0]));
+        Assert.Empty(listed[1].Entries);
+        Assert.DoesNotContain(_workspace.Log.Lines, line => line.Message.Contains("shut", StringComparison.Ordinal));
+    }
+
+    // A large file among others that were put aside may be data of another build; one by itself is the
+    // player's.
+    [Fact]
+    public async Task ALargeFileThatNoManifestNamesIsTakenOnlyWherePutAsideByItself()
+    {
+        Install(Depot1().AddFile("data/pack.dat", 10));
+        var kept = _workspace.Folders.KeptOf(App);
+        WriteBytes(kept, "1/saves/deep/slot.sav", new byte[Mebibyte + 1]);
+        WriteBytes(kept, "2/old/world.pak", new byte[Mebibyte + 1]);
+        WriteBytes(kept, "2/old/small.sav", new byte[Mebibyte]);
+        WriteBytes(kept, "2/old/engine.dll", new byte[Mebibyte + 1]);
+
+        var written = Assert.Single(await ListAsync());
+
+        Assert.Equal(["1/saves/deep/slot.sav", "2/old/small.sav"], Files(written).Order(StringComparer.Ordinal));
+        Assert.Equal(1, written.LargeFilesChanged);
+    }
+
+    [Fact]
+    public async Task NothingPutAsideIsTakenWhereTheManifestsCannotBeRead()
+    {
+        Install(Depot1().AddFile("data/pack.dat", 10));
+        File.WriteAllText(
+            Path.Combine(_workspace.Folders.InstalledManifestsOf(App), DownloadFolder.ManifestNameOf(Depot1().Version(App))),
+            "no manifest");
+        Save(_workspace.Folders.KeptOf(App), "1/profile.dat");
+
+        var written = Assert.Single(await ListAsync());
+
+        Assert.Equal((true, false, 0), (written.IsUnknown, written.IsPutAside, written.Entries.Count));
+    }
+
     [Fact]
     public async Task OneTitleAloneIsListed()
     {

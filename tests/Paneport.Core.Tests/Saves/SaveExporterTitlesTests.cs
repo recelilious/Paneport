@@ -419,6 +419,61 @@ public sealed class SaveExporterTitlesTests : IDisposable
             FileWorkspace.Describe(Path.Combine(workspace.Exported, "Lantern-" + Stamp)).Select(line => line.Split(' ')[0]));
     }
 
+    // The export before a removal is that of one title, and what was put aside may be all that it has.
+    [Theory]
+    [InlineData(false, "kept")]
+    [InlineData(true, "kept-2")]
+    public async Task WhatWasPutAsideGoesIntoAFolderOfItsOwn(bool gameHasOne, string name)
+    {
+        using var workspace = new FileWorkspace();
+        workspace.InstallDepots(new SyntheticDepot(FileWorkspace.Depot, FileWorkspace.Manifest)
+            .AddFile("save/profile.dat", 100));
+        var kept = workspace.Folders.KeptOf(FileWorkspace.App);
+        FileWorkspace.Write(kept, "1/save/profile.dat", "first");
+        FileWorkspace.Write(kept, "2/save/profile.dat", "second");
+        if (gameHasOne)
+        {
+            FileWorkspace.Write(workspace.Game, "Kept/slot.sav", "a save");
+        }
+
+        using var manager = workspace.Manager();
+        using var exporter = new SaveExporter(
+            workspace.Container, new PhysicalPrefixFiles(), _ => long.MaxValue / 2, _workspace.Clock, workspace.Log,
+            work: workspace.Gate, written: manager, downloads: _steam);
+
+        var result = await exporter.ExportAsync(TitleId.Steam(FileWorkspace.App), null, Token);
+
+        var export = Assert.Single(result.Exports);
+        Assert.Equal(("Orchard-" + Stamp, true, gameHasOne ? 3 : 2), (export.FolderName, export.IsTitleFolder, export.Files));
+        string[] own = gameHasOne ? ["Kept/", "Kept/slot.sav"] : [];
+        Assert.Equal(
+            [.. own, $"{name}/", $"{name}/1/", $"{name}/1/save/", $"{name}/1/save/profile.dat", $"{name}/2/", $"{name}/2/save/", $"{name}/2/save/profile.dat"],
+            FileWorkspace.Describe(Path.Combine(workspace.Exported, export.FolderName)).Select(line => line.Split(' ')[0]));
+        Assert.Equal("first", File.ReadAllText(Path.Combine(workspace.Exported, export.FolderName, name, "1", "save", "profile.dat")));
+        Assert.Equal("second", File.ReadAllText(FileWorkspace.At(kept, "2/save/profile.dat")));
+    }
+
+    // Nothing else tells the player that it is there.
+    [Fact]
+    public async Task ALargeFileAmongOthersThatWerePutAsideStaysAndIsCounted()
+    {
+        using var workspace = new FileWorkspace();
+        workspace.InstallDepots(new SyntheticDepot(FileWorkspace.Depot, FileWorkspace.Manifest)
+            .AddFile("save/profile.dat", 100));
+        var kept = workspace.Folders.KeptOf(FileWorkspace.App);
+        FileWorkspace.Write(kept, "1/old/slot.sav", "a save");
+        await File.WriteAllBytesAsync(FileWorkspace.At(kept, "1/old/world.pak"), new byte[(1024 * 1024) + 1], Token);
+        using var manager = workspace.Manager();
+        using var exporter = new SaveExporter(
+            workspace.Container, new PhysicalPrefixFiles(), _ => long.MaxValue / 2, _workspace.Clock, workspace.Log,
+            work: workspace.Gate, written: manager, downloads: _steam);
+
+        var result = await exporter.ExportAsync(TitleId.Steam(FileWorkspace.App), null, Token);
+
+        Assert.Equal((1, 1), (Assert.Single(result.Exports).Files, result.LargeFilesLeft));
+        Assert.True(File.Exists(FileWorkspace.At(kept, "1/old/world.pak")));
+    }
+
     private static string Repeat(string text, int count) => string.Concat(Enumerable.Repeat(text, count));
 
     private SaveExporter Exporter(IPrefixFiles? files = null, FileWorkGate? work = null, ICopyHold? awake = null) =>

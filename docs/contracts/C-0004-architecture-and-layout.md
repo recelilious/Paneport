@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.15 |
-| Date | 2027-01-01 |
+| Version | 1.17 |
+| Date | 2027-01-02 |
 | Owner | recelilious |
 
 This contract fixes how Paneport is split into components, who owns what at run time, and where every kind of file lives, both in the repository and on the device. Later contracts refine the individual interfaces. The reasoning behind these choices is in [the roadmap](../research/roadmap-2026-10.md).
@@ -159,8 +159,9 @@ All paths are inside the app container.
 | `Library/Application Support/Paneport/settings/` | App settings, and the user's default settings for titles (C-0008 section 1). | Yes |
 | `Library/Application Support/Paneport/controls/` | The user's own control presets, one file each (C-0008 section 7). | Yes |
 | `Library/Application Support/Paneport/files/` | What a running work of the file manager writes, and what it moves aside to replace or delete it (below). Nothing is left there when the work ends; if the system ended the app in the middle, the app undoes the work at its next start. | No |
+| `Library/Application Support/Paneport/receiving/` | The one transfer from a computer that is not complete yet (below). It stays until it is complete or the user deletes it in the app. | No |
 | `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends. Also the unfinished copies of a save export and the copies that the file manager shares (below), which exist only while they are needed, or until the next such work if the system ended it. Also the covers of Steam titles (C-0007 section 4). | No |
-| `Documents/Import/` | Files the user brings in through the Files app, such as their own game copies or runtime installers. | User's choice |
+| `Documents/Import/` | Files the user brings in through the Files app or from a computer (below), such as their own game copies or runtime installers. | User's choice |
 | `Documents/Saves/` | Exports of what the games wrote, which the user makes from the app (below) and manages in the Files app or in the app's file manager. Each export makes new folders. | User's choice |
 | Keychain | Steam refresh tokens and any other secret, stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and not synchronizable. | Never leaves the device |
 
@@ -170,7 +171,7 @@ All paths are inside the app container.
 **Saves.** Save files are not backed up, neither those inside the prefixes nor those in a game's own folder. Until cloud saves work (C-0007 section 7), the app tells the user so and offers to export them to `Documents/Saves/`. recelilious decided on 2026-12-17 (plan decision D10) that an export is enough until then, and on 2027-01-01 that it also takes the files that the games wrote themselves.
 
 - The export copies the user folder of a prefix (`C:\users\<name>` inside it), without the data folders of Valve's client (C-0007 section 3), and what a game wrote into its own folder. Each export makes a new folder of `Documents/Saves/` for each prefix, and one for each title that has something to copy, named for it and the time of the export. It copies into a staging folder of `Library/Caches/Paneport/` first, and renames that folder into `Documents/Saves/` in one step, only when the copy is whole. The Files app shows the folder, so the user can copy it elsewhere. Paneport sets no exclusion mark on `Documents/Saves/`, so the user's backup settings decide whether it is backed up.
-- **From a title's folder** it takes the files that did not come with the title and those that changed since it came. Files that the user added are among them, because nothing tells them apart. It leaves out program files, caches, logs and the files of Valve's client.
+- **From a title's folder** it takes the files that did not come with the title and those that changed since it came. Files that the user added are among them, because nothing tells them apart. It leaves out program files, caches, logs and the files of Valve's client. It also takes what an install or an update of a Steam title moved out of the way, under the same rules, into a folder of its own inside the title's export. Where several files were moved together, one of more than 1 MiB that no manifest names stays in the app and is counted.
 - **A file that Steam installed,** which is one that the manifests of the title name, those of an unfinished update too, is taken only when it is no program file, is not larger than 1 MiB, and its content is no longer what the manifests give. So settings and progress that a game wrote over one of its own small files come along, and the game's data stays in the app (C-0001 section 5). The app says how many larger files look changed and were not taken.
 - **Where the app cannot tell** which files came with a title, for example because a manifest cannot be read, it takes nothing from that title's folder and says so.
 - **Before a title is removed,** the player's page of the title offers to export its saves first.
@@ -193,6 +194,16 @@ All paths are inside the app container.
 - **Afterwards.** When files in a title's folder have changed, the app classifies the title again before its next start (C-0008 section 5). The folders that the table marks with "No" get their backup mark again.
 - **Logs** hold no name and no path of a file that the user handles.
 
+**Receiving from a computer.** The app can receive a game's folder or a zip from a browser on a computer in the same local network, under these rules:
+
+- **When.** It listens only while its page is open and the app is in the foreground, and it receives nothing while a Wine session starts or runs.
+- **Who.** The page shows an address of the local network and a code for one use. The app takes files only from the browser that gave the code, until the page is closed or the user asks for a new code. Too many wrong codes end the listening.
+- **One way.** It only takes files in. No request reaches a file outside `receiving/`, gives out what a file holds, or starts a program.
+- **What is taken.** The names follow the file manager's rules, and a transfer with a name that breaks them, or for which the free space is too small, is refused as a whole before anything is written.
+- **Whole or not at all.** The files reach `Documents/Import/` in one step, when all have arrived, and replace nothing there. A transfer that was cut off goes on where it stopped. What has arrived whole is deleted only when the user says so in the app.
+- **No encryption.** What is sent, the code included, can be read and changed by others in the same network, who could then also send files. The page says that others may see the files and advises against a public Wi-Fi.
+- **Names of devices and logs.** It shows and sends no name of the phone, and the logs hold no address, code, name or path.
+
 ## Change log
 
 | Version | Date | Notes |
@@ -214,3 +225,5 @@ All paths are inside the app container.
 | 1.13 | 2026-12-31 | Accepted by recelilious, together with C-0008 1.8, C-0009 1.8, C-0010 1.6 and C-0011 1.15. Comes from recelilious's request of 2026-12-23 for a program inside Windows that shows which input arrives, and its plan of 2026-12-30. Section 2: a row for the check program. Section 3: its folder. |
 | 1.14 | 2026-12-31 | Accepted by recelilious, together with C-0003 1.17, C-0011 1.17 and C-0012 1.3. Comes from recelilious's request of 2026-12-31 for a web site for players. Section 3: its folder, `docs/site/`. |
 | 1.15 | 2027-01-01 | Accepted by recelilious. Comes from recelilious's decision of 2027-01-01 that an export of the saves also takes the files that the games wrote themselves. Section 4: the export also takes the new and the changed files of the titles' own folders, and in a second step the registry entries of programs and three more places of drive `C:`. A file that Steam installed leaves the app only when it is no program file, is not larger than 1 MiB and has changed. Before a title is removed, its page offers to export its saves. The row of `Documents/Saves/` and the file manager's rule on game files say so too. |
+| 1.16 | 2027-01-02 | Accepted by recelilious, together with C-0010 1.8. Comes from recelilious's question of 2027-01-01 whether files can be received over the local network, and their decision to put it into the plan (S8.5.28). Section 4: `Documents/Import/` also takes what a computer sends, an unfinished transfer has a folder of its own, and a paragraph holds the rules. |
+| 1.17 | 2027-01-02 | Accepted by recelilious. Comes from the look over the whole app before the first public package, which found that the export left out, without a word, what an install or an update of a Steam title had moved aside. Section 4: the export of the saves takes that too. |

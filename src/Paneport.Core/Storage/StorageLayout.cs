@@ -69,6 +69,13 @@ public static class StorageLayout
         BackupPolicy.Excluded,
         ExcludedBySystem: false);
 
+    /// <summary>Gets the folder of the one transfer from a computer (docs/design/receiving.md section 6).</summary>
+    public static StorageFolder Receiving { get; } = new(
+        "Library/Application Support/Paneport/receiving",
+        "The one transfer from a computer that is not complete yet",
+        BackupPolicy.Excluded,
+        ExcludedBySystem: false);
+
     /// <summary>Gets the folder of shader caches, logs and crash records, which iOS may purge.</summary>
     public static StorageFolder Caches { get; } = new(
         "Library/Caches/Paneport",
@@ -76,7 +83,7 @@ public static class StorageLayout
         BackupPolicy.Excluded,
         ExcludedBySystem: true);
 
-    /// <summary>Gets the folder of the files that the user brings in through the Files app.</summary>
+    /// <summary>Gets the folder of the files that the user brings in through the Files app or from a computer.</summary>
     public static StorageFolder Import { get; } = new(
         "Documents/Import",
         "Files the user brings in through the Files app",
@@ -92,7 +99,7 @@ public static class StorageLayout
 
     /// <summary>Gets every folder, in the order of C-0004 section 4.</summary>
     public static IReadOnlyList<StorageFolder> Folders { get; } =
-        [Prefixes, Library, Downloads, Runtime, Compat, Settings, Controls, Files, Caches, Import, Saves];
+        [Prefixes, Library, Downloads, Runtime, Compat, Settings, Controls, Files, Receiving, Caches, Import, Saves];
 
     /// <summary>Gets the full path of a folder inside a container.</summary>
     /// <param name="containerRoot">The app container's root folder.</param>

@@ -21,14 +21,19 @@ internal static class DownloadRules
     public static bool CanCancel(SteamDownload download) => !download.IsFinishing;
 
     // The missing bytes over the present speed, in whole minutes rounded up; null where there is no such time.
-    public static string? TimeLeft(SteamDownload download)
+    public static string? TimeLeft(SteamDownload download) => download.TotalBytes is { } total
+        ? TimeLeft(total - download.WrittenBytes, download.BytesPerSecond)
+        : null;
+
+    // The same for anything that arrives, such as a transfer from a computer.
+    public static string? TimeLeft(long missing, long perSecond)
     {
-        if (download.TotalBytes is not { } total || download.BytesPerSecond <= 0)
+        if (perSecond <= 0)
         {
             return null;
         }
 
-        var seconds = Math.Max(total - download.WrittenBytes, 0) / (double)download.BytesPerSecond;
+        var seconds = Math.Max(missing, 0) / (double)perSecond;
         if (seconds < 60)
         {
             return ShelfTexts.LessThanAMinuteLeft;

@@ -23,6 +23,13 @@ SPDX-License-Identifier: MIT
     <EmbeddedResource Include="..\guest\dockhost\client-pins.json" LogicalName="Paneport.ClientPins.json" Link="Dock\client-pins.json" />
   </ItemGroup>
 
+  <!-- The page with which a computer's browser sends files to the app (C-0004 section 4). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Receiving\Page\page.html" LogicalName="Paneport.Receiving.page.html" />
+    <EmbeddedResource Include="Receiving\Page\page.css" LogicalName="Paneport.Receiving.page.css" />
+    <EmbeddedResource Include="Receiving\Page\page.js" LogicalName="Paneport.Receiving.page.js" />
+  </ItemGroup>
+
   <!--
   The tests see the internals, and use them only where no public path reaches what they check.
   -->

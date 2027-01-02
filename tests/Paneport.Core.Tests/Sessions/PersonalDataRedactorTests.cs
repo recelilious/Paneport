@@ -134,6 +134,41 @@ public sealed class PersonalDataRedactorTests
         Assert.Equal(expected, redacted);
     }
 
+    [Theory]
+    [InlineData("The address of this computer is ", ".")]
+    [InlineData("Connecting to ", "...")]
+    [InlineData("Connecting to ", ". Please wait")]
+    [InlineData("Connecting...", "")]
+    [InlineData("peer_", "_27015")]
+    public void AnAddressBesideDotsOrUnderscoresIsRemoved(string before, string after)
+    {
+        var address = "203.0." + "113.7";
+
+        Assert.Equal($"{before}<ip>{after}", _redactor.Redact(before + address + after));
+    }
+
+    // Five parts, a part of four digits, a leading letter and a part that is too large.
+    [Theory]
+    [InlineData("1.2.", "3.4.5")]
+    [InlineData("10.0.", "26200.1234")]
+    [InlineData("v1.2.", "3.4")]
+    [InlineData("1.2.", "3.456")]
+    public void AVersionOrALongerNumberWithDotsStays(string start, string rest)
+    {
+        var line = $"build {start}{rest}.";
+
+        Assert.Equal(line, _redactor.Redact(line));
+    }
+
+    [Fact]
+    public void ALongNumberBeforeAFullStopIsRemovedAndADecimalStays()
+    {
+        var number = "18446744" + "07370955161";
+
+        Assert.Equal("request <number>.", _redactor.Redact($"request {number}."));
+        Assert.Equal($"value {number}.5", _redactor.Redact($"value {number}.5"));
+    }
+
     // The capture of a test build once took in a line that UIKit wrote with NSLog after the session.
     // The prefix holds the device's local time with its zone, the process's name and its ids.
     [Theory]

@@ -80,7 +80,7 @@ internal abstract class StepPageController : UIViewController
     // While something is under way, neither a swipe down nor one to the side takes the page away.
     protected void Hold(bool isHeld)
     {
-        if (NavigationController is not { } sheet)
+        if (NavigationController is not { } sheet || !Equals(sheet.TopViewController))
         {
             return;
         }

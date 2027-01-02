@@ -156,7 +156,7 @@ internal sealed partial class NativePageWalk
         var path = list.IndexPathsForVisibleItems.FirstOrDefault(
             path => LabelsIn(list.CellForItem(path)!).Any(label => label.Text == text))
             ?? throw new InvalidOperationException($"No row says \"{text}\".");
-        if (!list.Delegate!.ShouldSelectItem(list, path))
+        if (!list.Delegate!.ShouldHighlightItem(list, path))
         {
             throw new InvalidOperationException($"The row \"{text}\" takes no tap.");
         }

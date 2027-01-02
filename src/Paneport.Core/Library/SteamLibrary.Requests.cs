@@ -121,7 +121,10 @@ public sealed partial class SteamLibrary
                 return InstallAnswer.Refused(LibraryTexts.FolderTaken);
             }
 
-            if (installed is null && choice.TotalSize is { } total && total <= long.MaxValue
+            // A folder that has a record and no entry holds part of the download already, so that only
+            // the run can tell how much is still to write.
+            if (installed is null && !new DownloadFolder(_options.Files, _options.Folders.DownloadOf(appId)).HasRecord
+                && choice.TotalSize is { } total && total <= long.MaxValue
                 && !SpaceIsEnough((long)total, out var refusal))
             {
                 return refusal;

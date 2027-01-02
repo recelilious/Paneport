@@ -201,4 +201,45 @@ public sealed class DownloadQueueTests
         Assert.Single(harness.Saved);
         Assert.Equal(Program.ContentOf("bin\\game.exe"), File.ReadAllBytes(Path.Combine(harness.InstallFolder, "bin", "game.exe")));
     }
+
+    [Theory]
+    [InlineData("\"PausedByUser\"", "\"SomethingOfALaterBuild\"")]
+    [InlineData("\"format\": 1", "\"format\": 2")]
+    public async Task ARecordThatCannotBeReadKeepsItsFolderWithoutAnEntry(string known, string later)
+    {
+        using var harness = new RunHarness();
+        var record = Queued(Program);
+        record.State = DownloadState.Paused;
+        record.Reason = DownloadStopReason.PausedByUser;
+        await harness.Download.SaveRecordAsync(record, Token);
+        var path = Path.Combine(harness.Download.Path, DownloadFolder.RecordName);
+        var text = await File.ReadAllTextAsync(path, Token);
+        Assert.Contains(known, text, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(path, text.Replace(known, later, StringComparison.Ordinal), Token);
+        var fetched = Path.Combine(harness.Download.FilesPath, "pack.dat");
+        Directory.CreateDirectory(harness.Download.FilesPath);
+        await File.WriteAllTextAsync(fetched, "hours of a download", Token);
+
+        await using var queue = new DownloadQueue(harness.Env);
+        await queue.LoadAsync(Token);
+
+        Assert.True(File.Exists(fetched));
+        Assert.Empty(queue.Snapshot());
+
+        await queue.CancelAsync(RunHarness.AppId);
+
+        Assert.False(Directory.Exists(harness.Download.Path));
+    }
+
+    [Fact]
+    public async Task AFolderWithoutARecordIsDeleted()
+    {
+        using var harness = new RunHarness();
+        Directory.CreateDirectory(harness.Download.FilesPath);
+        await using var queue = new DownloadQueue(harness.Env);
+
+        await queue.LoadAsync(Token);
+
+        Assert.False(Directory.Exists(harness.Download.Path));
+    }
 }

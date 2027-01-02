@@ -231,7 +231,8 @@ internal sealed partial class DownloadQueue
 
     // Deletes a download with its folder. An active run is stopped first, and a commit that has
     // begun is awaited. An install whose commit began and then failed may have moved its files to the
-    // library already, and those go too.
+    // library already, and those go too. A title without an entry may still have a folder, whose
+    // record could not be read; it goes as well.
     internal async Task CancelAsync(uint appId)
     {
         while (true)
@@ -241,12 +242,7 @@ internal sealed partial class DownloadQueue
             lock (_lock)
             {
                 var entry = _entries.Find(e => e.AppId == appId);
-                if (entry is null)
-                {
-                    return;
-                }
-
-                if (entry.Status == EntryStatus.Active)
+                if (entry is { Status: EntryStatus.Active })
                 {
                     if (!entry.NoCancel)
                     {
@@ -255,7 +251,7 @@ internal sealed partial class DownloadQueue
 
                     ended = entry.RunEnded!.Task;
                 }
-                else
+                else if (entry is not null)
                 {
                     _entries.Remove(entry);
                     committed = entry.Record is { Kind: DownloadKind.Install, Phase: DownloadPhase.Committing } ? entry.Record.Clone() : null;

@@ -136,6 +136,38 @@ public sealed class SteamLibraryResumeTests
     }
 
     [Fact]
+    public async Task AnInstallGoesOnFromWhatADownloadWithAnUnreadableRecordHolds()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var depot = Even();
+        workspace.Offer(depot);
+        workspace.LogOn();
+        var first = await workspace.StartAsync();
+        using var watcher = new StateWatcher(first);
+        var hold = workspace.Server.HoldFrom(4);
+        await first.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenWrittenAsync(AppId, 3000);
+        await first.PauseAsync(AppId);
+        await first.DisposeAsync();
+        hold.Release();
+        var path = Path.Combine(workspace.DownloadFolder(), "download.json");
+        await File.WriteAllTextAsync(path, "{\"format\": 2}", TestContext.Current.CancellationToken);
+        var fetchedBefore = workspace.Server.ChunkCalls;
+
+        var second = await workspace.StartAsync();
+        using var secondWatcher = new StateWatcher(second);
+        Assert.Null(second.State.DownloadOf(AppId));
+
+        // Too little for the whole title, enough for what is missing and the reserve.
+        workspace.Free = FreeSpace.Needed(4000);
+        Assert.Equal(InstallAnswer.Accepted, await second.InstallAsync(AppId, CancellationToken.None));
+        await secondWatcher.WhenAsync(state => state.IsFinished(AppId));
+
+        Assert.Equal(4, workspace.Server.ChunkCalls - fetchedBefore);
+        Assert.Equal(depot.ContentOf("bin\\game.exe"), ReadTree(workspace.InstallFolder())["bin/game.exe"]);
+    }
+
+    [Fact]
     public async Task APausedDownloadShowsItsProgressAfterARestart()
     {
         await using var workspace = new LibraryWorkspace();

@@ -44,15 +44,18 @@ internal sealed class DownloadFolder
 
     internal string ManifestPathOf(DepotVersion version) => System.IO.Path.Combine(Path, ManifestNameOf(version));
 
+    // Whether download.json is there, whatever it holds.
+    internal bool HasRecord => _files.FileExists(System.IO.Path.Combine(Path, RecordName));
+
     // Returns the record, or null when it is missing, damaged or of another format.
     internal async Task<DownloadRecord?> LoadRecordAsync(CancellationToken cancellationToken)
     {
-        var path = System.IO.Path.Combine(Path, RecordName);
-        if (!_files.FileExists(path))
+        if (!HasRecord)
         {
             return null;
         }
 
+        var path = System.IO.Path.Combine(Path, RecordName);
         var bytes = await _files.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
         return DownloadRecord.Parse(bytes);
     }

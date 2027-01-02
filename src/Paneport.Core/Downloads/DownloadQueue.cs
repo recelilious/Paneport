@@ -62,7 +62,8 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     internal Func<uint, Task>? FinishedHandler { get; set; }
 
     // Reads the entries from the folders of the downloads and starts the worker. A folder without a
-    // readable record is deleted, and so is an update of a title that is not installed.
+    // record is deleted, and so is one whose record cannot be used, such as an update of a title that
+    // is not installed.
     internal async Task LoadAsync(CancellationToken cancellationToken)
     {
         var folders = new List<(uint AppId, DownloadFolder Folder)>();
@@ -84,6 +85,15 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var record = await folder.LoadRecordAsync(cancellationToken).ConfigureAwait(false);
+            if (record is null && folder.HasRecord)
+            {
+                // A later build may have written a value that this one does not know, and what was
+                // fetched must outlast the way back. The folder gets no entry; an install or an update
+                // of the title writes a new record over this one.
+                _log.Write(LogLevel.Warning, LogSource, string.Create(CultureInfo.InvariantCulture, $"The record of app {appId}'s download cannot be read; its folder stays."));
+                continue;
+            }
+
             if (record is null || !IsUsable(record, appId))
             {
                 _log.Write(LogLevel.Warning, LogSource, string.Create(CultureInfo.InvariantCulture, $"The download of app {appId} cannot be read and is deleted."));
